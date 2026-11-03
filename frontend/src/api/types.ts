@@ -14,12 +14,13 @@ export interface Stats {
   cards: number;
 }
 export interface Document {
+  raw_available?: boolean;
   subject_id?: string | null;
   subject_name?: string | null;
   id: string;
   title: string;
   filename: string | null;
-  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv";
+  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image";
   source_url: string | null;
   tags: string[];
   status: "processing" | "ready" | "failed";
@@ -27,6 +28,13 @@ export interface Document {
   char_count: number;
   error: string | null;
   created_at: string;
+}
+export interface OcrPreview {
+  text: string;
+  line_count: number;
+  elapsed_ms: number;
+  width: number;
+  height: number;
 }
 export interface Subject {
   id: string;

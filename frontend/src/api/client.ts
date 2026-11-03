@@ -1,5 +1,6 @@
 import type {
   Health,
+  OcrPreview,
   Subject,
   Stats,
   Document,
@@ -49,6 +50,12 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 const id = encodeURIComponent;
 const remove = (path: string) => request<{ ok: boolean }>(path, json("DELETE"));
+export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
+export const ocrPreview = (file: File): Promise<OcrPreview> => {
+  const body = new FormData();
+  body.append("file", file);
+  return request<OcrPreview>("/ocr/preview", { method: "POST", body });
+};
 type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;
 export const listDocuments = (params: { q?: string; tag?: string; subjectId?: string } = {}) => {
   const query = new URLSearchParams();

@@ -15,6 +15,7 @@ from .llm import LLMError, LLMNotConfigured
 from .router_cards import router as cards
 from .router_chat import router as chat
 from .router_documents import router as documents
+from .router_ocr import router as ocr
 from .router_quizzes import router as quizzes
 from .router_review import router as review
 from .router_search import router as search
@@ -49,13 +50,13 @@ class SPAFiles(StaticFiles):
 
 
 def create_app(dist_dir=None) -> FastAPI:
-    application = FastAPI(title="AI-learner", version="1.0.0", lifespan=lifespan)
+    application = FastAPI(title="AI-learner", version="1.1.0", lifespan=lifespan)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    for router in (system, documents, chat, quizzes, review, cards, search, subjects):
+    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

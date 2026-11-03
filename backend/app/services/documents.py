@@ -34,12 +34,20 @@ def document_out(session: Session, document: Document) -> DocumentOut:
     ))
     return DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
-           if key not in {"chunk_count", "subject_name"}},
+           if key not in {"chunk_count", "subject_name", "raw_available"}},
+        raw_available=raw_path(document) is not None,
         subject_name=session.scalar(select(Subject.name).where(
             Subject.id == document.subject_id, Subject.user_id == document.user_id
         )) if document.subject_id else None,
         chunk_count=count,
     )
+
+
+def raw_path(document: Document) -> Path | None:
+    if document.source_type in {"text", "url"} or not document.file_path:
+        return None
+    path = STORAGE_ROOT / document.file_path
+    return path if path.is_file() else None
 
 
 def clear_chunks(session: Session, document_id: str) -> None:

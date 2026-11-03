@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal } from "lucide-react";
-import { api } from "../api/client";
+import { api, documentRawUrl } from "../api/client";
+import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, DocumentDetail, Subject } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
@@ -92,9 +93,13 @@ export function LibraryPage() {
     if (busy) return;
     const list = Array.from(files);
     if (!list.length) return;
-    if (list.some((f) => !/\.(pdf|docx|md|txt)$/i.test(f.name))) {
-      toast("仅支持 PDF、DOCX、MD、TXT 文件");
+    if (list.some((f) => !/\.(pdf|docx|md|txt)$/i.test(f.name) && !isSupportedImage(f))) {
+      toast("仅支持 PDF、Word（DOCX）、Markdown、TXT 和 PNG / JPEG / WebP / BMP 图片");
       return;
+    }
+    for (const file of list.filter(isSupportedImage)) {
+      const error = imageFileError(file);
+      if (error) { toast(`${file.name}：${error}`); return; }
     }
     setBusy(true);
     setProgress(0);
@@ -193,12 +198,12 @@ export function LibraryPage() {
       >
         <UploadCloud className="mx-auto mb-3 text-indigo-600" size={32} />
         <p className="font-medium">拖拽文件到这里，或点击上传</p>
-        <p className="mt-2 text-xs text-slate-500">PDF / DOCX / Markdown / TXT · 支持多选</p>
+        <p className="mt-2 text-xs text-slate-500">PDF / Word / Markdown / 图片 等 · 支持多选，单张图片 ≤ 10MB</p>
         <input
           ref={fileRef}
           type="file"
           multiple
-          accept=".pdf,.docx,.md,.txt"
+          accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp,.bmp"
           disabled={busy}
           className="hidden"
           onChange={(e) => e.target.files && void upload(e.target.files)}
@@ -261,7 +266,7 @@ export function LibraryPage() {
               <div className="mb-3 flex items-start justify-between gap-2">
                 <h2 className="min-w-0 flex-1 truncate font-semibold" title={doc.title}>{doc.title}</h2>
                 <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
-                  <Badge>{doc.source_type}</Badge>
+                  <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>
                   {doc.subject_name && (() => {
                     const color = subjects.find((subject) => subject.id === doc.subject_id)?.color ?? "#6366f1";
                     return <span className="max-w-full truncate rounded px-2 py-0.5 text-xs" title={doc.subject_name} style={{ color, backgroundColor: `${color}1a` }}>{doc.subject_name}</span>;
@@ -354,6 +359,9 @@ export function LibraryPage() {
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)}>
           <p className="mb-3 text-xs text-slate-400">预览 · {preview.char_count.toLocaleString()} 字</p>
+          {preview.source_type === "image" && preview.raw_available && (
+            <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
+          )}
           <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>
         </Modal>
       )}

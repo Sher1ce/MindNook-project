@@ -29,7 +29,8 @@ class DocumentOut(Output):
     subject_name: str | None
     title: str
     filename: str | None
-    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv"]
+    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image"]
+    raw_available: bool = False
     source_url: str | None
     tags: list[str]
     status: Literal["processing", "ready", "failed"]
@@ -300,7 +301,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "1.0.0"
+    version: str = "1.1.0"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth

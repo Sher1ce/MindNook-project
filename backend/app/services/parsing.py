@@ -7,6 +7,8 @@ from docx import Document
 import pdfplumber
 import trafilatura
 
+from . import ocr
+
 
 class ParseError(Exception):
     pass
@@ -104,6 +106,13 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
 
 def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
     try:
+        if source_type == "image":
+            lines = ocr.extract_lines(path)
+            pages = [ParsedPage(text=line, locator=f"截图L{index + 1}")
+                     for index, line in enumerate(lines) if line.strip()]
+            if not pages:
+                raise ParseError("图片中未识别到文字")
+            return pages
         if source_type in {"pdf", "arxiv"}:
             pages = parse_pdf(path)
             if sum(len(page.text) for page in pages) < 50:

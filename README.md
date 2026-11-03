@@ -1,6 +1,6 @@
 # 📚 AI-learner
 
-**v1.0.0** · [开发日志](docs/AI-learner-v1.0-开发日志.md)
+**v1.1.0** · [v1.1 开发日志](docs/AI-learner-v1.1-开发日志.md) · [v1.0 开发日志](docs/AI-learner-v1.0-开发日志.md)
 
 一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成可问答的知识库——能带出处回答、按资料出题、记录错题并按遗忘曲线安排复习。
 
@@ -16,6 +16,7 @@
 - **出题自测**：按资料生成单选 / 判断 / 简答，自动判分并给解析与出处，错题立刻进入今日复习。
 - **错题本**：SM-2 简化间隔重复（1 / 3 / 7 / 15 / 30 天），答对推进、答错重置。
 - **知识卡片**：把资料压成问答卡片，点击翻转。
+- **识图**：截图/拖拽/粘贴图片 → 本地 OCR 识别（可编辑）→ 存入资料库或直接用这张图提问；全程不上传第三方。
 - **语义检索**：装 `fastembed` 后自动启用「关键词 + 向量」混合检索（BM25 + BGE 中文模型 + RRF 融合），没装则自动退化为关键词检索。
 - **联网补充**：Tavily 搜索、arXiv 检索，一键入库（Tavily 需免费 Key，可选）。
 
@@ -69,7 +70,8 @@ frontend/  React 18 · TypeScript · Vite · Tailwind CSS
 backend/app/       路由 · ORM · LLM 客户端 · 解析/分块/检索/出题/复习服务
 frontend/src/      7 个页面（学科/资料库/对话/自测/错题本/卡片/设置）
 docs/API.md        前后端接口契约
-docs/AI-learner-v1.0-开发日志.md   v1.0 开发日志（含功能介绍与验收记录）
+docs/AI-learner-v1.0-开发日志.md   v1.0 开发日志
+docs/AI-learner-v1.1-开发日志.md   v1.1 开发日志（识图功能）
 docs/tasks/        多智能体分工任务单（Codex 执行用）
 scripts/e2e_check.py  端到端验收脚本
 samples/           可直接导入的样例 PDF

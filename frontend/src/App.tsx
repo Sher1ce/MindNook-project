@@ -4,6 +4,7 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
 import { ChatPage } from "./pages/ChatPage";
 import { QuizPage } from "./pages/QuizPage";
+import { OcrPage } from "./pages/OcrPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { CardsPage } from "./pages/CardsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -18,6 +19,7 @@ export function App() {
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="quiz" element={<QuizPage />} />
+        <Route path="ocr" element={<OcrPage />} />
         <Route path="review" element={<ReviewPage />} />
         <Route path="cards" element={<CardsPage />} />
         <Route path="settings" element={<SettingsPage />} />

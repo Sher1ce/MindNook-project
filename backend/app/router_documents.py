@@ -1,9 +1,11 @@
 from pathlib import Path
+from mimetypes import guess_type
 from urllib.parse import urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,7 @@ from .db import get_db
 from .models import Chunk, Document
 from .schemas import ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, OK, TextIn, URLIn
 from .services import documents as service
+from .services import ocr
 
 router = APIRouter(prefix="/documents", tags=["文档"])
 
@@ -35,15 +38,19 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
                     db: Session = Depends(get_db)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(filename).suffix.lower()
-    if suffix not in {".pdf", ".docx", ".md", ".txt", ".html", ".htm"}:
+    image = ocr.is_image(filename)
+    if not image and suffix not in {".pdf", ".docx", ".md", ".txt", ".html", ".htm"}:
         raise HTTPException(422, "仅支持 PDF、DOCX、Markdown、TXT 和 HTML 文件")
+    content = file.file.read(ocr.MAX_IMAGE_BYTES + 1) if image else file.file.read()
+    if image and len(content) > ocr.MAX_IMAGE_BYTES:
+        raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
     document = service.new_document(
         db, title=Path(filename).stem, filename=filename,
-        source_type="html" if suffix == ".htm" else suffix[1:],
+        source_type="image" if image else ("html" if suffix == ".htm" else suffix[1:]),
         tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
         subject_id=subject_id,
     )
-    return service.document_out(db, service.save_and_index(db, document, file.file.read(), suffix))
+    return service.document_out(db, service.save_and_index(db, document, content, suffix))
 
 
 @router.post("/text", response_model=DocumentOut)
@@ -99,6 +106,18 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
     preview = "".join(chunk.text if index == 0 else chunk.text[80:]
                       for index, chunk in enumerate(chunks))[:500]
     return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview)
+
+
+@router.get("/{document_id}/raw")
+def get_raw(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    path = service.raw_path(document)
+    if path is None:
+        raise HTTPException(404, "原始文件不存在")
+    image_types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                   ".webp": "image/webp", ".bmp": "image/bmp"}
+    media_type = image_types.get(path.suffix.lower()) or guess_type(str(path))[0]
+    return FileResponse(path, media_type=media_type or "application/octet-stream")
 
 
 @router.patch("/{document_id}", response_model=DocumentOut)

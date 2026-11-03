@@ -1,5 +1,7 @@
 # AI-learner v1.0 开发日志
 
+> 后续版本：[AI-learner v1.1 开发日志](AI-learner-v1.1-开发日志.md)（识图功能）
+
 ## 0. 版本信息
 
 | 项 | 内容 |

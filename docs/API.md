@@ -155,3 +155,29 @@ Document 增加两个字段：`subject_id`（可空）、`subject_name`（可空
 
 规则：删除学科不级联删除资料；同一用户下学科名不可重复（重复返回 400）。
 
+## 8. 识图（v1.1 新增）
+
+支持图片格式：`png / jpg / jpeg / webp / bmp`，单张 ≤ 10MB。识别在本地完成（RapidOCR），不调用外部接口。
+
+### 8.1 仅识别（不落库）
+
+`POST /ocr/preview` —— multipart：`file`
+```json
+{"text":"软件工程导论·第一章 软件工程概述\n1. 什么是软件工程？…",
+ "line_count":6,"elapsed_ms":2400,"width":900,"height":700}
+```
+失败：非图片 400；超过 10MB 返回 413；无可识别文字返回空 `text` 由前端提示。
+
+### 8.2 图片入库
+
+`POST /documents/upload` 现在也接受图片：`source_type="image"`，OCR 文本入库参与检索，
+`locator` 形如 `截图L3`（第 3 行）。其余字段与普通文档一致，可带 `tags` 与 `subject_id`。
+
+### 8.3 取原图
+
+`GET /documents/{id}/raw` —— 返回原始文件（FileResponse），用于资料详情展示原图；
+无原始文件（`text` / `url` 类）返回 404。
+
+Document 对象新增字段 `raw_available`（bool，是否有原始文件可取）。
+
+
