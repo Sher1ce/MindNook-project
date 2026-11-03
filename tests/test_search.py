@@ -71,8 +71,10 @@ def test_network_errors_become_chinese_502(client, monkeypatch):
 
 
 def test_health_stats_cors_and_validation(client):
+    from app.main import app as fastapi_app
+
     health = client.get("/api/health").json()
-    assert health == {"status": "ok", "version": "0.1.0",
+    assert health == {"status": "ok", "version": fastapi_app.version,
                       "llm": {"configured": False, "model": "deepseek-chat"},
                       "search": {"tavily_configured": False},
                       "embeddings": {"mode": "fts5", "model": "BAAI/bge-small-zh-v1.5"}}

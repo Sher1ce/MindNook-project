@@ -246,7 +246,7 @@ export function ChatPage() {
                       <div
                         className={`max-w-[95%] rounded-xl p-4 ${message.role === "user" ? "bg-indigo-50" : "w-full border border-slate-200 bg-white"}`}
                       >
-                        <p className="mb-2 text-xs text-slate-400">{message.role === "user" ? "你" : "学习助手"}</p>
+                        <p className="mb-2 text-xs text-slate-400">{message.role === "user" ? "你" : "AI-learner"}</p>
                         {message.role === "assistant" ? (
                           <MarkdownAnswer content={message.content} citations={message.citations} />
                         ) : (

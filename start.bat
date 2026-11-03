@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ==========================================
-echo           学习助手 Study Agent
+echo              AI-learner v1.0
 echo ==========================================
 echo.
 
