@@ -1,0 +1,140 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from .config import get_settings
+
+
+def now() -> datetime:
+    # 数据库统一存储 UTC 无时区时间，序列化时附加 UTC 标记。
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def new_id() -> str:
+    return str(uuid4())
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Identity:
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+
+
+class Owned:
+    user_id: Mapped[str] = mapped_column(
+        String(100), default=lambda: get_settings().default_user_id, index=True
+    )
+
+
+class Created:
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class User(Identity, Owned, Created, Base):
+    __tablename__ = "users"
+
+
+class Document(Identity, Owned, Created, Base):
+    __tablename__ = "documents"
+    title: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(String(20))
+    source_url: Mapped[str | None] = mapped_column(Text)
+    file_path: Mapped[str | None] = mapped_column(Text)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="processing")
+    char_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class Chunk(Identity, Owned, Created, Base):
+    __tablename__ = "chunks"
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    ordinal: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    heading: Mapped[str | None] = mapped_column(Text)
+    locator: Mapped[str | None] = mapped_column(Text)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class ChatSession(Identity, Owned, Created, Base):
+    __tablename__ = "chat_sessions"
+    title: Mapped[str] = mapped_column(Text, default="新对话")
+    document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class ChatMessage(Identity, Owned, Created, Base):
+    __tablename__ = "chat_messages"
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(20))
+    content: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Quiz(Identity, Owned, Created, Base):
+    __tablename__ = "quizzes"
+    title: Mapped[str] = mapped_column(Text)
+    document_ids: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Question(Identity, Owned, Base):
+    __tablename__ = "questions"
+    quiz_id: Mapped[str] = mapped_column(
+        ForeignKey("quizzes.id", ondelete="CASCADE"), index=True
+    )
+    ordinal: Mapped[int] = mapped_column(Integer)
+    type: Mapped[str] = mapped_column(String(30))
+    stem: Mapped[str] = mapped_column(Text)
+    options: Mapped[list] = mapped_column(JSON, default=list)
+    answer: Mapped[str] = mapped_column(Text)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    source_document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    source_quote: Mapped[str | None] = mapped_column(Text)
+
+
+class QuizAttempt(Identity, Owned, Base):
+    __tablename__ = "quiz_attempts"
+    quiz_id: Mapped[str] = mapped_column(
+        ForeignKey("quizzes.id", ondelete="CASCADE"), index=True
+    )
+    score: Mapped[float] = mapped_column(Float)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ReviewItem(Identity, Owned, Created, Base):
+    __tablename__ = "review_items"
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("questions.id", ondelete="CASCADE"), unique=True
+    )
+    document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    wrong_count: Mapped[int] = mapped_column(Integer, default=1)
+    interval_days: Mapped[float] = mapped_column(Float, default=1)
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(20), default="learning")
+
+
+class Card(Identity, Owned, Created, Base):
+    __tablename__ = "cards"
+    front: Mapped[str] = mapped_column(Text)
+    back: Mapped[str] = mapped_column(Text)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    source_document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    source_quote: Mapped[str | None] = mapped_column(Text)

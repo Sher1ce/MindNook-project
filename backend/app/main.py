@@ -1,0 +1,97 @@
+from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+
+from . import db
+from .config import ROOT_DIR
+from .llm import LLMError, LLMNotConfigured
+from .router_cards import router as cards
+from .router_chat import router as chat
+from .router_documents import router as documents
+from .router_quizzes import router as quizzes
+from .router_review import router as review
+from .router_search import router as search
+from .router_system import router as system
+from .services.websearch import SearchError, SearchNotConfigured
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()
+    yield
+
+
+class SPAFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        # StaticFiles 在 Windows 上会把路由路径规范化为反斜杠。
+        normalized = path.replace("\\", "/").lstrip("/")
+        if normalized == "api" or normalized.startswith("api/"):
+            raise HTTPException(404, "未找到指定资源")
+        try:
+            response = await super().get_response(path, scope)
+        except HTTPException as exc:
+            if exc.status_code == 404 and scope["method"] in {"GET", "HEAD"}:
+                return FileResponse(Path(self.directory) / "index.html")
+            raise
+        if response.status_code == 404 and scope["method"] in {"GET", "HEAD"}:
+            return FileResponse(Path(self.directory) / "index.html")
+        return response
+
+
+def create_app(dist_dir=None) -> FastAPI:
+    application = FastAPI(title="本地学习助手", version="0.1.0", lifespan=lifespan)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_methods=["*"], allow_headers=["*"],
+    )
+    for router in (system, documents, chat, quizzes, review, cards, search):
+        application.include_router(router, prefix="/api")
+
+    @application.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        translations = {404: "未找到指定资源", 405: "请求方法不支持"}
+        detail = str(exc.detail)
+        if detail in {"Not Found", "Method Not Allowed"}:
+            detail = translations.get(exc.status_code, "请求失败")
+        return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=exc.headers)
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        fields = "、".join(".".join(map(str, error["loc"])) for error in exc.errors())
+        return JSONResponse(status_code=422, content={"detail": f"请求参数不符合要求：{fields}"})
+
+    @application.exception_handler(LLMError)
+    async def llm_error(request: Request, exc: LLMError):
+        return JSONResponse(status_code=503 if isinstance(exc, LLMNotConfigured) else 502,
+                            content={"detail": str(exc)})
+
+    @application.exception_handler(SearchNotConfigured)
+    async def no_search(request: Request, exc: SearchNotConfigured):
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @application.exception_handler(SearchError)
+    async def search_error(request: Request, exc: SearchError):
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+    @application.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception):
+        logger.exception("处理请求时发生未预期异常")
+        return JSONResponse(status_code=500, content={"detail": "服务器处理失败，请稍后重试"})
+
+    dist = Path(dist_dir) if dist_dir is not None else ROOT_DIR / "frontend" / "dist"
+    if dist.is_dir():
+        application.mount("/", SPAFiles(directory=dist, html=True), name="前端")
+    return application
+
+
+app = create_app()

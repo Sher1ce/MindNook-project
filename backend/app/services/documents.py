@@ -1,0 +1,110 @@
+from pathlib import Path
+
+from fastapi import HTTPException
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.orm import Session
+
+from ..config import ROOT_DIR, get_settings
+from ..models import Chunk, Document, new_id, now
+from ..schemas import DocumentOut
+from . import embeddings
+from .chunking import chunk_pages
+from .parsing import ParseError, parse_file
+
+STORAGE_ROOT = ROOT_DIR
+
+
+def owned(session: Session, model, identifier: str):
+    result = session.scalar(select(model).where(
+        model.id == identifier, model.user_id == get_settings().default_user_id
+    ))
+    if result is None:
+        raise HTTPException(404, "未找到指定记录")
+    return result
+
+
+def validate_documents(session: Session, identifiers: list[str]) -> None:
+    for identifier in set(identifiers):
+        owned(session, Document, identifier)
+
+
+def document_out(session: Session, document: Document) -> DocumentOut:
+    count = session.scalar(select(func.count()).select_from(Chunk).where(
+        Chunk.document_id == document.id
+    ))
+    return DocumentOut(
+        **{key: getattr(document, key) for key in DocumentOut.model_fields if key != "chunk_count"},
+        chunk_count=count,
+    )
+
+
+def clear_chunks(session: Session, document_id: str) -> None:
+    session.execute(text("DELETE FROM chunk_fts WHERE document_id=:id"), {"id": document_id})
+    session.execute(delete(Chunk).where(Chunk.document_id == document_id))
+
+
+def index_document(session: Session, document: Document) -> Document:
+    identifier = document.id
+    try:
+        pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
+        pieces = chunk_pages(pages)
+        if not pieces:
+            raise ParseError("未提取到有效文字")
+        vectors = embeddings.embed([piece.text for piece in pieces])
+        clear_chunks(session, document.id)
+        for index, piece in enumerate(pieces):
+            chunk = Chunk(
+                id=new_id(), user_id=document.user_id, document_id=document.id,
+                ordinal=piece.ordinal, text=piece.text, heading=piece.heading, locator=piece.locator,
+                embedding=vectors[index] if vectors else None,
+            )
+            session.add(chunk)
+            session.execute(text(
+                "INSERT INTO chunk_fts(text, heading, locator, chunk_id, document_id) "
+                "VALUES (:text, :heading, :locator, :chunk_id, :document_id)"
+            ), {"text": chunk.text, "heading": chunk.heading, "locator": chunk.locator,
+                "chunk_id": chunk.id, "document_id": document.id})
+        document.char_count = sum(len(page.text) for page in pages)
+        document.status = "ready"
+        document.error = None
+        document.updated_at = now()
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        document = owned(session, Document, identifier)
+        clear_chunks(session, identifier)
+        document.status = "failed"
+        document.error = str(exc) if isinstance(exc, ParseError) else "文档索引失败，请检查文件后重试"
+        document.updated_at = now()
+        session.commit()
+    return document
+
+
+def new_document(session: Session, *, title: str, source_type: str,
+                 filename: str | None = None, source_url: str | None = None,
+                 tags: list[str] | None = None) -> Document:
+    document = Document(
+        id=new_id(), user_id=get_settings().default_user_id,
+        title=title, source_type=source_type, filename=filename,
+        source_url=source_url, tags=tags or [],
+    )
+    return document
+
+
+def save_and_index(session: Session, document: Document, content: bytes, suffix: str) -> Document:
+    relative = Path("data") / "uploads" / f"{document.id}{suffix}"
+    try:
+        path = STORAGE_ROOT / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        document.file_path = relative.as_posix()
+        # 原始文件保存成功后再写入文档记录。
+        session.add(document)
+        session.commit()
+    except OSError:
+        document.status = "failed"
+        document.error = "文件保存失败，请检查磁盘空间与目录权限"
+        session.add(document)
+        session.commit()
+        return document
+    return index_document(session, document)

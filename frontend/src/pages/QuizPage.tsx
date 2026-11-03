@@ -1,0 +1,282 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api/client";
+import type { Document, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { Spinner } from "../components/Spinner";
+import { EmptyState } from "../components/EmptyState";
+import { DocumentSelect } from "../components/DocumentSelect";
+import { QuestionInput } from "../components/QuestionInput";
+import { useToast } from "../components/Toast";
+const typeLabels: { value: QuestionType; label: string }[] = [
+  { value: "single_choice", label: "单选" },
+  { value: "true_false", label: "判断" },
+  { value: "short_answer", label: "简答" },
+];
+export function QuizPage() {
+  const toast = useToast();
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [scope, setScope] = useState<string[]>([]);
+  const [count, setCount] = useState(10);
+  const [types, setTypes] = useState<QuestionType[]>(["single_choice"]);
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [history, setHistory] = useState<QuizSummary[]>([]);
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<QuizResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const loadHistory = useCallback(async () => {
+    setLoading(true);
+    try {
+      setHistory(await api.quizzes());
+      setHistoryError(false);
+    } catch (error) {
+      toast(error);
+      setHistoryError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+  useEffect(() => {
+    api.documents().then(setDocuments).catch(toast);
+    void loadHistory();
+  }, [loadHistory, toast]);
+  async function generate() {
+    setBusy(true);
+    try {
+      const data = await api.generateQuiz(scope, count, types, difficulty);
+      setQuiz(data);
+      setResult(null);
+      setAnswers({});
+      await loadHistory();
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function open(key: string) {
+    if (quiz && !result && Object.values(answers).some(Boolean) && !window.confirm("离开后本次未提交的答案将丢失，是否继续？")) return;
+    setBusy(true);
+    try {
+      setQuiz(await api.quiz(key));
+      setResult(null);
+      setAnswers({});
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function submit() {
+    if (!quiz) return;
+    setBusy(true);
+    try {
+      setResult(
+        await api.submitQuiz(
+          quiz.id,
+          quiz.questions.map((q) => ({ question_id: q.id, answer: answers[q.id] ?? "" })),
+        ),
+      );
+      await loadHistory();
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const completed = quiz?.questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>自测</h1>
+          <p className="mt-2 text-sm text-slate-500">用练习检验理解，错题自动进入复习队列</p>
+        </div>
+        {quiz && (
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              if (result || window.confirm("确定结束本次答题？未提交答案将丢失。")) {
+                setQuiz(null);
+                setResult(null);
+                setAnswers({});
+              }
+            }}
+          >
+            返回出题
+          </Button>
+        )}
+      </div>
+      {!quiz ? (
+        <Card className="mb-6">
+          <h2 className="mb-4 font-semibold">生成自测</h2>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void generate();
+            }}
+          >
+            <div className="flex flex-wrap gap-5">
+              <label className="text-sm">
+                题目数量
+                <select className="ml-3" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
+                  {[5, 10, 15].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 题
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm">
+                难度
+                <select
+                  className="ml-3"
+                  value={difficulty}
+                  disabled={busy}
+                  onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
+                >
+                  <option value="easy">易</option>
+                  <option value="medium">中</option>
+                  <option value="hard">难</option>
+                </select>
+              </label>
+            </div>
+            <fieldset disabled={busy}>
+              <legend className="mb-2 text-sm">题型（可多选）</legend>
+              <div className="flex gap-4">
+                {typeLabels.map((t) => (
+                  <label key={t.value} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={types.includes(t.value)}
+                      onChange={(e) => setTypes((old) => (e.target.checked ? [...old, t.value] : old.filter((v) => v !== t.value)))}
+                    />
+                    {t.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={busy} />
+            <Button type="submit" busy={busy} disabled={!types.length}>
+              {busy ? "生成中…" : "生成题目"}
+            </Button>
+          </form>
+        </Card>
+      ) : (
+        <>
+          {result ? (
+            <Card className="mb-5 text-center">
+              <p className="text-sm text-slate-500">本次自测得分</p>
+              <p className="my-3 text-6xl font-bold text-indigo-600">
+                {result.score}
+                <span className="ml-2 text-lg">分</span>
+              </p>
+              <p className="text-sm text-slate-500">
+                答对 {result.correct_count} / {result.total} 题
+              </p>
+            </Card>
+          ) : (
+            <div className="mb-5">
+              <div className="mb-2 flex justify-between text-sm">
+                <span>
+                  第 {Math.min(completed + 1, quiz.questions.length)} / {quiz.questions.length} 题
+                </span>
+                <span>已作答 {completed} 题</span>
+              </div>
+              <progress className="h-2 w-full accent-indigo-600" value={completed} max={quiz.questions.length} />
+            </div>
+          )}
+          <div className="space-y-4">
+            {quiz.questions.map((q) => {
+              const item = result?.results.find((r) => r.question_id === q.id);
+              return (
+                <Card key={q.id} className={item && !item.correct ? "border-red-300 bg-red-50/40" : ""}>
+                  <div className="mb-4 flex justify-between gap-2">
+                    <h2 className="font-medium">
+                      {q.ordinal}. {q.stem}
+                    </h2>
+                    <span className={`shrink-0 text-sm ${item?.correct ? "text-emerald-600" : "text-red-600"}`}>
+                      {item ? (item.correct ? "✓ 正确" : "✕ 错误") : ""}
+                    </span>
+                  </div>
+                  <QuestionInput
+                    type={q.type}
+                    options={q.options}
+                    value={answers[q.id] ?? ""}
+                    onChange={(answer) => setAnswers((old) => ({ ...old, [q.id]: answer }))}
+                    disabled={busy || !!result}
+                  />
+                  {item && (
+                    <div className="mt-4 space-y-2 border-t pt-4 text-sm">
+                      <p>你的答案：{item.your_answer || "未作答"}</p>
+                      <p className="font-medium text-emerald-700">正确答案：{item.correct_answer}</p>
+                      <p className="whitespace-pre-wrap">解析：{item.explanation}</p>
+                      <blockquote className="border-l-2 border-slate-300 pl-3 text-slate-500">
+                        来源片段：{item.source_quote || "未提供"}
+                      </blockquote>
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+          {!result && (
+            <div className="my-5 flex items-center gap-3">
+              <Button busy={busy} disabled={completed !== quiz.questions.length || !quiz.questions.length} onClick={() => void submit()}>
+                提交答案
+              </Button>
+              <span className="text-sm text-slate-500">完成所有题目后提交</span>
+            </div>
+          )}
+        </>
+      )}
+      <div className="mb-3 mt-8 flex items-center justify-between">
+        <h2 className="font-semibold">历史自测</h2>
+        <Button variant="secondary" disabled={loading || busy} onClick={() => void loadHistory()}>
+          刷新
+        </Button>
+      </div>
+      {loading ? (
+        <Spinner />
+      ) : historyError ? (
+        <EmptyState title="历史加载失败" action={<Button onClick={() => void loadHistory()}>重试</Button>} />
+      ) : history.length ? (
+        <div className="space-y-2">
+          {history.map((item) => (
+            <Card key={item.id} className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{item.title}</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {new Date(item.created_at).toLocaleString("zh-CN")} · {item.question_count} 题 ·{" "}
+                  {item.last_score === null ? "未提交" : `${item.last_score} 分`}
+                </p>
+              </div>
+              <Button variant="secondary" disabled={busy} onClick={() => void open(item.id)}>
+                查看
+              </Button>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          title="还没有自测记录"
+          action={
+            <Button
+              onClick={() => {
+                setQuiz(null);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              开始出题
+            </Button>
+          }
+        />
+      )}
+    </>
+  );
+}

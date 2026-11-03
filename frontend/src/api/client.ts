@@ -1,0 +1,97 @@
+import type {
+  Health,
+  Stats,
+  Document,
+  DocumentDetail,
+  ChatSession,
+  ChatMessage,
+  Quiz,
+  QuizSummary,
+  QuizResult,
+  QuestionType,
+  ReviewItem,
+  ReviewStats,
+  ReviewAttempt,
+  Card,
+  WebResult,
+  ArxivResult,
+} from "./types";
+export class ApiError extends Error {
+  constructor(
+    public detail: string,
+    public status: number,
+  ) {
+    super(detail);
+    this.name = "ApiError";
+  }
+}
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, init);
+  } catch {
+    throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
+  }
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail =
+      data && typeof data === "object" && "detail" in data && typeof data.detail === "string"
+        ? data.detail
+        : `请求失败（${response.status}）`;
+    throw new ApiError(detail, response.status);
+  }
+  return data as T;
+}
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+});
+const id = encodeURIComponent;
+const remove = (path: string) => request<{ ok: boolean }>(path, json("DELETE"));
+export const api = {
+  health: () => request<Health>("/health"),
+  stats: () => request<Stats>("/stats"),
+  documents: (q = "", tag = "") => request<Document[]>(`/documents?${new URLSearchParams({ q, tag })}`),
+  document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
+  upload: (file: File, tags = "") => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("tags", tags);
+    return request<Document>("/documents/upload", { method: "POST", body });
+  },
+  text: (title: string, text: string, tags: string[] = []) => request<Document>("/documents/text", json("POST", { title, text, tags })),
+  ingestUrl: (url: string, tags: string[] = []) => request<Document>("/documents/ingest-url", json("POST", { url, tags })),
+  ingestArxiv: (pdf_url: string, title?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title })),
+  updateDocument: (key: string, body: { title?: string; tags?: string[] }) =>
+    request<Document>(`/documents/${id(key)}`, json("PATCH", body)),
+  reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")),
+  deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
+  sessions: () => request<ChatSession[]>("/chat/sessions"),
+  createSession: (document_ids: string[] = [], title = "新对话") =>
+    request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
+  session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
+  messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
+  send: (key: string, content: string, document_ids: string[]) =>
+    request<{ user_message: ChatMessage; assistant_message: ChatMessage }>(
+      `/chat/sessions/${id(key)}/messages`,
+      json("POST", { content, document_ids }),
+    ),
+  renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
+  deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),
+  generateQuiz: (document_ids: string[], count: number, types: QuestionType[], difficulty: "easy" | "medium" | "hard") =>
+    request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })),
+  quizzes: () => request<QuizSummary[]>("/quizzes"),
+  quiz: (key: string) => request<Quiz>(`/quizzes/${id(key)}`),
+  submitQuiz: (key: string, answers: { question_id: string; answer: string }[]) =>
+    request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers })),
+  deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),
+  reviewItems: (due = true, limit = 50) => request<ReviewItem[]>(`/review/items?due=${due}&limit=${limit}`),
+  reviewStats: () => request<ReviewStats>("/review/stats"),
+  attempt: (key: string, answer: string) => request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer })),
+  deleteReview: (key: string) => remove(`/review/items/${id(key)}`),
+  cards: (document_id = "") => request<Card[]>(`/cards?${new URLSearchParams({ document_id })}`),
+  generateCards: (document_ids: string[], count: number) => request<Card[]>("/cards/generate", json("POST", { document_ids, count })),
+  deleteCard: (key: string) => remove(`/cards/${id(key)}`),
+  searchWeb: (query: string) => request<{ results: WebResult[] }>("/search/web", json("POST", { query, max_results: 5 })),
+  searchArxiv: (query: string) => request<{ results: ArxivResult[] }>("/search/arxiv", json("POST", { query, max_results: 5 })),
+};

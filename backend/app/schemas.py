@@ -1,0 +1,308 @@
+from datetime import datetime, timezone
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+
+Timestamp = Annotated[
+    datetime,
+    PlainSerializer(
+        lambda value: value.replace(tzinfo=timezone.utc).isoformat()
+        if value.tzinfo is None else value.isoformat(),
+        return_type=str,
+    ),
+]
+QuestionType = Literal["single_choice", "true_false", "short_answer"]
+Nonempty = Annotated[str, Field(min_length=1)]
+
+
+class Output(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OK(Output):
+    ok: bool = True
+
+
+class DocumentOut(Output):
+    id: str
+    title: str
+    filename: str | None
+    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv"]
+    source_url: str | None
+    tags: list[str]
+    status: Literal["processing", "ready", "failed"]
+    chunk_count: int
+    char_count: int
+    error: str | None
+    created_at: Timestamp
+
+
+class DocumentDetail(DocumentOut):
+    preview: str
+
+
+class TextIn(BaseModel):
+    title: Nonempty
+    text: Nonempty
+    tags: list[str] = Field(default_factory=list)
+
+
+class URLIn(BaseModel):
+    url: Nonempty
+    tags: list[str] = Field(default_factory=list)
+
+
+class ArxivIn(BaseModel):
+    pdf_url: Nonempty
+    title: Nonempty | None = None
+
+
+class DocumentPatch(BaseModel):
+    title: Nonempty | None = None
+    tags: list[str] | None = None
+
+
+class SessionIn(BaseModel):
+    title: Nonempty | None = None
+    document_ids: list[str] = Field(default_factory=list)
+
+
+class TitleIn(BaseModel):
+    title: Nonempty
+
+
+class SessionOut(Output):
+    id: str
+    title: str
+    document_ids: list[str]
+    created_at: Timestamp
+    updated_at: Timestamp
+    message_count: int
+
+
+class Citation(Output):
+    index: int
+    document_id: str
+    document_title: str
+    locator: str | None
+    quote: str = Field(max_length=200)
+
+
+class MessageIn(BaseModel):
+    content: Nonempty
+    document_ids: list[str] = Field(default_factory=list)
+
+
+class MessageOut(Output):
+    id: str
+    session_id: str
+    role: Literal["user", "assistant", "system"]
+    content: str
+    citations: list[Citation]
+    created_at: Timestamp
+
+
+class ChatOut(Output):
+    user_message: MessageOut
+    assistant_message: MessageOut
+
+
+class Option(BaseModel):
+    key: Nonempty
+    text: Nonempty
+
+
+class QuestionOut(Output):
+    id: str
+    ordinal: int
+    type: QuestionType
+    stem: str
+    options: list[Option]
+    source_document_id: str | None
+    source_quote: str | None
+
+
+class GeneratedQuestion(BaseModel):
+    type: QuestionType
+    stem: Nonempty
+    options: list[Option] = Field(default_factory=list)
+    answer: Nonempty
+    explanation: str
+    source_document_id: Nonempty
+    source_quote: Nonempty
+
+    @model_validator(mode="after")
+    def valid_choice(self):
+        if self.type == "single_choice":
+            keys = [option.key.strip().casefold() for option in self.options]
+            if len(keys) < 2 or len(keys) != len(set(keys)):
+                raise ValueError("选择题必须包含至少两个不同选项")
+            if self.answer.strip().casefold() not in keys:
+                raise ValueError("选择题答案必须对应选项")
+        return self
+
+
+class QuizIn(BaseModel):
+    document_ids: list[str] = Field(default_factory=list)
+    count: int = Field(default=10, ge=1, le=50)
+    types: list[QuestionType] = Field(
+        default_factory=lambda: ["single_choice", "short_answer"], min_length=1
+    )
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+
+
+class QuizOut(Output):
+    id: str
+    title: str
+    created_at: Timestamp
+    questions: list[QuestionOut]
+
+
+class QuizSummary(Output):
+    id: str
+    title: str
+    created_at: Timestamp
+    question_count: int
+    last_score: float | None
+
+
+class AnswerIn(BaseModel):
+    question_id: str
+    answer: str
+
+
+class SubmitIn(BaseModel):
+    answers: list[AnswerIn]
+
+
+class GradeResult(Output):
+    question_id: str
+    correct: bool
+    your_answer: str
+    correct_answer: str
+    explanation: str
+    source_quote: str | None
+
+
+class SubmitOut(Output):
+    quiz_id: str
+    score: float
+    correct_count: int
+    total: int
+    results: list[GradeResult]
+
+
+class ReviewOut(Output):
+    id: str
+    question_id: str
+    document_id: str | None
+    stem: str
+    type: QuestionType
+    options: list[Option]
+    correct_answer: str
+    explanation: str
+    wrong_count: int
+    interval_days: float
+    ease: float
+    due_at: Timestamp
+    status: Literal["learning", "mastered"]
+
+
+class AttemptIn(BaseModel):
+    answer: str
+
+
+class AttemptOut(Output):
+    correct: bool
+    next_due_at: Timestamp
+    interval_days: float
+    ease: float
+    status: Literal["learning", "mastered"]
+
+
+class ReviewStats(Output):
+    due_today: int
+    total: int
+    mastered: int
+
+
+class CardsIn(BaseModel):
+    document_ids: list[str] = Field(default_factory=list)
+    count: int = Field(default=5, ge=1, le=50)
+
+
+class GeneratedCard(BaseModel):
+    front: Nonempty
+    back: Nonempty
+    tags: list[str] = Field(default_factory=list)
+    source_document_id: Nonempty
+    source_quote: Nonempty
+
+
+class CardOut(Output):
+    id: str
+    front: str
+    back: str
+    tags: list[str]
+    source_document_id: str | None
+    source_quote: str | None
+    created_at: Timestamp
+
+
+class SearchIn(BaseModel):
+    query: Nonempty
+    max_results: int = Field(default=5, ge=1, le=20)
+
+
+class WebResult(Output):
+    title: str
+    url: str
+    snippet: str
+    score: float
+
+
+class WebOut(Output):
+    results: list[WebResult]
+
+
+class ArxivResult(Output):
+    title: str
+    authors: list[str]
+    summary: str
+    pdf_url: str
+    abs_url: str
+    published: str
+
+
+class ArxivOut(Output):
+    results: list[ArxivResult]
+
+
+class LLMHealth(Output):
+    configured: bool
+    model: str
+
+
+class SearchHealth(Output):
+    tavily_configured: bool
+
+
+class EmbeddingHealth(Output):
+    mode: Literal["hybrid", "fts5"]
+    model: str
+
+
+class HealthOut(Output):
+    status: Literal["ok"] = "ok"
+    version: str = "0.1.0"
+    llm: LLMHealth
+    search: SearchHealth
+    embeddings: EmbeddingHealth
+
+
+class StatsOut(Output):
+    documents: int
+    chunks: int
+    quizzes: int
+    review_due: int
+    cards: int

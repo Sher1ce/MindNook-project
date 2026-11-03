@@ -1,0 +1,51 @@
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from .config import get_settings
+from .models import Base, User
+
+
+def make_engine(url: str):
+    kwargs = {}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
+        if ":memory:" in url:
+            kwargs["poolclass"] = StaticPool
+    result = create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        @event.listens_for(result, "connect")
+        def configure_sqlite(connection, _):
+            cursor = connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+    return result
+
+
+engine = make_engine(get_settings().resolved_database_url())
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def init_db() -> None:
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING "
+            "fts5(text, heading, locator, chunk_id UNINDEXED, "
+            "document_id UNINDEXED, tokenize='trigram')"
+        ))
+    with SessionLocal() as session:
+        user_id = get_settings().default_user_id
+        if session.get(User, user_id) is None:
+            session.add(User(id=user_id))
+            session.commit()
+
+
+def get_db():
+    with SessionLocal() as session:
+        try:
+            yield session
+        except Exception:
+            session.rollback()
+            raise

@@ -1,0 +1,34 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_db
+from .models import Card, Chunk, Document, Quiz, ReviewItem, now
+from .schemas import HealthOut, StatsOut
+from .services import embeddings
+
+router = APIRouter(tags=["系统"])
+
+
+@router.get("/health", response_model=HealthOut)
+def health():
+    settings = get_settings()
+    return HealthOut(
+        llm={"configured": bool(settings.deepseek_api_key.strip()), "model": settings.deepseek_model},
+        search={"tavily_configured": bool(settings.tavily_api_key.strip())},
+        embeddings={
+            "mode": "hybrid" if embeddings.is_available() else "fts5",
+            "model": settings.embedding_model,
+        },
+    )
+
+
+@router.get("/stats", response_model=StatsOut)
+def stats(db: Session = Depends(get_db)):
+    def count(model, *conditions):
+        return db.scalar(select(func.count()).select_from(model).where(
+            model.user_id == get_settings().default_user_id, *conditions
+        ))
+    return StatsOut(documents=count(Document), chunks=count(Chunk), quizzes=count(Quiz),
+                    review_due=count(ReviewItem, ReviewItem.due_at <= now()), cards=count(Card))

@@ -1,0 +1,122 @@
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from bs4 import BeautifulSoup
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_db
+from .models import Chunk, Document
+from .schemas import ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, OK, TextIn, URLIn
+from .services import documents as service
+
+router = APIRouter(prefix="/documents", tags=["文档"])
+
+
+@router.get("", response_model=list[DocumentOut])
+def list_documents(q: str = "", tag: str = "", db: Session = Depends(get_db)):
+    rows = db.scalars(select(Document).where(
+        Document.user_id == get_settings().default_user_id
+    ).order_by(Document.created_at.desc())).all()
+    return [service.document_out(db, row) for row in rows
+            if (not q or q.casefold() in row.title.casefold()) and (not tag or tag in row.tags)]
+
+
+@router.post("/upload", response_model=DocumentOut)
+def upload_document(file: UploadFile = File(...), tags: str = Form(""),
+                    db: Session = Depends(get_db)):
+    filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".pdf", ".docx", ".md", ".txt", ".html", ".htm"}:
+        raise HTTPException(422, "仅支持 PDF、DOCX、Markdown、TXT 和 HTML 文件")
+    document = service.new_document(
+        db, title=Path(filename).stem, filename=filename,
+        source_type="html" if suffix == ".htm" else suffix[1:],
+        tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
+    )
+    return service.document_out(db, service.save_and_index(db, document, file.file.read(), suffix))
+
+
+@router.post("/text", response_model=DocumentOut)
+def ingest_text(body: TextIn, db: Session = Depends(get_db)):
+    document = service.new_document(db, title=body.title, source_type="text", tags=body.tags)
+    return service.document_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"))
+
+
+def download_document(db: Session, url: str, source_type: str, title: str | None = None,
+                      tags: list[str] | None = None):
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址")
+    document = service.new_document(
+        db, title=title or url, source_type=source_type, source_url=url, tags=tags
+    )
+    try:
+        response = httpx.get(url, timeout=20, follow_redirects=True)
+        response.raise_for_status()
+    except httpx.HTTPError:
+        document.status = "failed"
+        document.error = "下载失败，请检查链接与网络连接"
+        db.add(document)
+        db.commit()
+        return service.document_out(db, document)
+    if source_type == "url":
+        if not title:
+            element = BeautifulSoup(response.text, "html.parser").title
+            if element and element.get_text(strip=True):
+                document.title = element.get_text(strip=True)
+        content, suffix = response.text.encode("utf-8"), ".html"
+    else:
+        content, suffix = response.content, ".pdf"
+    return service.document_out(db, service.save_and_index(db, document, content, suffix))
+
+
+@router.post("/ingest-url", response_model=DocumentOut)
+def ingest_url(body: URLIn, db: Session = Depends(get_db)):
+    return download_document(db, body.url, "url", tags=body.tags)
+
+
+@router.post("/ingest-arxiv", response_model=DocumentOut)
+def ingest_arxiv(body: ArxivIn, db: Session = Depends(get_db)):
+    return download_document(db, body.pdf_url, "arxiv", body.title)
+
+
+@router.get("/{document_id}", response_model=DocumentDetail)
+def get_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    chunks = db.scalars(select(Chunk).where(Chunk.document_id == document_id).order_by(Chunk.ordinal)).all()
+    preview = "".join(chunk.text if index == 0 else chunk.text[80:]
+                      for index, chunk in enumerate(chunks))[:500]
+    return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview)
+
+
+@router.patch("/{document_id}", response_model=DocumentOut)
+def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    for key, value in body.model_dump(exclude_none=True).items():
+        setattr(document, key, value)
+    db.commit()
+    return service.document_out(db, document)
+
+
+@router.post("/{document_id}/reindex", response_model=DocumentOut)
+def reindex_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    return service.document_out(db, service.index_document(db, document))
+
+
+@router.delete("/{document_id}", response_model=OK)
+def delete_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    if document.file_path:
+        try:
+            (service.STORAGE_ROOT / document.file_path).unlink(missing_ok=True)
+        except OSError as exc:
+            raise HTTPException(500, "删除原始文件失败，请检查目录权限") from exc
+    service.clear_chunks(db, document_id)
+    db.delete(document)
+    db.commit()
+    return OK()

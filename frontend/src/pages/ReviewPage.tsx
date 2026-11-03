@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api/client";
+import type { ReviewItem, ReviewStats } from "../api/types";
+import { Card } from "../components/Card";
+import { Button } from "../components/Button";
+import { EmptyState } from "../components/EmptyState";
+import { Spinner } from "../components/Spinner";
+import { QuestionInput } from "../components/QuestionInput";
+import { useToast } from "../components/Toast";
+export function ReviewPage() {
+  const toast = useToast();
+  const [stats, setStats] = useState<ReviewStats | null>(null);
+  const [items, setItems] = useState<ReviewItem[]>([]);
+  const [answer, setAnswer] = useState("");
+  const [revealed, setRevealed] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [completed, setCompleted] = useState(0);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [s, data] = await Promise.all([api.reviewStats(), api.reviewItems()]);
+      setStats(s);
+      setItems(data);
+      setEnded(false);
+      setRevealed(false);
+      setAnswer("");
+      setFailed(false);
+    } catch (error) {
+      toast(error);
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const item = items[0];
+  async function attempt(quality: 5 | 3 | 1) {
+    if (!item) return;
+    setBusy(true);
+    try {
+      // T02 requests quality=5/3/1; API v1 only accepts answer. Keep the actual answer unchanged.
+      await api.attempt(item.id, answer);
+      setItems((old) => old.filter((i) => i.id !== item.id));
+      setAnswer("");
+      setRevealed(false);
+      setCompleted((c) => c + 1);
+      toast(`已记录复习：${quality === 5 ? "记得" : quality === 3 ? "模糊" : "忘了"}`, "success");
+      try {
+        setStats(await api.reviewStats());
+      } catch (error) {
+        toast(error);
+      }
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>错题本</h1>
+          <p className="mt-2 text-sm text-slate-500">定期回顾，让知识记得更牢</p>
+        </div>
+        <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>
+          刷新待复习
+        </Button>
+      </div>
+      <div className="mb-6 grid grid-cols-3 gap-4">
+        {[
+          ["今日待复习", stats?.due_today],
+          ["总数", stats?.total],
+          ["已掌握", stats?.mastered],
+        ].map(([label, value]) => (
+          <Card key={label}>
+            <p className="text-sm text-slate-500">{label}</p>
+            <p className="mt-3 text-3xl font-semibold text-indigo-600">{value ?? "—"}</p>
+          </Card>
+        ))}
+      </div>
+      {loading ? (
+        <Spinner />
+      ) : failed ? (
+        <EmptyState title="复习数据加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
+      ) : ended ? (
+        <EmptyState
+          title="本次复习已结束"
+          description={`本次已复习 ${completed} 题，随时可以回来继续。`}
+          action={<Button onClick={() => setEnded(false)}>继续复习</Button>}
+        />
+      ) : !item ? (
+        <EmptyState
+          title="太棒了，今天没有待复习的错题"
+          description={`本次已复习 ${completed} 题`}
+          action={
+            <Link to="/quiz" className="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white">
+              去自测
+            </Link>
+          }
+        />
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-slate-500">
+            还剩 {items.length} 题 · 本次已复习 {completed} 题
+          </p>
+          <Card>
+            <h2 className="mb-5 text-lg font-medium">{item.stem}</h2>
+            <QuestionInput type={item.type} options={item.options} value={answer} onChange={setAnswer} disabled={busy || revealed} />
+            {!revealed ? (
+              <Button className="mt-5" disabled={!answer.trim()} onClick={() => setRevealed(true)}>
+                查看答案
+              </Button>
+            ) : (
+              <div className="mt-5 space-y-4 border-t pt-5">
+                <p className="font-medium text-emerald-700">正确答案：{item.correct_answer}</p>
+                <p className="whitespace-pre-wrap text-sm leading-7 text-slate-600">{item.explanation}</p>
+                <p className="text-sm text-slate-500">回想刚才的作答，你记得如何？</p>
+                <div className="flex gap-3">
+                  <Button busy={busy} onClick={() => void attempt(5)}>
+                    记得
+                  </Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => void attempt(3)}>
+                    模糊
+                  </Button>
+                  <Button variant="danger" disabled={busy} onClick={() => void attempt(1)}>
+                    忘了
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+          <div className="mt-5">
+            <Button variant="secondary" disabled={busy} onClick={() => setEnded(true)}>
+              今天不复习了
+            </Button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

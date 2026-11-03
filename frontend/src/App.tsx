@@ -1,0 +1,37 @@
+import { Routes, Route } from "react-router-dom";
+import { Layout } from "./components/Layout";
+import { LibraryPage } from "./pages/LibraryPage";
+import { ChatPage } from "./pages/ChatPage";
+import { QuizPage } from "./pages/QuizPage";
+import { ReviewPage } from "./pages/ReviewPage";
+import { CardsPage } from "./pages/CardsPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { EmptyState } from "./components/EmptyState";
+import { Link } from "react-router-dom";
+export function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<LibraryPage />} />
+        <Route path="chat" element={<ChatPage />} />
+        <Route path="quiz" element={<QuizPage />} />
+        <Route path="review" element={<ReviewPage />} />
+        <Route path="cards" element={<CardsPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route
+          path="*"
+          element={
+            <EmptyState
+              title="页面不存在"
+              action={
+                <Link className="text-indigo-600" to="/">
+                  返回资料库
+                </Link>
+              }
+            />
+          }
+        />
+      </Route>
+    </Routes>
+  );
+}

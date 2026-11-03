@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset='utf-8'><style>body{font-family:'Microsoft YaHei',sans-serif;line-height:1.9;margin:56px;font-size:15px}h1{font-size:24px}h2{font-size:18px;margin-top:22px}</style></head><body><h1>第 5 章 TCP 的连接管理</h1>
+<h2>5.1 三次握手</h2>
+<p>TCP 建立连接需要三次握手。第一次：客户端发送 SYN=1、序号 seq=x 的报文，进入 SYN-SENT 状态。第二次：服务器收到后回复 SYN=1、ACK=1、seq=y、ack=x+1 的报文，进入 SYN-RCVD 状态。第三次：客户端回复 ACK=1、ack=y+1，双方进入 ESTABLISHED 状态，连接建立完成。</p>
+<h2>5.2 为什么是三次而不是两次</h2>
+<p>三次握手的本质是让双方都确认两件事：自己的发送能力与对方的接收能力都正常，并且对方的初始序号已被确认。如果只握手两次，服务器无法确认客户端是否收到了自己的 SYN-ACK，历史上失效的连接请求可能让服务器白白建立连接、浪费资源。这正是三次握手要解决的核心问题。</p>
+<h2>5.3 四次挥手</h2>
+<p>关闭连接需要四次挥手。主动关闭方发送 FIN，进入 FIN-WAIT-1；被动关闭方回复 ACK，进入 CLOSE-WAIT，主动方进入 FIN-WAIT-2；被动方把剩余数据发完后发送 FIN，进入 LAST-ACK；主动方回复 ACK 并进入 TIME-WAIT，等待 2MSL 后进入 CLOSED。TIME-WAIT 状态用于保证最后一个 ACK 能到达对方，并让本连接中滞留的报文在网络中消失。</p>
+<h2>5.4 拥塞控制</h2>
+<p>TCP 的拥塞控制包含四个算法：慢开始、拥塞避免、快重传、快恢复。慢开始时拥塞窗口 cwnd 从 1 个 MSS 开始，每收到一个确认就翻倍，呈指数增长；当 cwnd 达到慢开始门限 ssthresh 后转入拥塞避免，每个往返只加 1 个 MSS，呈线性增长。出现超时则认为网络严重拥塞，ssthresh 减半、cwnd 重置为 1；收到三个重复确认则执行快重传与快恢复，ssthresh 和 cwnd 都减半而不必回到 1。流量控制则通过滑动窗口，由接收方通告窗口大小，防止发送方淹没接收方。</p></body></html>
