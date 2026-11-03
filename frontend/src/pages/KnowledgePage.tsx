@@ -5,7 +5,7 @@ import type { KnowledgePoint, Subject, Chapter } from "../api/types";
 import { KnowledgeDetails, MasteryBar } from "../components/KnowledgeDetails";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
-import { Spinner } from "../components/Spinner";
+import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 
 export function KnowledgePage() {
@@ -46,19 +46,19 @@ export function KnowledgePage() {
     setParams((old) => { const next = new URLSearchParams(old); if (id) next.set("kp", id); else next.delete("kp"); return next; });
   }
   return <>
-    <div className="page-heading"><div><h1 className="text-2xl font-semibold">知识点</h1><p className="mt-2 text-sm text-slate-500">按掌握度排序，先补最薄弱的</p></div></div>
+    <div className="page-heading"><div><h1 className="text-2xl font-semibold">知识点</h1><p className="page-subtitle">按掌握度排序，先补最薄弱的</p></div></div>
     <div className="mb-6 flex flex-wrap gap-3">
       <input aria-label="搜索知识点" className="min-w-40 flex-1" placeholder="搜索知识点…" value={q} onChange={(event) => setQ(event.target.value)} />
       <select aria-label="学科筛选" value={subject} onChange={(event) => { setSubject(event.target.value); setChapter(""); }}><option value="">全部学科</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       <select aria-label="章节筛选" value={chapter} disabled={!!chapterError} onChange={(event) => setChapter(event.target.value)}><option value="">全部章节</option>{chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <select aria-label="知识点排序" value={sort} onChange={(event) => setSort(event.target.value as KnowledgeSort)}><option value="mastery">掌握度</option><option value="importance">重要度</option><option value="recent">最近</option></select>
-      {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}
+      {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}
     </div>
-    {loading ? <Spinner /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !visiblePoints.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-indigo-600 underline">去资料库</Link>} /> : <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {visiblePoints.map((point) => <button key={point.id} onClick={() => select(point.id)} className="min-w-0 space-y-4 rounded-xl border bg-white p-5 text-left shadow-sm transition hover:border-indigo-300 focus-visible:outline-indigo-600">
+    {loading ? <Skeleton /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !visiblePoints.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-indigo-600 underline">去资料库</Link>} /> : <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {visiblePoints.map((point) => <button key={point.id} onClick={() => select(point.id)} className="active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 min-w-0 space-y-4 rounded-card bg-white p-5 text-left shadow-card hover-lift focus-visible:outline-indigo-600">
         <h2 className="break-words font-semibold">{point.name}</h2>{point.chapter_name && <p className="text-xs text-indigo-700">{point.chapter_name}</p>}<p className="line-clamp-2 text-sm text-slate-500">{point.summary}</p>
         <p className="text-amber-600" aria-label={`重要度 ${point.importance} 星`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(point.importance))))}</p>
-        <MasteryBar value={point.mastery} /><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-red-600">错 {point.wrong_count} 次</span><span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">{point.subject_name ?? "未分类"}</span></div>
+        <MasteryBar value={point.mastery} /><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="num text-red-600">错 {point.wrong_count} 次</span><span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">{point.subject_name ?? "未分类"}</span></div>
       </button>)}
     </div>}
     {params.get("kp") && <KnowledgeDetails id={params.get("kp")!} onClose={() => select()} />}

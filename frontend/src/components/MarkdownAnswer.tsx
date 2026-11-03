@@ -47,7 +47,7 @@ export function MarkdownAnswer({ content, citations = [] }: { content: string; c
           components={{
             a: ({ href, children }) =>
               href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (
-                <button className="align-super text-xs font-bold text-indigo-600" onClick={() => setSelected(Number(href.slice(10)))}>
+                <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 num align-super text-xs font-bold text-indigo-600" onClick={() => setSelected(Number(href.slice(10)))}>
                   {children}
                 </button>
               ) : (

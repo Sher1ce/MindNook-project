@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import type { Health } from "../api/types";
 import { Sidebar } from "./Sidebar";
 export function Layout() {
+  const { pathname } = useLocation();
   const [health, setHealth] = useState<Health | null>(null);
   const [checked, setChecked] = useState(false);
   useEffect(() => {
@@ -30,9 +31,11 @@ export function Layout() {
   return (
     <>
       <Sidebar health={health} checked={checked} />
-      <main className="ml-16 min-h-screen lg:ml-56">
+      <main className="ml-16 min-h-screen bg-slate-50 lg:ml-56">
         <div className="mx-auto max-w-6xl px-8 py-6">
-          <Outlet />
+          <div key={pathname} className="animate-fade-up">
+            <Outlet />
+          </div>
         </div>
       </main>
     </>

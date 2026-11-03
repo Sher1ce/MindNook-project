@@ -17,13 +17,13 @@ const links = [
 export function Sidebar({ health, checked }: { health: Health | null; checked: boolean }) {
   const { pathname } = useLocation();
   return (
-    <aside className="fixed inset-y-0 left-0 flex w-16 flex-col border-r border-slate-200 bg-white lg:w-56">
-      <div className="border-b p-5">
-        <div className="whitespace-nowrap text-lg font-bold">
-          <span>📚</span>
-          <span className="ml-2 hidden lg:inline">AI-learner</span>
+    <aside className="fixed inset-y-0 left-0 flex w-16 flex-col border-r border-slate-200/70 bg-white lg:w-56">
+      <div className="border-b border-slate-200/70 px-3 py-5 lg:px-5">
+        <div className="flex items-center gap-2 whitespace-nowrap text-lg font-bold">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white"><BookOpenCheck size={22} aria-hidden="true" /></span>
+          <span className="hidden lg:inline">AI-learner</span>
         </div>
-        <p className="mt-1 hidden text-xs text-slate-400 lg:block">{health?.version ?? "Beta 1.5"}</p>
+        <p className="num mt-1 hidden text-xs text-slate-500 lg:block">{health?.version ?? "Beta 1.5"}</p>
       </div>
       <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 py-5 lg:px-3">
         {links.map(([to, label, Icon]) => (
@@ -33,8 +33,8 @@ export function Sidebar({ health, checked }: { health: Health | null; checked: b
             end={to === "/"}
             title={label}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg border-l-2 px-3 py-3 text-sm ${isActive || (to === "/" && pathname === "/library") ? "border-indigo-600 bg-indigo-50 font-medium text-indigo-700" : "border-transparent text-slate-600 hover:bg-slate-50"}`
-            }
+ `flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors duration-150 ease-out ${isActive || (to === "/" && pathname === "/library") ? "bg-indigo-50 font-medium text-indigo-700" : "text-slate-500 hover:bg-slate-50"}`
+ }
           >
             <Icon size={20} className="shrink-0" />
             <span className="hidden lg:inline">{label}</span>
@@ -42,7 +42,7 @@ export function Sidebar({ health, checked }: { health: Health | null; checked: b
         ))}
       </nav>
       <div
-        className="flex items-center gap-2 border-t p-5 text-xs text-slate-500"
+        className="flex items-center gap-2 border-t border-slate-200/70 p-5 text-xs text-slate-500"
         title={health?.status === "ok" ? "后端正常" : checked ? "后端不可用" : "检测中"}
       >
         <span

@@ -155,7 +155,7 @@ export function OcrPage() {
   return (
     <>
       <div className="page-heading">
-        <div><h1>识图</h1><p className="mt-2 text-sm text-slate-500">截图转文字，保存学习资料或直接提问 · 本地识别</p></div>
+        <div><h1>识图</h1><p className="page-subtitle">截图转文字，保存学习资料或直接提问 · 本地识别</p></div>
       </div>
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-6">
@@ -165,7 +165,7 @@ export function OcrPage() {
             selectFile(event.target.files?.[0]);
             event.target.value = "";
           }} />
-          <button type="button" disabled={locked} className={`w-full rounded-xl border-2 border-dashed p-8 text-center transition disabled:cursor-not-allowed disabled:opacity-50 ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 hover:border-indigo-400"}`}
+          <button type="button" disabled={locked} className={`active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded-xl border-2 border-dashed p-8 text-center transition-[transform,background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 hover:border-indigo-400"}`}
             onClick={() => fileInput.current?.click()}
             onDragOver={(event) => { event.preventDefault(); if (!operation.current) setDrag(true); }}
             onDragLeave={() => setDrag(false)}
@@ -180,7 +180,7 @@ export function OcrPage() {
           </button>
           {file && <div className="mt-4 flex flex-wrap items-center gap-4">
             {imageUrl && <img src={imageUrl} alt="所选图片预览" className="max-h-48 max-w-full rounded object-contain" />}
-            <div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{file.name}</p><p className="mt-1 text-xs text-slate-500">{(file.size / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} KB</p></div>
+            <div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{file.name}</p><p className="num mt-1 text-xs text-slate-500">{(file.size / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} KB</p></div>
             <Button variant="secondary" disabled={locked} onClick={() => fileInput.current?.click()}>重新选择</Button>
           </div>}
         </Card>
@@ -190,20 +190,20 @@ export function OcrPage() {
           {!file ? <p className="text-sm text-slate-500">选择图片后自动开始本地识别。</p> : <>
             <div aria-live="polite">
               {recognizing && <p role="status" className="mb-3 text-sm text-indigo-600"><Spinner /> 本地识别中…</p>}
-              {ocr && !recognizing && <p className="mb-3 text-sm text-slate-500">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>}
+              {ocr && !recognizing && <p className="num mb-3 text-sm text-slate-500">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>}
               {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-amber-700">没有识别到文字，试试更清晰的截图或手动输入</p>}
               {ocrFailed && <div className="mb-3 flex items-center gap-3 text-sm text-red-600">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
             </div>
             <label className="block text-sm">识别文本（可编辑）
               <textarea className="mt-2 min-h-56 w-full" value={text} disabled={recognizing || locked} onChange={(event) => setText(event.target.value)} placeholder="可在这里手动修正或输入文字" />
             </label>
-            <p className="mt-2 text-xs text-slate-500">文本修改仅保留在本页；保存与提问会上传原图，由本地 OCR 重新识别入库。</p>
+            <p className="num mt-2 text-xs text-slate-500">文本修改仅保留在本页；保存与提问会上传原图，由本地 OCR 重新识别入库。</p>
           </>}
         </Card>
 
         <Card>
           <h2 className="mb-4 text-lg font-semibold">③ 使用</h2>
-          {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="underline" onClick={() => void loadSubjects()}>重试</button></p>}
+          {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
           <div className="grid gap-6 lg:grid-cols-2">
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("save"); }}>
               <h3 className="font-medium">保存到资料库</h3>

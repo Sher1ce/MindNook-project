@@ -5,7 +5,7 @@ import type { ReviewItem, ReviewStats } from "../api/types";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
-import { Spinner } from "../components/Spinner";
+import { Skeleton } from "../components/Skeleton";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 import { MistakeModal } from "../components/MistakeModal";
@@ -71,7 +71,7 @@ export function ReviewPage() {
       <div className="page-heading">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">错题本</h1>
-          <p className="mt-2 text-sm text-slate-500">定期回顾，让知识记得更牢</p>
+          <p className="page-subtitle">定期回顾，让知识记得更牢</p>
         </div>
         <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
@@ -88,12 +88,12 @@ export function ReviewPage() {
         ].map(([label, value]) => (
           <Card key={label}>
             <p className="text-sm text-slate-500">{label}</p>
-            <p className="mt-3 text-3xl font-semibold text-indigo-600">{value ?? "—"}</p>
+            <p className="num mt-3 text-3xl font-semibold text-indigo-600">{value ?? "—"}</p>
           </Card>
         ))}
       </div>
       {loading ? (
-        <Spinner />
+        <Skeleton />
       ) : failed ? (
         <EmptyState title="复习数据加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : ended ? (
@@ -114,7 +114,7 @@ export function ReviewPage() {
         />
       ) : (
         <>
-          <p className="mb-3 text-sm text-slate-500">
+          <p className="num mb-3 text-sm text-slate-500">
             还剩 {items.length} 题 · 本次已复习 {completed} 题
           </p>
           <Card>
@@ -125,7 +125,7 @@ export function ReviewPage() {
                 查看答案
               </Button>
             ) : (
-              <div className="mt-5 space-y-4 border-t pt-5">
+              <div className="mt-5 space-y-4 border-t border-slate-200/70 pt-5">
                 <p className="font-medium text-emerald-700">正确答案：{item.correct_answer}</p>
                 <section><h3 className="mb-2 font-medium">答案解析</h3><MarkdownAnswer content={item.explanation || "暂无答案解析"} /></section>
                 <details key={item.id} className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">知识点解析</summary><div className="mt-3"><MarkdownAnswer content={item.kp_analysis || "暂无知识点解析"} /></div></details>

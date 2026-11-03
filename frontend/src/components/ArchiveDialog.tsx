@@ -94,14 +94,14 @@ export function ArchiveDialog({ initialJob, onClose, onChanged }: {
   const progress = job.status === "ready" ? 100 : Math.min(100, Math.max(0, job.progress));
   return <Modal title={`${job.subject_name} · 学科归档`} onClose={onClose}>
     <div className="space-y-4">
-      <p role="status" className={job.status === "ready" ? "font-semibold text-green-700" : "font-semibold"}>{archiveStatus[job.status]} · {progress}%</p>
+      <p role="status" className={job.status === "ready" ? "num font-semibold text-green-700" : "num font-semibold"}>{archiveStatus[job.status]} · {progress}%</p>
       <div role="progressbar" aria-label="归档进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded bg-slate-100">
-        <div className={`h-full transition-all ${job.status === "ready" ? "bg-green-500" : job.status === "failed" ? "bg-red-500" : "bg-indigo-600"}`} style={{ width: `${progress}%` }} />
+        <div className={`h-full transition-colors duration-150 ease-out ${job.status === "ready" ? "bg-green-500" : job.status === "failed" ? "bg-red-500" : "bg-indigo-600"}`} style={{ width: `${progress}%` }} />
       </div>
       <p className="break-words text-sm">{job.stage || archiveStatus[job.status]}</p>
-      <p className="text-sm text-slate-500">{job.doc_count} 份文档 · {job.chunk_count} 个片段 · 已用时 {archiveDuration(elapsed)}</p>
+      <p className="num text-sm text-slate-500">{job.doc_count} 份文档 · {job.chunk_count} 个片段 · 已用时 {archiveDuration(elapsed)}</p>
       {archiveActive(job) && <p className="text-xs text-slate-500">可关闭弹窗或离开页面，稍后从归档历史查看进度。</p>}
-      {pollError && <p role="alert" className="text-sm text-red-600">{pollError}；每 1.5 秒自动重试。</p>}
+      {pollError && <p role="alert" className="num text-sm text-red-600">{pollError}；每 1.5 秒自动重试。</p>}
       {job.status === "failed" && <p role="alert" className="break-words rounded bg-red-50 p-3 text-sm text-red-700">{job.error || "归档失败，请重试。"}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         {job.status === "failed" && <Button busy={retrying} onClick={() => void retry()}>重试</Button>}
@@ -112,7 +112,7 @@ export function ArchiveDialog({ initialJob, onClose, onChanged }: {
         <Button variant="secondary" onClick={onClose}>关闭</Button>
       </div>
       {readError && <p role="alert" className="text-sm text-red-600">{readError}，可点击“查看归档”重试。</p>}
-      {markdown !== null && <div className="border-t pt-4"><MarkdownAnswer content={markdown} /></div>}
+      {markdown !== null && <div className="border-t border-slate-200/70 pt-4"><MarkdownAnswer content={markdown} /></div>}
     </div>
   </Modal>;
 }

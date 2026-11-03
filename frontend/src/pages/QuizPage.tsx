@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { Document, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
-import { Spinner } from "../components/Spinner";
+import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { QuestionInput } from "../components/QuestionInput";
@@ -93,7 +93,7 @@ export function QuizPage() {
       <div className="page-heading">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">自测</h1>
-          <p className="mt-2 text-sm text-slate-500">用练习检验理解，错题自动进入复习队列</p>
+          <p className="page-subtitle">用练习检验理解，错题自动进入复习队列</p>
         </div>
         {quiz && (
           <Button
@@ -124,7 +124,7 @@ export function QuizPage() {
             <div className="flex flex-wrap items-center gap-5">
               <label className="flex items-center text-sm">
                 题目数量
-                <select className="ml-3 h-9 rounded-lg border-slate-300 !py-0" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
+                <select className="num ml-3 h-9 rounded-lg border-slate-300 !py-0" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
                   {[5, 10, 15].map((n) => (
                     <option key={n} value={n}>
                       {n} 题
@@ -172,21 +172,21 @@ export function QuizPage() {
           {result ? (
             <Card className="mb-5 text-center">
               <p className="text-sm text-slate-500">本次自测得分</p>
-              <p className="my-3 text-6xl font-bold text-indigo-600">
+              <p className="num my-3 text-6xl font-bold text-indigo-600">
                 {result.score}
                 <span className="ml-2 text-lg">分</span>
               </p>
-              <p className="text-sm text-slate-500">
+              <p className="num text-sm text-slate-500">
                 答对 {result.correct_count} / {result.total} 题
               </p>
             </Card>
           ) : (
             <div className="mb-5">
               <div className="mb-2 flex justify-between text-sm">
-                <span>
+                <span className="num">
                   第 {Math.min(completed + 1, quiz.questions.length)} / {quiz.questions.length} 题
                 </span>
-                <span>已作答 {completed} 题</span>
+                <span className="num">已作答 {completed} 题</span>
               </div>
               <progress className="h-2 w-full accent-indigo-600" value={completed} max={quiz.questions.length} />
             </div>
@@ -195,9 +195,9 @@ export function QuizPage() {
             {quiz.questions.map((q) => {
               const item = result?.results.find((r) => r.question_id === q.id);
               return (
-                <Card key={q.id} className={item && !item.correct ? "border-red-300 bg-red-50/40" : ""}>
+                <Card key={q.id} className={item && !item.correct ? "!bg-red-50/40" : ""}>
                   <div className="mb-4 flex justify-between gap-2">
-                    <h2 className="font-medium">
+                    <h2 className="num font-medium">
                       {q.ordinal}. {q.stem}
                     </h2>
                     <span className={`shrink-0 text-sm ${item?.correct ? "text-emerald-600" : "text-red-600"}`}>
@@ -212,7 +212,7 @@ export function QuizPage() {
                     disabled={busy || !!result}
                   />
                   {item && (
-                    <div className="mt-4 space-y-2 border-t pt-4 text-sm">
+                    <div className="mt-4 space-y-2 border-t border-slate-200/70 pt-4 text-sm">
                       <p>你的答案：{item.your_answer || "未作答"}</p>
                       <p className="font-medium text-emerald-700">正确答案：{item.correct_answer}</p>
                       <p className="whitespace-pre-wrap">解析：{item.explanation}</p>
@@ -242,7 +242,7 @@ export function QuizPage() {
         </Button>
       </div>
       {loading ? (
-        <Spinner />
+        <Skeleton />
       ) : historyError ? (
         <EmptyState title="历史加载失败" action={<Button onClick={() => void loadHistory()}>重试</Button>} />
       ) : history.length ? (
@@ -251,7 +251,7 @@ export function QuizPage() {
             <Card key={item.id} className="flex items-center justify-between gap-3">
               <div>
                 <p className="font-medium">{item.title}</p>
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="num mt-1 text-xs text-slate-500">
                   {new Date(item.created_at).toLocaleString("zh-CN")} · {item.question_count} 题 ·{" "}
                   {item.last_score === null ? "未提交" : `${item.last_score} 分`}
                 </p>

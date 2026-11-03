@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, MoreHorizontal, Plus } from "lucide-react";
+import { ArrowRight, FolderOpen, MoreHorizontal, Plus } from "lucide-react";
 import { api } from "../api/client";
 import type { ArchiveJob, Subject } from "../api/types";
 import { ArchiveDialog, startOrResumeArchive } from "../components/ArchiveDialog";
@@ -8,7 +8,7 @@ import { ArchiveHistory } from "../components/ArchiveHistory";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { EmptyState } from "../components/EmptyState";
-import { Spinner } from "../components/Spinner";
+import { Skeleton } from "../components/Skeleton";
 import { SubjectModal } from "../components/SubjectModal";
 import { useToast } from "../components/Toast";
 
@@ -73,37 +73,37 @@ export function SubjectsPage() {
   return (
     <>
       <div className="page-heading">
-        <div><h1>学科档案</h1><p className="mt-2 text-sm text-slate-500">把资料按课程归类，各类各练各的</p></div>
+        <div><h1>学科档案</h1><p className="page-subtitle">把资料按课程归类，各类各练各的</p></div>
         <Button onClick={() => setEditor("new")}><Plus size={16} />新建学科</Button>
       </div>
-      <Link to="/library?subject=none" className="mb-6 inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm hover:border-indigo-400">📂 未分类资料 <ArrowRight size={16} /></Link>
-      {loading ? <div className="py-12 text-center"><Spinner /> 加载学科中…</div> : failed ? (
+      <Link to="/library?subject=none" className="mb-6 inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm hover:border-indigo-400"><FolderOpen size={16} aria-hidden="true" /> 未分类资料 <ArrowRight size={16} /></Link>
+      {loading ? <Skeleton label="加载学科中…" rowClassName="h-48" /> : failed ? (
         <EmptyState title="学科加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : !subjects.length ? (
         <EmptyState title="创建你的第一门学科" description="把课程资料放在一起，学习更有条理" action={<Button onClick={() => setEditor("new")}><Plus size={16} />新建学科</Button>} />
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {subjects.map((subject) => (
-            <Card key={subject.id} className="relative flex min-w-0 flex-col transition hover:-translate-y-1 hover:border-indigo-400 hover:shadow-md">
+            <Card key={subject.id} interactive className="relative flex min-w-0 flex-col">
               <Link to={`/library?subject=${encodeURIComponent(subject.id)}`} className="flex flex-1 flex-col rounded-lg">
                 <span className="mb-4 text-4xl">{subject.icon}</span>
                 <h2 className="break-words pr-8 text-lg font-semibold" style={{ color: subject.color }}>{subject.name}</h2>
                 <p className="mb-5 mt-2 line-clamp-2 min-h-10 text-sm text-slate-500">{subject.description || "暂无描述"}</p>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span>{subject.document_count} 份资料 · {subject.chunk_count} 个片段</span><span className="text-indigo-600">进入 →</span>
+                  <span className="num">{subject.document_count} 份资料 · {subject.chunk_count} 个片段</span><span className="text-indigo-600">进入 →</span>
                 </div>
               </Link>
-              <button className="mt-3 self-start text-xs text-indigo-600 disabled:cursor-default disabled:text-slate-500" disabled={archiveCounts[subject.id] === 0} title="归档历史仅统计最近最多 20 条任务" onClick={() => setHistory(subject)}>
+              <button className="num transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 mt-3 self-start text-xs text-indigo-600 disabled:cursor-default disabled:text-slate-500" disabled={archiveCounts[subject.id] === 0} title="归档历史仅统计最近最多 20 条任务" onClick={() => setHistory(subject)}>
                 {archiveCounts[subject.id] === undefined ? "归档数量加载失败，点击重试" : `${archiveCounts[subject.id]}${archiveCounts[subject.id] === 20 ? "+" : ""} 份归档`}
               </button>
               <div className="absolute right-3 top-3" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={(event) => { if (event.key === "Escape") setMenu(null); }}>
                 <Button variant="secondary" className="!p-1" disabled={busy} aria-label={`${subject.name} 的操作`} aria-expanded={menu === subject.id} onClick={() => setMenu(menu === subject.id ? null : subject.id)}><MoreHorizontal size={18} /></Button>
-                {menu === subject.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border bg-white p-1 shadow-lg">
-                  <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400" disabled={busy || subject.document_count === 0} title={subject.document_count === 0 ? "先上传资料" : undefined} onClick={() => void startArchive(subject)}>生成学科归档</button>
-                  {subject.document_count === 0 && <p className="px-3 pb-1 text-xs text-slate-400">先上传资料</p>}
-                  <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMenu(null); setHistory(subject); }}>归档历史</button>
-                  <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMenu(null); setEditor(subject); }}>重命名 / 编辑</button>
-                  <button className="w-full rounded px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50" onClick={() => void remove(subject)}>删除</button>
+                {menu === subject.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg bg-white p-1 shadow-float">
+                  <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-500" disabled={busy || subject.document_count === 0} title={subject.document_count === 0 ? "先上传资料" : undefined} onClick={() => void startArchive(subject)}>生成学科归档</button>
+                  {subject.document_count === 0 && <p className="px-3 pb-1 text-xs text-slate-500">先上传资料</p>}
+                  <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMenu(null); setHistory(subject); }}>归档历史</button>
+                  <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMenu(null); setEditor(subject); }}>重命名 / 编辑</button>
+                  <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50" onClick={() => void remove(subject)}>删除</button>
                 </div>}
               </div>
             </Card>

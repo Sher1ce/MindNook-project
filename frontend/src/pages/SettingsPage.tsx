@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { Health } from "../api/types";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
-import { Spinner } from "../components/Spinner";
+import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
 import { useToast } from "../components/Toast";
 export function SettingsPage() {
@@ -29,14 +29,14 @@ export function SettingsPage() {
       <div className="page-heading">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">设置</h1>
-          <p className="mt-2 text-sm text-slate-500">查看服务状态与本地配置指引</p>
+          <p className="page-subtitle">查看服务状态与本地配置指引</p>
         </div>
         <Button variant="secondary" busy={loading} onClick={() => void load()}>
           刷新状态
         </Button>
       </div>
       {loading ? (
-        <Spinner />
+        <Skeleton />
       ) : health ? (
         <div className="mb-6 grid grid-cols-2 gap-4">
           <Card>
@@ -56,7 +56,7 @@ export function SettingsPage() {
           <Card>
             <p className="mb-3 text-sm text-slate-500">后端服务</p>
             <p className="font-medium">{health.status === "ok" ? "运行正常" : health.status}</p>
-            <p className="mt-2 text-sm text-slate-500">版本 {health.version}</p>
+            <p className="num mt-2 text-sm text-slate-500">版本 {health.version}</p>
           </Card>
         </div>
       ) : (
@@ -91,7 +91,7 @@ export function SettingsPage() {
       </Card>
       <Card>
         <h2 className="mb-3 font-semibold">关于 AI-learner</h2>
-        <p className="text-sm text-slate-500">前端版本 Beta 1.5 · 本地学习与知识管理</p>
+        <p className="num text-sm text-slate-500">前端版本 Beta 1.5 · 本地学习与知识管理</p>
         <p className="mt-3 text-sm">
           <a className="text-indigo-600 underline" href="https://github.com/your-org/study-agent" target="_blank" rel="noreferrer">
             项目 GitHub（占位链接，待配置）

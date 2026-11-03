@@ -45,13 +45,13 @@ export function SubjectModal({ subject, onClose, onSaved }: {
         <fieldset disabled={busy}>
           <legend className="mb-2 text-sm">颜色</legend>
           <div className="flex flex-wrap gap-3">
-            {colors.map((value) => <button key={value} type="button" aria-label={`颜色 ${value}`} aria-pressed={color === value} onClick={() => setColor(value)} className={`h-8 w-8 rounded-full border-2 ${color === value ? "border-slate-800 ring-2 ring-slate-200" : "border-transparent"}`} style={{ backgroundColor: value }} />)}
+            {colors.map((value) => <button key={value} type="button" aria-label={`颜色 ${value}`} aria-pressed={color === value} onClick={() => setColor(value)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 h-8 w-8 rounded-full border-2 ${color === value ? "border-slate-800 ring-2 ring-slate-200" : "border-transparent"}`} style={{ backgroundColor: value }} />)}
           </div>
         </fieldset>
         <fieldset disabled={busy}>
           <legend className="mb-2 text-sm">图标</legend>
           <div className="grid grid-cols-6 gap-2">
-            {icons.map((value) => <button key={value} type="button" aria-label={`图标 ${value}`} aria-pressed={icon === value} onClick={() => setIcon(value)} className={`rounded-lg border p-2 text-2xl ${icon === value ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:bg-slate-50"}`}>{value}</button>)}
+            {icons.map((value) => <button key={value} type="button" aria-label={`图标 ${value}`} aria-pressed={icon === value} onClick={() => setIcon(value)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 rounded-lg border p-2 text-2xl ${icon === value ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:bg-slate-50"}`}>{value}</button>)}
           </div>
         </fieldset>
         <div className="flex justify-end gap-2">

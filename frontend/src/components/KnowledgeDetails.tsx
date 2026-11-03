@@ -5,12 +5,12 @@ import type { KpDetail } from "../api/types";
 import { Modal } from "./Modal";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 import { Button } from "./Button";
-import { Spinner } from "./Spinner";
+import { Skeleton } from "./Skeleton";
 
 export function MasteryBar({ value }: { value: number }) {
   const mastery = Math.max(0, Math.min(100, value));
   return <div className="space-y-2">
-    <p className="text-sm text-slate-500">掌握度 {mastery.toFixed(1)}%</p>
+    <p className="num text-sm text-slate-500">掌握度 {mastery.toFixed(1)}%</p>
     <div role="progressbar" aria-label="掌握度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mastery} className="h-2 overflow-hidden rounded-full bg-slate-100">
       <div className={`h-full ${mastery < 40 ? "bg-red-500" : mastery <= 70 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${mastery}%` }} />
     </div>
@@ -33,12 +33,12 @@ export function KnowledgeDetails({ id, onClose }: { id: string; onClose: () => v
     return () => { active = false; };
   }, [id, retry]);
   return <Modal title={detail?.name ?? "知识点详情"} onClose={onClose}>
-    {error ? <div role="alert"><p className="mb-3 text-red-600">{error}</p><Button onClick={() => setRetry((n) => n + 1)}>重试</Button></div> : !detail ? <Spinner /> : <div className="space-y-5">
-      <p className="text-sm text-slate-600">{detail.summary}</p>
+    {error ? <div role="alert"><p className="mb-3 text-red-600">{error}</p><Button onClick={() => setRetry((n) => n + 1)}>重试</Button></div> : !detail ? <Skeleton /> : <div className="space-y-5">
+      <p className="text-sm text-slate-500">{detail.summary}</p>
       <MasteryBar value={detail.mastery} />
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
       <section><h3 className="mb-2 font-semibold">来源资料</h3>{detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-indigo-600 underline" to={`/library?subject=${encodeURIComponent(detail.subject_id ?? "none")}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-slate-500">暂无来源资料</p>}</section>
-      <section><h3 className="mb-2 font-semibold">关联错题</h3>{detail.questions.length ? <ul className="space-y-3">{detail.questions.map((question) => <li key={question.id} className="rounded-lg bg-slate-50 p-3"><p className="whitespace-pre-wrap break-words text-sm">{question.stem}</p><p className="mt-1 text-xs text-red-600">错 {question.wrong_count} 次</p></li>)}</ul> : <p className="text-sm text-slate-500">暂无关联错题</p>}</section>
+      <section><h3 className="mb-2 font-semibold">关联错题</h3>{detail.questions.length ? <ul className="space-y-3">{detail.questions.map((question) => <li key={question.id} className="rounded-lg bg-slate-50 p-3"><p className="whitespace-pre-wrap break-words text-sm">{question.stem}</p><p className="num mt-1 text-xs text-red-600">错 {question.wrong_count} 次</p></li>)}</ul> : <p className="text-sm text-slate-500">暂无关联错题</p>}</section>
       <Link to="/review" className="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white">去复习</Link>
     </div>}
   </Modal>;

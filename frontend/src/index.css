@@ -1,7 +1,16 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-inout: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     @apply m-0 bg-slate-50 text-slate-800 antialiased;
     font-family:
@@ -9,33 +18,69 @@
       -apple-system,
       "Segoe UI",
       "Microsoft YaHei",
+      "PingFang SC",
+      "Noto Sans SC",
       sans-serif;
+    font-synthesis-weight: none;
   }
+
+  /* 标题：平衡换行 + 收紧字距，让层级靠字重/字号表达而不是装饰 */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  h1 {
+    @apply text-2xl font-semibold tracking-[-0.02em];
+  }
+  h2 {
+    @apply tracking-[-0.015em];
+  }
+
+  /* 表单控件：去掉浏览器默认外观，统一到设计系统 */
   input:not([type="checkbox"]):not([type="file"]),
   select,
   textarea {
-    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100;
+    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100;
+    caret-color: #4f46e5;
   }
+
   button:focus-visible,
   a:focus-visible,
   [role="button"]:focus-visible,
   input[type="checkbox"]:focus-visible {
-    @apply outline-none ring-2 ring-indigo-500 ring-offset-2;
+    @apply outline-none ring-2 ring-indigo-500 ring-offset-2 ring-offset-white;
   }
-  h1 {
-    @apply text-2xl font-semibold tracking-tight;
+
+  /* 浏览器自带的表面也要属于这套设计：选区、滚动条 */
+  ::selection {
+    @apply bg-indigo-200/70 text-slate-900;
   }
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-slate-300;
+    @apply rounded-full border-2 border-solid border-transparent bg-slate-400/50 bg-clip-content;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-500/60;
   }
 }
+
 @layer components {
   .page-heading {
     @apply mb-6 flex flex-wrap items-center justify-between gap-3;
+  }
+  .page-subtitle {
+    @apply mt-1 text-sm text-slate-500;
+  }
+  /* 数字型数据统一等宽数字，避免滚动/更新时抖动 */
+  .num {
+    font-variant-numeric: tabular-nums;
   }
   .markdown {
     @apply break-words text-sm leading-7;
@@ -63,7 +108,7 @@
     @apply list-decimal pl-6;
   }
   .markdown a {
-    @apply text-indigo-600 underline;
+    @apply text-indigo-600 underline underline-offset-2;
   }
   .markdown h1,
   .markdown h2,
@@ -81,12 +126,33 @@
     @apply border-l-4 border-slate-200 pl-3 text-slate-500;
   }
 }
+
+/* 交互卡片的悬停抬升：只在真正有指针的设备上生效，触屏不误触发 */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift {
+    transition:
+      transform 150ms var(--ease-out),
+      box-shadow 150ms ease;
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 2px 4px rgba(15, 23, 42, 0.05),
+      0 18px 40px -24px rgba(15, 23, 42, 0.42);
+  }
+}
+
+/* 原生 <dialog> 的遮罩淡入（::backdrop 不能用 Tailwind class 直接写） */
+dialog::backdrop {
+  animation: fade-in 160ms ease-out both;
+}
+
 .flip-card {
   perspective: 1000px;
 }
 .flip-inner {
   transform-style: preserve-3d;
-  transition: transform 0.5s;
+  transition: transform 0.5s var(--ease-inout);
 }
 .flip-inner.flipped {
   transform: rotateY(180deg);
@@ -97,7 +163,22 @@
 .flip-back {
   transform: rotateY(180deg);
 }
+
+/* 减少动态：保留理解所需的淡入，去掉位移与缩放 */
 @media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-panel-in,
+  .animate-toast-in {
+    animation: none;
+  }
+  .animate-fade-in {
+    animation-duration: 0.01ms;
+  }
+  .hover-lift,
+  .hover-lift:hover {
+    transition: none;
+    transform: none;
+  }
   .flip-inner {
     transition: none;
   }

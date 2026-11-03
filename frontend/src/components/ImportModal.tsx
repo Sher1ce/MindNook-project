@@ -133,8 +133,8 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
             <a className="font-medium text-indigo-600" href={r.url} target="_blank" rel="noreferrer">
               {r.title}
             </a>
-            <p className="my-2 text-xs text-slate-400">{domain(r.url)}</p>
-            <p className="mb-3 text-sm text-slate-600">{r.snippet}</p>
+            <p className="my-2 text-xs text-slate-500">{domain(r.url)}</p>
+            <p className="mb-3 text-sm text-slate-500">{r.snippet}</p>
             <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url, [], subjectId, { auto_classify: true }))}>
               {imported.includes(r.url) ? "已导入" : "导入"}
             </Button>
@@ -145,10 +145,10 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
             <a className="font-medium text-indigo-600" href={r.abs_url} target="_blank" rel="noreferrer">
               {r.title}
             </a>
-            <p className="my-2 text-xs text-slate-400">
+            <p className="my-2 text-xs text-slate-500">
               {r.authors.join("、")} · {r.published}
             </p>
-            <p className="mb-3 text-sm text-slate-600">{r.summary}</p>
+            <p className="mb-3 text-sm text-slate-500">{r.summary}</p>
             <Button
               disabled={busy || imported.includes(r.pdf_url)}
               onClick={() => void ingest(r.pdf_url, () => api.ingestArxiv(r.pdf_url, r.title, subjectId))}

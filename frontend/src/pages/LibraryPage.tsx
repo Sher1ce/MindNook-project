@@ -9,6 +9,7 @@ import type { Document, DocumentDetail, Subject, Chapter } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Badge } from "../components/Badge";
+import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
@@ -172,7 +173,7 @@ export function LibraryPage() {
       <div className="page-heading">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">资料库</h1>
-          <p className="mt-2 text-sm text-slate-500">收集资料，构建你的学习知识库</p>
+          <p className="page-subtitle">收集资料，构建你的学习知识库</p>
         </div>
         <Button variant="secondary" onClick={() => setMode("web")}>
           <Globe size={16} />
@@ -192,7 +193,7 @@ export function LibraryPage() {
       ) : (
         <div className="mb-6 flex items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button className="shrink-0 rounded-full" onClick={() => filter("subject", "")}>全部资料</Button>
-          {subjects.map((subject) => <Button key={subject.id} variant="secondary" className="shrink-0 rounded-full" onClick={() => filter("subject", subject.id)}>{subject.icon} {subject.name}（{subject.document_count}）</Button>)}
+          {subjects.map((subject) => <Button key={subject.id} variant="secondary" className="num shrink-0 rounded-full" onClick={() => filter("subject", subject.id)}>{subject.icon} {subject.name}（{subject.document_count}）</Button>)}
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => filter("subject", "none")}>未分类</Button>
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
         </div>
@@ -201,10 +202,10 @@ export function LibraryPage() {
         <Button variant={chapterId ? "secondary" : "primary"} className="rounded-full" onClick={() => filter("chapter", "")}>全部章节</Button>
         {chapters.map((chapter) => <Button key={chapter.id} variant={chapterId === chapter.id ? "primary" : "secondary"} className="rounded-full" onClick={() => filter("chapter", chapter.id)}>{chapter.name}</Button>)}
         <Button variant="secondary" className="rounded-full" onClick={() => setCreatingChapter(true)}>＋新建章节</Button>
-        {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
+        {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
       </div>}
       {creatingChapter && uploadSubjectId && <CreateChapter key={uploadSubjectId} subjectId={uploadSubjectId} onClose={() => setCreatingChapter(false)} onCreated={() => { setCreatingChapter(false); setChapterRetry((n) => n + 1); }} />}
-      {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="underline" onClick={() => void loadSubjects()}>重试</button></p>}
+      {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
       <div
         role="button"
         tabIndex={busy ? -1 : 0}
@@ -227,7 +228,7 @@ export function LibraryPage() {
           setDrag(false);
           void upload(e.dataTransfer.files);
         }}
-        className={`mb-6 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 bg-white"} ${busy ? "opacity-60" : "hover:border-indigo-400"}`}
+        className={`mb-6 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors duration-150 ease-out ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 bg-white"} ${busy ? "opacity-60" : "hover:border-indigo-400"}`}
       >
         <UploadCloud className="mx-auto mb-3 text-indigo-600" size={32} />
         <p className="font-medium">拖拽文件到这里，或点击上传</p>
@@ -243,7 +244,7 @@ export function LibraryPage() {
         />
         {progress !== null && (
           <div className="mx-auto mt-4 max-w-sm">
-            <p className="mb-2 text-sm">上传并解析中… {progress}%（按文件计）</p>
+            <p className="num mb-2 text-sm">上传并解析中… {progress}%（按文件计）</p>
             <div
               role="progressbar"
               aria-valuenow={progress}
@@ -251,7 +252,7 @@ export function LibraryPage() {
               aria-valuemax={100}
               className="h-2 overflow-hidden rounded bg-slate-100"
             >
-              <div className="h-full bg-indigo-600 transition-all" style={{ width: `${progress}%` }} />
+              <div className="h-full bg-indigo-600 transition-colors duration-150 ease-out" style={{ width: `${progress}%` }} />
             </div>
           </div>
         )}
@@ -281,9 +282,7 @@ export function LibraryPage() {
         ))}
       </div>
       {loading ? (
-        <div className="py-12 text-center">
-          <Spinner /> 加载资料中…
-        </div>
+        <Skeleton rowClassName="h-48" label="加载资料中…" />
       ) : failed ? (
         <EmptyState title="资料加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : !visibleDocuments(documents).length ? (
@@ -308,8 +307,8 @@ export function LibraryPage() {
                 </div>
                 <div className="relative shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={(event) => { if (event.key === "Escape") setMenu(null); }}>
                   <Button variant="secondary" className="!p-1" disabled={busy} aria-label={`${doc.title} 的操作`} aria-expanded={menu === doc.id} onClick={() => setMenu(menu === doc.id ? null : doc.id)}><MoreHorizontal size={16} /></Button>
-                  {menu === doc.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border bg-white p-1 shadow-lg">
-                    <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); setMenu(null); }}>移动到学科</button>
+                  {menu === doc.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg bg-white p-1 shadow-float">
+                    <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); setMenu(null); }}>移动到学科</button>
                   </div>}
                 </div>
               </div>
@@ -326,7 +325,7 @@ export function LibraryPage() {
                     "已就绪"
                   )}
                 </Badge>
-                <span className="text-slate-500">{doc.chunk_count} 个片段</span>
+                <span className="num text-slate-500">{doc.chunk_count} 个片段</span>
               </div>
               {doc.error && <p className="mb-2 text-xs text-red-600">{doc.error}</p>}
               <div className="mb-3 flex flex-wrap gap-1">
@@ -334,8 +333,8 @@ export function LibraryPage() {
                   <Badge key={t}>{t}</Badge>
                 ))}
               </div>
-              <p className="mb-4 mt-auto text-xs text-slate-400">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
-              <div className="flex flex-wrap gap-2 border-t pt-3">
+              <p className="num mb-4 mt-auto text-xs text-slate-500">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
+              <div className="flex flex-wrap gap-2 border-t border-slate-200/70 pt-3">
                 <Button variant="secondary" className="!gap-1 !px-2 !py-1 !text-xs" disabled={busy} onClick={() => void view(doc.id)}>
                   <Eye size={14} />
                   查看
@@ -393,7 +392,7 @@ export function LibraryPage() {
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)}>
           <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); void load(); setChapterRetry((n) => n + 1); }} />
-          <p className="mb-3 text-xs text-slate-400">预览 · {preview.char_count.toLocaleString()} 字</p>
+          <p className="num mb-3 text-xs text-slate-500">预览 · {preview.char_count.toLocaleString()} 字</p>
           {preview.source_type === "image" && preview.raw_available && (
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
           )}
