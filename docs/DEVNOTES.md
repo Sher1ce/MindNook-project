@@ -56,3 +56,11 @@ cd D:\Projects\study-agent\backend
 - 依赖：`backend/requirements-embeddings.txt`（fastembed 0.9.1），`start.bat` 会尝试安装，失败不影响使用。
 - 实测：BAAI/bge-small-zh-v1.5（512 维，经 hf-mirror 下载）→ /health 返回 hybrid → 6/6 块带向量 →
   同义改写提问（“退化成一条线”）能命中原文，未涉及主题会明确回答“资料中未找到”。
+
+## Tavily 联网搜索（2026-11-03 实测通过）
+- `/api/health` → `search.tavily_configured: true`。
+- 真实搜索「二叉搜索树 时间复杂度」返回 3 条（维基百科 / OI Wiki / 百度百科）。
+- 网页入库：`/api/documents/ingest-url` 抓取 OI Wiki 二叉搜索树页面 → 3762 字 → 7 个片段，
+  自动归入「数据结构」学科，来源类型记为 `url`。
+- 对新入库网页提问「AVL 树在什么情况下需要双旋？」→ 正确回答 LR/RL 双旋并带引用 [3]。
+- 注意：单测仍用 TESTING=1 且强制清空 key，保证离线可跑（77 passed）。
