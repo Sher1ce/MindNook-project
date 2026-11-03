@@ -40,18 +40,22 @@ if errorlevel 1 (
 
 REM ---------- 3. 前端 ----------
 if not exist "frontend\dist\index.html" (
-    echo [3/4] 构建前端 ...
-    where npm >nul 2>nul
-    if errorlevel 1 (
+    echo [3/4] 构建前端（首次较慢）...
+    set "NPM="
+    for /f "delims=" %%i in ('where npm.cmd 2^>nul') do if not defined NPM set "NPM=%%i"
+    if not defined NPM if exist "%ProgramFiles%\nodejs\npm.cmd" set "NPM=%ProgramFiles%\nodejs\npm.cmd"
+    if not defined NPM if exist "%ProgramFiles(x86)%\nodejs\npm.cmd" set "NPM=%ProgramFiles(x86)%\nodejs\npm.cmd"
+    if not defined NPM (
         echo [错误] 没找到 npm，请安装 Node.js LTS：https://nodejs.org
+        echo        装完重新双击本文件即可
         pause & exit /b 1
     )
     pushd frontend
     if not exist "node_modules" (
-        call npm install --registry=https://registry.npmmirror.com
-        if errorlevel 1 ( echo [警告] 镜像失败，改用默认源 & call npm install )
+        call "!NPM!" install --registry=https://registry.npmmirror.com
+        if errorlevel 1 ( echo [警告] 镜像失败，改用默认源 & call "!NPM!" install )
     )
-    call npm run build
+    call "!NPM!" run build
     if errorlevel 1 ( popd & echo [错误] 前端构建失败 & pause & exit /b 1 )
     popd
 ) else (
