@@ -41,7 +41,7 @@ export function ArchiveHistory({ subject, onClose, onView, onChanged }: {
           <thead><tr className="border-b border-slate-200/70"><th className="p-2">时间</th><th className="p-2">状态</th><th className="p-2">文档数</th><th className="p-2">耗时</th><th className="p-2">操作</th></tr></thead>
           <tbody>{jobs.map((job) => <tr key={job.id} className="border-b border-slate-200/70">
             <td className="num p-2">{new Date(job.created_at).toLocaleString("zh-CN")}</td>
-            <td className={`p-2 ${job.status === "failed" ? "text-red-600" : job.status === "ready" ? "text-green-700" : "text-indigo-600"}`}>{archiveStatus[job.status]}</td>
+            <td className={`p-2 ${job.status === "failed" ? "text-red-600" : job.status === "ready" ? "text-green-700" : "text-slate-500"}`}>{archiveStatus[job.status]}</td>
             <td className="num p-2">{job.doc_count}</td><td className="num p-2">{archiveDuration(job.elapsed_ms)}</td>
             <td className="p-2"><div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => onView(job)}>查看</Button>

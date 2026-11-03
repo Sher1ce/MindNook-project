@@ -96,7 +96,7 @@ export function ArchiveDialog({ initialJob, onClose, onChanged }: {
     <div className="space-y-4">
       <p role="status" className={job.status === "ready" ? "num font-semibold text-green-700" : "num font-semibold"}>{archiveStatus[job.status]} · {progress}%</p>
       <div role="progressbar" aria-label="归档进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded bg-slate-100">
-        <div className={`h-full transition-colors duration-150 ease-out ${job.status === "ready" ? "bg-green-500" : job.status === "failed" ? "bg-red-500" : "bg-indigo-600"}`} style={{ width: `${progress}%` }} />
+        <div className={`h-full transition-colors duration-150 ease-out ${job.status === "ready" ? "bg-green-500" : job.status === "failed" ? "bg-red-500" : "bg-slate-500"}`} style={{ width: `${progress}%` }} />
       </div>
       <p className="break-words text-sm">{job.stage || archiveStatus[job.status]}</p>
       <p className="num text-sm text-slate-500">{job.doc_count} 份文档 · {job.chunk_count} 个片段 · 已用时 {archiveDuration(elapsed)}</p>

@@ -37,7 +37,10 @@ export function KnowledgeDetails({ id, onClose }: { id: string; onClose: () => v
       <p className="text-sm text-slate-500">{detail.summary}</p>
       <MasteryBar value={detail.mastery} />
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
-      <section><h3 className="mb-2 font-semibold">来源资料</h3>{detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-indigo-600 underline" to={`/library?subject=${encodeURIComponent(detail.subject_id ?? "none")}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-slate-500">暂无来源资料</p>}</section>
+      <section>
+        <h3 className="mb-2 font-semibold">来源资料</h3>
+        {detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-indigo-600 underline" to={`/library?subject=${encodeURIComponent(detail.subject_id ?? "none")}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-slate-500">暂无来源资料</p>}
+      </section>
       <section><h3 className="mb-2 font-semibold">关联错题</h3>{detail.questions.length ? <ul className="space-y-3">{detail.questions.map((question) => <li key={question.id} className="rounded-lg bg-slate-50 p-3"><p className="whitespace-pre-wrap break-words text-sm">{question.stem}</p><p className="num mt-1 text-xs text-red-600">错 {question.wrong_count} 次</p></li>)}</ul> : <p className="text-sm text-slate-500">暂无关联错题</p>}</section>
       <Link to="/review" className="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white">去复习</Link>
     </div>}

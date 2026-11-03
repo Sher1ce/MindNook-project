@@ -56,9 +56,9 @@ export function KnowledgePage() {
     </div>
     {loading ? <Skeleton /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !visiblePoints.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-indigo-600 underline">去资料库</Link>} /> : <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {visiblePoints.map((point) => <button key={point.id} onClick={() => select(point.id)} className="active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 min-w-0 space-y-4 rounded-card bg-white p-5 text-left shadow-card hover-lift focus-visible:outline-indigo-600">
-        <h2 className="break-words font-semibold">{point.name}</h2>{point.chapter_name && <p className="text-xs text-indigo-700">{point.chapter_name}</p>}<p className="line-clamp-2 text-sm text-slate-500">{point.summary}</p>
+        <h2 className="break-words font-semibold">{point.name}</h2>{point.chapter_name && <p className="text-xs text-slate-500">{point.chapter_name}</p>}<p className="line-clamp-2 text-sm text-slate-500">{point.summary}</p>
         <p className="text-amber-600" aria-label={`重要度 ${point.importance} 星`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(point.importance))))}</p>
-        <MasteryBar value={point.mastery} /><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="num text-red-600">错 {point.wrong_count} 次</span><span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">{point.subject_name ?? "未分类"}</span></div>
+        <MasteryBar value={point.mastery} /><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="num text-red-600">错 {point.wrong_count} 次</span><span className="rounded bg-slate-100 px-2 py-1 text-slate-500">{point.subject_name ?? "未分类"}</span></div>
       </button>)}
     </div>}
     {params.get("kp") && <KnowledgeDetails id={params.get("kp")!} onClose={() => select()} />}

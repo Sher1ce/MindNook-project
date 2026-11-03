@@ -171,7 +171,7 @@ export function CardsPage() {
                       aria-hidden={back}
                       className="flip-face col-start-1 row-start-1 flex flex-col rounded-card bg-white p-6 shadow-card"
                     >
-                      <p className="mb-4 text-xs text-indigo-600">问题</p>
+                      <p className="mb-4 text-xs text-slate-500">问题</p>
                       <p className="flex-1 whitespace-pre-wrap break-words font-medium">{card.front}</p>
                       <span className="mt-5 flex items-center gap-1 text-xs text-slate-500">
                         <RotateCw size={13} />
@@ -180,9 +180,9 @@ export function CardsPage() {
                     </div>
                     <div
                       aria-hidden={!back}
-                      className="flip-face flip-back col-start-1 row-start-1 rounded-card bg-indigo-50 p-6 shadow-card"
+                      className="flip-face flip-back col-start-1 row-start-1 rounded-card bg-slate-50 p-6 shadow-card"
                     >
-                      <p className="mb-4 text-xs text-indigo-600">答案</p>
+                      <p className="mb-4 text-xs text-slate-500">答案</p>
                       <p className="whitespace-pre-wrap break-words text-sm leading-7">{card.back}</p>
                       {card.source_quote && (
                         <p className="mt-4 border-t border-slate-200/70 pt-3 text-xs text-slate-500">来源：{card.source_quote}</p>

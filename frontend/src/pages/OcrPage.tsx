@@ -189,7 +189,7 @@ export function OcrPage() {
           <h2 className="mb-4 text-lg font-semibold">② 识别</h2>
           {!file ? <p className="text-sm text-slate-500">选择图片后自动开始本地识别。</p> : <>
             <div aria-live="polite">
-              {recognizing && <p role="status" className="mb-3 text-sm text-indigo-600"><Spinner /> 本地识别中…</p>}
+              {recognizing && <p role="status" className="mb-3 text-sm text-slate-500"><Spinner /> 本地识别中…</p>}
               {ocr && !recognizing && <p className="num mb-3 text-sm text-slate-500">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>}
               {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-amber-700">没有识别到文字，试试更清晰的截图或手动输入</p>}
               {ocrFailed && <div className="mb-3 flex items-center gap-3 text-sm text-red-600">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
@@ -223,7 +223,7 @@ export function OcrPage() {
         {(busy === "ask" || answer) && <Card>
           <h2 className="mb-3 text-lg font-semibold">回答</h2>
           <p className="mb-4 whitespace-pre-wrap break-words text-sm text-slate-500">{askedQuestion}</p>
-          {busy === "ask" ? <p role="status" className="text-sm text-indigo-600"><Spinner /> 正在保存图片并生成回答…</p> : answer && <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />}
+          {busy === "ask" ? <p role="status" className="text-sm text-slate-500"><Spinner /> 正在保存图片并生成回答…</p> : answer && <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />}
         </Card>}
       </div>
     </>

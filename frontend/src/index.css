@@ -123,7 +123,7 @@
     @apply border border-slate-200 px-3 py-1;
   }
   .markdown blockquote {
-    @apply border-l-4 border-slate-200 pl-3 text-slate-500;
+    @apply border-l-2 border-slate-300 pl-3 text-slate-500;
   }
 }
 

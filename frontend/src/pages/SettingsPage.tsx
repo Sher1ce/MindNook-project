@@ -91,7 +91,7 @@ export function SettingsPage() {
       </Card>
       <Card>
         <h2 className="mb-3 font-semibold">关于 AI-learner</h2>
-        <p className="num text-sm text-slate-500">前端版本 Beta 1.5 · 本地学习与知识管理</p>
+        <p className="num text-sm text-slate-500">前端版本 Beta 1.6 · 本地学习与知识管理</p>
         <p className="mt-3 text-sm">
           <a className="text-indigo-600 underline" href="https://github.com/your-org/study-agent" target="_blank" rel="noreferrer">
             项目 GitHub（占位链接，待配置）

@@ -88,7 +88,7 @@ export function ReviewPage() {
         ].map(([label, value]) => (
           <Card key={label}>
             <p className="text-sm text-slate-500">{label}</p>
-            <p className="num mt-3 text-3xl font-semibold text-indigo-600">{value ?? "—"}</p>
+            <p className="num mt-3 text-3xl font-semibold text-slate-900">{value ?? "—"}</p>
           </Card>
         ))}
       </div>

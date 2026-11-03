@@ -172,7 +172,7 @@ export function QuizPage() {
           {result ? (
             <Card className="mb-5 text-center">
               <p className="text-sm text-slate-500">本次自测得分</p>
-              <p className="num my-3 text-6xl font-bold text-indigo-600">
+              <p className="num my-3 text-6xl font-semibold text-slate-900">
                 {result.score}
                 <span className="ml-2 text-lg">分</span>
               </p>
@@ -188,7 +188,7 @@ export function QuizPage() {
                 </span>
                 <span className="num">已作答 {completed} 题</span>
               </div>
-              <progress className="h-2 w-full accent-indigo-600" value={completed} max={quiz.questions.length} />
+              <progress className="h-2 w-full accent-slate-500" value={completed} max={quiz.questions.length} />
             </div>
           )}
           <div className="space-y-4">

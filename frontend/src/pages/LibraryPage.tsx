@@ -182,7 +182,7 @@ export function LibraryPage() {
       </div>
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-xs text-slate-500">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
-        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-indigo-100 bg-indigo-50 p-5">
+        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
           <span className="text-3xl">{subjectId === "none" ? "📂" : activeSubject?.icon ?? "📘"}</span>
           <div className="min-w-0 flex-1">
             <h2 className="break-words font-semibold">{subjectId === "none" ? "未分类资料" : activeSubject?.name ?? "学科资料"}</h2>
@@ -252,7 +252,7 @@ export function LibraryPage() {
               aria-valuemax={100}
               className="h-2 overflow-hidden rounded bg-slate-100"
             >
-              <div className="h-full bg-indigo-600 transition-colors duration-150 ease-out" style={{ width: `${progress}%` }} />
+              <div className="h-full bg-slate-500 transition-colors duration-150 ease-out" style={{ width: `${progress}%` }} />
             </div>
           </div>
         )}
@@ -298,7 +298,7 @@ export function LibraryPage() {
               <div className="mb-3 flex items-start justify-between gap-2">
                 <h2 className="min-w-0 flex-1 truncate font-semibold" title={doc.title}>{doc.title}</h2>
                 <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
-                  {doc.source_type === "archive" ? <span className="rounded bg-indigo-100 px-2 py-1 text-xs text-indigo-700">归档</span> : <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>}
+                  {doc.source_type === "archive" ? <span className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-500">归档</span> : <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>}
                   {doc.chapter_name && <Badge>{doc.chapter_name}</Badge>}
                   {doc.subject_name && (() => {
                     const color = subjects.find((subject) => subject.id === doc.subject_id)?.color ?? "#6366f1";

@@ -1,6 +1,6 @@
 # 📚 AI-learner
 
-**Beta 1.5** · [Beta 1.5 开发日志](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
+**Beta 1.6** · [Beta 1.6 开发日志](docs/AI-learner-Beta1.6-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
 
 一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成可问答的知识库——能带出处回答、按资料出题、记录错题并按遗忘曲线安排复习。
 
@@ -82,6 +82,7 @@ docs/AI-learner-Beta1.2-开发日志.md   Beta 1.2 开发日志（知识点与�
 docs/AI-learner-Beta1.3-开发日志.md   Beta 1.3 开发日志（单词本）
 docs/AI-learner-Beta1.4-开发日志.md   Beta 1.4 开发日志（英语学习与自动归类）
 docs/AI-learner-Beta1.5-开发日志.md   Beta 1.5 开发日志（学科归档）
+docs/AI-learner-Beta1.6-开发日志.md   Beta 1.6 开发日志（视觉系统与动效）
 docs/tasks/        多智能体分工任务单（Codex 执行用）
 scripts/e2e_check.py  端到端验收脚本
 samples/           可直接导入的样例 PDF

@@ -245,7 +245,7 @@ export function ChatPage() {
                   messages.map((message) => (
                     <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
                       <div
-                        className={`max-w-[95%] rounded-xl p-4 ${message.role === "user" ? "bg-indigo-50" : "w-full border border-slate-200 bg-white"}`}
+                        className={`max-w-[95%] rounded-xl p-4 ${message.role === "user" ? "bg-slate-100" : "w-full border border-slate-200 bg-white"}`}
                       >
                         <p className="mb-2 text-xs text-slate-500">{message.role === "user" ? "你" : "AI-learner"}</p>
                         {message.role === "assistant" ? (
@@ -258,7 +258,7 @@ export function ChatPage() {
                   ))
                 )}
                 {sending && (
-                  <p role="status" className="text-sm text-indigo-600">
+                  <p role="status" className="text-sm text-slate-500">
                     <Spinner /> 思考中…
                   </p>
                 )}

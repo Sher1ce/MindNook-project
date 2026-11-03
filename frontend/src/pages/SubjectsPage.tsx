@@ -87,7 +87,7 @@ export function SubjectsPage() {
             <Card key={subject.id} interactive className="relative flex min-w-0 flex-col">
               <Link to={`/library?subject=${encodeURIComponent(subject.id)}`} className="flex flex-1 flex-col rounded-lg">
                 <span className="mb-4 text-4xl">{subject.icon}</span>
-                <h2 className="break-words pr-8 text-lg font-semibold" style={{ color: subject.color }}>{subject.name}</h2>
+                <h2 className="flex items-center gap-2 pr-8 text-lg font-semibold text-slate-900"><span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: subject.color }} /><span className="min-w-0 break-words">{subject.name}</span></h2>
                 <p className="mb-5 mt-2 line-clamp-2 min-h-10 text-sm text-slate-500">{subject.description || "暂无描述"}</p>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                   <span className="num">{subject.document_count} 份资料 · {subject.chunk_count} 个片段</span><span className="text-indigo-600">进入 →</span>
