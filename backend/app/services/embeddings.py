@@ -1,24 +1,42 @@
 import logging
+import os
+from pathlib import Path
 
 import numpy as np
 
-from ..config import get_settings
+from ..config import ROOT_DIR, get_settings
 
 logger = logging.getLogger(__name__)
 _model = None
 _failed = False
 
 
+def cache_dir() -> Path:
+    """模型缓存放在项目 data/ 下，避免落到临时目录被清理。"""
+    path = ROOT_DIR / "data" / "models"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def is_available() -> bool:
     global _model, _failed
-    if get_settings().embeddings.lower() == "off" or _failed:
+    settings = get_settings()
+    if settings.embeddings.lower() == "off" or _failed:
         return False
     if _model is not None:
         return True
     try:
+        # 国内网络可通过 .env 里的 HF_ENDPOINT 切换到镜像站
+        if settings.hf_endpoint:
+            os.environ.setdefault("HF_ENDPOINT", settings.hf_endpoint)
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
         from fastembed import TextEmbedding
 
-        _model = TextEmbedding(model_name=get_settings().embedding_model)
+        _model = TextEmbedding(
+            model_name=settings.embedding_model,
+            cache_dir=str(cache_dir()),
+        )
         return True
     except Exception:
         _failed = True

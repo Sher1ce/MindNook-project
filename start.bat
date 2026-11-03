@@ -38,6 +38,13 @@ if errorlevel 1 (
     echo [2/4] 依赖已就绪
 )
 
+REM ---------- 2.5 可选：语义检索 ----------
+".venv\Scripts\python.exe" -c "import fastembed" >nul 2>nul
+if errorlevel 1 (
+    echo [可选] 安装语义检索依赖 fastembed（约 50MB，失败不影响关键词检索）...
+    ".venv\Scripts\python.exe" -m pip install fastembed -i https://pypi.tuna.tsinghua.edu.cn/simple
+)
+
 REM ---------- 3. 前端 ----------
 if not exist "frontend\dist\index.html" (
     echo [3/4] 构建前端（首次较慢）...

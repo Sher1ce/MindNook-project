@@ -14,7 +14,8 @@
 - **出题自测**：按资料生成单选 / 判断 / 简答，自动判分并给解析与出处，错题立刻进入今日复习。
 - **错题本**：SM-2 简化间隔重复（1 / 3 / 7 / 15 / 30 天），答对推进、答错重置。
 - **知识卡片**：把资料压成问答卡片，点击翻转。
-- **联网补充**：Tavily 搜索、arXiv 检索，一键入库（需 Tavily Key，可选）。
+- **语义检索**：装 `fastembed` 后自动启用「关键词 + 向量」混合检索（BM25 + BGE 中文模型 + RRF 融合），没装则自动退化为关键词检索。
+- **联网补充**：Tavily 搜索、arXiv 检索，一键入库（Tavily 需免费 Key，可选）。
 
 ![资料库](docs/screenshots/library.png)
 ![对话](docs/screenshots/chat.png)
@@ -24,7 +25,7 @@
 ### 方式一：双击启动（推荐）
 
 1. 装 **Python 3.11+**（安装时勾选 *Add Python to PATH*）。
-2. 双击 `start.bat`：自动建虚拟环境 → 装依赖 → 构建前端 → 打开浏览器。
+2. 双击 `start.bat`：自动建虚拟环境 → 装依赖（含可选的语义检索依赖）→ 构建前端 → 打开浏览器。
 3. 首次会生成 `.env` 并弹出记事本，填入 `DEEPSEEK_API_KEY` 保存，再启动一次。
 
 ### 方式二：手动
@@ -47,9 +48,9 @@ cd frontend && npm install && npm run build && cd ..
 |---|---|---|
 | `DEEPSEEK_API_KEY` | ✅ | <https://platform.deepseek.com/api_keys> |
 | `TAVILY_API_KEY` | 选填 | 联网搜索；不填则该功能提示未配置 |
-| `EMBEDDINGS` | 选填 | `auto`（默认）/ `off`（纯关键词，当前默认退化模式） |
+| `EMBEDDINGS` | 选填 | `auto`（默认，可用则混合检索）/ `off`（纯关键词） |
 | `EMBEDDING_MODEL` | 选填 | 默认 `BAAI/bge-small-zh-v1.5` |
-| `HF_ENDPOINT` | 选填 | 模型下载不通时填 `https://hf-mirror.com` |
+| `HF_ENDPOINT` | 选填 | 模型下载站，默认 `https://hf-mirror.com`（国内可用） |
 
 ## 技术栈
 
@@ -91,7 +92,7 @@ cd backend && ..\.venv\Scripts\python -m pytest -q
 ## 已知限制
 
 - 扫描版 PDF 暂不支持 OCR（会提示"未提取到文字"）。
-- 语义检索需本地嵌入模型，默认未启用，当前为 FTS5 关键词检索。
+- 语义检索需要本地 embedding（首次约 100MB 模型下载，默认走 hf-mirror 镜像）；没装时自动退化为 FTS5 关键词检索。
 - 单用户；数据表已预留 `user_id`，为后续多用户/上云留位。
 
 ## 路线图

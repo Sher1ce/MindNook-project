@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
     embeddings: str = "auto"
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
+    hf_endpoint: str = ""
     host: str = "127.0.0.1"
     port: int = 8000
     database_url: str = "sqlite:///./data/study.db"

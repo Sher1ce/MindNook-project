@@ -50,3 +50,9 @@ cd D:\Projects\study-agent\backend
 ```
 
 访问 `http://127.0.0.1:8000/api/health`；若已有 `frontend/dist` 则同时托管前端页面。此次代码修改仅涉及 backend/ 与 tests/，按用户要求额外追加本文件并创建 .venv；未执行 git commit，未改动其他并行工作的文件。
+
+## 语义检索（2026-11-03 追加）
+- `services/embeddings.py` 增加固定缓存目录 `data/models`、`HF_ENDPOINT` 镜像支持。
+- 依赖：`backend/requirements-embeddings.txt`（fastembed 0.9.1），`start.bat` 会尝试安装，失败不影响使用。
+- 实测：BAAI/bge-small-zh-v1.5（512 维，经 hf-mirror 下载）→ /health 返回 hybrid → 6/6 块带向量 →
+  同义改写提问（“退化成一条线”）能命中原文，未涉及主题会明确回答“资料中未找到”。

@@ -1,0 +1,5 @@
+# 可选：语义检索（本地 embedding，无需 API）
+# 安装：.venv\Scripts\python -m pip install -r backend\requirements-embeddings.txt
+# 首次使用会自动下载模型（约 100MB）到 data/models/
+fastembed==0.9.1
+numpy==2.2.1
