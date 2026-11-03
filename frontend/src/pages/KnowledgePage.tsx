@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, type KnowledgeSort } from "../api/client";
-import type { KnowledgePoint, Subject } from "../api/types";
+import type { KnowledgePoint, Subject, Chapter } from "../api/types";
 import { KnowledgeDetails, MasteryBar } from "../components/KnowledgeDetails";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
@@ -13,9 +13,13 @@ export function KnowledgePage() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
   const [subject, setSubject] = useState("");
+  const [chapter, setChapter] = useState("");
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [chapterError, setChapterError] = useState("");
   const [sort, setSort] = useState<KnowledgeSort>("mastery");
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [points, setPoints] = useState<KnowledgePoint[]>([]);
+  const visiblePoints = points.filter((point) => !chapter || point.chapter_id === chapter);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -32,6 +36,12 @@ export function KnowledgePage() {
     }, 250);
     return () => { active = false; clearTimeout(timer); };
   }, [q, subject, sort, retry]);
+  useEffect(() => {
+    let active = true;
+    setChapters([]); setChapterError("");
+    void api.listChapters(subject || undefined).then((data) => { if (active) setChapters(data); }).catch((error: unknown) => { if (active) setChapterError(error instanceof Error ? error.message : "章节加载失败"); });
+    return () => { active = false; };
+  }, [subject, retry]);
   function select(id?: string) {
     setParams((old) => { const next = new URLSearchParams(old); if (id) next.set("kp", id); else next.delete("kp"); return next; });
   }
@@ -39,12 +49,14 @@ export function KnowledgePage() {
     <div className="page-heading"><div><h1 className="text-2xl font-semibold">知识点</h1><p className="mt-2 text-sm text-slate-500">按掌握度排序，先补最薄弱的</p></div></div>
     <div className="mb-6 flex flex-wrap gap-3">
       <input aria-label="搜索知识点" className="min-w-40 flex-1" placeholder="搜索知识点…" value={q} onChange={(event) => setQ(event.target.value)} />
-      <select aria-label="学科筛选" value={subject} onChange={(event) => setSubject(event.target.value)}><option value="">全部学科</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+      <select aria-label="学科筛选" value={subject} onChange={(event) => { setSubject(event.target.value); setChapter(""); }}><option value="">全部学科</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+      <select aria-label="章节筛选" value={chapter} disabled={!!chapterError} onChange={(event) => setChapter(event.target.value)}><option value="">全部章节</option>{chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <select aria-label="知识点排序" value={sort} onChange={(event) => setSort(event.target.value as KnowledgeSort)}><option value="mastery">掌握度</option><option value="importance">重要度</option><option value="recent">最近</option></select>
+      {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}
     </div>
-    {loading ? <Spinner /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !points.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-indigo-600 underline">去资料库</Link>} /> : <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {points.map((point) => <button key={point.id} onClick={() => select(point.id)} className="min-w-0 space-y-4 rounded-xl border bg-white p-5 text-left shadow-sm transition hover:border-indigo-300 focus-visible:outline-indigo-600">
-        <h2 className="break-words font-semibold">{point.name}</h2><p className="line-clamp-2 text-sm text-slate-500">{point.summary}</p>
+    {loading ? <Spinner /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !visiblePoints.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-indigo-600 underline">去资料库</Link>} /> : <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {visiblePoints.map((point) => <button key={point.id} onClick={() => select(point.id)} className="min-w-0 space-y-4 rounded-xl border bg-white p-5 text-left shadow-sm transition hover:border-indigo-300 focus-visible:outline-indigo-600">
+        <h2 className="break-words font-semibold">{point.name}</h2>{point.chapter_name && <p className="text-xs text-indigo-700">{point.chapter_name}</p>}<p className="line-clamp-2 text-sm text-slate-500">{point.summary}</p>
         <p className="text-amber-600" aria-label={`重要度 ${point.importance} 星`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(point.importance))))}</p>
         <MasteryBar value={point.mastery} /><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-red-600">错 {point.wrong_count} 次</span><span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">{point.subject_name ?? "未分类"}</span></div>
       </button>)}

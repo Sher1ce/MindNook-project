@@ -10,6 +10,7 @@ from .services.documents import owned, validate_documents
 from .services.quiz import generate_questions, grade_question, record_wrong
 from .services.knowledge import points_for_question, question_refs, touch
 from .services.retrieval import retrieve
+from .services.chapters import chapter_name
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
 
@@ -22,7 +23,7 @@ def quiz_out(db: Session, quiz: Quiz):
     return QuizOut(
         id=quiz.id, title=quiz.title, created_at=quiz.created_at,
         questions=[QuestionOut.model_validate(question).model_copy(update={
-            "knowledge_points": question_refs(db, question)
+            "knowledge_points": question_refs(db, question), "chapter_name": chapter_name(db, question)
         }) for question in questions_for(db, quiz.id)],
     )
 

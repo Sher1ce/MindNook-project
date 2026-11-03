@@ -5,12 +5,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..config import get_settings
-from ..models import Chunk, Document, Question, Quiz, ReviewItem, now
+from ..models import Chunk, Document, Question, Quiz, ReviewItem, KnowledgePoint, now
 from ..schemas import MistakeOut, MistakeQuestion, MistakeReview
 from . import prompts
 from .documents import owned, validate_subject
 from .knowledge import link_question, point_out, touch, upsert_points
 from .summarize import ExtractedPoint, generate_object
+from .classify import classify, classification_out
+from .chapters import validate_chapter, chapter_name
 
 
 class GeneratedMistake(BaseModel):
@@ -24,6 +26,17 @@ def create_mistake(db, payload) -> dict:
     if not payload["question_text"].strip():
         raise HTTPException(422, "题干不能为空")
     validate_subject(db, payload.get("subject_id"))
+    chapter = validate_chapter(db, payload.get("chapter_id"), payload.get("subject_id"))
+    if chapter:
+        payload["subject_id"] = chapter.subject_id
+    classification = None
+    if not payload.get("subject_id") and not payload.get("chapter_id"):
+        result = classify(db, get_settings().default_user_id, payload["question_text"], "question")
+        auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
+        classification = classification_out(result, auto)
+        if auto:
+            payload["subject_id"] = result["subject_id"]
+            payload["chapter_id"] = result.get("chapter_id")
     document_id = payload.get("document_id")
     image_id = payload.get("image_document_id")
     document = owned(db, Document, document_id) if document_id else None
@@ -55,12 +68,20 @@ def create_mistake(db, payload) -> dict:
         stem=payload["question_text"].strip(), answer=payload.get("correct_answer") or result.answer,
         explanation=result.explanation, kp_analysis=result.kp_analysis,
         source_document_id=document_id,
+        chapter_id=payload.get("chapter_id"),
         source_quote=sources[0]["text"][:200] if sources else None,
     )
     db.add(question)
     db.flush()
     points = upsert_points(db, user_id, payload.get("subject_id"), document_id,
                            [item.model_dump() for item in result.knowledge_points])
+    if classification and classification["auto"]:
+        existing = {point.id for point in points}
+        for identifier in classification.get("knowledge_point_ids", []):
+            point = db.get(KnowledgePoint, identifier)
+            if point and point.user_id == user_id and point.subject_id == payload.get("subject_id") and point.id not in existing:
+                points.append(point)
+                existing.add(point.id)
     for kp in points:
         link_question(kp, question.id)
         touch(kp, wrong=True)
@@ -69,7 +90,10 @@ def create_mistake(db, payload) -> dict:
     db.add(item)
     db.commit()
     return MistakeOut(
-        question=MistakeQuestion.model_validate(question),
+        question=MistakeQuestion.model_validate(question).model_copy(update={"chapter_name": chapter_name(db, question)}),
+        classification=classification,
+        needs_confirmation=bool(classification and classification.get("needs_confirmation")),
+        candidates=classification.get("candidates") if classification else None,
         knowledge_points=[point_out(db, kp) for kp in points],
         review_item=MistakeReview.model_validate(item),
     ).model_dump()

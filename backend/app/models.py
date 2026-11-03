@@ -47,8 +47,16 @@ class Subject(Identity, Owned, Created, Base):
     icon: Mapped[str] = mapped_column(String(8), default="📘")
 
 
+class Chapter(Identity, Owned, Created, Base):
+    __tablename__ = "chapters"
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    order_index: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Document(Identity, Owned, Created, Base):
     __tablename__ = "documents"
+    chapter_id: Mapped[str | None] = mapped_column(ForeignKey("chapters.id", ondelete="SET NULL"), index=True)
     subject_id: Mapped[str | None] = mapped_column(
         ForeignKey("subjects.id", ondelete="SET NULL"), index=True
     )
@@ -103,6 +111,7 @@ class Quiz(Identity, Owned, Created, Base):
 
 class Question(Identity, Owned, Base):
     __tablename__ = "questions"
+    chapter_id: Mapped[str | None] = mapped_column(ForeignKey("chapters.id", ondelete="SET NULL"), index=True)
     quiz_id: Mapped[str] = mapped_column(
         ForeignKey("quizzes.id", ondelete="CASCADE"), index=True
     )

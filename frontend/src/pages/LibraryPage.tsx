@@ -1,9 +1,11 @@
+import { ClassificationFlow } from "../components/ClassificationFlow";
+import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, DocumentDetail, Subject } from "../api/types";
+import type { Document, DocumentDetail, Subject, Chapter } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Badge } from "../components/Badge";
@@ -21,6 +23,15 @@ export function LibraryPage() {
   const tag = params.get("tag") ?? "";
   const subjectId = params.get("subject") || undefined;
   const uploadSubjectId = subjectId === "none" ? undefined : subjectId;
+  const chapterId = params.get("chapter") ?? "";
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [chapterError, setChapterError] = useState("");
+  const [chapterRetry, setChapterRetry] = useState(0);
+  const [creatingChapter, setCreatingChapter] = useState(false);
+  const [classifiedDocuments, setClassifiedDocuments] = useState<Document[]>([]);
+  const [resolvedClassifications, setResolvedClassifications] = useState<string[]>([]);
+  const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
+  const visibleDocuments = (docs: Document[]) => docs.filter((doc) => !chapterId || doc.chapter_id === chapterId);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [subjectsFailed, setSubjectsFailed] = useState(false);
   const [creatingSubject, setCreatingSubject] = useState(false);
@@ -49,6 +60,16 @@ export function LibraryPage() {
     }
   }, [toast]);
   useEffect(() => { void loadSubjects(); }, [loadSubjects]);
+  useEffect(() => {
+    let active = true;
+    setChapters([]); setChapterError("");
+    if (!uploadSubjectId) return;
+    void api.listChapters(uploadSubjectId).then((data) => { if (active) setChapters(data); }).catch((error: unknown) => { if (active) setChapterError(error instanceof Error ? error.message : "章节加载失败"); });
+    return () => { active = false; };
+  }, [uploadSubjectId, chapterRetry]);
+  function received(document: Document) {
+    if (document.classification || document.needs_confirmation) setClassifiedDocuments((old) => [document, ...old.filter((d) => d.id !== document.id)]);
+  }
   const load = useCallback(async () => {
     const current = ++generation.current;
     setLoading(true);
@@ -80,9 +101,11 @@ export function LibraryPage() {
     return () => clearInterval(timer);
   }, [documents, load]);
   function filter(key: string, value: string) {
+    if (key === "subject") setCreatingChapter(false);
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
+        if (key === "subject") next.delete("chapter");
         if (value) next.set(key, value);
         else next.delete(key);
         return next;
@@ -107,7 +130,7 @@ export function LibraryPage() {
     try {
       for (let i = 0; i < list.length; i++) {
         try {
-          await api.upload(list[i], "", uploadSubjectId);
+          received(await api.upload(list[i], "", uploadSubjectId, { auto_classify: true, ...(chapterId ? { chapter_id: chapterId } : {}) }));
         } catch (error) {
           toast(`${list[i].name}：${error instanceof Error ? error.message : "上传失败"}`);
         }
@@ -155,6 +178,7 @@ export function LibraryPage() {
           联网搜索
         </Button>
       </div>
+      {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-xs text-slate-500">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
         <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-indigo-100 bg-indigo-50 p-5">
           <span className="text-3xl">{subjectId === "none" ? "📂" : activeSubject?.icon ?? "📘"}</span>
@@ -172,6 +196,13 @@ export function LibraryPage() {
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
         </div>
       )}
+      {uploadSubjectId && <div className="mb-5 flex flex-wrap gap-2" aria-label="按章节筛选">
+        <Button variant={chapterId ? "secondary" : "primary"} className="rounded-full" onClick={() => filter("chapter", "")}>全部章节</Button>
+        {chapters.map((chapter) => <Button key={chapter.id} variant={chapterId === chapter.id ? "primary" : "secondary"} className="rounded-full" onClick={() => filter("chapter", chapter.id)}>{chapter.name}</Button>)}
+        <Button variant="secondary" className="rounded-full" onClick={() => setCreatingChapter(true)}>＋新建章节</Button>
+        {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
+      </div>}
+      {creatingChapter && uploadSubjectId && <CreateChapter key={uploadSubjectId} subjectId={uploadSubjectId} onClose={() => setCreatingChapter(false)} onCreated={() => { setCreatingChapter(false); setChapterRetry((n) => n + 1); }} />}
       {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="underline" onClick={() => void loadSubjects()}>重试</button></p>}
       <div
         role="button"
@@ -254,7 +285,7 @@ export function LibraryPage() {
         </div>
       ) : failed ? (
         <EmptyState title="资料加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
-      ) : !documents.length ? (
+      ) : !visibleDocuments(documents).length ? (
         <EmptyState
           title={q || tag ? "没有匹配的资料" : "开始建立你的资料库"}
           description="上传文件或导入文本与网页，开始学习"
@@ -262,12 +293,13 @@ export function LibraryPage() {
         />
       ) : (
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
-          {documents.map((doc) => (
+          {visibleDocuments(documents).map((doc) => (
             <Card key={doc.id} className="flex min-w-0 flex-col">
               <div className="mb-3 flex items-start justify-between gap-2">
                 <h2 className="min-w-0 flex-1 truncate font-semibold" title={doc.title}>{doc.title}</h2>
                 <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
                   <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>
+                  {doc.chapter_name && <Badge>{doc.chapter_name}</Badge>}
                   {doc.subject_name && (() => {
                     const color = subjects.find((subject) => subject.id === doc.subject_id)?.color ?? "#6366f1";
                     return <span className="max-w-full truncate rounded px-2 py-0.5 text-xs" title={doc.subject_name} style={{ color, backgroundColor: `${color}1a` }}>{doc.subject_name}</span>;
@@ -338,13 +370,13 @@ export function LibraryPage() {
           <Spinner /> 操作中…
         </p>
       )}
-      {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async () => { await load(); await loadSubjects(); }} />}
+      {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
       {moving && <Modal title={`移动“${moving.title}”到学科`} onClose={() => !busy && setMoving(null)}>
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
           void operate(async () => {
-            await api.updateDocument(moving.id, { subjectId: destination || null });
+            await api.updateDocument(moving.id, { subjectId: destination || null, chapter_id: null });
             setMoving(null);
           });
         }}>
@@ -359,6 +391,7 @@ export function LibraryPage() {
       </Modal>}
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)}>
+          <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); void load(); setChapterRetry((n) => n + 1); }} />
           <p className="mb-3 text-xs text-slate-400">预览 · {preview.char_count.toLocaleString()} 字</p>
           {preview.source_type === "image" && preview.raw_available && (
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />

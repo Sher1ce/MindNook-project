@@ -9,6 +9,7 @@ from .schemas import AttemptIn, AttemptOut, OK, ReviewOut, ReviewStats
 from .services.documents import owned
 from .services.quiz import grade_question
 from .services.srs import schedule
+from .services.chapters import chapter_name
 from .services.knowledge import points_for_question, question_refs, touch
 
 router = APIRouter(prefix="/review", tags=["复习"])
@@ -26,6 +27,7 @@ def list_review(due: bool = False, limit: int = Query(50, ge=1, le=500),
     return [ReviewOut(
         id=item.id, question_id=item.question_id, document_id=item.document_id,
         stem=question.stem, type=question.type, options=question.options,
+        chapter_id=question.chapter_id, chapter_name=chapter_name(db, question),
         correct_answer=question.answer, explanation=question.explanation,
         kp_analysis=question.kp_analysis, knowledge_points=question_refs(db, question),
         wrong_count=item.wrong_count, interval_days=item.interval_days, ease=item.ease,

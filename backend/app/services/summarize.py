@@ -88,6 +88,8 @@ def summarize_document(db, document):
                                [item.model_dump() for item in result.knowledge_points])
         document.summary = result.summary
         document.summary_status = "ready"
+        from .chapters import ensure_chapters_from_document
+        ensure_chapters_from_document(db, document)
         db.commit()
         return document.summary, points
     except Exception:

@@ -24,6 +24,9 @@ class OK(Output):
 
 
 class DocumentOut(Output):
+    chapter_id: str | None = None
+    chapter_name: str | None = None
+    classification: dict | None = None
     id: str
     subject_id: str | None
     subject_name: str | None
@@ -46,6 +49,8 @@ class DocumentDetail(DocumentOut):
 
 
 class TextIn(BaseModel):
+    chapter_id: str | None = None
+    auto_classify: bool = False
     subject_id: str | None = None
     title: Nonempty
     text: Nonempty
@@ -53,18 +58,23 @@ class TextIn(BaseModel):
 
 
 class URLIn(BaseModel):
+    chapter_id: str | None = None
+    auto_classify: bool = False
     subject_id: str | None = None
     url: Nonempty
     tags: list[str] = Field(default_factory=list)
 
 
 class ArxivIn(BaseModel):
+    chapter_id: str | None = None
+    auto_classify: bool = False
     subject_id: str | None = None
     pdf_url: Nonempty
     title: Nonempty | None = None
 
 
 class DocumentPatch(BaseModel):
+    chapter_id: str | None = None
     subject_id: str | None = None
     title: Nonempty | None = None
     tags: list[str] | None = None
@@ -126,6 +136,8 @@ class KnowledgePointRef(Output):
 
 
 class QuestionOut(Output):
+    chapter_id: str | None = None
+    chapter_name: str | None = None
     id: str
     ordinal: int
     type: QuestionType
@@ -208,6 +220,8 @@ class SubmitOut(Output):
 
 
 class ReviewOut(Output):
+    chapter_id: str | None = None
+    chapter_name: str | None = None
     id: str
     question_id: str
     document_id: str | None
@@ -311,7 +325,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.3"
+    version: str = "Beta 1.4"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -415,6 +429,7 @@ class SummarizeOut(Output):
 
 
 class MistakeIn(BaseModel):
+    chapter_id: str | None = None
     question_text: str = Field(min_length=1)
     my_answer: str = ""
     correct_answer: str = ""
@@ -424,6 +439,8 @@ class MistakeIn(BaseModel):
 
 
 class MistakeQuestion(Output):
+    chapter_id: str | None = None
+    chapter_name: str | None = None
     id: str
     stem: str
     type: QuestionType
@@ -439,6 +456,9 @@ class MistakeReview(Output):
 
 
 class MistakeOut(Output):
+    classification: dict | None = None
+    needs_confirmation: bool = False
+    candidates: dict | None = None
     question: MistakeQuestion
     knowledge_points: list[KnowledgePointOut]
     review_item: MistakeReview

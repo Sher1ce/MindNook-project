@@ -29,12 +29,14 @@ def validate_documents(session: Session, identifiers: list[str]) -> None:
 
 
 def document_out(session: Session, document: Document) -> DocumentOut:
+    from .chapters import chapter_name
     count = session.scalar(select(func.count()).select_from(Chunk).where(
         Chunk.document_id == document.id
     ))
     return DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
-           if key not in {"chunk_count", "subject_name", "raw_available"}},
+           if key not in {"chunk_count", "subject_name", "raw_available", "chapter_name", "classification"}},
+        chapter_name=chapter_name(session, document),
         raw_available=raw_path(document) is not None,
         subject_name=session.scalar(select(Subject.name).where(
             Subject.id == document.subject_id, Subject.user_id == document.user_id
@@ -101,12 +103,17 @@ def validate_subject(session: Session, subject_id: str | None) -> None:
 
 def new_document(session: Session, *, title: str, source_type: str,
                  filename: str | None = None, source_url: str | None = None,
-                 tags: list[str] | None = None, subject_id: str | None = None) -> Document:
+                 tags: list[str] | None = None, subject_id: str | None = None,
+                 chapter_id: str | None = None) -> Document:
     validate_subject(session, subject_id)
+    from .chapters import validate_chapter
+    chapter = validate_chapter(session, chapter_id, subject_id)
+    if chapter:
+        subject_id = chapter.subject_id
     document = Document(
         id=new_id(), user_id=get_settings().default_user_id,
         title=title, source_type=source_type, filename=filename,
-        source_url=source_url, tags=tags or [], subject_id=subject_id,
+        source_url=source_url, tags=tags or [], subject_id=subject_id, chapter_id=chapter_id,
     )
     return document
 
@@ -128,3 +135,27 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         session.commit()
         return document
     return index_document(session, document)
+
+
+def ingestion_out(session, document, auto_classify=False):
+    from .classify import classify, classification_out
+    result = None
+    if auto_classify and document.status == "ready":
+        text_content = "\n".join(session.scalars(select(Chunk.text).where(
+            Chunk.document_id == document.id).order_by(Chunk.ordinal).limit(8)))
+        result = classify(session, document.user_id, document.title + "\n" + text_content, "document")
+        auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
+        auto = auto and document.subject_id in (None, result.get("subject_id"))
+        auto = auto and document.chapter_id in (None, result.get("chapter_id"))
+        if auto:
+            document.subject_id = result["subject_id"]
+            document.chapter_id = result.get("chapter_id")
+            from ..models import KnowledgePoint
+            from .knowledge import link_document
+            for identifier in result.get("knowledge_point_ids", []):
+                point = session.get(KnowledgePoint, identifier)
+                if point and point.user_id == document.user_id and point.subject_id == document.subject_id:
+                    link_document(point, document.id)
+            session.commit()
+        result = classification_out(result, auto)
+    return document_out(session, document).model_copy(update={"classification": result})

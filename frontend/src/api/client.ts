@@ -1,4 +1,5 @@
 import type {
+  Chapter, Classification, ClassificationSelection, Question,
   WritingTask, WritingType, WritingLevel, WritingReport, WritingSubmission, WritingStats,
   WordEntry, UserWord, WordbookStats, TodayWord, WordLookupResult, WordReviewResult,
   KnowledgePoint, KpDetail, CramToday, DocumentSummary, MistakeInput, MistakeResult,
@@ -82,6 +83,12 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  listChapters: (subjectId?: string) => request<Chapter[]>(`/chapters${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
+  createChapter: (body: { subject_id: string; name: string }) => request<Chapter>("/chapters", json("POST", body)),
+  updateChapter: (key: string, body: { name?: string; order_index?: number }) => request<Chapter>(`/chapters/${id(key)}`, json("PATCH", body)),
+  deleteChapter: (key: string) => remove(`/chapters/${id(key)}`),
+  classifyText: (body: { text: string; hint: "document" | "question" | "image" }) => request<Classification>("/classify", json("POST", body)),
+  updateQuestion: (key: string, body: Partial<ClassificationSelection>) => request<Question>(`/questions/${id(key)}`, json("PATCH", body)),
   generateWritingTask: (body: { type: WritingType; level: WritingLevel; topic?: string }) => writingRequest<WritingTask>("/writing/tasks/generate", body, 60000),
   createWritingTask: (body: WritingTaskInput) => request<WritingTask>("/writing/tasks", json("POST", body)),
   listWritingTasks: (params: { type?: WritingType; level?: WritingLevel; limit?: number } = {}) => {
@@ -129,17 +136,19 @@ export const api = {
   stats: () => request<Stats>("/stats"),
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
-  upload: (file: File, tags = "", subjectId?: string) => {
+  upload: (file: File, tags = "", subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => {
     const body = new FormData();
     body.append("file", file);
     body.append("tags", tags);
+    if (options.auto_classify !== undefined) body.append("auto_classify", String(options.auto_classify));
+    if (options.chapter_id) body.append("chapter_id", options.chapter_id);
     if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
     return request<Document>("/documents/upload", { method: "POST", body });
   },
-  text: (title: string, text: string, tags: string[] = [], subjectId?: string) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId })),
-  ingestUrl: (url: string, tags: string[] = [], subjectId?: string) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId })),
+  text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })),
+  ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })),
   ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })),
-  updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null }) =>
+  updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null } & Partial<ClassificationSelection>) =>
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")),
   deleteDocument: (key: string) => remove(`/documents/${id(key)}`),

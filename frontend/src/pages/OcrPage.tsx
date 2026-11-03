@@ -1,3 +1,4 @@
+import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ImageUp } from "lucide-react";
@@ -32,6 +33,7 @@ export function OcrPage() {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<"save" | "ask" | null>(null);
   const [saved, setSaved] = useState(false);
+  const [classifiedDocument, setClassifiedDocument] = useState<Document | null>(null);
   const [answer, setAnswer] = useState<ChatMessage | null>(null);
   const [askedQuestion, setAskedQuestion] = useState("");
   const locked = busy !== null;
@@ -64,6 +66,7 @@ export function OcrPage() {
     setAnswer(null);
     setAskedQuestion("");
     setSaved(false);
+    setClassifiedDocument(null);
     setRetry((value) => value + 1);
   }, [toast]);
 
@@ -111,7 +114,7 @@ export function OcrPage() {
     const normalizedTags = tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean).join(",");
     const previous = uploaded.current;
     if (previous?.file === file && previous.subject === selectedSubject && previous.tags === normalizedTags) return previous.document;
-    const document = await api.upload(file, normalizedTags, selectedSubject || undefined);
+    const document = await api.upload(file, normalizedTags, selectedSubject || undefined, { auto_classify: true });
     if (document.status === "failed") throw new Error(document.error || "图片入库失败");
     uploaded.current = { file, subject: selectedSubject, tags: normalizedTags, document };
     return document;
@@ -128,6 +131,7 @@ export function OcrPage() {
       if (!alive.current) return;
       setSaved(true);
       if (action === "save") {
+        setClassifiedDocument(document);
         toast("已保存到资料库", "success", <Link to="/library" className="underline">去资料库查看</Link>);
       } else {
         const session = await api.createSession([document.id], file.name);
@@ -153,6 +157,7 @@ export function OcrPage() {
       <div className="page-heading">
         <div><h1>识图</h1><p className="mt-2 text-sm text-slate-500">截图转文字，保存学习资料或直接提问 · 本地识别</p></div>
       </div>
+      {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-6">
         <Card>
           <h2 className="mb-4 text-lg font-semibold">① 选图</h2>

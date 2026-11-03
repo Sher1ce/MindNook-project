@@ -21,6 +21,7 @@ from .services import documents as service
 from .services import ocr
 from .services.knowledge import point_out, points_for_document
 from .services.summarize import summarize_document
+from .services.chapters import validate_chapter
 
 router = APIRouter(prefix="/documents", tags=["文档"])
 
@@ -41,6 +42,7 @@ def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
 @router.post("/upload", response_model=DocumentOut)
 def upload_document(file: UploadFile = File(...), tags: str = Form(""),
                     subject_id: str | None = Form(None),
+                    chapter_id: str | None = Form(None), auto_classify: bool = Form(False),
                     db: Session = Depends(get_db)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(filename).suffix.lower()
@@ -54,26 +56,27 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
         db, title=Path(filename).stem, filename=filename,
         source_type="image" if image else ("html" if suffix == ".htm" else suffix[1:]),
         tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
-        subject_id=subject_id,
+        subject_id=subject_id, chapter_id=chapter_id,
     )
-    return service.document_out(db, service.save_and_index(db, document, content, suffix))
+    return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
 
 
 @router.post("/text", response_model=DocumentOut)
 def ingest_text(body: TextIn, db: Session = Depends(get_db)):
     document = service.new_document(db, title=body.title, source_type="text", tags=body.tags,
-                                    subject_id=body.subject_id)
-    return service.document_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"))
+                                    subject_id=body.subject_id, chapter_id=body.chapter_id)
+    return service.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"), body.auto_classify)
 
 
 def download_document(db: Session, url: str, source_type: str, title: str | None = None,
-                      tags: list[str] | None = None, subject_id: str | None = None):
+                      tags: list[str] | None = None, subject_id: str | None = None,
+                      chapter_id: str | None = None, auto_classify: bool = False):
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址")
     document = service.new_document(
         db, title=title or url, source_type=source_type, source_url=url, tags=tags,
-        subject_id=subject_id,
+        subject_id=subject_id, chapter_id=chapter_id,
     )
     try:
         response = httpx.get(url, timeout=20, follow_redirects=True)
@@ -92,17 +95,19 @@ def download_document(db: Session, url: str, source_type: str, title: str | None
         content, suffix = response.text.encode("utf-8"), ".html"
     else:
         content, suffix = response.content, ".pdf"
-    return service.document_out(db, service.save_and_index(db, document, content, suffix))
+    return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
 
 
 @router.post("/ingest-url", response_model=DocumentOut)
 def ingest_url(body: URLIn, db: Session = Depends(get_db)):
-    return download_document(db, body.url, "url", tags=body.tags, subject_id=body.subject_id)
+    return download_document(db, body.url, "url", tags=body.tags, subject_id=body.subject_id,
+                             chapter_id=body.chapter_id, auto_classify=body.auto_classify)
 
 
 @router.post("/ingest-arxiv", response_model=DocumentOut)
 def ingest_arxiv(body: ArxivIn, db: Session = Depends(get_db)):
-    return download_document(db, body.pdf_url, "arxiv", body.title, subject_id=body.subject_id)
+    return download_document(db, body.pdf_url, "arxiv", body.title, subject_id=body.subject_id,
+                             chapter_id=body.chapter_id, auto_classify=body.auto_classify)
 
 
 @router.get("/{document_id}", response_model=DocumentDetail)
@@ -132,6 +137,15 @@ def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(
     if "subject_id" in body.model_fields_set:
         service.validate_subject(db, body.subject_id)
         document.subject_id = body.subject_id
+        if "chapter_id" not in body.model_fields_set and document.chapter_id:
+            chapter = validate_chapter(db, document.chapter_id)
+            if chapter.subject_id != document.subject_id:
+                document.chapter_id = None
+    if "chapter_id" in body.model_fields_set:
+        chapter = validate_chapter(db, body.chapter_id, document.subject_id)
+        document.chapter_id = body.chapter_id
+        if chapter:
+            document.subject_id = chapter.subject_id
     for key, value in body.model_dump(exclude_none=True).items():
         setattr(document, key, value)
     db.commit()

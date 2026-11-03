@@ -47,6 +47,14 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "分类" in task or "归类" in task:
+            try:
+                subject_id = json.loads(messages[1]["content"])["subjects"][0]["id"]
+            except (ValueError, KeyError, IndexError, TypeError):
+                subject_id = None
+            return json.dumps({"subject_id": subject_id, "chapter_id": None,
+                               "knowledge_point_ids": [], "confidence": 0.9 if subject_id else 0.1,
+                               "reason": "测试模式"}, ensure_ascii=False)
         if "写作题目" in task:
             return json.dumps({
                 "prompt": "（测试模式）Write a short essay about campus life.",

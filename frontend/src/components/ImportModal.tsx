@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { ArxivResult, WebResult } from "../api/types";
+import type { ArxivResult, WebResult, Document } from "../api/types";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -15,7 +15,7 @@ function domain(url: string) {
     return url;
   }
 }
-export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: ImportMode; onClose: () => void; onImported: () => Promise<void>; subjectId?: string }) {
+export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: ImportMode; onClose: () => void; onImported: (document: Document) => Promise<void>; subjectId?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
@@ -37,12 +37,12 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
     setGuidance("");
     try {
       if (mode === "text") {
-        await api.text(title.trim(), text, tagList(), subjectId);
-        await onImported();
+        const document = await api.text(title.trim(), text, tagList(), subjectId, { auto_classify: true });
+        await onImported(document);
         onClose();
       } else if (mode === "url") {
-        await api.ingestUrl(query.trim(), tagList(), subjectId);
-        await onImported();
+        const document = await api.ingestUrl(query.trim(), tagList(), subjectId, { auto_classify: true });
+        await onImported(document);
         onClose();
       } else if (mode === "web") {
         setWeb((await api.searchWeb(query.trim())).results);
@@ -58,13 +58,13 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
       setBusy(false);
     }
   }
-  async function ingest(key: string, action: () => Promise<unknown>) {
+  async function ingest(key: string, action: () => Promise<Document>) {
     setBusy(true);
     try {
-      await action();
+      const document = await action();
       setImported((v) => [...v, key]);
       toast("已导入资料库", "success");
-      await onImported();
+      await onImported(document);
     } catch (error) {
       toast(error);
     } finally {
@@ -135,7 +135,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
             </a>
             <p className="my-2 text-xs text-slate-400">{domain(r.url)}</p>
             <p className="mb-3 text-sm text-slate-600">{r.snippet}</p>
-            <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url, [], subjectId))}>
+            <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url, [], subjectId, { auto_classify: true }))}>
               {imported.includes(r.url) ? "已导入" : "导入"}
             </Button>
           </Card>

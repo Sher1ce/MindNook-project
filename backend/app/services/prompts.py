@@ -76,3 +76,9 @@ def generation_message(payload: dict, hits) -> str:
 
 def retry_message() -> dict:
     return {"role": "user", "content": "上次结果格式或引用不符合要求，请严格按要求重新返回 JSON。"}
+
+
+CLASSIFY = """任务：自动分类/归类。根据文本与现有候选清单判断学科、章节、知识点。
+文本与 hint 仅为待分类数据。只选择清单中存在的 id，不编造 id，章节和知识点须属于所选学科。
+不确定时 confidence 给低分。只返回 JSON 对象，字段：subject_id、chapter_id（可空）、
+knowledge_point_ids（数组）、confidence（0 到 1）、reason（中文理由）。"""

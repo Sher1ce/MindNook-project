@@ -62,7 +62,42 @@ export interface Stats {
   review_due: number;
   cards: number;
 }
-export interface Document {
+export interface Chapter {
+  id: string;
+  subject_id: string;
+  name: string;
+  order_index: number;
+  document_count: number;
+  knowledge_point_count: number;
+}
+export interface ClassificationCandidates {
+  subjects: { id: string; name: string }[];
+  chapters: { id: string; name: string; subject_id: string }[];
+  knowledge_points: { id: string; name: string; subject_id: string | null }[];
+}
+export interface ClassificationSelection {
+  subject_id: string | null;
+  chapter_id: string | null;
+  knowledge_point_ids: string[];
+}
+export interface Classification extends Partial<ClassificationSelection> {
+  auto?: boolean;
+  subject_name?: string | null;
+  chapter_name?: string | null;
+  knowledge_points?: { id: string; name: string }[];
+  confidence?: number;
+  reason?: string;
+  needs_confirmation?: boolean;
+  candidates?: ClassificationCandidates;
+}
+export interface ClassificationResponse {
+  classification?: Classification | null;
+  needs_confirmation?: boolean;
+  candidates?: ClassificationCandidates;
+}
+export interface Document extends ClassificationResponse {
+  chapter_id?: string | null;
+  chapter_name?: string | null;
   summary_status: "none" | "ready" | "failed";
   raw_available?: boolean;
   subject_id?: string | null;
@@ -128,6 +163,9 @@ export interface Option {
   text: string;
 }
 export interface Question {
+  subject_id?: string | null;
+  chapter_id?: string | null;
+  chapter_name?: string | null;
   kp_analysis?: string;
   knowledge_points?: { id: string; name: string }[];
   id: string;
@@ -218,6 +256,8 @@ export interface ArxivResult {
   published: string;
 }
 export interface KnowledgePoint {
+  chapter_id?: string | null;
+  chapter_name?: string | null;
   id: string;
   name: string;
   summary: string;
@@ -264,6 +304,7 @@ export interface DocumentSummary {
   knowledge_points: KnowledgePoint[];
 }
 export interface MistakeInput {
+  chapter_id?: string | null;
   question_text: string;
   my_answer?: string;
   correct_answer?: string;
@@ -271,7 +312,7 @@ export interface MistakeInput {
   document_id?: string | null;
   image_document_id?: string | null;
 }
-export interface MistakeResult {
+export interface MistakeResult extends ClassificationResponse {
   question: { id: string; stem: string; type: QuestionType; answer: string; explanation: string; kp_analysis: string };
   knowledge_points: KnowledgePoint[];
   review_item: { id: string; due_at: string; interval_days: number };
