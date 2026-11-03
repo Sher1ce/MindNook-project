@@ -311,7 +311,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.2"
+    version: str = "Beta 1.3"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -444,12 +444,44 @@ class MistakeOut(Output):
     review_item: MistakeReview
 
 
+class UserWordOut(Output):
+    word: str
+    phonetic: str
+    translation: list[str]
+    status: Literal["new", "learning", "mastered"]
+    interval_days: float
+    ease: float
+    due_at: Timestamp
+    review_count: int
+    correct_count: int
+    wrong_count: int
+    mastery: float
+    added_at: Timestamp
+
+
+class WordReviewOut(Output):
+    next_due_at: Timestamp
+    interval_days: float
+    ease: float
+    status: str
+    mastery: float
+
+
 class CramItem(Output):
+    type: Literal["knowledge_point"] = "knowledge_point"
     knowledge_point: KnowledgePointOut
     priority: float
     mastery: float
     wrong_count: int
     importance: int
+    reason: str
+
+
+class CramWordItem(Output):
+    type: Literal["word"] = "word"
+    word: UserWordOut
+    priority: float
+    mastery: float
     reason: str
 
 
@@ -461,5 +493,5 @@ class CramSummary(Output):
 
 class CramOut(Output):
     generated_at: Timestamp
-    items: list[CramItem]
+    items: list[CramItem | CramWordItem]
     summary: CramSummary

@@ -1,4 +1,5 @@
 import type {
+  WordEntry, UserWord, WordbookStats, TodayWord, WordLookupResult, WordReviewResult,
   KnowledgePoint, KpDetail, CramToday, DocumentSummary, MistakeInput, MistakeResult,
   Health,
   OcrPreview,
@@ -68,6 +69,20 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  searchWords: (q: string, limit = 20) => request<{ local: WordEntry[]; source: string }>(`/words/search?${new URLSearchParams({ q, limit: String(limit) })}`),
+  getWord: (word: string) => request<WordEntry>(`/words/${id(word)}`),
+  lookupWord: (word: string) => request<WordLookupResult>("/words/lookup", json("POST", { word })),
+  listWordbook: (params: { status?: UserWord["status"]; due?: boolean } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.due !== undefined) query.set("due", String(params.due));
+    return request<UserWord[]>(`/wordbook?${query}`);
+  },
+  addWordbook: (word: string) => request<UserWord>("/wordbook", json("POST", { word })),
+  removeWordbook: (word: string) => remove(`/wordbook/${id(word)}`),
+  reviewWord: (word: string, result: "known" | "fuzzy" | "forgot") => request<WordReviewResult>(`/wordbook/${id(word)}/review`, json("POST", { result })),
+  wordbookStats: () => request<WordbookStats>("/wordbook/stats"),
+  wordbookToday: (newLimit = 10, reviewLimit = 20) => request<TodayWord[]>(`/wordbook/today?${new URLSearchParams({ new: String(newLimit), review: String(reviewLimit) })}`),
   listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });

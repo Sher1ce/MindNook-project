@@ -4,6 +4,7 @@ from ..config import get_settings
 from ..models import KnowledgePoint, now
 from ..schemas import CramOut
 from .knowledge import point_out
+from .wordbook import cram_items
 
 
 def today(db, limit):
@@ -24,6 +25,8 @@ def today(db, limit):
         items.append({"knowledge_point": serialized, "priority": round(priority, 1),
                       "mastery": mastery, "wrong_count": kp.wrong_count, "importance": kp.importance,
                       "reason": f"错 {kp.wrong_count} 次 · 重要度 {kp.importance} · 掌握度 {mastery:g}，建议优先复习"})
+    word_items = cram_items(db, get_settings().default_user_id, limit)
+    items.extend(word_items)
     items.sort(key=lambda item: item["priority"], reverse=True)
     return CramOut(generated_at=now(), items=items[:limit],
                    summary={"total": len(points), "weak": weak, "critical": critical})

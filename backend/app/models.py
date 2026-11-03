@@ -192,3 +192,25 @@ class KnowledgePointQuestion(Identity, Base):
     question_id: Mapped[str] = mapped_column(
         ForeignKey("questions.id", ondelete="CASCADE"), index=True
     )
+
+
+class UserWord(Identity, Owned, Created, Base):
+    __tablename__ = "user_words"
+    __table_args__ = (UniqueConstraint("user_id", "word"),)
+    word: Mapped[str] = mapped_column(String(100), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="new")
+    interval_days: Mapped[float] = mapped_column(Float, default=0)
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    due_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    review_count: Mapped[int] = mapped_column(Integer, default=0)
+    correct_count: Mapped[int] = mapped_column(Integer, default=0)
+    wrong_count: Mapped[int] = mapped_column(Integer, default=0)
+    mastery: Mapped[float] = mapped_column(Float, default=50.0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class WordReview(Identity, Owned, Created, Base):
+    __tablename__ = "word_reviews"
+    word: Mapped[str] = mapped_column(String(100), index=True)
+    result: Mapped[str] = mapped_column(String(20))
+    interval_days: Mapped[float] = mapped_column(Float, default=0)

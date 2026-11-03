@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { CramToday } from "../api/types";
 import { Button } from "../components/Button";
@@ -18,6 +19,7 @@ function notifyToday(count: number) {
 }
 
 export function CramPage() {
+  const navigate = useNavigate();
   const toast = useToast();
   const [data, setData] = useState<CramToday | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +37,7 @@ export function CramPage() {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!data) return;
-    try { notifyToday(data.items.length); } catch (error) { toast(error); }
+    try { notifyToday(data.items.filter((item) => item.type !== "word").length); } catch (error) { toast(error); }
   }, [data, enabled, toast]);
   async function enable() {
     if (!("Notification" in window)) return;
@@ -46,7 +48,7 @@ export function CramPage() {
       if (result === "granted") {
         localStorage.setItem("cram_notify", "1");
         setEnabled(true);
-        if (data) notifyToday(data.items.length);
+        if (data) notifyToday(data.items.filter((item) => item.type !== "word").length);
         toast("浏览器通知已开启", "success");
       } else toast(result === "denied" ? "通知权限已被拒绝，可在浏览器站点设置中修改" : "尚未授予通知权限");
     } catch (error) { toast(error); }
@@ -55,8 +57,8 @@ export function CramPage() {
   return <>
     <div className="page-heading"><div><h1 className="text-2xl font-semibold">考试救急</h1><p className="mt-2 text-sm text-slate-500">按 掌握度缺口 / 重要度 / 错题热度 排序</p></div><Button variant="secondary" busy={requesting} disabled={permission === "unsupported" || (permission === "granted" && enabled)} onClick={() => void enable()}>{permission === "unsupported" ? "浏览器不支持通知" : permission === "granted" && enabled ? "浏览器通知已开启" : "开启浏览器通知"}</Button></div>
     <div className="mb-6 grid grid-cols-3 gap-3">{[["总知识点", data?.summary.total], ["薄弱（<60）", data?.summary.weak], ["危急（<40）", data?.summary.critical]].map(([label, value]) => <Card key={label}><p className="text-sm text-slate-500">{label}</p><p className="mt-3 text-3xl font-semibold text-indigo-600">{value ?? "—"}</p></Card>)}</div>
-    {loading ? <Spinner /> : error ? <EmptyState title="救急数据加载失败" description={error} action={<Button onClick={() => void load()}>重试</Button>} /> : !data?.items.length ? <EmptyState title="暂时没有需要救急的知识点，很棒" /> : <div className="space-y-4">{data.items.map((item, index) => <button key={item.knowledge_point.id} className="flex w-full flex-wrap items-center gap-4 rounded-xl border bg-white p-5 text-left shadow-sm hover:border-indigo-300" onClick={() => setSelected(item.knowledge_point.id)}>
-      <span className="text-2xl font-semibold text-slate-400">{index + 1}</span><div className="min-w-40 flex-1"><h2 className="break-words font-semibold">{item.knowledge_point.name}</h2><p className="mt-2 text-sm text-slate-500">{item.knowledge_point.summary}</p><p className="mt-2 text-sm text-amber-700">{item.reason}</p></div><div className="w-40 shrink-0"><p className="mb-3 font-semibold text-indigo-600">优先级 {item.priority.toFixed(1)}</p><MasteryBar value={item.mastery} /></div>
+    {loading ? <Spinner /> : error ? <EmptyState title="救急数据加载失败" description={error} action={<Button onClick={() => void load()}>重试</Button>} /> : !data?.items.length ? <EmptyState title="暂时没有需要救急的知识点或单词，很棒" /> : <div className="space-y-4">{data.items.map((item, index) => <button key={item.type === "word" ? `word:${item.word.word}` : `kp:${item.knowledge_point.id}`} className="flex w-full flex-wrap items-center gap-4 rounded-xl border bg-white p-5 text-left shadow-sm hover:border-indigo-300" onClick={() => item.type === "word" ? navigate("/words") : setSelected(item.knowledge_point.id)}>
+      <span className="text-2xl font-semibold text-slate-400">{index + 1}</span><div className="min-w-40 flex-1">{item.type === "word" && <span className="mb-2 inline-block rounded bg-blue-50 px-2 py-1 text-xs text-blue-700">单词</span>}<h2 className="break-words font-semibold">{item.type === "word" ? item.word.word : item.knowledge_point.name}</h2><p className="mt-2 line-clamp-2 text-sm text-slate-500">{item.type === "word" ? item.word.translation.join("；") || "暂无释义" : item.knowledge_point.summary}</p><p className="mt-2 text-sm text-amber-700">{item.reason}</p></div><div className="w-40 shrink-0"><p className="mb-3 font-semibold text-indigo-600">优先级 {item.priority.toFixed(1)}</p><MasteryBar value={item.mastery} /></div>
     </button>)}</div>}
     {selected && <KnowledgeDetails id={selected} onClose={() => setSelected(null)} />}
   </>;

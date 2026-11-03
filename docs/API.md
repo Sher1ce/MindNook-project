@@ -253,3 +253,51 @@ Document 对象新增字段 `raw_available`（bool，是否有原始文件可取
 
 Question 对象新增字段：`kp_analysis`（知识点解析，字符串）、`knowledge_points`（`[{id,name}]`）。
 ReviewItem 对象新增字段：`kp_analysis`、`knowledge_points`。
+
+## 10. 单词本（Beta 1.3 新增）
+
+词库为本地离线数据（ECDICT，MIT）：`backend/data/cet_words.json`，CET-4 / CET-6 词条含音标、词性、中英释义。
+
+### 10.1 词条对象
+
+```json
+{"word":"abandon","phonetic":"əˈbændən","pos":"v:100","translation":["v. 放弃；抛弃"],
+ "definition":["to leave somebody"],"levels":["cet4"],"in_wordbook":false}
+```
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/words/search?q=&limit=20` | 英文前缀/精确 或 中文释义子串 | `{"local":[Word],"source":"dictionary"}` |
+| GET | `/words/{word}` | - | Word（404 表示本地词库没有） |
+| POST | `/words/lookup` | `{"word":"..."}` | 先本地，未命中走 Tavily 联网：`{"local":Word|null,"web":[{"title","url","snippet"}]}`；Tavily 未配置且本地未命中 → 503 |
+
+### 10.2 生词本
+
+UserWord：
+```json
+{"word":"abandon","phonetic":"…","translation":[…],"status":"new|learning|mastered",
+ "interval_days":0,"ease":2.5,"due_at":"…","review_count":0,"correct_count":0,
+ "wrong_count":0,"mastery":50,"added_at":"…"}
+```
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/wordbook?status=&due=true` | - | `[UserWord]` |
+| POST | `/wordbook` | `{"word":"abandon"}` | UserWord（已存在则原样返回；本地词库没有的词也允许加入，翻译留空） |
+| DELETE | `/wordbook/{word}` | - | `{"ok":true}` |
+| POST | `/wordbook/{word}/review` | `{"result":"known|fuzzy|forgot"}` | `{"next_due_at","interval_days","ease","status","mastery"}` |
+| GET | `/wordbook/stats` | - | `{"total","due_today","new_today","mastered","cet4_total","cet6_total"}` |
+| GET | `/wordbook/today?new=10&review=20` | - | `[{"word":Word,"user_word":UserWord|null,"mode":"new|review"}]` |
+
+复习间隔（与错题同思路）：`known` → `interval=max(1, round(interval*ease))`、`ease+0.1`（≤2.8）；
+`fuzzy` → `interval=max(1, round(interval*ease*0.6))`；`forgot` → `interval=0`（当天再出现）、`ease-0.2`（≥1.3）。
+`interval > 60` 标记 `mastered`。掌握度：`50 + 10*correct_count - 15*wrong_count`，clamp 0–100。
+
+### 10.3 考试救急扩展
+
+`GET /cram/today` 的 `items` 增加类型字段，并追加单词项：
+```json
+{"type":"knowledge_point","knowledge_point":{},"priority":87.3,"mastery":42,"reason":"…"}
+{"type":"word","word":UserWord,"priority":61.0,"mastery":30,"reason":"abandon 已错 2 次 · 已到期，建议复习"}
+```
+单词优先级：`0.6*(100-mastery) + 0.4*min(wrong_count,5)/5*100`，只返回到期或错过的词。原有知识点项补 `"type":"knowledge_point"` 字段（向后兼容）。
