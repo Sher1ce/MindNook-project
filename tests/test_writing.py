@@ -64,10 +64,17 @@ def test_generate_task(client, db_session, kind, level):
     assert client.get(f"/api/writing/tasks/{task['id']}").json() == task
 
 
-def test_custom_tasks_and_filters(client):
+def test_custom_tasks_and_filters(client, db_session):
     first = create_task(client)
     second = create_task(client, type="translation", level="cet6", prompt="Translate this.", direction="en2zh")
     third = create_task(client, type="sentence", level="cet6")
+    # Windows 的系统时钟可能为连续请求返回同一时间；显式构造不同创建时间。
+    moment = now()
+    for index, task in enumerate((first, second, third)):
+        created_at = moment + timedelta(seconds=index)
+        db_session.get(WritingTask, task["id"]).created_at = created_at
+        task["created_at"] = created_at.isoformat() + "+00:00"
+    db_session.commit()
     assert first["source"] == "user" and first["tips"] == ""
     assert second["direction"] == "en2zh"
     assert client.get("/api/writing/tasks").json() == [third, second, first]

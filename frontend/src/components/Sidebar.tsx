@@ -23,7 +23,7 @@ export function Sidebar({ health, checked }: { health: Health | null; checked: b
           <span>📚</span>
           <span className="ml-2 hidden lg:inline">AI-learner</span>
         </div>
-        <p className="mt-1 hidden text-xs text-slate-400 lg:block">{health?.version ?? "Beta 1.4"}</p>
+        <p className="mt-1 hidden text-xs text-slate-400 lg:block">{health?.version ?? "Beta 1.5"}</p>
       </div>
       <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 py-5 lg:px-3">
         {links.map(([to, label, Icon]) => (

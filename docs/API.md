@@ -390,3 +390,65 @@ Document、Question 增加 `chapter_id`（可空）与 `chapter_name`；`PATCH /
   低置信返回 `"needs_confirmation":true` + `candidates`（题目仍保存，分类可后续 PATCH）。
 - `POST /documents/upload`、`/documents/ingest-url`、`/documents/text`：表单/请求体可带 `chapter_id`；
   也支持 `"auto_classify": true`，高置信自动归属并返回 `classification` 字段。
+
+## 13. 学科归档（Beta 1.5 新增）
+
+把一门课下的全部资料分层总结成一份结构化归档文档（异步任务 + 进度轮询）。
+
+### 13.1 归档任务对象
+
+```json
+{"id":"aj_...","subject_id":"sub_...","subject_name":"高等数学",
+ "status":"queued|running|ready|failed","progress":35,"stage":"② 分段摘要（12/34）",
+ "doc_count":3,"chunk_count":120,"error":null,
+ "document_id":"doc_...","elapsed_ms":42000,"created_at":"...","updated_at":"..."}
+```
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/subjects/{id}/archive` | `{"max_batches":40}`（可选，默认 40，范围 1–120） | `202` + ArchiveJob |
+| GET | `/archive/jobs/{id}` | - | ArchiveJob（轮询用，含 progress/stage） |
+| GET | `/archive/jobs/{id}/markdown` | - | `text/markdown` 文件下载（`Content-Disposition` 附学科名） |
+| GET | `/subjects/{id}/archives` | - | `[ArchiveJob]`（按创建时间倒序，最多 20 条） |
+| DELETE | `/archive/jobs/{id}` | - | `{"ok":true}`（只删任务与生成的归档文档） |
+
+规则：
+- 同学科已有 `queued/running` 任务时返回 **409** + `{"detail":"该学科已有归档任务在进行中"}`；
+- 该学科没有 ready 资料 → **400** `{"detail":"该学科暂无可用资料"}`；
+- 后台执行，`status` 从 queued → running → ready/failed；失败写明 `error`；
+- 完成后生成一份 `documents` 记录：`source_type="archive"`，`title="{学科名} 学科归档"`，正文为 Markdown，`subject_id` 为原学科。
+
+### 13.2 归档内容结构（Markdown）
+
+```markdown
+# 高等数学 · 学科归档
+
+## 一、课程总览
+（300 字以内：这门课讲什么、几大板块、建议学习顺序）
+
+## 二、知识大纲
+（章节树 + 每章 2-3 句要点）
+
+## 三、核心知识点
+| 知识点 | 重要度 | 掌握度 | 所属章节 |
+（来自知识库已有条目；没有则留空）
+
+## 四、考点分布与易错点
+（高频考点、常见错误）
+
+## 五、复习优先级建议
+（结合掌握度与错题，按优先级 3-5 条）
+
+## 六、资料与进度
+（文档清单、题量、错题数统计）
+```
+
+### 13.3 执行流程（服务端）
+
+1. 收集该学科 `ready` 文档 → 按 chunk 切批（每批 ≤ 8 块，累计字符上限 8000）；
+2. **map**：逐批摘要（进度 10→70，`stage` 显示 `② 分段摘要（i/n）`）；
+3. **reduce-doc**：同一文档多批摘要合并为文档摘要（进度 70→85）；
+4. **reduce-subject**：合并为结构化归档 JSON（进度 85→95）；
+5. 渲染 Markdown、写入 `documents`（进度 100）。
+- 总批次数超过 `max_batches` 时按文档顺序截断，并在归档末尾注明"仅归档前 N 批"。
+- 单批失败重试 1 次；整体失败置 `failed` 并保留已产生的部分摘要不写入资料。

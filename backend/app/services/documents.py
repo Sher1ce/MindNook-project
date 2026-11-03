@@ -5,11 +5,11 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from ..config import ROOT_DIR, get_settings
-from ..models import Chunk, Document, Subject, new_id, now
+from ..models import ArchiveJob, Chunk, Document, Subject, new_id, now
 from ..schemas import DocumentOut
 from . import embeddings
 from .chunking import chunk_pages
-from .parsing import ParseError, parse_file
+from .parsing import ParsedPage, ParseError, parse_file
 
 STORAGE_ROOT = ROOT_DIR
 
@@ -60,7 +60,16 @@ def clear_chunks(session: Session, document_id: str) -> None:
 def index_document(session: Session, document: Document) -> Document:
     identifier = document.id
     try:
-        pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
+        if document.source_type == "archive":
+            result = session.scalar(select(ArchiveJob.result).where(
+                ArchiveJob.document_id == document.id, ArchiveJob.user_id == document.user_id,
+                ArchiveJob.status == "ready",
+            ))
+            if not result or not result.get("markdown"):
+                raise ParseError("归档正文不存在")
+            pages = [ParsedPage(result["markdown"], "归档正文")]
+        else:
+            pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
         pieces = chunk_pages(pages)
         if not pieces:
             raise ParseError("未提取到有效文字")

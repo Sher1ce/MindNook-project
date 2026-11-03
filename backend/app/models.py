@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
@@ -84,6 +84,29 @@ class Chunk(Identity, Owned, Created, Base):
     heading: Mapped[str | None] = mapped_column(Text)
     locator: Mapped[str | None] = mapped_column(Text)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class ArchiveJob(Identity, Owned, Created, Base):
+    __tablename__ = "archive_jobs"
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    stage: Mapped[str] = mapped_column(String(100), default="排队中")
+    max_batches: Mapped[int] = mapped_column(Integer, default=40)
+    doc_count: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    result: Mapped[dict | None] = mapped_column(JSON)
+    elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+    # 同时到达的请求也只能创建一个活动任务。
+    __table_args__ = (Index(
+        "uq_archive_jobs_active_subject", "user_id", "subject_id", unique=True,
+        sqlite_where=status.in_(("queued", "running")),
+        postgresql_where=status.in_(("queued", "running")),
+    ),)
 
 
 class ChatSession(Identity, Owned, Created, Base):

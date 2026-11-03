@@ -16,6 +16,7 @@ import { ImportModal, type ImportMode } from "../components/ImportModal";
 import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
+import { MarkdownAnswer } from "../components/MarkdownAnswer";
 export function LibraryPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -298,7 +299,7 @@ export function LibraryPage() {
               <div className="mb-3 flex items-start justify-between gap-2">
                 <h2 className="min-w-0 flex-1 truncate font-semibold" title={doc.title}>{doc.title}</h2>
                 <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
-                  <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>
+                  {doc.source_type === "archive" ? <span className="rounded bg-indigo-100 px-2 py-1 text-xs text-indigo-700">归档</span> : <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>}
                   {doc.chapter_name && <Badge>{doc.chapter_name}</Badge>}
                   {doc.subject_name && (() => {
                     const color = subjects.find((subject) => subject.id === doc.subject_id)?.color ?? "#6366f1";
@@ -396,7 +397,7 @@ export function LibraryPage() {
           {preview.source_type === "image" && preview.raw_available && (
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
           )}
-          <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>
+          {preview.source_type === "archive" ? <MarkdownAnswer content={preview.preview || "暂无可预览内容"} /> : <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>}
           <DocumentSummarySection key={preview.id} document={preview} onStatus={(status) => {
             setDocuments((old) => old.map((doc) => doc.id === preview.id ? { ...doc, summary_status: status } : doc));
             setPreview((old) => old?.id === preview.id ? { ...old, summary_status: status } : old);

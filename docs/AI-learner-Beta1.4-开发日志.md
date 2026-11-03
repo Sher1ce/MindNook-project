@@ -1,6 +1,6 @@
 # AI-learner Beta 1.4 开发日志
 
-> 上一版：[AI-learner Beta 1.3 开发日志](AI-learner-Beta1.3-开发日志.md)
+> 上一版：[AI-learner Beta 1.3 开发日志](AI-learner-Beta1.3-开发日志.md) ｜ 下一版：[AI-learner Beta 1.5 开发日志](AI-learner-Beta1.5-开发日志.md)（学科归档）
 
 ## 0. 版本信息
 

@@ -32,7 +32,7 @@ class DocumentOut(Output):
     subject_name: str | None
     title: str
     filename: str | None
-    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image"]
+    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image", "archive"]
     raw_available: bool = False
     source_url: str | None
     tags: list[str]
@@ -46,6 +46,26 @@ class DocumentOut(Output):
 
 class DocumentDetail(DocumentOut):
     preview: str
+
+
+class ArchiveIn(BaseModel):
+    max_batches: int = Field(default=40, ge=1, le=120)
+
+
+class ArchiveJobOut(Output):
+    id: str
+    subject_id: str
+    subject_name: str
+    status: Literal["queued", "running", "ready", "failed"]
+    progress: int
+    stage: str
+    doc_count: int
+    chunk_count: int
+    error: str | None
+    document_id: str | None
+    elapsed_ms: int
+    created_at: Timestamp
+    updated_at: Timestamp
 
 
 class TextIn(BaseModel):
@@ -325,7 +345,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.4"
+    version: str = "Beta 1.5"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth

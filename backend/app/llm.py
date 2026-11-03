@@ -117,6 +117,20 @@ class FakeLLM:
                     "answer": answer, "explanation": "依据资料 [1]。",
                 })
             return json.dumps(questions, ensure_ascii=False)
+        # 对话系统消息附带资料上下文，资料标题也可能含“学科归档”。
+        archive_task = task.split("\n资料上下文：\n", 1)[0]
+        if "归档批次" in archive_task or "要点压缩" in archive_task:
+            return json.dumps({"points": ["（测试）要点一", "（测试）要点二"]}, ensure_ascii=False)
+        if "文档归档" in archive_task or "合并要点" in archive_task:
+            return json.dumps({"summary": "（测试）文档摘要", "points": ["要点一"]}, ensure_ascii=False)
+        if "学科归档" in archive_task:
+            return json.dumps({
+                "overview": "（测试）课程涵盖基础概念与应用，建议先学定义，再做练习。",
+                "outline": [{"chapter": "第一章 基础概念", "points": ["（测试）掌握基本定义与适用条件。"]}],
+                "exam_focus": ["基本定义", "公式应用", "适用条件"],
+                "pitfalls": ["混淆概念", "忽略条件", "计算疏漏"],
+                "priorities": ["先复习掌握度低的知识点", "重做错题", "整理章节联系"],
+            }, ensure_ascii=False)
         context = task.split("资料上下文：\n", 1)[-1]
         return "（测试模式）根据资料…[1]" if context.startswith("[1] ") else "资料中未找到"
 

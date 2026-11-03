@@ -1,4 +1,5 @@
 import type {
+  ArchiveJob,
   Chapter, Classification, ClassificationSelection, Question,
   WritingTask, WritingType, WritingLevel, WritingReport, WritingSubmission, WritingStats,
   WordEntry, UserWord, WordbookStats, TodayWord, WordLookupResult, WordReviewResult,
@@ -67,6 +68,12 @@ async function writingRequest<T>(path: string, body: unknown, timeout: number): 
   } finally { clearTimeout(timer); }
 }
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
+export const archiveMarkdownUrl = (key: string) => `/api/archive/jobs/${id(key)}/markdown`;
+export const startSubjectArchive = (subjectId: string, maxBatches?: number) =>
+  request<ArchiveJob>(`/subjects/${id(subjectId)}/archive`, json("POST", maxBatches === undefined ? {} : { max_batches: maxBatches }));
+export const getArchiveJob = (jobId: string) => request<ArchiveJob>(`/archive/jobs/${id(jobId)}`);
+export const listSubjectArchives = (subjectId: string) => request<ArchiveJob[]>(`/subjects/${id(subjectId)}/archives`);
+export const deleteArchiveJob = (jobId: string) => remove(`/archive/jobs/${id(jobId)}`);
 export const ocrPreview = (file: File): Promise<OcrPreview> => {
   const body = new FormData();
   body.append("file", file);
@@ -83,6 +90,7 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  startSubjectArchive, getArchiveJob, listSubjectArchives, deleteArchiveJob, archiveMarkdownUrl,
   listChapters: (subjectId?: string) => request<Chapter[]>(`/chapters${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   createChapter: (body: { subject_id: string; name: string }) => request<Chapter>("/chapters", json("POST", body)),
   updateChapter: (key: string, body: { name?: string; order_index?: number }) => request<Chapter>(`/chapters/${id(key)}`, json("PATCH", body)),

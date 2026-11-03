@@ -105,7 +105,7 @@ export interface Document extends ClassificationResponse {
   id: string;
   title: string;
   filename: string | null;
-  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image";
+  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image" | "archive";
   source_url: string | null;
   tags: string[];
   status: "processing" | "ready" | "failed";
@@ -120,6 +120,21 @@ export interface OcrPreview {
   elapsed_ms: number;
   width: number;
   height: number;
+}
+export interface ArchiveJob {
+  id: string;
+  subject_id: string;
+  subject_name: string;
+  status: "queued" | "running" | "ready" | "failed";
+  progress: number;
+  stage: string;
+  doc_count: number;
+  chunk_count: number;
+  error: string | null;
+  document_id: string | null;
+  elapsed_ms: number;
+  created_at: string;
+  updated_at: string;
 }
 export interface Subject {
   id: string;
