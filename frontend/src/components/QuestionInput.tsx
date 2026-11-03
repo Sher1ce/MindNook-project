@@ -28,10 +28,14 @@ export function QuestionInput({
         <Button
           key={o.key}
           disabled={disabled}
-          variant={value === o.key ? "primary" : "secondary"}
+          variant="secondary"
+          className={value === o.key ? "!border-indigo-600 !bg-indigo-50 !text-indigo-700 hover:!bg-indigo-100" : "hover:!border-indigo-300"}
           aria-pressed={value === o.key}
           onClick={() => onChange(o.key)}
         >
+          <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${value === o.key ? "border-indigo-600" : "border-slate-300"}`}>
+            {value === o.key && <span className="h-2 w-2 rounded-full bg-indigo-600" />}
+          </span>
           {o.key}. {o.text}
         </Button>
       ))}

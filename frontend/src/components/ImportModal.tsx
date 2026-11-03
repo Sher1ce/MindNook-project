@@ -15,7 +15,7 @@ function domain(url: string) {
     return url;
   }
 }
-export function ImportModal({ mode, onClose, onImported }: { mode: ImportMode; onClose: () => void; onImported: () => Promise<void> }) {
+export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: ImportMode; onClose: () => void; onImported: () => Promise<void>; subjectId?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
@@ -37,11 +37,11 @@ export function ImportModal({ mode, onClose, onImported }: { mode: ImportMode; o
     setGuidance("");
     try {
       if (mode === "text") {
-        await api.text(title.trim(), text, tagList());
+        await api.text(title.trim(), text, tagList(), subjectId);
         await onImported();
         onClose();
       } else if (mode === "url") {
-        await api.ingestUrl(query.trim(), tagList());
+        await api.ingestUrl(query.trim(), tagList(), subjectId);
         await onImported();
         onClose();
       } else if (mode === "web") {
@@ -135,7 +135,7 @@ export function ImportModal({ mode, onClose, onImported }: { mode: ImportMode; o
             </a>
             <p className="my-2 text-xs text-slate-400">{domain(r.url)}</p>
             <p className="mb-3 text-sm text-slate-600">{r.snippet}</p>
-            <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url))}>
+            <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url, [], subjectId))}>
               {imported.includes(r.url) ? "已导入" : "导入"}
             </Button>
           </Card>
@@ -151,7 +151,7 @@ export function ImportModal({ mode, onClose, onImported }: { mode: ImportMode; o
             <p className="mb-3 text-sm text-slate-600">{r.summary}</p>
             <Button
               disabled={busy || imported.includes(r.pdf_url)}
-              onClick={() => void ingest(r.pdf_url, () => api.ingestArxiv(r.pdf_url, r.title))}
+              onClick={() => void ingest(r.pdf_url, () => api.ingestArxiv(r.pdf_url, r.title, subjectId))}
             >
               {imported.includes(r.pdf_url) ? "已导入" : "导入"}
             </Button>

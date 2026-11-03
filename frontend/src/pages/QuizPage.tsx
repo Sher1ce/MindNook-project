@@ -92,7 +92,7 @@ export function QuizPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>自测</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">自测</h1>
           <p className="mt-2 text-sm text-slate-500">用练习检验理解，错题自动进入复习队列</p>
         </div>
         {quiz && (
@@ -121,10 +121,10 @@ export function QuizPage() {
               void generate();
             }}
           >
-            <div className="flex flex-wrap gap-5">
-              <label className="text-sm">
+            <div className="flex flex-wrap items-center gap-5">
+              <label className="flex items-center text-sm">
                 题目数量
-                <select className="ml-3" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
+                <select className="ml-3 h-9 rounded-lg border-slate-300 !py-0" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
                   {[5, 10, 15].map((n) => (
                     <option key={n} value={n}>
                       {n} 题
@@ -132,10 +132,10 @@ export function QuizPage() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm">
+              <label className="flex items-center text-sm">
                 难度
                 <select
-                  className="ml-3"
+                  className="ml-3 h-9 rounded-lg border-slate-300 !py-0"
                   value={difficulty}
                   disabled={busy}
                   onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}

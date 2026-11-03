@@ -28,7 +28,7 @@ export function SettingsPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>设置</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">设置</h1>
           <p className="mt-2 text-sm text-slate-500">查看服务状态与本地配置指引</p>
         </div>
         <Button variant="secondary" busy={loading} onClick={() => void load()}>

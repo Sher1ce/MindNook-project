@@ -44,3 +44,13 @@ npm run preview
 ```
 
 若 Node 不在 PATH，将 `C:\Program Files\nodejs` 添加至当前终端 PATH，或调用该目录的 npm.cmd/npx.cmd。开发服务器通过配置好的 Vite 代理访问后端。生产部署将 `dist/` 作为静态站点，配置同源 `/api` 反向代理到后端，并将前端页面路由回退至 `index.html`（BrowserRouter）。`npm run preview` 只用于检查静态构建，实际部署应配置静态服务与 API 代理。
+
+## 2026-11-03 · T03 前端一致性修复
+
+- 重写 `DocumentSelect` 为自定义多选下拉，保持 `{ documents, value, onChange, disabled? }` 不变，自测页和对话页原调用直接复用。触发器显示全部资料数量或已选数量及 chevron；白底圆角阴影面板绝对定位，最大高度 320px 并可滚动。
+- 下拉支持按标题搜索、全选全部资料、清空、复选框及来源类型徽章，选中整行浅靛蓝背景，底部提示“不选 = 全库检索”。支持点击外部、Escape、Tab 离开关闭，Escape 返回触发器焦点；提供 combobox、aria-expanded、面板关联、Tab 聚焦和 Enter/Space 切换复选框。禁用时关闭面板，搜索框 Enter 不会误提交自测表单。
+- 自测题量、难度保留原生 select，统一 h-9、rounded-lg 和边框色；公共答题选项改为 indigo-600 边框、indigo-50 背景和左侧实心圆点，添加 hover 过渡。
+- 资料库按 created_at 倒序显示，卡片标题单行省略并提供 title；底部操作采用紧凑图标加文字，删除仅 hover 变红；拖拽上传经过时使用 indigo-400 边框和 indigo-50 背景。
+- 全局 body 添加 antialiased，WebKit 滚动条宽高 6px、滑块 slate-300；侧栏当前项增加左侧 2px 靛蓝边条、indigo-50 背景和 indigo-700 文字；所有页面标题统一 text-2xl font-semibold tracking-tight，副标题保留 text-sm text-slate-500；按钮统一键盘焦点 ring-2、ring-indigo-500、ring-offset-2。
+- 最终验证：在 frontend 目录执行 `npx tsc --noEmit`，退出码 0；执行 `npm run build`，退出码 0，Vite 6.0.5 转换 1854 个模块，构建耗时 3.65s。已更新忽略目录内的 `frontend/dist/index.html`；产物 HTML 0.39 kB、CSS 22.62 kB、JS 387.22 kB。`git diff --check` 通过；未进行浏览器或后端联调。
+- 源码修改限于 `frontend/src/`，本文仅追加记录；未修改后端或 API 契约，保留工作区原有 samples 改动，未执行 git commit。

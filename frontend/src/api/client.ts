@@ -1,5 +1,6 @@
 import type {
   Health,
+  Subject,
   Stats,
   Document,
   DocumentDetail,
@@ -48,22 +49,36 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 const id = encodeURIComponent;
 const remove = (path: string) => request<{ ok: boolean }>(path, json("DELETE"));
+type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;
+export const listDocuments = (params: { q?: string; tag?: string; subjectId?: string } = {}) => {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.tag) query.set("tag", params.tag);
+  if (params.subjectId) query.set("subject_id", params.subjectId);
+  return request<Document[]>(`/documents?${query}`);
+};
 export const api = {
+  listSubjects: () => request<Subject[]>("/subjects"),
+  createSubject: (body: SubjectInput) => request<Subject>("/subjects", json("POST", body)),
+  updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),
+  deleteSubject: (key: string) => remove(`/subjects/${id(key)}`),
+  listDocuments,
   health: () => request<Health>("/health"),
   stats: () => request<Stats>("/stats"),
-  documents: (q = "", tag = "") => request<Document[]>(`/documents?${new URLSearchParams({ q, tag })}`),
+  documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
-  upload: (file: File, tags = "") => {
+  upload: (file: File, tags = "", subjectId?: string) => {
     const body = new FormData();
     body.append("file", file);
     body.append("tags", tags);
+    if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
     return request<Document>("/documents/upload", { method: "POST", body });
   },
-  text: (title: string, text: string, tags: string[] = []) => request<Document>("/documents/text", json("POST", { title, text, tags })),
-  ingestUrl: (url: string, tags: string[] = []) => request<Document>("/documents/ingest-url", json("POST", { url, tags })),
-  ingestArxiv: (pdf_url: string, title?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title })),
-  updateDocument: (key: string, body: { title?: string; tags?: string[] }) =>
-    request<Document>(`/documents/${id(key)}`, json("PATCH", body)),
+  text: (title: string, text: string, tags: string[] = [], subjectId?: string) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId })),
+  ingestUrl: (url: string, tags: string[] = [], subjectId?: string) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId })),
+  ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })),
+  updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null }) =>
+    request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")),
   deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
   sessions: () => request<ChatSession[]>("/chat/sessions"),

@@ -1,8 +1,9 @@
-import { NavLink } from "react-router-dom";
-import { Library, MessagesSquare, ClipboardList, RotateCcw, Layers, Settings } from "lucide-react";
+import { NavLink, useLocation } from "react-router-dom";
+import { Library, GraduationCap, MessagesSquare, ClipboardList, RotateCcw, Layers, Settings } from "lucide-react";
 import type { Health } from "../api/types";
 const links = [
   ["/", "资料库", Library],
+  ["/subjects", "学科", GraduationCap],
   ["/chat", "对话", MessagesSquare],
   ["/quiz", "自测", ClipboardList],
   ["/review", "错题本", RotateCcw],
@@ -10,6 +11,7 @@ const links = [
   ["/settings", "设置", Settings],
 ] as const;
 export function Sidebar({ health, checked }: { health: Health | null; checked: boolean }) {
+  const { pathname } = useLocation();
   return (
     <aside className="fixed inset-y-0 left-0 flex w-16 flex-col border-r border-slate-200 bg-white lg:w-56">
       <div className="border-b p-5">
@@ -27,7 +29,7 @@ export function Sidebar({ health, checked }: { health: Health | null; checked: b
             end={to === "/"}
             title={label}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-3 text-sm ${isActive ? "bg-indigo-50 font-medium text-indigo-600" : "text-slate-600 hover:bg-slate-50"}`
+              `flex items-center gap-3 rounded-lg border-l-2 px-3 py-3 text-sm ${isActive || (to === "/" && pathname === "/library") ? "border-indigo-600 bg-indigo-50 font-medium text-indigo-700" : "border-transparent text-slate-600 hover:bg-slate-50"}`
             }
           >
             <Icon size={20} className="shrink-0" />

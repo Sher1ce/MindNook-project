@@ -19,6 +19,7 @@ from .router_quizzes import router as quizzes
 from .router_review import router as review
 from .router_search import router as search
 from .router_system import router as system
+from .router_subjects import router as subjects
 from .services.websearch import SearchError, SearchNotConfigured
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    for router in (system, documents, chat, quizzes, review, cards, search):
+    for router in (system, documents, chat, quizzes, review, cards, search, subjects):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

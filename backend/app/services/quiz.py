@@ -12,20 +12,59 @@ from ..schemas import GeneratedCard, GeneratedQuestion
 from . import prompts
 
 
+def parse_items(content: str) -> list:
+    """模型开启 json_object 后会把数组包一层对象，这里两种形态都接受。"""
+    import json as _json
+
+    data = _json.loads(content)
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ("items", "questions", "cards", "data", "result"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        for value in data.values():
+            if isinstance(value, list):
+                return value
+    raise ValueError("生成内容不是数组")
+
+
+def quote_matches(quote: str, text: str) -> bool:
+    """原文引用允许空白/换行差异，逐字比对前先归一化。"""
+    import re as _re
+
+    def norm(s: str) -> str:
+        return _re.sub(r"\s+", "", s or "")
+
+    q, t = norm(quote), norm(text)
+    if not q:
+        return False
+    if q in t:
+        return True
+    # 允许模型少量改写：取前 24 字做定位，再比 80% 字符覆盖率
+    probe = q[:24]
+    idx = t.find(probe)
+    if idx < 0:
+        return False
+    window = t[idx: idx + len(q) + 20]
+    return sum(1 for ch in q if ch in window) / len(q) >= 0.8
+
+
 def generate_json(llm, prompt: str, payload: dict, hits, item_type):
     messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": prompts.generation_message(payload, hits)}]
     for attempt in range(2):
         content = llm.chat(messages, json_mode=True, max_tokens=6000)
         try:
-            items = TypeAdapter(list[item_type]).validate_json(content)
+            items = TypeAdapter(list[item_type]).validate_python(parse_items(content))
             if not items:
                 raise ValueError("生成内容为空")
             sources = {}
             for hit in hits:
                 sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
             for item in items:
-                if not any(item.source_quote in text for text in sources.get(item.source_document_id, [])):
+                if not any(quote_matches(item.source_quote, text)
+                           for text in sources.get(item.source_document_id, [])):
                     raise ValueError("生成内容的原文引用不匹配")
                 if isinstance(item, GeneratedQuestion) and item.type not in payload["types"]:
                     raise ValueError("生成题型不符合请求")
@@ -90,7 +129,8 @@ def record_wrong(db, question):
         db.add(item)
     else:
         item.wrong_count += 1
-    item.interval_days = 1
-    item.due_at = now() + timedelta(days=1)
+    item.interval_days = 0
+    # 刚做错的题立刻进入今日待复习，而不是等到明天
+    item.due_at = now() - timedelta(minutes=1)
     item.status = "learning"
     return item

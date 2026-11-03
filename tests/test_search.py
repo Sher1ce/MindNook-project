@@ -76,7 +76,7 @@ def test_health_stats_cors_and_validation(client):
                       "llm": {"configured": False, "model": "deepseek-chat"},
                       "search": {"tavily_configured": False},
                       "embeddings": {"mode": "fts5", "model": "BAAI/bge-small-zh-v1.5"}}
-    assert client.get("/api/stats").json() == {"documents": 0, "chunks": 0, "quizzes": 0, "review_due": 0, "cards": 0}
+    assert client.get("/api/stats").json() == {"documents": 0, "chunks": 0, "quizzes": 0, "review_due": 0, "cards": 0, "subjects": 0}
     response = client.options("/api/documents", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"})
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     response = client.post("/api/quizzes/generate", json={"count": 0})

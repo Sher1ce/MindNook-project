@@ -17,16 +17,21 @@ router = APIRouter(prefix="/documents", tags=["文档"])
 
 
 @router.get("", response_model=list[DocumentOut])
-def list_documents(q: str = "", tag: str = "", db: Session = Depends(get_db)):
-    rows = db.scalars(select(Document).where(
+def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
+                   db: Session = Depends(get_db)):
+    query = select(Document).where(
         Document.user_id == get_settings().default_user_id
-    ).order_by(Document.created_at.desc())).all()
+    )
+    if subject_id is not None:
+        query = query.where(Document.subject_id == (None if subject_id == "none" else subject_id))
+    rows = db.scalars(query.order_by(Document.created_at.desc())).all()
     return [service.document_out(db, row) for row in rows
             if (not q or q.casefold() in row.title.casefold()) and (not tag or tag in row.tags)]
 
 
 @router.post("/upload", response_model=DocumentOut)
 def upload_document(file: UploadFile = File(...), tags: str = Form(""),
+                    subject_id: str | None = Form(None),
                     db: Session = Depends(get_db)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(filename).suffix.lower()
@@ -36,23 +41,26 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
         db, title=Path(filename).stem, filename=filename,
         source_type="html" if suffix == ".htm" else suffix[1:],
         tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
+        subject_id=subject_id,
     )
     return service.document_out(db, service.save_and_index(db, document, file.file.read(), suffix))
 
 
 @router.post("/text", response_model=DocumentOut)
 def ingest_text(body: TextIn, db: Session = Depends(get_db)):
-    document = service.new_document(db, title=body.title, source_type="text", tags=body.tags)
+    document = service.new_document(db, title=body.title, source_type="text", tags=body.tags,
+                                    subject_id=body.subject_id)
     return service.document_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"))
 
 
 def download_document(db: Session, url: str, source_type: str, title: str | None = None,
-                      tags: list[str] | None = None):
+                      tags: list[str] | None = None, subject_id: str | None = None):
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址")
     document = service.new_document(
-        db, title=title or url, source_type=source_type, source_url=url, tags=tags
+        db, title=title or url, source_type=source_type, source_url=url, tags=tags,
+        subject_id=subject_id,
     )
     try:
         response = httpx.get(url, timeout=20, follow_redirects=True)
@@ -76,12 +84,12 @@ def download_document(db: Session, url: str, source_type: str, title: str | None
 
 @router.post("/ingest-url", response_model=DocumentOut)
 def ingest_url(body: URLIn, db: Session = Depends(get_db)):
-    return download_document(db, body.url, "url", tags=body.tags)
+    return download_document(db, body.url, "url", tags=body.tags, subject_id=body.subject_id)
 
 
 @router.post("/ingest-arxiv", response_model=DocumentOut)
 def ingest_arxiv(body: ArxivIn, db: Session = Depends(get_db)):
-    return download_document(db, body.pdf_url, "arxiv", body.title)
+    return download_document(db, body.pdf_url, "arxiv", body.title, subject_id=body.subject_id)
 
 
 @router.get("/{document_id}", response_model=DocumentDetail)
@@ -96,6 +104,9 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
 @router.patch("/{document_id}", response_model=DocumentOut)
 def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
+    if "subject_id" in body.model_fields_set:
+        service.validate_subject(db, body.subject_id)
+        document.subject_id = body.subject_id
     for key, value in body.model_dump(exclude_none=True).items():
         setattr(document, key, value)
     db.commit()

@@ -1,4 +1,7 @@
-from sqlalchemy import create_engine, event, text
+import logging
+
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -29,6 +32,16 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    try:
+        with engine.begin() as connection:
+            columns = inspect(connection).get_columns("documents")
+            if not any(column["name"] == "subject_id" for column in columns):
+                connection.execute(text("ALTER TABLE documents ADD COLUMN subject_id VARCHAR(36)"))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_documents_subject_id ON documents (subject_id)"
+            ))
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("学科档案迁移失败，请检查数据库", exc_info=True)
     with engine.begin() as connection:
         connection.execute(text(
             "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING "

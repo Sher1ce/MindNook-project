@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus } from "lucide-react";
+import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal } from "lucide-react";
 import { api } from "../api/client";
-import type { Document, DocumentDetail } from "../api/types";
+import type { Document, DocumentDetail, Subject } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Badge } from "../components/Badge";
@@ -11,11 +11,21 @@ import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
 import { ImportModal, type ImportMode } from "../components/ImportModal";
 import { useToast } from "../components/Toast";
+import { SubjectModal } from "../components/SubjectModal";
 export function LibraryPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const tag = params.get("tag") ?? "";
+  const subjectId = params.get("subject") || undefined;
+  const uploadSubjectId = subjectId === "none" ? undefined : subjectId;
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjectsFailed, setSubjectsFailed] = useState(false);
+  const [creatingSubject, setCreatingSubject] = useState(false);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [moving, setMoving] = useState<Document | null>(null);
+  const [destination, setDestination] = useState("");
+  const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,13 +37,23 @@ export function LibraryPage() {
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
+  const loadSubjects = useCallback(async () => {
+    try {
+      setSubjects(await api.listSubjects());
+      setSubjectsFailed(false);
+    } catch (error) {
+      setSubjectsFailed(true);
+      toast(error);
+    }
+  }, [toast]);
+  useEffect(() => { void loadSubjects(); }, [loadSubjects]);
   const load = useCallback(async () => {
     const current = ++generation.current;
     setLoading(true);
     try {
-      const docs = await api.documents(q, tag);
+      const docs = await api.listDocuments({ q, tag, subjectId });
       if (current !== generation.current) return;
-      setDocuments(docs);
+      setDocuments([...docs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
       setFailed(false);
     } catch (error) {
@@ -44,7 +64,7 @@ export function LibraryPage() {
     } finally {
       if (current === generation.current) setLoading(false);
     }
-  }, [q, tag, toast]);
+  }, [q, tag, subjectId, toast]);
   useEffect(() => {
     const timer = setTimeout(() => void load(), 250);
     return () => {
@@ -81,13 +101,14 @@ export function LibraryPage() {
     try {
       for (let i = 0; i < list.length; i++) {
         try {
-          await api.upload(list[i]);
+          await api.upload(list[i], "", uploadSubjectId);
         } catch (error) {
           toast(`${list[i].name}：${error instanceof Error ? error.message : "上传失败"}`);
         }
         setProgress(Math.round(((i + 1) / list.length) * 100));
       }
       await load();
+      await loadSubjects();
     } finally {
       setBusy(false);
       setProgress(null);
@@ -99,6 +120,7 @@ export function LibraryPage() {
     try {
       await action();
       await load();
+      await loadSubjects();
     } catch (error) {
       toast(error);
     } finally {
@@ -119,7 +141,7 @@ export function LibraryPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>资料库</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">资料库</h1>
           <p className="mt-2 text-sm text-slate-500">收集资料，构建你的学习知识库</p>
         </div>
         <Button variant="secondary" onClick={() => setMode("web")}>
@@ -127,6 +149,24 @@ export function LibraryPage() {
           联网搜索
         </Button>
       </div>
+      {subjectId ? (
+        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-indigo-100 bg-indigo-50 p-5">
+          <span className="text-3xl">{subjectId === "none" ? "📂" : activeSubject?.icon ?? "📘"}</span>
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words font-semibold">{subjectId === "none" ? "未分类资料" : activeSubject?.name ?? "学科资料"}</h2>
+            <p className="mt-1 break-words text-sm text-slate-500">{subjectId === "none" ? "尚未归入学科的资料" : activeSubject?.description}</p>
+          </div>
+          <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
+        </div>
+      ) : (
+        <div className="mb-6 flex items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
+          <Button className="shrink-0 rounded-full" onClick={() => filter("subject", "")}>全部资料</Button>
+          {subjects.map((subject) => <Button key={subject.id} variant="secondary" className="shrink-0 rounded-full" onClick={() => filter("subject", subject.id)}>{subject.icon} {subject.name}（{subject.document_count}）</Button>)}
+          <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => filter("subject", "none")}>未分类</Button>
+          <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
+        </div>
+      )}
+      {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="underline" onClick={() => void loadSubjects()}>重试</button></p>}
       <div
         role="button"
         tabIndex={busy ? -1 : 0}
@@ -149,7 +189,7 @@ export function LibraryPage() {
           setDrag(false);
           void upload(e.dataTransfer.files);
         }}
-        className={`mb-6 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${drag ? "border-indigo-500 bg-indigo-50" : "border-slate-300 bg-white"} ${busy ? "opacity-60" : "hover:border-indigo-400"}`}
+        className={`mb-6 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 bg-white"} ${busy ? "opacity-60" : "hover:border-indigo-400"}`}
       >
         <UploadCloud className="mx-auto mb-3 text-indigo-600" size={32} />
         <p className="font-medium">拖拽文件到这里，或点击上传</p>
@@ -217,10 +257,22 @@ export function LibraryPage() {
       ) : (
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
           {documents.map((doc) => (
-            <Card key={doc.id} className="flex flex-col">
+            <Card key={doc.id} className="flex min-w-0 flex-col">
               <div className="mb-3 flex items-start justify-between gap-2">
-                <h2 className="break-words font-semibold">{doc.title}</h2>
-                <Badge>{doc.source_type}</Badge>
+                <h2 className="min-w-0 flex-1 truncate font-semibold" title={doc.title}>{doc.title}</h2>
+                <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
+                  <Badge>{doc.source_type}</Badge>
+                  {doc.subject_name && (() => {
+                    const color = subjects.find((subject) => subject.id === doc.subject_id)?.color ?? "#6366f1";
+                    return <span className="max-w-full truncate rounded px-2 py-0.5 text-xs" title={doc.subject_name} style={{ color, backgroundColor: `${color}1a` }}>{doc.subject_name}</span>;
+                  })()}
+                </div>
+                <div className="relative shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={(event) => { if (event.key === "Escape") setMenu(null); }}>
+                  <Button variant="secondary" className="!p-1" disabled={busy} aria-label={`${doc.title} 的操作`} aria-expanded={menu === doc.id} onClick={() => setMenu(menu === doc.id ? null : doc.id)}><MoreHorizontal size={16} /></Button>
+                  {menu === doc.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border bg-white p-1 shadow-lg">
+                    <button className="w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); setMenu(null); }}>移动到学科</button>
+                  </div>}
+                </div>
               </div>
               <div className="mb-3 flex items-center gap-2 text-xs">
                 <Badge danger={doc.status === "failed"}>
@@ -245,12 +297,13 @@ export function LibraryPage() {
               </div>
               <p className="mb-4 mt-auto text-xs text-slate-400">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
               <div className="flex flex-wrap gap-2 border-t pt-3">
-                <Button variant="secondary" disabled={busy} onClick={() => void view(doc.id)}>
+                <Button variant="secondary" className="!gap-1 !px-2 !py-1 !text-xs" disabled={busy} onClick={() => void view(doc.id)}>
                   <Eye size={14} />
                   查看
                 </Button>
                 <Button
                   variant="secondary"
+                  className="!gap-1 !px-2 !py-1 !text-xs"
                   disabled={busy || doc.status === "processing"}
                   onClick={() => void operate(() => api.reindex(doc.id))}
                 >
@@ -258,7 +311,8 @@ export function LibraryPage() {
                   重建
                 </Button>
                 <Button
-                  variant="danger"
+                  variant="secondary"
+                  className="!gap-1 !px-2 !py-1 !text-xs hover:!border-red-200 hover:!bg-red-50 hover:!text-red-600"
                   disabled={busy}
                   aria-label={`删除 ${doc.title}`}
                   onClick={() => {
@@ -266,6 +320,7 @@ export function LibraryPage() {
                   }}
                 >
                   <Trash2 size={14} />
+                  删除
                 </Button>
               </div>
             </Card>
@@ -277,7 +332,25 @@ export function LibraryPage() {
           <Spinner /> 操作中…
         </p>
       )}
-      {mode && <ImportModal mode={mode} onClose={() => setMode(null)} onImported={load} />}
+      {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async () => { await load(); await loadSubjects(); }} />}
+      {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
+      {moving && <Modal title={`移动“${moving.title}”到学科`} onClose={() => !busy && setMoving(null)}>
+        <form className="space-y-4" onSubmit={(event) => {
+          event.preventDefault();
+          void operate(async () => {
+            await api.updateDocument(moving.id, { subjectId: destination || null });
+            setMoving(null);
+          });
+        }}>
+          <label className="block text-sm">目标学科
+            <select className="mt-2 w-full" disabled={busy} value={destination} onChange={(event) => setDestination(event.target.value)}>
+              <option value="">未分类</option>
+              {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.icon} {subject.name}</option>)}
+            </select>
+          </label>
+          <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => setMoving(null)}>取消</Button><Button type="submit" busy={busy}>移动</Button></div>
+        </form>
+      </Modal>}
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)}>
           <p className="mb-3 text-xs text-slate-400">预览 · {preview.char_count.toLocaleString()} 字</p>

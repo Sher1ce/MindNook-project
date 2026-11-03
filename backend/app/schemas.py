@@ -25,6 +25,8 @@ class OK(Output):
 
 class DocumentOut(Output):
     id: str
+    subject_id: str | None
+    subject_name: str | None
     title: str
     filename: str | None
     source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv"]
@@ -42,22 +44,26 @@ class DocumentDetail(DocumentOut):
 
 
 class TextIn(BaseModel):
+    subject_id: str | None = None
     title: Nonempty
     text: Nonempty
     tags: list[str] = Field(default_factory=list)
 
 
 class URLIn(BaseModel):
+    subject_id: str | None = None
     url: Nonempty
     tags: list[str] = Field(default_factory=list)
 
 
 class ArxivIn(BaseModel):
+    subject_id: str | None = None
     pdf_url: Nonempty
     title: Nonempty | None = None
 
 
 class DocumentPatch(BaseModel):
+    subject_id: str | None = None
     title: Nonempty | None = None
     tags: list[str] | None = None
 
@@ -301,8 +307,34 @@ class HealthOut(Output):
 
 
 class StatsOut(Output):
+    subjects: int
     documents: int
     chunks: int
     quizzes: int
     review_due: int
     cards: int
+
+
+class SubjectIn(BaseModel):
+    name: str = Field(max_length=100)
+    description: str | None = None
+    color: str = Field(default="#6366f1", pattern=r"^#[0-9a-fA-F]{6}$")
+    icon: str = Field(default="📘", min_length=1, max_length=8)
+
+
+class SubjectPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    description: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    icon: str | None = Field(default=None, min_length=1, max_length=8)
+
+
+class SubjectOut(Output):
+    id: str
+    name: str
+    description: str | None
+    color: str
+    icon: str
+    document_count: int
+    chunk_count: int
+    created_at: Timestamp

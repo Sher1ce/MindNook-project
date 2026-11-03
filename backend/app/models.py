@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
@@ -38,8 +38,20 @@ class User(Identity, Owned, Created, Base):
     __tablename__ = "users"
 
 
+class Subject(Identity, Owned, Created, Base):
+    __tablename__ = "subjects"
+    __table_args__ = (UniqueConstraint("user_id", "name"),)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str | None] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(String(20), default="#6366f1")
+    icon: Mapped[str] = mapped_column(String(8), default="📘")
+
+
 class Document(Identity, Owned, Created, Base):
     __tablename__ = "documents"
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True
+    )
     title: Mapped[str] = mapped_column(Text)
     filename: Mapped[str | None] = mapped_column(Text)
     source_type: Mapped[str] = mapped_column(String(20))

@@ -145,7 +145,7 @@ export function ChatPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>对话</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">对话</h1>
           <p className="mt-2 text-sm text-slate-500">围绕资料提问，让每个答案有据可查</p>
         </div>
       </div>

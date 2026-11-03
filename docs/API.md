@@ -130,3 +130,28 @@ ReviewItem：
 | POST | `/search/arxiv` | `{"query":"...","max_results":5}` | `{"results":[{"title","authors":[],"summary","pdf_url","abs_url","published"}]}` |
 
 `/search/web` 需要 Tavily Key，未配置返回 503 且 detail 提示去 tavily.com 申请。
+
+## 7. 学科档案（Subjects）
+
+Subject 对象：
+```json
+{"id":"sub_...","name":"高等数学","description":"同济版 + 课堂笔记","color":"#6366f1",
+ "icon":"📐","document_count":12,"chunk_count":340,"created_at":"..."}
+```
+`color` 为十六进制色值，`icon` 为单个 emoji，二者均可选（默认 `#6366f1` / `📘`）。
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/subjects` | - | `[Subject]`（按 created_at 升序） |
+| POST | `/subjects` | `{"name":"高等数学","description":"可选","color":"可选","icon":"可选"}` | `Subject` |
+| PATCH | `/subjects/{id}` | 同上，字段全可选 | `Subject` |
+| DELETE | `/subjects/{id}` | - | `{"ok":true}`（**资料保留**，其 `subject_id` 置空） |
+
+Document 增加两个字段：`subject_id`（可空）、`subject_name`（可空）。
+- `GET /documents` 支持 `subject_id` 过滤；`subject_id=none` 表示"未分类"。
+- 上传/文本/URL/arXiv 入库的请求体或表单里可带 `subject_id`。
+- `PATCH /documents/{id}` 支持修改 `subject_id`（传 `null` 表示移出学科）。
+- `GET /stats` 增加 `subjects` 计数。
+
+规则：删除学科不级联删除资料；同一用户下学科名不可重复（重复返回 400）。
+

@@ -13,22 +13,26 @@ def test_wrong_upsert_due_filter_and_schedule(client, quiz, db_session):
     assert submit_wrong(client, quiz).json()["score"] == 0
     items = client.get("/api/review/items").json()
     assert len(items) == 2 and items[0]["wrong_count"] == 1
-    assert client.get("/api/review/items?due=true").json() == []
+    # 刚做错的题立刻进入今日待复习
+    assert len(client.get("/api/review/items?due=true").json()) == 2
+    assert client.get("/api/review/stats").json() == {"due_today": 2, "total": 2, "mastered": 0}
     assert submit_wrong(client, quiz).status_code == 200
     items = client.get("/api/review/items").json()
     assert len(items) == 2 and all(item["wrong_count"] == 2 for item in items)
     item = items[0]
     attempt = client.post(f"/api/review/items/{item['id']}/attempt", json={"answer": item["correct_answer"]}).json()
     assert attempt["correct"]
-    assert attempt["interval_days"] == max(1, round(item["interval_days"] * item["ease"]))
+    assert attempt["interval_days"] == 1
     assert attempt["ease"] == 2.6
     assert datetime.fromisoformat(attempt["next_due_at"]) > datetime.fromisoformat(item["due_at"])
+    # 答对后推进到明天，今日待复习只剩另一道
+    assert len(client.get("/api/review/items?due=true").json()) == 1
     stored = db_session.get(ReviewItem, item["id"])
     stored.due_at = now() - timedelta(minutes=1)
     db_session.commit()
-    assert len(client.get("/api/review/items?due=true").json()) == 1
-    assert client.get("/api/review/stats").json() == {"due_today": 1, "total": 2, "mastered": 0}
-    assert client.get("/api/stats").json()["review_due"] == 1
+    assert len(client.get("/api/review/items?due=true").json()) == 2
+    assert client.get("/api/review/stats").json() == {"due_today": 2, "total": 2, "mastered": 0}
+    assert client.get("/api/stats").json()["review_due"] == 2
     result = client.post(f"/api/review/items/{item['id']}/attempt", json={"answer": "错"}).json()
     assert not result["correct"] and result["interval_days"] == 1 and result["ease"] == 2.4
     assert client.delete(f"/api/review/items/{item['id']}").json() == {"ok": True}

@@ -5,7 +5,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from ..config import ROOT_DIR, get_settings
-from ..models import Chunk, Document, new_id, now
+from ..models import Chunk, Document, Subject, new_id, now
 from ..schemas import DocumentOut
 from . import embeddings
 from .chunking import chunk_pages
@@ -33,7 +33,11 @@ def document_out(session: Session, document: Document) -> DocumentOut:
         Chunk.document_id == document.id
     ))
     return DocumentOut(
-        **{key: getattr(document, key) for key in DocumentOut.model_fields if key != "chunk_count"},
+        **{key: getattr(document, key) for key in DocumentOut.model_fields
+           if key not in {"chunk_count", "subject_name"}},
+        subject_name=session.scalar(select(Subject.name).where(
+            Subject.id == document.subject_id, Subject.user_id == document.user_id
+        )) if document.subject_id else None,
         chunk_count=count,
     )
 
@@ -80,13 +84,21 @@ def index_document(session: Session, document: Document) -> Document:
     return document
 
 
+def validate_subject(session: Session, subject_id: str | None) -> None:
+    if subject_id is not None and session.scalar(select(Subject.id).where(
+        Subject.id == subject_id, Subject.user_id == get_settings().default_user_id
+    )) is None:
+        raise HTTPException(400, "学科不存在")
+
+
 def new_document(session: Session, *, title: str, source_type: str,
                  filename: str | None = None, source_url: str | None = None,
-                 tags: list[str] | None = None) -> Document:
+                 tags: list[str] | None = None, subject_id: str | None = None) -> Document:
+    validate_subject(session, subject_id)
     document = Document(
         id=new_id(), user_id=get_settings().default_user_id,
         title=title, source_type=source_type, filename=filename,
-        source_url=source_url, tags=tags or [],
+        source_url=source_url, tags=tags or [], subject_id=subject_id,
     )
     return document
 

@@ -6,6 +6,7 @@ export interface Health {
   embeddings: { mode: "hybrid" | "fts"; model: string };
 }
 export interface Stats {
+  subjects?: number;
   documents: number;
   chunks: number;
   quizzes: number;
@@ -13,6 +14,8 @@ export interface Stats {
   cards: number;
 }
 export interface Document {
+  subject_id?: string | null;
+  subject_name?: string | null;
   id: string;
   title: string;
   filename: string | null;
@@ -23,6 +26,16 @@ export interface Document {
   chunk_count: number;
   char_count: number;
   error: string | null;
+  created_at: string;
+}
+export interface Subject {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  document_count: number;
+  chunk_count: number;
   created_at: string;
 }
 export interface DocumentDetail extends Document {

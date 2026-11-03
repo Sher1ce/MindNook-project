@@ -66,7 +66,7 @@ export function ReviewPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>错题本</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">错题本</h1>
           <p className="mt-2 text-sm text-slate-500">定期回顾，让知识记得更牢</p>
         </div>
         <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>

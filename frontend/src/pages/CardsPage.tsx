@@ -78,7 +78,7 @@ export function CardsPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>学习卡片</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">学习卡片</h1>
           <p className="mt-2 text-sm text-slate-500">翻转卡片，主动回忆关键知识</p>
         </div>
       </div>
