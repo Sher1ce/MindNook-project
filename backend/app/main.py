@@ -21,6 +21,9 @@ from .router_review import router as review
 from .router_search import router as search
 from .router_system import router as system
 from .router_subjects import router as subjects
+from .router_knowledge import router as knowledge
+from .router_mistakes import router as mistakes
+from .router_cram import router as cram
 from .services.websearch import SearchError, SearchNotConfigured
 
 logger = logging.getLogger(__name__)
@@ -50,13 +53,14 @@ class SPAFiles(StaticFiles):
 
 
 def create_app(dist_dir=None) -> FastAPI:
-    application = FastAPI(title="AI-learner", version="1.1.0", lifespan=lifespan)
+    application = FastAPI(title="AI-learner", version="1.2.0", lifespan=lifespan)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr):
+    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
+                   knowledge, mistakes, cram):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

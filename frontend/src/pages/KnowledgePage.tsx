@@ -1,0 +1,54 @@
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { api, type KnowledgeSort } from "../api/client";
+import type { KnowledgePoint, Subject } from "../api/types";
+import { KnowledgeDetails, MasteryBar } from "../components/KnowledgeDetails";
+import { Button } from "../components/Button";
+import { EmptyState } from "../components/EmptyState";
+import { Spinner } from "../components/Spinner";
+import { useToast } from "../components/Toast";
+
+export function KnowledgePage() {
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState("");
+  const [subject, setSubject] = useState("");
+  const [sort, setSort] = useState<KnowledgeSort>("mastery");
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [points, setPoints] = useState<KnowledgePoint[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api.listSubjects().then((data) => { if (active) setSubjects(data); }).catch((error: unknown) => { if (active) toast(error); });
+    return () => { active = false; };
+  }, [toast, retry]);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      api.listKnowledgePoints({ q, subject_id: subject, sort }).then((data) => { if (active) { setPoints(data); setError(""); } }).catch((error: unknown) => { if (active) setError(error instanceof Error ? error.message : "加载失败"); }).finally(() => { if (active) setLoading(false); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [q, subject, sort, retry]);
+  function select(id?: string) {
+    setParams((old) => { const next = new URLSearchParams(old); if (id) next.set("kp", id); else next.delete("kp"); return next; });
+  }
+  return <>
+    <div className="page-heading"><div><h1 className="text-2xl font-semibold">知识点</h1><p className="mt-2 text-sm text-slate-500">按掌握度排序，先补最薄弱的</p></div></div>
+    <div className="mb-6 flex flex-wrap gap-3">
+      <input aria-label="搜索知识点" className="min-w-40 flex-1" placeholder="搜索知识点…" value={q} onChange={(event) => setQ(event.target.value)} />
+      <select aria-label="学科筛选" value={subject} onChange={(event) => setSubject(event.target.value)}><option value="">全部学科</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+      <select aria-label="知识点排序" value={sort} onChange={(event) => setSort(event.target.value as KnowledgeSort)}><option value="mastery">掌握度</option><option value="importance">重要度</option><option value="recent">最近</option></select>
+    </div>
+    {loading ? <Spinner /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !points.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-indigo-600 underline">去资料库</Link>} /> : <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {points.map((point) => <button key={point.id} onClick={() => select(point.id)} className="min-w-0 space-y-4 rounded-xl border bg-white p-5 text-left shadow-sm transition hover:border-indigo-300 focus-visible:outline-indigo-600">
+        <h2 className="break-words font-semibold">{point.name}</h2><p className="line-clamp-2 text-sm text-slate-500">{point.summary}</p>
+        <p className="text-amber-600" aria-label={`重要度 ${point.importance} 星`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(point.importance))))}</p>
+        <MasteryBar value={point.mastery} /><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-red-600">错 {point.wrong_count} 次</span><span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">{point.subject_name ?? "未分类"}</span></div>
+      </button>)}
+    </div>}
+    {params.get("kp") && <KnowledgeDetails id={params.get("kp")!} onClose={() => select()} />}
+  </>;
+}

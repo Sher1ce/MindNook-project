@@ -1,13 +1,15 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings } from "lucide-react";
+import { Library, GraduationCap, BookOpenCheck, Siren, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings } from "lucide-react";
 import type { Health } from "../api/types";
 const links = [
   ["/", "资料库", Library],
   ["/subjects", "学科", GraduationCap],
+  ["/knowledge", "知识点", BookOpenCheck],
   ["/chat", "对话", MessagesSquare],
   ["/quiz", "自测", ClipboardList],
   ["/ocr", "识图", ScanText],
   ["/review", "错题本", RotateCcw],
+  ["/cram", "考试救急", Siren],
   ["/cards", "卡片", Layers],
   ["/settings", "设置", Settings],
 ] as const;
@@ -20,9 +22,9 @@ export function Sidebar({ health, checked }: { health: Health | null; checked: b
           <span>📚</span>
           <span className="ml-2 hidden lg:inline">AI-learner</span>
         </div>
-        <p className="mt-1 hidden text-xs text-slate-400 lg:block">v{health?.version ?? "1.1.0"}</p>
+        <p className="mt-1 hidden text-xs text-slate-400 lg:block">v{health?.version ?? "1.2.0"}</p>
       </div>
-      <nav className="flex-1 space-y-2 px-2 py-5 lg:px-3">
+      <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 py-5 lg:px-3">
         {links.map(([to, label, Icon]) => (
           <NavLink
             key={to}

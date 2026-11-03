@@ -13,6 +13,7 @@ import { Modal } from "../components/Modal";
 import { ImportModal, type ImportMode } from "../components/ImportModal";
 import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
+import { DocumentSummarySection } from "../components/DocumentSummarySection";
 export function LibraryPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -363,6 +364,10 @@ export function LibraryPage() {
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
           )}
           <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>
+          <DocumentSummarySection key={preview.id} document={preview} onStatus={(status) => {
+            setDocuments((old) => old.map((doc) => doc.id === preview.id ? { ...doc, summary_status: status } : doc));
+            setPreview((old) => old?.id === preview.id ? { ...old, summary_status: status } : old);
+          }} />
         </Modal>
       )}
     </>

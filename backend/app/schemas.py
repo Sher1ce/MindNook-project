@@ -34,6 +34,7 @@ class DocumentOut(Output):
     source_url: str | None
     tags: list[str]
     status: Literal["processing", "ready", "failed"]
+    summary_status: Literal["none", "ready", "failed"] = "none"
     chunk_count: int
     char_count: int
     error: str | None
@@ -119,6 +120,11 @@ class Option(BaseModel):
     text: Nonempty
 
 
+class KnowledgePointRef(Output):
+    id: str
+    name: str
+
+
 class QuestionOut(Output):
     id: str
     ordinal: int
@@ -127,6 +133,8 @@ class QuestionOut(Output):
     options: list[Option]
     source_document_id: str | None
     source_quote: str | None
+    kp_analysis: str = ""
+    knowledge_points: list[KnowledgePointRef] = Field(default_factory=list)
 
 
 class GeneratedQuestion(BaseModel):
@@ -208,6 +216,8 @@ class ReviewOut(Output):
     options: list[Option]
     correct_answer: str
     explanation: str
+    kp_analysis: str = ""
+    knowledge_points: list[KnowledgePointRef] = Field(default_factory=list)
     wrong_count: int
     interval_days: float
     ease: float
@@ -301,7 +311,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "1.1.0"
+    version: str = "1.2.0"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -339,3 +349,117 @@ class SubjectOut(Output):
     document_count: int
     chunk_count: int
     created_at: Timestamp
+
+
+class KnowledgePointIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    summary: str = ""
+    detail: str = ""
+    importance: int = Field(default=3, ge=1, le=5)
+    subject_id: str | None = None
+
+
+class KnowledgePointPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    summary: str | None = None
+    detail: str | None = None
+    importance: int | None = Field(default=None, ge=1, le=5)
+    subject_id: str | None = None
+
+
+class KnowledgePointOut(Output):
+    id: str
+    name: str
+    summary: str
+    detail: str
+    importance: int
+    mastery: float
+    subject_id: str | None
+    subject_name: str | None
+    wrong_count: int
+    review_count: int
+    review_correct: int
+    document_ids: list[str]
+    last_activity_at: Timestamp
+    created_at: Timestamp
+
+
+class KnowledgeDocument(Output):
+    id: str
+    title: str
+
+
+class KnowledgeQuestion(Output):
+    id: str
+    stem: str
+    type: QuestionType
+    wrong_count: int
+
+
+class KnowledgePointDetail(KnowledgePointOut):
+    documents: list[KnowledgeDocument]
+    questions: list[KnowledgeQuestion]
+
+
+class DocumentSummaryOut(Output):
+    summary: str | None
+    status: Literal["none", "ready", "failed"]
+    knowledge_points: list[KnowledgePointOut]
+
+
+class SummarizeOut(Output):
+    document_id: str
+    summary: str
+    knowledge_points: list[KnowledgePointOut]
+    elapsed_ms: int
+
+
+class MistakeIn(BaseModel):
+    question_text: str = Field(min_length=1)
+    my_answer: str = ""
+    correct_answer: str = ""
+    subject_id: str | None = None
+    document_id: str | None = None
+    image_document_id: str | None = None
+
+
+class MistakeQuestion(Output):
+    id: str
+    stem: str
+    type: QuestionType
+    answer: str
+    explanation: str
+    kp_analysis: str
+
+
+class MistakeReview(Output):
+    id: str
+    due_at: Timestamp
+    interval_days: float
+
+
+class MistakeOut(Output):
+    question: MistakeQuestion
+    knowledge_points: list[KnowledgePointOut]
+    review_item: MistakeReview
+
+
+class CramItem(Output):
+    knowledge_point: KnowledgePointOut
+    priority: float
+    mastery: float
+    wrong_count: int
+    importance: int
+    reason: str
+
+
+class CramSummary(Output):
+    total: int
+    weak: int
+    critical: int
+
+
+class CramOut(Output):
+    generated_at: Timestamp
+    items: list[CramItem]
+    summary: CramSummary

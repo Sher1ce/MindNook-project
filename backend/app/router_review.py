@@ -9,6 +9,7 @@ from .schemas import AttemptIn, AttemptOut, OK, ReviewOut, ReviewStats
 from .services.documents import owned
 from .services.quiz import grade_question
 from .services.srs import schedule
+from .services.knowledge import points_for_question, question_refs, touch
 
 router = APIRouter(prefix="/review", tags=["复习"])
 
@@ -26,6 +27,7 @@ def list_review(due: bool = False, limit: int = Query(50, ge=1, le=500),
         id=item.id, question_id=item.question_id, document_id=item.document_id,
         stem=question.stem, type=question.type, options=question.options,
         correct_answer=question.answer, explanation=question.explanation,
+        kp_analysis=question.kp_analysis, knowledge_points=question_refs(db, question),
         wrong_count=item.wrong_count, interval_days=item.interval_days, ease=item.ease,
         due_at=item.due_at, status=item.status,
     ) for item, question in rows]
@@ -37,6 +39,8 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
     question = owned(db, Question, item.question_id)
     grade = grade_question(question, body.answer)
     schedule(item, grade.correct)
+    for kp in points_for_question(db, question):
+        touch(kp, correct=grade.correct)
     db.commit()
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       interval_days=item.interval_days, ease=item.ease, status=item.status)

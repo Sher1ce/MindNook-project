@@ -1,4 +1,5 @@
 import type {
+  KnowledgePoint, KpDetail, CramToday, DocumentSummary, MistakeInput, MistakeResult,
   Health,
   OcrPreview,
   Subject,
@@ -57,6 +58,8 @@ export const ocrPreview = (file: File): Promise<OcrPreview> => {
   return request<OcrPreview>("/ocr/preview", { method: "POST", body });
 };
 type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;
+type KpInput = Pick<KnowledgePoint, "name"> & Partial<Pick<KnowledgePoint, "summary" | "detail" | "importance" | "subject_id">>;
+export type KnowledgeSort = "mastery" | "importance" | "recent";
 export const listDocuments = (params: { q?: string; tag?: string; subjectId?: string } = {}) => {
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
@@ -65,6 +68,19 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort } = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });
+    return request<KnowledgePoint[]>(`/knowledge-points?${query}`);
+  },
+  getKnowledgePoint: (key: string) => request<KpDetail>(`/knowledge-points/${id(key)}`),
+  createKp: (body: KpInput) => request<KnowledgePoint>("/knowledge-points", json("POST", body)),
+  updateKp: (key: string, body: Partial<KpInput>) => request<KnowledgePoint>(`/knowledge-points/${id(key)}`, json("PATCH", body)),
+  deleteKp: (key: string) => remove(`/knowledge-points/${id(key)}`),
+  getDocumentSummary: (key: string) => request<DocumentSummary>(`/documents/${id(key)}/summary`),
+  summarizeDocument: (key: string) => request<{ document_id: string; summary: string; knowledge_points: KnowledgePoint[]; elapsed_ms: number }>(`/documents/${id(key)}/summarize`, json("POST")),
+  createMistake: (body: MistakeInput) => request<MistakeResult>("/mistakes", json("POST", body)),
+  getCramToday: (limit?: number) => request<CramToday>(`/cram/today${limit === undefined ? "" : `?limit=${limit}`}`),
   listSubjects: () => request<Subject[]>("/subjects"),
   createSubject: (body: SubjectInput) => request<Subject>("/subjects", json("POST", body)),
   updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),

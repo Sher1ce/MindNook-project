@@ -1,6 +1,6 @@
 # AI-learner v1.1 开发日志
 
-> 上一版：[AI-learner v1.0 开发日志](AI-learner-v1.0-开发日志.md)
+> 上一版：[AI-learner v1.0 开发日志](AI-learner-v1.0-开发日志.md) ｜ 下一版：[AI-learner v1.2 开发日志](AI-learner-v1.2-开发日志.md)
 
 ## 0. 版本信息
 

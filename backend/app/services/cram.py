@@ -1,0 +1,29 @@
+from sqlalchemy import select
+
+from ..config import get_settings
+from ..models import KnowledgePoint, now
+from ..schemas import CramOut
+from .knowledge import point_out
+
+
+def today(db, limit):
+    points = db.scalars(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == get_settings().default_user_id
+    ).order_by(KnowledgePoint.id)).all()
+    items = []
+    weak = critical = 0
+    for kp in points:
+        serialized = point_out(db, kp)
+        mastery = serialized.mastery
+        weak += mastery < 60
+        critical += mastery < 40
+        if mastery >= 85 and kp.wrong_count == 0:
+            continue
+        priority = (0.4 * (100 - mastery) + 0.3 * (kp.importance / 5 * 100)
+                    + 0.3 * (min(kp.wrong_count, 5) / 5 * 100))
+        items.append({"knowledge_point": serialized, "priority": round(priority, 1),
+                      "mastery": mastery, "wrong_count": kp.wrong_count, "importance": kp.importance,
+                      "reason": f"错 {kp.wrong_count} 次 · 重要度 {kp.importance} · 掌握度 {mastery:g}，建议优先复习"})
+    items.sort(key=lambda item: item["priority"], reverse=True)
+    return CramOut(generated_at=now(), items=items[:limit],
+                   summary={"total": len(points), "weak": weak, "critical": critical})

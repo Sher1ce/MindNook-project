@@ -181,3 +181,75 @@ Document 增加两个字段：`subject_id`（可空）、`subject_name`（可空
 Document 对象新增字段 `raw_available`（bool，是否有原始文件可取）。
 
 
+
+## 9. 知识点与考试救急（v1.2 新增）
+
+### 9.1 知识点对象
+
+```json
+{"id":"kp_...","name":"二叉搜索树的查找","summary":"从根结点开始比较关键字，小于走左子树，大于走右子树",
+ "detail":"### 定义\n…（Markdown）","importance":4,"mastery":62.5,
+ "subject_id":"sub_...","subject_name":"数据结构","wrong_count":3,"review_count":5,
+ "document_ids":["doc_..."],"last_activity_at":"2026-11-03T10:00:00","created_at":"..."}
+```
+`importance` 1-5（AI 判定）；`mastery` 0-100（确定性算法，见 9.5）。
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/knowledge-points?subject_id=&q=&sort=` | `sort`: `mastery`(低到高)/`importance`/`recent` | `[KnowledgePoint]` |
+| GET | `/knowledge-points/{id}` | - | KnowledgePoint + `"documents":[{id,title}]` + `"questions":[{id,stem,type,wrong_count}]` |
+| POST | `/knowledge-points` | `{"name","summary"?,"detail"?,"importance"?,"subject_id"?}` | KnowledgePoint |
+| PATCH | `/knowledge-points/{id}` | 同 POST，字段可选 | KnowledgePoint |
+| DELETE | `/knowledge-points/{id}` | - | `{"ok":true}` |
+
+同 user 同 subject 下名称重复时合并（更新 summary/detail/importance，不新建）。
+
+### 9.2 资料摘要与知识点抽取
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/documents/{id}/summarize` | - | `{"document_id","summary","knowledge_points":[KnowledgePoint],"elapsed_ms"}` |
+| GET | `/documents/{id}/summary` | - | `{"summary":null,"status":"none\|ready\|failed","knowledge_points":[...]}` |
+
+- 同步执行（约 10~20 秒），失败返回 502 并在 `documents.summary_status` 记 `failed`。
+- 重新生成时**同名知识点只更新不删除**（保留错题关联）。
+- 单份资料最多取 8 个片段参与抽取；一次生成 5~15 个知识点。
+- Document 对象新增 `summary_status`（`none|ready|failed`）。
+
+### 9.3 手动录入错题
+
+`POST /mistakes`
+```json
+{"question_text":"求 f(x)=x^2-1 的零点","my_answer":"x=1","correct_answer":"x=±1",
+ "subject_id":"sub_...","document_id":null,"image_document_id":null}
+```
+返回：
+```json
+{"question":{"id","stem","type","answer","explanation","kp_analysis"},
+ "knowledge_points":[KnowledgePoint],
+ "review_item":{"id","due_at","interval_days"}}
+```
+- 内部创建一个 `quizzes` 记录（title="手动录入"）+ 一条 `questions`，并直接写入复习队列（interval 0，立即可复习）。
+- `explanation` = 答案解析；`kp_analysis` = 知识点解析；自动归因到知识点（不存在则创建）。
+- `image_document_id` 为识图入库的图片文档时，把 OCR 文本作为题目上下文。
+
+### 9.4 考试救急
+
+`GET /cram/today?limit=10`
+```json
+{"generated_at":"...","items":[
+  {"knowledge_point":{},"priority":87.3,"mastery":42,"wrong_count":3,"importance":5,
+   "reason":"错 3 次 · 重要度 5 · 掌握度 42，建议优先复习"}],
+ "summary":{"total":24,"weak":6,"critical":2}}
+```
+优先级公式：`0.4*(100-mastery) + 0.3*(importance/5*100) + 0.3*(min(wrong_count,5)/5*100)`。
+只返回 `mastery < 85` 或 `wrong_count > 0` 的知识点，按优先级降序。
+
+### 9.5 掌握度计算（确定性）
+
+基准 50 分；关联题目每答错一次 −15（累计封顶 −60）；复习答对 +10、答错 −10（封顶 +50/−50）；
+超过 7 天无活动按每 7 天 ×0.9 衰减（最低 ×0.7）；最终 clamp 到 0–100。
+`review_items` 与 `quiz_attempts` 会更新关联知识点的统计。
+
+Question 对象新增字段：`kp_analysis`（知识点解析，字符串）、`knowledge_points`（`[{id,name}]`）。
+ReviewItem 对象新增字段：`kp_analysis`、`knowledge_points`。

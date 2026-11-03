@@ -47,6 +47,18 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "任务：资料摘要" in task or "任务：错题解析" in task:
+            payload = json.loads(messages[1]["content"])
+            points = [{"name": f"资料要点{index + 1}", "summary": "依据资料整理的要点。",
+                       "detail": "### 定义\n资料定义。\n### 要点\n关键概念。\n### 易错点\n注意适用条件。",
+                       "importance": min(5, index + 1)} for index in range(5)]
+            if "任务：资料摘要" in task:
+                return json.dumps({"summary": "（测试模式）资料涵盖主要概念及其适用条件。",
+                                   "knowledge_points": points}, ensure_ascii=False)
+            return json.dumps({"answer": payload.get("correct_answer") or "测试参考答案",
+                               "explanation": "（测试模式）先分析条件，再代入求解。",
+                               "kp_analysis": "（测试模式）注意考点的适用条件与易错点。",
+                               "knowledge_points": points[:2]}, ensure_ascii=False)
         if "任务：判分" in task:
             payload = json.loads(messages[1]["content"])
             answer = "".join(payload["answer"].casefold().split())

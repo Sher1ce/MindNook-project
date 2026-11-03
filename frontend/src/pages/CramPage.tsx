@@ -1,0 +1,63 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api/client";
+import type { CramToday } from "../api/types";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { EmptyState } from "../components/EmptyState";
+import { Spinner } from "../components/Spinner";
+import { KnowledgeDetails, MasteryBar } from "../components/KnowledgeDetails";
+import { useToast } from "../components/Toast";
+
+function notifyToday(count: number) {
+  if (!count || !("Notification" in window) || Notification.permission !== "granted") return;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+  if (localStorage.getItem("cram_notify") !== "1" || localStorage.getItem("cram_notify_date") === today) return;
+  new Notification("AI-learner 考试救急", { body: `今天有 ${count} 个知识点建议复习` });
+  localStorage.setItem("cram_notify_date", today);
+}
+
+export function CramPage() {
+  const toast = useToast();
+  const [data, setData] = useState<CramToday | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() => "Notification" in window ? Notification.permission : "unsupported");
+  const [requesting, setRequesting] = useState(false);
+  const [enabled, setEnabled] = useState(() => { try { return localStorage.getItem("cram_notify") === "1"; } catch { return false; } });
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await api.getCramToday()); setError(""); }
+    catch (error) { setError(error instanceof Error ? error.message : "加载失败"); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!data) return;
+    try { notifyToday(data.items.length); } catch (error) { toast(error); }
+  }, [data, enabled, toast]);
+  async function enable() {
+    if (!("Notification" in window)) return;
+    setRequesting(true);
+    try {
+      const result = await Notification.requestPermission();
+      setPermission(result);
+      if (result === "granted") {
+        localStorage.setItem("cram_notify", "1");
+        setEnabled(true);
+        if (data) notifyToday(data.items.length);
+        toast("浏览器通知已开启", "success");
+      } else toast(result === "denied" ? "通知权限已被拒绝，可在浏览器站点设置中修改" : "尚未授予通知权限");
+    } catch (error) { toast(error); }
+    finally { setRequesting(false); }
+  }
+  return <>
+    <div className="page-heading"><div><h1 className="text-2xl font-semibold">考试救急</h1><p className="mt-2 text-sm text-slate-500">按 掌握度缺口 / 重要度 / 错题热度 排序</p></div><Button variant="secondary" busy={requesting} disabled={permission === "unsupported" || (permission === "granted" && enabled)} onClick={() => void enable()}>{permission === "unsupported" ? "浏览器不支持通知" : permission === "granted" && enabled ? "浏览器通知已开启" : "开启浏览器通知"}</Button></div>
+    <div className="mb-6 grid grid-cols-3 gap-3">{[["总知识点", data?.summary.total], ["薄弱（<60）", data?.summary.weak], ["危急（<40）", data?.summary.critical]].map(([label, value]) => <Card key={label}><p className="text-sm text-slate-500">{label}</p><p className="mt-3 text-3xl font-semibold text-indigo-600">{value ?? "—"}</p></Card>)}</div>
+    {loading ? <Spinner /> : error ? <EmptyState title="救急数据加载失败" description={error} action={<Button onClick={() => void load()}>重试</Button>} /> : !data?.items.length ? <EmptyState title="暂时没有需要救急的知识点，很棒" /> : <div className="space-y-4">{data.items.map((item, index) => <button key={item.knowledge_point.id} className="flex w-full flex-wrap items-center gap-4 rounded-xl border bg-white p-5 text-left shadow-sm hover:border-indigo-300" onClick={() => setSelected(item.knowledge_point.id)}>
+      <span className="text-2xl font-semibold text-slate-400">{index + 1}</span><div className="min-w-40 flex-1"><h2 className="break-words font-semibold">{item.knowledge_point.name}</h2><p className="mt-2 text-sm text-slate-500">{item.knowledge_point.summary}</p><p className="mt-2 text-sm text-amber-700">{item.reason}</p></div><div className="w-40 shrink-0"><p className="mb-3 font-semibold text-indigo-600">优先级 {item.priority.toFixed(1)}</p><MasteryBar value={item.mastery} /></div>
+    </button>)}</div>}
+    {selected && <KnowledgeDetails id={selected} onClose={() => setSelected(null)} />}
+  </>;
+}

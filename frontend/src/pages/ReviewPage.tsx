@@ -8,6 +8,9 @@ import { EmptyState } from "../components/EmptyState";
 import { Spinner } from "../components/Spinner";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
+import { MistakeModal } from "../components/MistakeModal";
+import { MarkdownAnswer } from "../components/MarkdownAnswer";
+import { KnowledgeChips } from "../components/KnowledgeDetails";
 export function ReviewPage() {
   const toast = useToast();
   const [stats, setStats] = useState<ReviewStats | null>(null);
@@ -19,6 +22,7 @@ export function ReviewPage() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [completed, setCompleted] = useState(0);
+  const [recording, setRecording] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -69,9 +73,12 @@ export function ReviewPage() {
           <h1 className="text-2xl font-semibold tracking-tight">错题本</h1>
           <p className="mt-2 text-sm text-slate-500">定期回顾，让知识记得更牢</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
         <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>
           刷新待复习
         </Button>
+        </div>
       </div>
       <div className="mb-6 grid grid-cols-3 gap-4">
         {[
@@ -120,7 +127,9 @@ export function ReviewPage() {
             ) : (
               <div className="mt-5 space-y-4 border-t pt-5">
                 <p className="font-medium text-emerald-700">正确答案：{item.correct_answer}</p>
-                <p className="whitespace-pre-wrap text-sm leading-7 text-slate-600">{item.explanation}</p>
+                <section><h3 className="mb-2 font-medium">答案解析</h3><MarkdownAnswer content={item.explanation || "暂无答案解析"} /></section>
+                <details key={item.id} className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">知识点解析</summary><div className="mt-3"><MarkdownAnswer content={item.kp_analysis || "暂无知识点解析"} /></div></details>
+                <KnowledgeChips points={item.knowledge_points ?? []} />
                 <p className="text-sm text-slate-500">回想刚才的作答，你记得如何？</p>
                 <div className="flex gap-3">
                   <Button busy={busy} onClick={() => void attempt(5)}>
@@ -143,6 +152,7 @@ export function ReviewPage() {
           </div>
         </>
       )}
+      {recording && <MistakeModal onClose={() => setRecording(false)} onSaved={() => void load()} />}
     </>
   );
 }

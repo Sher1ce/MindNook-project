@@ -14,6 +14,7 @@ export interface Stats {
   cards: number;
 }
 export interface Document {
+  summary_status: "none" | "ready" | "failed";
   raw_available?: boolean;
   subject_id?: string | null;
   subject_name?: string | null;
@@ -78,6 +79,8 @@ export interface Option {
   text: string;
 }
 export interface Question {
+  kp_analysis?: string;
+  knowledge_points?: { id: string; name: string }[];
   id: string;
   ordinal: number;
   type: QuestionType;
@@ -114,6 +117,8 @@ export interface QuizResult {
   }[];
 }
 export interface ReviewItem {
+  kp_analysis?: string;
+  knowledge_points?: { id: string; name: string }[];
   id: string;
   question_id: string;
   document_id: string;
@@ -162,4 +167,54 @@ export interface ArxivResult {
   pdf_url: string;
   abs_url: string;
   published: string;
+}
+export interface KnowledgePoint {
+  id: string;
+  name: string;
+  summary: string;
+  detail: string;
+  importance: number;
+  mastery: number;
+  subject_id: string | null;
+  subject_name: string | null;
+  wrong_count: number;
+  review_count: number;
+  document_ids: string[];
+  last_activity_at: string | null;
+  created_at: string;
+}
+export interface KpDetail extends KnowledgePoint {
+  documents: { id: string; title: string }[];
+  questions: { id: string; stem: string; type: QuestionType; wrong_count: number }[];
+}
+export interface CramItem {
+  knowledge_point: KnowledgePoint;
+  priority: number;
+  mastery: number;
+  wrong_count: number;
+  importance: number;
+  reason: string;
+}
+export interface CramToday {
+  generated_at: string;
+  items: CramItem[];
+  summary: { total: number; weak: number; critical: number };
+}
+export interface DocumentSummary {
+  summary: string | null;
+  status: "none" | "ready" | "failed";
+  knowledge_points: KnowledgePoint[];
+}
+export interface MistakeInput {
+  question_text: string;
+  my_answer?: string;
+  correct_answer?: string;
+  subject_id?: string | null;
+  document_id?: string | null;
+  image_document_id?: string | null;
+}
+export interface MistakeResult {
+  question: { id: string; stem: string; type: QuestionType; answer: string; explanation: string; kp_analysis: string };
+  knowledge_points: KnowledgePoint[];
+  review_item: { id: string; due_at: string; interval_days: number };
 }

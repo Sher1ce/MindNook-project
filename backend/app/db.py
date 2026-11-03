@@ -42,6 +42,21 @@ def init_db() -> None:
             ))
     except SQLAlchemyError:
         logging.getLogger(__name__).warning("学科档案迁移失败，请检查数据库", exc_info=True)
+    # 每列独立迁移：部分失败不影响其他列，重复启动也可安全重试。
+    for table, column, definition in (
+        ("documents", "summary", "TEXT NOT NULL DEFAULT ''"),
+        ("documents", "summary_status", "VARCHAR(20) NOT NULL DEFAULT 'none'"),
+        ("questions", "kp_analysis", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        try:
+            with engine.begin() as connection:
+                columns = connection.execute(text(f"PRAGMA table_info({table})")).mappings()
+                if column not in {row["name"] for row in columns}:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+        except SQLAlchemyError:
+            logging.getLogger(__name__).warning(
+                "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
+            )
     with engine.begin() as connection:
         connection.execute(text(
             "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING "

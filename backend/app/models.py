@@ -59,6 +59,8 @@ class Document(Identity, Owned, Created, Base):
     file_path: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(20), default="processing")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    summary_status: Mapped[str] = mapped_column(String(20), default="none")
     char_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
@@ -110,6 +112,7 @@ class Question(Identity, Owned, Base):
     options: Mapped[list] = mapped_column(JSON, default=list)
     answer: Mapped[str] = mapped_column(Text)
     explanation: Mapped[str] = mapped_column(Text, default="")
+    kp_analysis: Mapped[str] = mapped_column(Text, default="")
     source_document_id: Mapped[str | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL")
     )
@@ -150,3 +153,42 @@ class Card(Identity, Owned, Created, Base):
         ForeignKey("documents.id", ondelete="SET NULL")
     )
     source_quote: Mapped[str | None] = mapped_column(Text)
+
+
+class KnowledgePoint(Identity, Owned, Created, Base):
+    __tablename__ = "knowledge_points"
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    importance: Mapped[int] = mapped_column(Integer, default=3)
+    mastery: Mapped[float] = mapped_column(Float, default=50.0)
+    wrong_count: Mapped[int] = mapped_column(Integer, default=0)
+    review_count: Mapped[int] = mapped_column(Integer, default=0)
+    review_correct: Mapped[int] = mapped_column(Integer, default=0)
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class KnowledgePointDocument(Identity, Base):
+    __tablename__ = "kp_documents"
+    __table_args__ = (UniqueConstraint("knowledge_point_id", "document_id"),)
+    knowledge_point_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"), index=True
+    )
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+
+
+class KnowledgePointQuestion(Identity, Base):
+    __tablename__ = "kp_questions"
+    __table_args__ = (UniqueConstraint("knowledge_point_id", "question_id"),)
+    knowledge_point_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"), index=True
+    )
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("questions.id", ondelete="CASCADE"), index=True
+    )

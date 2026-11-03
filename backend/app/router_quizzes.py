@@ -8,6 +8,7 @@ from .models import Question, Quiz, QuizAttempt
 from .schemas import GradeResult, OK, QuestionOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut
 from .services.documents import owned, validate_documents
 from .services.quiz import generate_questions, grade_question, record_wrong
+from .services.knowledge import points_for_question, question_refs, touch
 from .services.retrieval import retrieve
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
@@ -20,7 +21,9 @@ def questions_for(db: Session, quiz_id: str):
 def quiz_out(db: Session, quiz: Quiz):
     return QuizOut(
         id=quiz.id, title=quiz.title, created_at=quiz.created_at,
-        questions=[QuestionOut.model_validate(question) for question in questions_for(db, quiz.id)],
+        questions=[QuestionOut.model_validate(question).model_copy(update={
+            "knowledge_points": question_refs(db, question)
+        }) for question in questions_for(db, quiz.id)],
     )
 
 
@@ -44,7 +47,7 @@ def generate_quiz(body: QuizIn, db: Session = Depends(get_db)):
 def list_quizzes(db: Session = Depends(get_db)):
     rows = db.scalars(select(Quiz).where(
         Quiz.user_id == get_settings().default_user_id
-    ).order_by(Quiz.created_at.desc()))
+    ).order_by(Quiz.created_at.desc(), Quiz.id.desc()))
     summaries = []
     for quiz in rows:
         count = db.scalar(select(func.count()).select_from(Question).where(Question.quiz_id == quiz.id))
@@ -73,6 +76,8 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
         grade = grade_question(question, answer)
         if not grade.correct:
             record_wrong(db, question)
+            for kp in points_for_question(db, question):
+                touch(kp, wrong=True)
         credits.append(grade.credit)
         results.append(GradeResult(
             question_id=question.id, correct=grade.correct, your_answer=answer,

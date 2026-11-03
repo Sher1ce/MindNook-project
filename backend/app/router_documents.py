@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import perf_counter
 from mimetypes import guess_type
 from urllib.parse import urlsplit
 
@@ -12,9 +13,14 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import Chunk, Document
-from .schemas import ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, OK, TextIn, URLIn
+from .schemas import (
+    ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, DocumentSummaryOut,
+    OK, SummarizeOut, TextIn, URLIn,
+)
 from .services import documents as service
 from .services import ocr
+from .services.knowledge import point_out, points_for_document
+from .services.summarize import summarize_document
 
 router = APIRouter(prefix="/documents", tags=["文档"])
 
@@ -136,6 +142,23 @@ def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(
 def reindex_document(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
     return service.document_out(db, service.index_document(db, document))
+
+
+@router.post("/{document_id}/summarize", response_model=SummarizeOut)
+def summarize(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    started = perf_counter()
+    summary, points = summarize_document(db, document)
+    return SummarizeOut(document_id=document.id, summary=summary,
+                        knowledge_points=[point_out(db, kp) for kp in points],
+                        elapsed_ms=round((perf_counter() - started) * 1000))
+
+
+@router.get("/{document_id}/summary", response_model=DocumentSummaryOut)
+def get_summary(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    return DocumentSummaryOut(summary=document.summary or None, status=document.summary_status,
+                              knowledge_points=[point_out(db, kp) for kp in points_for_document(db, document)])
 
 
 @router.delete("/{document_id}", response_model=OK)

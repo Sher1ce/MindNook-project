@@ -6,6 +6,8 @@ import { ChatPage } from "./pages/ChatPage";
 import { QuizPage } from "./pages/QuizPage";
 import { OcrPage } from "./pages/OcrPage";
 import { ReviewPage } from "./pages/ReviewPage";
+import { KnowledgePage } from "./pages/KnowledgePage";
+import { CramPage } from "./pages/CramPage";
 import { CardsPage } from "./pages/CardsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { EmptyState } from "./components/EmptyState";
@@ -17,6 +19,8 @@ export function App() {
         <Route index element={<LibraryPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
+        <Route path="knowledge" element={<KnowledgePage />} />
+        <Route path="cram" element={<CramPage />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="quiz" element={<QuizPage />} />
         <Route path="ocr" element={<OcrPage />} />
