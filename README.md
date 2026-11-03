@@ -1,6 +1,6 @@
 # 📚 AI-learner
 
-**v1.2.0** · [v1.2 开发日志](docs/AI-learner-v1.2-开发日志.md) · [v1.1](docs/AI-learner-v1.1-开发日志.md) · [v1.0](docs/AI-learner-v1.0-开发日志.md)
+**Beta 1.2** · [Beta 1.2 开发日志](docs/AI-learner-Beta1.2-开发日志.md) · [Beta 1.1](docs/AI-learner-Beta1.1-开发日志.md) · [Beta 1.0](docs/AI-learner-Beta1.0-开发日志.md)
 
 一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成可问答的知识库——能带出处回答、按资料出题、记录错题并按遗忘曲线安排复习。
 
@@ -71,9 +71,9 @@ frontend/  React 18 · TypeScript · Vite · Tailwind CSS
 backend/app/       路由 · ORM · LLM 客户端 · 解析/分块/检索/出题/复习服务
 frontend/src/      7 个页面（学科/资料库/对话/自测/错题本/卡片/设置）
 docs/API.md        前后端接口契约
-docs/AI-learner-v1.0-开发日志.md   v1.0 开发日志
-docs/AI-learner-v1.1-开发日志.md   v1.1 开发日志（识图功能）
-docs/AI-learner-v1.2-开发日志.md   v1.2 开发日志（知识点与考试救急）
+docs/AI-learner-Beta1.0-开发日志.md   Beta 1.0 开发日志
+docs/AI-learner-Beta1.1-开发日志.md   Beta 1.1 开发日志（识图功能）
+docs/AI-learner-Beta1.2-开发日志.md   Beta 1.2 开发日志（知识点与考试救急）
 docs/tasks/        多智能体分工任务单（Codex 执行用）
 scripts/e2e_check.py  端到端验收脚本
 samples/           可直接导入的样例 PDF

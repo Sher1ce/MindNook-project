@@ -311,7 +311,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "1.2.0"
+    version: str = "Beta 1.2"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
