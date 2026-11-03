@@ -1,0 +1,132 @@
+# API 契约 v1（前后端唯一事实来源）
+
+Base URL: `http://127.0.0.1:8000/api`
+单用户本地模式，无需鉴权。所有时间为 ISO8601 字符串，所有 ID 为 uuid4 字符串。
+错误统一 `{"detail": "中文说明"}`；缺 Key 返回 503。
+
+## 0. 健康检查
+
+`GET /health`
+```json
+{"status":"ok","version":"0.1.0",
+ "llm":{"configured":true,"model":"deepseek-chat"},
+ "search":{"tavily_configured":false},
+ "embeddings":{"mode":"hybrid","model":"BAAI/bge-small-zh-v1.5"}}
+```
+
+`GET /stats`
+```json
+{"documents":3,"chunks":420,"quizzes":2,"review_due":7,"cards":12}
+```
+
+## 1. 文档库
+
+Document 对象：
+```json
+{"id":"doc_...","title":"材料力学 第3章","filename":"ch3.pdf","source_type":"pdf",
+ "source_url":null,"tags":["材料力学"],"status":"ready","chunk_count":58,
+ "char_count":21044,"error":null,"created_at":"2026-11-03T09:10:00"}
+```
+`source_type`: `pdf|docx|md|txt|html|url|text|arxiv`
+`status`: `processing|ready|failed`
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/documents?q=&tag=` | - | `[Document]` |
+| GET | `/documents/{id}` | - | `Document` + `"preview": "前 500 字"` |
+| POST | `/documents/upload` | multipart: `file`, `tags`(逗号分隔,可选) | `Document`（同步解析完返回） |
+| POST | `/documents/text` | `{"title":"...","text":"...","tags":[]}` | `Document` |
+| POST | `/documents/ingest-url` | `{"url":"https://...","tags":[]}` | `Document`（trafilatura 抓正文） |
+| POST | `/documents/ingest-arxiv` | `{"pdf_url":"https://arxiv.org/pdf/...","title":"可选"}` | `Document` |
+| PATCH | `/documents/{id}` | `{"title":"可选","tags":["可选"]}` | `Document` |
+| POST | `/documents/{id}/reindex` | - | `Document`（重建分块与索引） |
+| DELETE | `/documents/{id}` | - | `{"ok":true}` |
+
+## 2. 对话
+
+ChatSession：`{"id","title","document_ids":[],"created_at","updated_at","message_count"}`
+ChatMessage：
+```json
+{"id":"msg_...","session_id":"...","role":"assistant","content":"...",
+ "citations":[{"index":1,"document_id":"doc_...","document_title":"材料力学 第3章",
+               "locator":"p.12","quote":"原文片段 ≤200 字"}],
+ "created_at":"..."}
+```
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/chat/sessions` | `{"title":"可选","document_ids":[]}` | `ChatSession` |
+| GET | `/chat/sessions` | - | `[ChatSession]` |
+| GET | `/chat/sessions/{id}` | - | `ChatSession` |
+| GET | `/chat/sessions/{id}/messages` | - | `[ChatMessage]` |
+| POST | `/chat/sessions/{id}/messages` | `{"content":"...","document_ids":[]}`（空=全库） | `{"user_message":ChatMessage,"assistant_message":ChatMessage}` |
+| PATCH | `/chat/sessions/{id}` | `{"title":"..."}` | `ChatSession` |
+| DELETE | `/chat/sessions/{id}` | - | `{"ok":true}` |
+
+回答规范：依据检索到的资料作答；正文用 `[1][2]` 标注引用，必须与 `citations[].index` 对应；资料不足时明确说"资料中未找到"，补充的通用知识需以 `[通用知识]` 开头。
+
+## 3. 出题与自测
+
+Question（下发时不含答案）：
+```json
+{"id":"q_...","ordinal":1,"type":"single_choice","stem":"...",
+ "options":[{"key":"A","text":"..."}],"source_document_id":"doc_...","source_quote":"..."}
+```
+`type`: `single_choice|true_false|short_answer`
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/quizzes/generate` | `{"document_ids":[],"count":10,"types":["single_choice","short_answer"],"difficulty":"medium"}` | `{"id","title","created_at","questions":[Question]}`（无答案） |
+| GET | `/quizzes` | - | `[{"id","title","created_at","question_count","last_score":null}]` |
+| GET | `/quizzes/{id}` | - | 同 generate 返回 |
+| POST | `/quizzes/{id}/submit` | `{"answers":[{"question_id":"q_...","answer":"A"}]}` | 见下 |
+| DELETE | `/quizzes/{id}` | - | `{"ok":true}` |
+
+submit 返回：
+```json
+{"quiz_id":"...","score":80,"correct_count":8,"total":10,
+ "results":[{"question_id":"q_1","correct":true,"your_answer":"A",
+             "correct_answer":"A","explanation":"...","source_quote":"..."}]}
+```
+副作用：错题写入复习队列（同一题重复错则 `wrong_count+1` 并重置间隔）。
+
+## 4. 错题本 / 间隔重复
+
+ReviewItem：
+```json
+{"id":"rev_...","question_id":"q_...","document_id":"doc_...","stem":"...",
+ "type":"single_choice","options":[],"correct_answer":"A","explanation":"...",
+ "wrong_count":1,"interval_days":1,"ease":2.5,"due_at":"2026-11-04T09:00:00",
+ "status":"learning"}
+```
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/review/items?due=true&limit=50` | - | `[ReviewItem]` |
+| POST | `/review/items/{id}/attempt` | `{"answer":"A"}` | `{"correct":bool,"next_due_at":"...","interval_days":3,"ease":2.6,"status":"learning\|mastered"}` |
+| GET | `/review/stats` | - | `{"due_today":7,"total":20,"mastered":3}` |
+| DELETE | `/review/items/{id}` | - | `{"ok":true}` |
+
+间隔规则（SM-2 简化）：答对 `interval = max(1, round(interval * ease))`，`ease += 0.1`（上限 2.8）；答错 `interval = 1`，`ease = max(1.3, ease - 0.2)`；`interval > 30` 判 `mastered`。
+
+## 5. 笔记卡片
+
+```json
+{"id":"card_...","front":"什么是应力集中？","back":"...","tags":[],
+ "source_document_id":"doc_...","source_quote":"...","created_at":"..."}
+```
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/cards/generate` | `{"document_ids":[],"count":5}` | `[Card]` |
+| GET | `/cards?document_id=` | - | `[Card]` |
+| DELETE | `/cards/{id}` | - | `{"ok":true}` |
+
+## 6. 联网检索
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/search/web` | `{"query":"...","max_results":5}` | `{"results":[{"title","url","snippet","score"}]}` |
+| POST | `/search/arxiv` | `{"query":"...","max_results":5}` | `{"results":[{"title","authors":[],"summary","pdf_url","abs_url","published"}]}` |
+
+`/search/web` 需要 Tavily Key，未配置返回 503 且 detail 提示去 tavily.com 申请。

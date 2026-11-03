@@ -1,0 +1,35 @@
+# ---- secrets ----
+.env
+.env.local
+*.key
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ---- node ----
+node_modules/
+frontend/dist/
+*.log
+npm-debug.log*
+
+# ---- runtime data ----
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/uploads/
+data/cache/
+data/models/
+
+# ---- os / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
