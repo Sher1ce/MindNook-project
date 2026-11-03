@@ -25,6 +25,7 @@ from .router_knowledge import router as knowledge
 from .router_mistakes import router as mistakes
 from .router_cram import router as cram
 from .router_words import router as words
+from .router_writing import router as writing
 from .services.websearch import SearchError, SearchNotConfigured
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_methods=["*"], allow_headers=["*"],
     )
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
-                   knowledge, mistakes, cram, words):
+                   knowledge, mistakes, cram, words, writing):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

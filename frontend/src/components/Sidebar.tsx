@@ -5,7 +5,7 @@ const links = [
   ["/", "资料库", Library],
   ["/subjects", "学科", GraduationCap],
   ["/knowledge", "知识点", BookOpenCheck],
-  ["/words", "单词本", BookMarked],
+  ["/english", "英语学习", BookMarked],
   ["/chat", "对话", MessagesSquare],
   ["/quiz", "自测", ClipboardList],
   ["/ocr", "识图", ScanText],

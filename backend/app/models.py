@@ -214,3 +214,28 @@ class WordReview(Identity, Owned, Created, Base):
     word: Mapped[str] = mapped_column(String(100), index=True)
     result: Mapped[str] = mapped_column(String(20))
     interval_days: Mapped[float] = mapped_column(Float, default=0)
+
+
+class WritingTask(Identity, Owned, Created, Base):
+    __tablename__ = "writing_tasks"
+    type: Mapped[str] = mapped_column(String(20))
+    level: Mapped[str] = mapped_column(String(10))
+    prompt: Mapped[str] = mapped_column(Text)
+    direction: Mapped[str] = mapped_column(String(10), default="zh2en")
+    tips: Mapped[str] = mapped_column(Text, default="")
+    reference: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(10), default="ai")
+
+
+class WritingSubmission(Identity, Owned, Created, Base):
+    __tablename__ = "writing_submissions"
+    task_id: Mapped[str | None] = mapped_column(
+        ForeignKey("writing_tasks.id", ondelete="SET NULL"), index=True
+    )
+    type: Mapped[str] = mapped_column(String(20))
+    level: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    word_count: Mapped[int] = mapped_column(Integer, default=0)
+    score: Mapped[float] = mapped_column(Float, default=0)
+    band: Mapped[str] = mapped_column(String(40), default="")
+    report: Mapped[dict] = mapped_column(JSON, default=dict)

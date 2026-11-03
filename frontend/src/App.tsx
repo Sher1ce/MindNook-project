@@ -1,4 +1,4 @@
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
@@ -8,7 +8,7 @@ import { OcrPage } from "./pages/OcrPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { CramPage } from "./pages/CramPage";
-import { WordsPage } from "./pages/WordsPage";
+import { EnglishPage } from "./pages/EnglishPage";
 import { CardsPage } from "./pages/CardsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { EmptyState } from "./components/EmptyState";
@@ -21,7 +21,8 @@ export function App() {
         <Route path="library" element={<LibraryPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
-        <Route path="words" element={<WordsPage />} />
+        <Route path="english" element={<EnglishPage />} />
+        <Route path="words" element={<Navigate to="/english?tab=words" replace />} />
         <Route path="cram" element={<CramPage />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="quiz" element={<QuizPage />} />

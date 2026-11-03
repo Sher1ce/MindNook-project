@@ -1,4 +1,5 @@
 import type {
+  WritingTask, WritingType, WritingLevel, WritingReport, WritingSubmission, WritingStats,
   WordEntry, UserWord, WordbookStats, TodayWord, WordLookupResult, WordReviewResult,
   KnowledgePoint, KpDetail, CramToday, DocumentSummary, MistakeInput, MistakeResult,
   Health,
@@ -52,6 +53,18 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 const id = encodeURIComponent;
 const remove = (path: string) => request<{ ok: boolean }>(path, json("DELETE"));
+type WritingTaskInput = Pick<WritingTask, "type" | "level" | "prompt"> & Partial<Pick<WritingTask, "direction">>;
+type WritingInput = { content: string; image_document_id?: string | null } & ({ task_id: string } | WritingTaskInput);
+async function writingRequest<T>(path: string, body: unknown, timeout: number): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    return await request<T>(path, { ...json("POST", body), signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError("请求超时，请稍后重试；作答内容已保留。", 408);
+    throw error;
+  } finally { clearTimeout(timer); }
+}
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
 export const ocrPreview = (file: File): Promise<OcrPreview> => {
   const body = new FormData();
@@ -69,6 +82,17 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  generateWritingTask: (body: { type: WritingType; level: WritingLevel; topic?: string }) => writingRequest<WritingTask>("/writing/tasks/generate", body, 60000),
+  createWritingTask: (body: WritingTaskInput) => request<WritingTask>("/writing/tasks", json("POST", body)),
+  listWritingTasks: (params: { type?: WritingType; level?: WritingLevel; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => { if (value !== undefined) query.set(key, String(value)); });
+    return request<WritingTask[]>(`/writing/tasks?${query}`);
+  },
+  submitWriting: (body: WritingInput) => writingRequest<WritingReport>("/writing/submissions", body, 120000),
+  listWritingSubmissions: (limit = 20) => request<WritingSubmission[]>(`/writing/submissions?limit=${limit}`),
+  getWritingSubmission: (key: string) => request<WritingReport>(`/writing/submissions/${id(key)}`),
+  writingStats: () => request<WritingStats>("/writing/stats"),
   searchWords: (q: string, limit = 20) => request<{ local: WordEntry[]; source: string }>(`/words/search?${new URLSearchParams({ q, limit: String(limit) })}`),
   getWord: (word: string) => request<WordEntry>(`/words/${id(word)}`),
   lookupWord: (word: string) => request<WordLookupResult>("/words/lookup", json("POST", { word })),

@@ -495,3 +495,105 @@ class CramOut(Output):
     generated_at: Timestamp
     items: list[CramItem | CramWordItem]
     summary: CramSummary
+
+
+WritingType = Literal["essay", "translation", "sentence"]
+WritingLevel = Literal["cet4", "cet6"]
+WritingDirection = Literal["zh2en", "en2zh"]
+
+
+class WritingGenerateIn(BaseModel):
+    type: WritingType
+    level: WritingLevel
+    topic: str | None = None
+
+
+class WritingTaskIn(BaseModel):
+    type: WritingType
+    level: WritingLevel
+    prompt: Nonempty
+    direction: WritingDirection = "zh2en"
+
+
+class WritingTaskOut(Output):
+    id: str
+    type: WritingType
+    level: WritingLevel
+    prompt: str
+    direction: WritingDirection
+    tips: str
+    reference: str | None
+    source: Literal["ai", "user"]
+    created_at: Timestamp
+
+
+class WritingSubmissionIn(BaseModel):
+    task_id: str | None = None
+    type: WritingType | None = None
+    level: WritingLevel | None = None
+    prompt: str | None = None
+    direction: WritingDirection = "zh2en"
+    content: str = ""
+    image_document_id: str | None = None
+
+    @model_validator(mode="after")
+    def inline_task(self):
+        if not self.task_id and (
+            self.type is None or self.level is None or not (self.prompt or "").strip()
+        ):
+            raise ValueError("未指定 task_id 时必须提供 type、level 和 prompt")
+        return self
+
+
+class WritingDimension(Output):
+    name: str
+    score: float = Field(ge=0, le=15)
+    max: float = Field(gt=0, le=15)
+    comment: str
+
+
+class WritingSentenceFix(Output):
+    original: str
+    issue: str
+    suggestion: str
+
+
+class WritingUpgrade(Output):
+    original: str
+    better: str
+    note: str
+
+
+class WritingSubmissionSummary(Output):
+    id: str
+    task_type: WritingType
+    level: WritingLevel
+    score: float = Field(ge=0, le=15)
+    band: str
+    word_count: int
+    created_at: Timestamp
+
+
+class WritingSubmissionOut(WritingSubmissionSummary):
+    task_id: str | None
+    task: WritingTaskOut | None
+    content: str
+    max_score: int = 15
+    band_desc: str
+    dimensions: list[WritingDimension]
+    overall: str
+    sentence_fixes: list[WritingSentenceFix] = Field(max_length=8)
+    upgrades: list[WritingUpgrade]
+    reference: str
+
+
+class WritingTrend(Output):
+    date: str
+    score: float
+
+
+class WritingStats(Output):
+    total: int
+    avg_score: float
+    by_type: dict[WritingType, int]
+    trend: list[WritingTrend]

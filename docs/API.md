@@ -301,3 +301,92 @@ UserWord：
 {"type":"word","word":UserWord,"priority":61.0,"mastery":30,"reason":"abandon 已错 2 次 · 已到期，建议复习"}
 ```
 单词优先级：`0.6*(100-mastery) + 0.4*min(wrong_count,5)/5*100`，只返回到期或错过的词。原有知识点项补 `"type":"knowledge_point"` 字段（向后兼容）。
+
+## 11. 写作助手（Beta 1.4 新增）
+
+四六级 15 分制：作文批改、段落翻译、单句翻译。判分严格按官方档位锚点，报告含维度小分、逐句修改、参考范文/译文。
+
+### 11.1 题目对象
+
+```json
+{"id":"wt_...","type":"essay|translation|sentence","level":"cet4|cet6",
+ "prompt":"作文题面 / 待翻译的中文原文","direction":"zh2en|en2zh",
+ "tips":"写作提示（可选）","reference":null,"source":"ai|user","created_at":"..."}
+```
+`direction` 仅翻译类使用，默认 `zh2en`。
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| POST | `/writing/tasks/generate` | `{"type":"essay","level":"cet4","topic":"可选"}` | WritingTask（AI 出题，约 10 秒） |
+| POST | `/writing/tasks` | `{"type","level","prompt","direction"?}` | WritingTask（自定义题目） |
+| GET | `/writing/tasks?type=&level=&limit=20` | - | `[WritingTask]` |
+| GET | `/writing/tasks/{id}` | - | WritingTask |
+
+### 11.2 提交与批改报告
+
+`POST /writing/submissions`
+```json
+{"task_id":"wt_...", "content":"学生的作文/译文", "image_document_id":null}
+```
+允许不传 `task_id` 而内联题目：`{"type","level","prompt","content"}`。
+
+返回：
+```json
+{"id":"ws_...","task":{WritingTask},"score":11.0,"max_score":15,
+ "band":"良好（10-12）","band_desc":"结构完整，表达清楚，有少量语言错误",
+ "dimensions":[
+   {"name":"内容","score":4.0,"max":5,"comment":"切题，论点基本充分，缺少具体例证"},
+   {"name":"组织","score":2.5,"max":3,"comment":"分段合理，衔接词偏少"},
+   {"name":"语言","score":4.5,"max":7,"comment":"句式有变化，存在主谓一致与拼写错误"}],
+ "overall":"中文总评（150 字内，点明最大失分点与下一步改进）",
+ "sentence_fixes":[{"original":"...","issue":"主谓不一致","suggestion":"..."}],
+ "upgrades":[{"original":"very important","better":"crucial","note":"词汇升级"}],
+ "reference":"参考范文 / 参考译文","word_count":156,"created_at":"..."}
+```
+维度满分：作文 `内容5 / 组织3 / 语言7`；段落翻译 `内容7 / 语言5 / 衔接3`；单句翻译 `内容7 / 语言8`。三项之和 = 15。
+`image_document_id` 为识图入库的图片文档时，把 OCR 文本作为学生作答。
+
+| 方法 | 路径 | 返回 |
+|---|---|---|
+| GET | `/writing/submissions?limit=20` | `[{id,task_type,level,score,band,word_count,created_at}]` |
+| GET | `/writing/submissions/{id}` | 完整报告 |
+| GET | `/writing/stats` | `{"total","avg_score","by_type":{"essay":n,"translation":n,"sentence":n},"trend":[{"date","score"}]}` |
+
+## 12. 自动归类（Beta 1.4 新增）
+
+### 12.1 章节
+
+Chapter：`{"id","subject_id","name","order_index","document_count","knowledge_point_count"}`
+
+| 方法 | 路径 | 请求 | 返回 |
+|---|---|---|---|
+| GET | `/chapters?subject_id=` | - | `[Chapter]` |
+| POST | `/chapters` | `{"subject_id","name"}` | Chapter（同学科同名合并） |
+| PATCH | `/chapters/{id}` | `{"name"?,"order_index"?}` | Chapter |
+| DELETE | `/chapters/{id}` | - | `{"ok":true}`（文档/知识点保留，`chapter_id` 置空） |
+
+Document、Question 增加 `chapter_id`（可空）与 `chapter_name`；`PATCH /documents/{id}`、`PATCH /questions/{id}` 支持改 `chapter_id`。
+
+### 12.2 分类建议
+
+`POST /classify`
+```json
+{"text":"题干或资料文本","hint":"document|question|image"}
+```
+返回：
+```json
+{"subject_id":"sub_...","subject_name":"高等数学","chapter_id":"ch_...","chapter_name":"第一章 函数与极限",
+ "knowledge_point_ids":["kp_..."],"confidence":0.82,"reason":"文本含极限、定义域等第一章内容",
+ "needs_confirmation":false,
+ "candidates":{"subjects":[{"id","name"}],"chapters":[{"id","name","subject_id"}],"knowledge_points":[{"id","name","subject_id"}]}}
+```
+规则：`confidence >= 0.75` 视为高置信（`needs_confirmation=false`）；低于则 `needs_confirmation=true`，前端弹「你想分类到哪？」。
+系统里没有任何学科时直接返回 `confidence=0` 与空候选。
+
+### 12.3 录入接口接入
+
+- `POST /mistakes`：未显式给 `subject_id`/`chapter_id` 时自动分类；高置信自动写入并在响应加
+  `"classification":{"auto":true,"confidence":...,"subject_id","chapter_id","knowledge_points":[...]}`；
+  低置信返回 `"needs_confirmation":true` + `candidates`（题目仍保存，分类可后续 PATCH）。
+- `POST /documents/upload`、`/documents/ingest-url`、`/documents/text`：表单/请求体可带 `chapter_id`；
+  也支持 `"auto_classify": true`，高置信自动归属并返回 `classification` 字段。

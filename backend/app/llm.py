@@ -47,6 +47,28 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "写作题目" in task:
+            return json.dumps({
+                "prompt": "（测试模式）Write a short essay about campus life.",
+                "tips": "围绕校园生活展开，注意结构与语言准确性。", "direction": "zh2en",
+            }, ensure_ascii=False)
+        if "写作评分" in task or "批改" in task:
+            return json.dumps({
+                "score": 11, "band": "良好（10-12）",
+                "band_desc": "结构完整，表达清楚，有少量语言错误",
+                "dimensions": [
+                    {"name": "内容", "score": 4, "max": 5, "comment": "切题，但缺少具体例证"},
+                    {"name": "组织", "score": 2.5, "max": 3, "comment": "分段合理，衔接词偏少"},
+                    {"name": "语言", "score": 4.5, "max": 7, "comment": "存在主谓一致错误"},
+                ],
+                "overall": "最大失分点是语言准确性，应检查主谓一致并补充具体例证。",
+                "sentence_fixes": [{"original": "Campus life are very important.",
+                                    "issue": "主谓不一致", "suggestion": "Campus life is very important."}],
+                "upgrades": [{"original": "very important", "better": "crucial", "note": "词汇升级"}],
+                "reference": "Campus life plays a crucial role in students' personal growth. "
+                             "By taking part in campus activities, students can develop useful skills "
+                             "and build lasting friendships.",
+            }, ensure_ascii=False)
         if "任务：资料摘要" in task or "任务：错题解析" in task:
             payload = json.loads(messages[1]["content"])
             points = [{"name": f"资料要点{index + 1}", "summary": "依据资料整理的要点。",

@@ -1,0 +1,72 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_db
+from .models import WritingSubmission, WritingTask
+from .schemas import (
+    WritingGenerateIn, WritingLevel, WritingStats, WritingSubmissionIn, WritingSubmissionOut,
+    WritingSubmissionSummary, WritingTaskIn, WritingTaskOut, WritingType,
+)
+from .services import writing as service
+
+router = APIRouter(prefix="/writing", tags=["写作助手"])
+
+
+def user_id():
+    return get_settings().default_user_id
+
+
+@router.post("/tasks/generate", response_model=WritingTaskOut)
+def generate(body: WritingGenerateIn, db: Session = Depends(get_db)):
+    return service.generate_task(db, user_id(), **body.model_dump())
+
+
+@router.post("/tasks", response_model=WritingTaskOut)
+def create(body: WritingTaskIn, db: Session = Depends(get_db)):
+    if not body.prompt.strip():
+        raise HTTPException(422, "题面不能为空")
+    task = WritingTask(user_id=user_id(), source="user", **body.model_dump())
+    db.add(task)
+    db.commit()
+    return task
+
+
+@router.get("/tasks", response_model=list[WritingTaskOut])
+def tasks(type: WritingType | None = None, level: WritingLevel | None = None,
+          limit: int = Query(20, ge=1, le=500), db: Session = Depends(get_db)):
+    statement = select(WritingTask).where(WritingTask.user_id == user_id())
+    if type:
+        statement = statement.where(WritingTask.type == type)
+    if level:
+        statement = statement.where(WritingTask.level == level)
+    return db.scalars(statement.order_by(WritingTask.created_at.desc(), WritingTask.id.desc()).limit(limit)).all()
+
+
+@router.get("/tasks/{id}", response_model=WritingTaskOut)
+def task_detail(id: str, db: Session = Depends(get_db)):
+    return service.owned(db, WritingTask, id, user_id())
+
+
+@router.post("/submissions", response_model=WritingSubmissionOut)
+def submit(body: WritingSubmissionIn, db: Session = Depends(get_db)):
+    return service.submission_out(db, service.grade_submission(db, user_id(), body.model_dump()))
+
+
+@router.get("/submissions", response_model=list[WritingSubmissionSummary])
+def submissions(limit: int = Query(20, ge=1, le=500), db: Session = Depends(get_db)):
+    items = db.scalars(select(WritingSubmission).where(WritingSubmission.user_id == user_id())
+                       .order_by(WritingSubmission.created_at.desc(), WritingSubmission.id.desc())
+                       .limit(limit)).all()
+    return [service.submission_summary(item) for item in items]
+
+
+@router.get("/submissions/{id}", response_model=WritingSubmissionOut)
+def submission_detail(id: str, db: Session = Depends(get_db)):
+    return service.submission_out(db, service.owned(db, WritingSubmission, id, user_id()))
+
+
+@router.get("/stats", response_model=WritingStats)
+def stats(db: Session = Depends(get_db)):
+    return service.stats(db, user_id())
