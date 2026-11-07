@@ -1,4 +1,4 @@
-﻿
+
 ## 2026-11-03：T01 后端实现交付
 
 ### 已实现清单
@@ -256,4 +256,32 @@ cd D:\Projects\study-agent\backend
 - `scripts/cleanup_audit_data.py`：默认 / `--dry-run` 只列近 24 小时疑似测试数据；`--words`、`--quiz-id`、`--writing-submission-id` 显式选择后加 `--execute` 才删除，执行前自动调用 `backup_restore.py` 备份，删除在单事务内完成。
 - 实测 dry-run：5 个候选（生词 `abbreviation`、`ambition`；自测 `e5fc0b7f…` 3 题/1 次作答；写作提交 2 条），未删除任何真实数据。沙箱副本验证了 backup/list/restore、WAL 一致快照及 execute 的级联删除。
 - 运行环境：`.venv/Scripts/python.exe`。仅新增上述两个脚本与本节，未执行 git commit。
+
+## 2026-11-08：T30 研究助理 + 流式输出（后端）
+
+### 实现
+
+- 新增 `POST /api/chat/sessions/{id}/messages/stream`（`app/router_chat.py`）：`StreamingResponse` + `text/event-stream`，事件顺序为多个 `stage` → 多个 `delta` → `citations` → `meta` → `done`；异常统一转 `error`（中文 detail）。消息在流结束后与用户消息一起入库，`done.message_id` 即 assistant 消息 ID；失败时不写入半截消息，已输出增量由前端保留。
+- 新增 `services/research.py`：`run()` 以生成器在每步阻塞前先发 `stage`（local_search/query_rewrite/web_search/fetch/generate），保证过程可见；`stream_answer()` 用 `CitationFilter` 跨增量暂存并过滤伪造的 `[n]`/`[Wn]`，最终正文与 `delta` 拼接完全一致。
+- 覆盖度复用 `services/coverage.py` 与 `CHAT_WEB_COVERAGE_THRESHOLD`：本地命中且覆盖度 ≥ 阈值 → `hit_local` 不联网；`web_search=off` → 永久 `off`，任何情况下不初始化 Tavily。
+- 联网编排：LLM 仅 1 次改写 1–2 个检索词（失败/非法 JSON 回退原问题）；Tavily 最多 2 次、每次 5 条、总等待 8s；仅抓取前 3 条 http/https 结果；每页按查询词项覆盖率取最多 4 段、每页 ≤2400 字、累计 ≤6000 字进入低信任网页区块。搜索失败 → `timeout`/`error`，全部页面抓取失败 → `fetch_failed`，仍用本地资料回答并在 stage detail 中说明。
+- `services/websearch.py` 新增 `fetch_page()`：httpx + trafilatura，8s 超时，仅 http/https，拒绝 IP 直连（含公网 IP 字面量）、回环/私网/链路本地地址（DNS 全部答案校验），每一跳重定向重新解析并固定连接 IP（复用 `downloads.resolve_target(..., allow_literal=False)`），限制 2MB 正文与 5 次重定向。
+- 额度：新表 `web_usage(id,user_id,date,count)`，唯一约束 `(user_id,date)`；`WEB_USAGE_DAILY_LIMIT` 默认 50（`web_usage_daily_limit`）。**每个用户消息最多计 1 次**，即使本轮搜索 2 次；超限 `skip_reason="budget_exceeded"`，不发起改写/搜索。
+- 引用：`[n]` 只允许本轮本地检索编号，`[Wn]` 只允许已抓取网页编号；网页标题/域名/抓取时间由服务端生成，正文以 JSON 字符串放入独立不可信数据消息，不进入 system 提示。
+- 新增 `POST /api/research/ingest`（`app/router_research.py`）：同 URL（去首尾空白后精确匹配 `source_url`）直接返回已有文档并 `already_exists=true`，不重复下载/入库；未给 `subject_id` 时复用 `services/documents.ingestion_out(auto_classify=True)`，高置信直接写入，低置信在 `classification` 内并同时在顶层返回 `needs_confirmation` 与 `candidates`；下载/解析失败按现有文档入库契约返回 `status=failed`。
+- 非流式接口未改：`MessageIn` 仍默认 `off`，旧前端 `off/fallback` 行为不变，790 项旧测试全绿。流式请求 `web_search` 默认 `auto`，兼容 `fallback`（按 auto 处理）；`mode` 只做契约校验，不改变联网策略（留给 S1-B 双模式）。
+- `services/llm.py` 增加真实增量 `chat_stream()`（不重试已输出内容）与 FakeLLM 小段流式/检索词改写分支；新 `web_usage` 表由 `Base.metadata.create_all` 自动创建，无需手工迁移。
+
+### 测试
+
+新增 `tests/test_research_stream.py`（49 项，离线，mock Tavily/抓取/LLM）：完整事件序列与 delta 拼接、入库持久化、`off` 不联网、覆盖度足够不联网、单页搜索+抓取+`[W1]` 连续编号、伪造引用过滤、2 次搜索仍只计 1 次额度、额度用尽/边界、搜索与抓取失败降级、部分页面失败、SSRF（私网/回环/IP 直连/重定向逐跳/DNS 私网答案）、网页正文解析、检索词改写回退、ingest 幂等/自动归类/低置信候选/不安全 URL/下载失败、LLM 不可用 error 事件、`mode` 契约校验、非流式默认行为不变。
+
+从仓库根执行 `.venv/Scripts/python.exe -m pytest -q`：**839 passed，1 warning，107.60 秒**（原有 790 + 新增 49）。警告仍为 Starlette TestClient 的 AnyIO 弃用别名。
+
+### 范围与限制
+
+- 未启动/重启 8000 端口服务，未改动 `frontend/`、`data/study.db`，未执行 git commit；测试全部使用临时 SQLite 与临时上传目录。
+- 真实 Tavily/DeepSeek/网页抓取未在本轮联网实测，只用 mock 与构造 HTTP 响应验证；真实模型的两条检索词质量、网页正文抽取效果与超时表现需 Lead 联调确认。
+- `web_usage` 以服务器本地自然日统计；2 次搜索计 1 次为本轮取舍，如产品希望按实际搜索次数计，只需调整 `research.reserve_usage()` 的 delta 与 `usage_today` 展示。
+
 

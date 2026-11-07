@@ -134,6 +134,15 @@ class ChatMessage(Identity, Owned, Created, Base):
     web_search_skipped_reason: Mapped[str | None] = mapped_column(String(30).evaluates_none(), default="off", server_default="off")
 
 
+class WebUsage(Identity, Owned, Base):
+    """每日联网额度；同一天同一用户只有一行。"""
+
+    __tablename__ = "web_usage"
+    __table_args__ = (UniqueConstraint("user_id", "date"),)
+    date: Mapped[str] = mapped_column(String(10))
+    count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
 class Quiz(Identity, Owned, Created, Base):
     __tablename__ = "quizzes"
     title: Mapped[str] = mapped_column(Text)

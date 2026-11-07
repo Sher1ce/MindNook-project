@@ -1,22 +1,32 @@
+import json
+import logging
 import re
 from datetime import timezone
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .llm import get_llm
+from .llm import LLMError, get_llm
 from .models import ChatMessage, ChatSession, now
-from .schemas import ChatOut, MessageIn, MessageOut, OK, SessionIn, SessionOut, TitleIn
-from .services import prompts, websearch
+from .schemas import (
+    ChatOut, MessageIn, MessageOut, OK, SessionIn, SessionOut, StreamMessageIn, TitleIn,
+)
+from .services import prompts, research, websearch
 from .services.coverage import coverage
 from .services.documents import owned, validate_documents
 from .services.retrieval import retrieve
 
 router = APIRouter(prefix="/chat/sessions", tags=["对话"])
+logger = logging.getLogger(__name__)
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def web_sources(results: list[dict]) -> list[dict]:
@@ -147,6 +157,54 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),
         **web_status,
+    )
+
+
+@router.post("/{session_id}/messages/stream")
+def stream_message(session_id: str, body: StreamMessageIn, db: Session = Depends(get_db)):
+    """研究助理流式回答：stage/delta/citations/meta/done/error 事件。"""
+    session = owned(db, ChatSession, session_id)
+    # 显式传入空数组表示全库；省略该字段时继承会话范围（与非流式接口一致）。
+    identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
+    validate_documents(db, identifiers)
+    plan = research.Plan(
+        session_id=session_id, question=body.content, document_ids=identifiers,
+        web_search=body.web_search, mode=body.mode,
+    )
+
+    def events():
+        try:
+            for stage in research.run(db, plan):
+                yield _sse("stage", stage)
+            parts = []
+            for delta in research.stream_answer(plan):
+                parts.append(delta)
+                yield _sse("delta", {"text": delta})
+            content = "".join(parts)
+            citations, web_citations = research.citations(plan, content)
+            yield _sse("citations", {"citations": citations, "web_citations": web_citations})
+            user = ChatMessage(session_id=session_id, role="user", content=body.content)
+            assistant = ChatMessage(
+                session_id=session_id, role="assistant", content=content,
+                citations=citations, web_citations=web_citations,
+                web_search_used=bool(plan.sources), web_search_query=plan.search_query,
+                web_search_local_coverage=round(plan.coverage_score, 4),
+                web_search_skipped_reason=plan.skip_reason,
+            )
+            db.add_all([user, assistant])
+            session.updated_at = now()
+            db.commit()
+            yield _sse("meta", research.meta(plan))
+            yield _sse("done", {"message_id": assistant.id})
+        except Exception as exc:
+            db.rollback()
+            logger.exception("研究助理流式回答失败")
+            detail = str(exc) if isinstance(exc, LLMError) and str(exc) else "研究助理处理失败，请稍后重试"
+            yield _sse("error", {"detail": detail})
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

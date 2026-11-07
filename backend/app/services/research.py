@@ -1,0 +1,438 @@
+"""研究助理编排：本地覆盖度判断 → 查询改写 → Tavily → 网页正文 → 引用回答。
+
+所有联网步骤都受预算与失败降级约束；任何一步失败都继续用本地资料回答。
+"""
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from urllib.parse import urlparse
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..llm import get_llm
+from ..models import ChatMessage, Document, WebUsage
+from . import prompts, websearch
+from .coverage import coverage, query_terms
+from .retrieval import retrieve
+
+logger = logging.getLogger(__name__)
+
+MAX_SEARCHES = 2
+MAX_RESULTS = 5
+MAX_PAGES = 3
+MAX_CONTEXT_CHARS = 6000
+MAX_PAGE_EXCERPT = 2400
+PARAGRAPHS_PER_PAGE = 4
+MAX_QUERY_LENGTH = 120
+SEARCH_TIMEOUT = 8.0
+FETCH_TIMEOUT = 8.0
+
+
+@dataclass
+class Plan:
+    """一次研究助理请求的中间状态；由 run() 填充，stream_answer() 消费。"""
+
+    session_id: str | None
+    question: str
+    document_ids: list[str] | None = None
+    web_search: str = "auto"
+    mode: str = "auto"
+    hits: list = field(default_factory=list)
+    coverage_score: float = 0.0
+    usage_limit: int = 50
+    usage_today: int = 0
+    web_searches: int = 0
+    pages_read: int = 0
+    skip_reason: str | None = None
+    search_query: str | None = None
+    results: list = field(default_factory=list)      # 原始搜索结果（用于建议入库）
+    sources: list = field(default_factory=list)      # 已抓取并选段的网页（[Wn]）
+    suggest_ingest: list = field(default_factory=list)
+    messages: list = field(default_factory=list)
+    llm: object | None = None
+
+
+def today() -> str:
+    """额度按本机自然日统计。"""
+    return date.today().isoformat()
+
+
+def usage_today(db: Session) -> int:
+    row = db.scalar(select(WebUsage).where(
+        WebUsage.user_id == get_settings().default_user_id,
+        WebUsage.date == today(),
+    ))
+    return int(row.count) if row else 0
+
+
+def reserve_usage(db: Session, limit: int) -> bool:
+    """原子地占用 1 次每日额度；返回 False 表示已用尽。
+
+    每个用户消息最多占 1 次，即使本次进行了 2 次 Tavily 搜索。
+    """
+    if limit <= 0:
+        return False
+    user_id = get_settings().default_user_id
+    day = today()
+    row = db.scalar(select(WebUsage).where(
+        WebUsage.user_id == user_id, WebUsage.date == day
+    ))
+    if row is None:
+        db.add(WebUsage(user_id=user_id, date=day, count=1))
+        try:
+            db.commit()
+            return True
+        except IntegrityError:
+            # 并发首次写入时退回读改写；唯一约束保证不会出现两行。
+            db.rollback()
+            row = db.scalar(select(WebUsage).where(
+                WebUsage.user_id == user_id, WebUsage.date == day
+            ))
+            if row is None:
+                return False
+    if int(row.count) >= limit:
+        return False
+    row.count = int(row.count) + 1
+    db.commit()
+    return True
+
+
+def rewrite_queries(question: str, llm=None) -> list[str]:
+    """LLM 改写 1-2 个检索词；任何失败都退回原问题。"""
+    try:
+        raw = (llm if llm is not None else get_llm()).chat([
+            {"role": "system", "content": prompts.RESEARCH_QUERY},
+            {"role": "user", "content": json.dumps({"question": question}, ensure_ascii=False)},
+        ], json_mode=True)
+        payload = json.loads(raw)
+    except Exception:
+        # 改写只是优化项；模型失败、超时或返回非法 JSON 都用原问题继续。
+        return [question]
+    values = (payload.get("queries") or payload.get("query")) if isinstance(payload, dict) else payload
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, list):
+        return [question]
+    queries = []
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        cleaned = " ".join(value.split())[:MAX_QUERY_LENGTH]
+        if cleaned and cleaned not in queries:
+            queries.append(cleaned)
+    return queries[:MAX_SEARCHES] or [question]
+
+
+def clean_web_url(value) -> str | None:
+    """只保留可引用的 http/https URL，去掉控制字符、用户信息与非法端口。"""
+    if not isinstance(value, str) or not value:
+        return None
+    if any(char.isspace() or ord(char) < 32 for char in value) or "\\" in value:
+        return None
+    try:
+        parsed = urlparse(value)
+        if (parsed.scheme not in {"http", "https"} or not parsed.netloc
+                or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None):
+            return None
+        parsed.port  # 访问一次以触发非法端口校验。
+    except ValueError:
+        return None
+    return value
+
+
+def domain_of(url: str) -> str:
+    try:
+        return urlparse(url).netloc[:200]
+    except ValueError:
+        return ""
+
+
+def select_paragraphs(query: str, text: str, limit: int = PARAGRAPHS_PER_PAGE) -> str:
+    """按查询词项覆盖率选每页前 3-5 段，保持原文顺序。"""
+    paragraphs, seen = [], set()
+    for raw in re.split(r"\n+", text or ""):
+        paragraph = raw.strip()
+        if len(paragraph) < 10 or paragraph in seen:
+            continue
+        seen.add(paragraph)
+        paragraphs.append(paragraph)
+    if not paragraphs:
+        return ""
+    terms = query_terms(query)
+    if not terms:
+        return "\n".join(paragraphs[:limit])[:MAX_PAGE_EXCERPT]
+    scored = [
+        (len(terms & query_terms(paragraph)) / len(terms), order, paragraph)
+        for order, paragraph in enumerate(paragraphs)
+    ]
+    chosen = sorted(scored, key=lambda item: (-item[0], item[1]))[:limit]
+    chosen.sort(key=lambda item: item[1])
+    return "\n".join(paragraph for _, _, paragraph in chosen)[:MAX_PAGE_EXCERPT]
+
+
+def _select_sources(query: str, pages: list[dict]) -> list[dict]:
+    selected, budget = [], MAX_CONTEXT_CHARS
+    for page in pages:
+        if budget <= 0:
+            break
+        excerpt = select_paragraphs(query, page["text"])
+        if not excerpt:
+            continue
+        excerpt = excerpt[:budget]
+        selected.append({
+            "index": len(selected) + 1,
+            "title": page["title"][:200],
+            "url": page["url"],
+            "domain": domain_of(page["url"]),
+            "fetched_at": page["fetched_at"],
+            "snippet": page["snippet"][:500],
+            "excerpt": excerpt,
+        })
+        budget -= len(excerpt)
+    return selected
+
+
+def build_suggestions(db: Session, plan: Plan) -> list[dict]:
+    """从本轮搜索结果生成最多 3 条入库建议；已在库中的 URL 不再推荐。"""
+    if not plan.results:
+        return []
+    existing = set(db.scalars(select(Document.source_url).where(
+        Document.user_id == get_settings().default_user_id,
+        Document.source_url.is_not(None),
+    )))
+    fetched = {source["url"] for source in plan.sources}
+    suggestions, seen = [], set()
+    for result in plan.results:
+        url = result["url"]
+        if url in existing or url in seen:
+            continue
+        seen.add(url)
+        suggestions.append({
+            "title": result["title"][:200],
+            "url": url,
+            "domain": result["domain"][:200],
+            "snippet": result["snippet"][:500],
+            "reason": ("已阅读该页正文，建议入库以便后续引用"
+                       if url in fetched else "搜索结果与问题相关，建议入库补充本地资料"),
+        })
+        if len(suggestions) >= 3:
+            break
+    return suggestions
+
+
+def build_messages(db: Session, plan: Plan) -> list[dict]:
+    messages = [{
+        "role": "system",
+        "content": prompts.CHAT + "\n资料上下文：\n" + prompts.context(plan.hits),
+    }]
+    if plan.sources:
+        messages[0]["content"] += "\n" + prompts.CHAT_RESEARCH
+    history = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == plan.session_id
+    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
+    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    if plan.sources:
+        # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
+        messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})
+    messages.append({"role": "user", "content": plan.question})
+    return messages
+
+
+def _utc_iso(value) -> str:
+    if isinstance(value, str) and value:
+        return value
+    return datetime.now(timezone.utc).isoformat()
+
+
+def run(db: Session, plan: Plan):
+    """生成 stage 事件并填充 plan；最后一条 stage 是 generate。"""
+    settings = get_settings()
+    plan.usage_limit = settings.web_usage_daily_limit
+    used = usage_today(db)
+    plan.usage_today = used
+    # 模型不可用时立即走 error 事件，避免白白消耗联网额度。
+    plan.llm = get_llm()
+
+    yield {"stage": "local_search", "detail": "正在检索本地资料…"}
+    plan.hits = retrieve(db, plan.question, plan.document_ids or None)
+    plan.coverage_score = coverage(plan.question, [hit.chunk.text for hit in plan.hits])
+    local_ok = bool(plan.hits) and plan.coverage_score >= settings.chat_web_coverage_threshold
+    key = settings.tavily_api_key.strip()
+    search_error = None
+
+    if plan.web_search == "off":
+        plan.skip_reason = "off"
+    elif local_ok:
+        plan.skip_reason = "hit_local"
+    elif not key:
+        plan.skip_reason = "no_config"
+    elif used >= plan.usage_limit:
+        plan.skip_reason = "budget_exceeded"
+    elif not reserve_usage(db, plan.usage_limit):
+        plan.skip_reason = "budget_exceeded"
+    else:
+        plan.usage_today = min(used + 1, plan.usage_limit)
+        yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
+        queries = rewrite_queries(plan.question, plan.llm)
+        plan.search_query = " | ".join(queries)
+        results, seen = [], set()
+        for index, query in enumerate(queries):
+            yield {"stage": "web_search", "detail": f"正在联网搜索（{index + 1}/{len(queries)}）…",
+                   "current": index + 1, "total": len(queries)}
+            try:
+                batch = websearch.search_for_chat(query, MAX_RESULTS, SEARCH_TIMEOUT)
+            except websearch.WebSearchError as exc:
+                search_error = "timeout" if exc.timed_out else "error"
+                yield {"stage": "web_search", "detail": "联网搜索失败，继续使用本地资料…"}
+                break
+            except Exception:
+                search_error = "error"
+                yield {"stage": "web_search", "detail": "联网搜索失败，继续使用本地资料…"}
+                break
+            plan.web_searches += 1
+            for item in batch:
+                if not isinstance(item, dict):
+                    continue
+                url = clean_web_url(item.get("url"))
+                if not url or url in seen:
+                    continue
+                seen.add(url)
+                title = item.get("title")
+                snippet = item.get("snippet")
+                results.append({
+                    "title": title[:200] if isinstance(title, str) and title else url,
+                    "url": url,
+                    "domain": domain_of(url),
+                    "snippet": snippet[:500] if isinstance(snippet, str) else "",
+                })
+                if len(results) >= MAX_RESULTS:
+                    break
+            if len(results) >= 3:
+                break
+
+        if not results:
+            plan.skip_reason = search_error or "no_results"
+            if not search_error:
+                yield {"stage": "web_search", "detail": "没有找到相关网页，继续使用本地资料…"}
+        else:
+            plan.results = results
+            pages = []
+            for index, result in enumerate(results[:MAX_PAGES]):
+                yield {"stage": "fetch", "detail": f"正在阅读第 {index + 1} 页网页…",
+                       "page": index + 1, "total": min(len(results), MAX_PAGES)}
+                try:
+                    page = websearch.fetch_page(result["url"], timeout=FETCH_TIMEOUT)
+                except Exception as exc:
+                    # 单页失败（超时、SSRF 拒绝、解析异常）不阻塞其余页面与本地回答。
+                    logger.info("研究助理抓取网页失败：%s", exc)
+                    continue
+                if not isinstance(page, dict) or not isinstance(page.get("text"), str):
+                    continue
+                plan.pages_read += 1
+                title = page.get("title")
+                pages.append({
+                    **result,
+                    "title": (title[:200] if isinstance(title, str) and title else result["title"]),
+                    "url": clean_web_url(page.get("url")) or result["url"],
+                    "fetched_at": _utc_iso(page.get("fetched_at")),
+                    "text": page["text"],
+                })
+            query = " ".join([plan.question] + queries)
+            plan.sources = _select_sources(query, pages)
+            if plan.sources:
+                plan.skip_reason = None
+            else:
+                plan.skip_reason = "fetch_failed"
+                yield {"stage": "fetch", "detail": "网页正文抓取失败，继续使用本地资料…"}
+
+    plan.suggest_ingest = build_suggestions(db, plan)
+    plan.messages = build_messages(db, plan)
+    yield {"stage": "generate", "detail": "正在整理答案…"}
+
+
+class CitationFilter:
+    """增量过滤伪造的 [n]/[Wn]；跨增量到达的编号会被暂存到完整后再判断。"""
+
+    PATTERN = re.compile(r"\[(W)?(\d+)\]")
+    MAX_TAIL = 24
+
+    def __init__(self, local: set[int], web: set[int]):
+        self.local = local
+        self.web = web
+        self.buffer = ""
+
+    def _filter(self, text: str) -> str:
+        def replace(match):
+            allowed = self.web if match.group(1) else self.local
+            return match.group() if int(match.group(2)) in allowed else ""
+        return self.PATTERN.sub(replace, text)
+
+    def feed(self, chunk: str) -> str:
+        self.buffer += chunk
+        safe = len(self.buffer)
+        position = self.buffer.rfind("[")
+        if position >= 0 and "]" not in self.buffer[position:] and len(self.buffer) - position <= self.MAX_TAIL:
+            safe = position
+        out = self._filter(self.buffer[:safe])
+        self.buffer = self.buffer[safe:]
+        return out
+
+    def flush(self) -> str:
+        out = self._filter(self.buffer)
+        self.buffer = ""
+        return out
+
+
+def stream_answer(plan: Plan):
+    """逐段产出已经过引用校验的答案文本。"""
+    local = set(range(1, len(plan.hits) + 1))
+    web = {source["index"] for source in plan.sources}
+    citation_filter = CitationFilter(local, web)
+    llm = plan.llm if plan.llm is not None else get_llm()
+    streamer = getattr(llm, "chat_stream", None)
+    chunks = streamer(plan.messages) if callable(streamer) else [llm.chat(plan.messages)]
+    for chunk in chunks:
+        if not isinstance(chunk, str) or not chunk:
+            continue
+        piece = citation_filter.feed(chunk)
+        if piece:
+            yield piece
+    tail = citation_filter.flush()
+    if tail:
+        yield tail
+
+
+def citations(plan: Plan, content: str) -> tuple[list[dict], list[dict]]:
+    available = {index: hit for index, hit in enumerate(plan.hits, 1)}
+    indices = list(dict.fromkeys(int(value) for value in re.findall(r"\[(\d+)\]", content)))
+    local = [
+        {"index": index, "document_id": available[index].chunk.document_id,
+         "document_title": available[index].document_title,
+         "locator": available[index].chunk.locator,
+         "quote": available[index].chunk.text[:200]}
+        for index in indices if index in available
+    ]
+    web = [
+        {key: source[key] for key in ("index", "title", "url", "domain", "fetched_at")}
+        for source in plan.sources
+    ]
+    return local, web
+
+
+def meta(plan: Plan) -> dict:
+    return {
+        "web_search_used": bool(plan.sources),
+        "web_searches": plan.web_searches,
+        "pages_read": plan.pages_read,
+        "coverage": round(plan.coverage_score, 4),
+        "skip_reason": plan.skip_reason,
+        "usage_today": plan.usage_today,
+        "usage_limit": plan.usage_limit,
+        "suggest_ingest": plan.suggest_ingest,
+    }

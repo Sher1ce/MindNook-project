@@ -20,7 +20,7 @@ def public_address(value: str) -> bool:
     return address.is_global and not address.is_multicast and not address.is_reserved
 
 
-def resolve_target(value: str) -> tuple[httpx.URL, list[str]]:
+def resolve_target(value: str, *, allow_literal: bool = True) -> tuple[httpx.URL, list[str]]:
     try:
         if any(char.isspace() or ord(char) < 32 for char in value) or "\\" in value:
             raise ValueError("非法 URL 字符")
@@ -40,8 +40,11 @@ def resolve_target(value: str) -> tuple[httpx.URL, list[str]]:
         literal = ipaddress.ip_address(url.host)
     except ValueError:
         literal = None
-    if literal is not None and not public_address(str(literal)):
-        raise HTTPException(422, "导入地址必须指向公网，禁止访问回环、私网或链路本地地址")
+    if literal is not None:
+        if not allow_literal:
+            raise HTTPException(422, "抓取地址必须使用域名，禁止 IP 直连")
+        if not public_address(str(literal)):
+            raise HTTPException(422, "导入地址必须指向公网，禁止访问回环、私网或链路本地地址")
     try:
         addresses = socket.getaddrinfo(
             url.host, url.port or (443 if url.scheme == "https" else 80),

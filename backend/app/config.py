@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     ocr_llm_fix_timeout: float = Field(default=8.0, ge=1, le=10)
     tavily_api_key: str = ""
     chat_web_coverage_threshold: float = Field(default=0.34, ge=0.1, le=0.9)
+    web_usage_daily_limit: int = Field(default=50, ge=0, le=100000)
     embeddings: str = "auto"
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
     hf_endpoint: str = ""

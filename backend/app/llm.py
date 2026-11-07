@@ -43,10 +43,32 @@ class LLMClient:
                     raise LLMError("模型服务调用失败，请稍后重试") from exc
                 time.sleep((1, 3)[attempt])
 
+    def chat_stream(self, messages, temperature=0.3, max_tokens=2000):
+        """逐段产出模型增量；已经开始输出后不再重试，避免重复正文。"""
+        try:
+            stream = self.client.chat.completions.create(
+                model=self.model, messages=messages, temperature=temperature,
+                max_tokens=max_tokens, stream=True,
+            )
+            for chunk in stream:
+                if not getattr(chunk, "choices", None):
+                    continue
+                text = getattr(chunk.choices[0].delta, "content", None)
+                if text:
+                    yield text
+        except Exception as exc:
+            raise LLMError("模型服务调用失败，请稍后重试") from exc
+
 
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "任务：检索词改写" in task:
+            try:
+                question = json.loads(messages[1]["content"]).get("question", "")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                question = ""
+            return json.dumps({"queries": [question] if question else []}, ensure_ascii=False)
         if "分类" in task or "归类" in task:
             try:
                 subject_id = json.loads(messages[1]["content"])["subjects"][0]["id"]
@@ -133,6 +155,12 @@ class FakeLLM:
             }, ensure_ascii=False)
         context = task.split("资料上下文：\n", 1)[-1]
         return "（测试模式）根据资料…[1]" if context.startswith("[1] ") else "资料中未找到"
+
+    def chat_stream(self, messages, temperature=0.3, max_tokens=2000):
+        # 固定切成小段，测试覆盖增量到达与跨段引用编号。
+        text = self.chat(messages)
+        for index in range(0, len(text), 7):
+            yield text[index:index + 7]
 
 
 def get_llm():

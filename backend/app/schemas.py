@@ -132,6 +132,27 @@ class MessageIn(BaseModel):
     web_search: Literal["off", "fallback"] = "off"
 
 
+class StreamMessageIn(BaseModel):
+    """研究助理流式请求；默认 auto，显式 off 时绝不联网。"""
+
+    content: Nonempty
+    document_ids: list[str] = Field(default_factory=list)
+    web_search: Literal["auto", "off", "fallback"] = "auto"
+    mode: Literal["auto", "material", "tutor"] = "auto"
+
+
+class ResearchIngestIn(BaseModel):
+    url: Nonempty
+    subject_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class ResearchIngestOut(DocumentOut):
+    already_exists: bool = False
+    needs_confirmation: bool = False
+    candidates: dict | None = None
+
+
 class WebCitation(Output):
     index: int = Field(ge=1)
     title: str = Field(max_length=200)
