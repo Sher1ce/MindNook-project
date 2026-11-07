@@ -108,8 +108,8 @@ TASKS = [
             "6) 外壳保持中性，不允许彩色左边条/大面积色块/装饰性颜色。"
             "必须 npx tsc --noEmit 与 npm run build 通过。"
         ),
-        "tests": [["npm", "run", "build"]],
-        "test_cwd": ["frontend"],
+        "tests": [["..\\.venv\\Scripts\\python.exe", "-m", "pytest", "-q"], ["npm", "run", "build"]],
+        "test_cwd": ["backend", "frontend"],
         "message": "feat(S1-C): 多色彩系统——学科色身份 + 状态色数据，单词卡/知识点卡重做",
     },
     {
@@ -231,9 +231,15 @@ def main() -> int:
             break
         log_path.write_text(log, encoding="utf-8")
         if ok:
-            commit(task["message"])
-            status({"current": task_id, "state": "done", "committed": True})
-            (PIPE / f"{task_id}.done").write_text(datetime.now().isoformat(), encoding="utf-8")
+            committed = commit(task["message"])
+            sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
+                                 capture_output=True, text=True).stdout.strip()
+            if not committed and not (PIPE / f"{task_id}.commit-sha").exists():
+                status({"current": task_id, "state": "commit-failed", "log": str(log_path)})
+                (PIPE / f"{task_id}.failed").write_text(log[-4000:], encoding="utf-8")
+                continue
+            status({"current": task_id, "state": "done", "committed": True, "sha": sha})
+            (PIPE / f"{task_id}.done").write_text(f"{datetime.now().isoformat()} sha={sha}\n", encoding="utf-8")
         else:
             status({"current": task_id, "state": "failed", "log": str(log_path)})
             (PIPE / f"{task_id}.failed").write_text(log[-4000:], encoding="utf-8")
