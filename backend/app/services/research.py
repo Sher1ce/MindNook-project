@@ -224,9 +224,11 @@ def build_suggestions(db: Session, plan: Plan) -> list[dict]:
 
 
 def build_messages(db: Session, plan: Plan) -> list[dict]:
+    from .profile import prompt_context
+
     messages = [{
         "role": "system",
-        "content": prompts.chat_system(plan.mode, plan.hits),
+        "content": prompts.chat_system(plan.mode, plan.hits) + prompt_context(db),
     }]
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)

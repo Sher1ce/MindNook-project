@@ -209,11 +209,13 @@ def test_default_and_explicit_off_never_initialize_search(client, chat_path, mon
     assert calls == []
 
 
-def test_off_preserves_material_prompt(client, chat_path, monkeypatch, captured_llm):
-    # 双模式后自动模式在无资料时走 tutor；这里显式锁定 material 的原提示词。
+def test_off_preserves_material_prompt(client, chat_path, monkeypatch, captured_llm, db_session):
+    # material 原有资料规则保持完整，并追加 S1-D 的私密学习者记忆。
+    from app.services.profile import prompt_context
+
     send(client, chat_path, web_search="off", mode="material")
     assert captured_llm == [[
-        {"role": "system", "content": prompts.CHAT + "\n资料上下文：\n资料中未找到"},
+        {"role": "system", "content": prompts.CHAT + "\n资料上下文：\n资料中未找到" + prompt_context(db_session)},
         {"role": "user", "content": "零命中的问题"},
     ]]
 

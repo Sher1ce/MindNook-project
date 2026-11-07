@@ -1,4 +1,5 @@
 import type {
+  LearnerProfile, ProfileInsights,
   KnowledgePack, PackPreview, PackInstallResult,
   ArchiveJob,
   Chapter, Classification, ClassificationSelection, Question,
@@ -462,6 +463,9 @@ export const api = {
   updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),
   deleteSubject: (key: string) => remove(`/subjects/${id(key)}`),
   listDocuments,
+  getProfile: () => request<LearnerProfile>("/profile"),
+  updateProfile: (body: LearnerProfile) => request<LearnerProfile>("/profile", json("PUT", body)),
+  profileInsights: () => request<ProfileInsights>("/profile/insights"),
   health: () => request<Health>("/health"),
   stats: () => request<Stats>("/stats"),
   documents: (q = "", tag = "") => listDocuments({ q, tag }),

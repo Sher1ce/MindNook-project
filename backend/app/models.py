@@ -38,6 +38,15 @@ class User(Identity, Owned, Created, Base):
     __tablename__ = "users"
 
 
+class LearnerProfile(Base):
+    __tablename__ = "profiles"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    goal: Mapped[str] = mapped_column(String(20), default="期末")
+    level: Mapped[str] = mapped_column(String(100), default="未设置")
+    preference: Mapped[str] = mapped_column(String(20), default="先思路")
+    daily_minutes: Mapped[int] = mapped_column(Integer, default=30)
+
+
 class Subject(Identity, Owned, Created, Base):
     __tablename__ = "subjects"
     __table_args__ = (UniqueConstraint("user_id", "name"),)

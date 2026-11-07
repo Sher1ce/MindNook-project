@@ -113,6 +113,39 @@ TASKS = [
         "message": "feat(S1-C): 多色彩系统——学科色身份 + 状态色数据，单词卡/知识点卡重做",
     },
     {
+        "id": "today-tasks",
+        "kind": "codex",
+        "effort": "high",
+        "prompt": (
+            "实现 S1-E 今日任务聚合（可改 backend/、frontend/src/、tests/；不要 git commit）："
+            "1) GET /api/today 汇总：今日到期错题（SRS due）、到期单词、薄弱知识点（掌握度低或错题多）、预计总分钟数；"
+            "2) 每类返回可执行入口（错题复习/单词练习/知识点详情）；"
+            "3) 前端资料库首屏新增「今日任务」卡片：总数+分类计数+「开始」依次进入；全部完成后有完成态；"
+            "4) 空态文案友好（‘今天没有到期任务’）；"
+            "5) 全部测试通过 + 前端 tsc/build 通过。"
+        ),
+        "tests": [["..\\.venv\\Scripts\\python.exe", "-m", "pytest", "-q"], ["npm", "run", "build"]],
+        "test_cwd": ["backend", "frontend"],
+        "message": "feat(S1-E): 今日任务聚合——到期错题/单词/薄弱知识点统一下发与完成态",
+    },
+    {
+        "id": "paper-analysis",
+        "kind": "codex",
+        "effort": "high",
+        "prompt": (
+            "实现 S1.5 论文分析 MVP（可改 backend/、frontend/src/、tests/；不要 git commit）："
+            "1) POST /api/papers/analyze：输入 url 或 document_id（PDF 已入库），输出结构化解读：研究问题/方法/数据与实验/主要结论/局限性/可复现要点/术语表/关键公式解释；"
+            "2) 生成 3-5 道读懂检查题（复用 quiz 出题与判分），可选保存为一次自测；"
+            "3) 支持把解读保存为学科笔记（documents/text，tags=论文分析，保留原文链接）；"
+            "4) 前端资料库中 PDF/网页资料卡片新增「论文分析」动作 → 结果页分区展示 + 「生成检查题」「保存笔记」；"
+            "5) 失败降级（解析失败/超时）中文提示；"
+            "6) 全部测试通过 + 前端 tsc/build 通过。"
+        ),
+        "tests": [["..\\.venv\\Scripts\\python.exe", "-m", "pytest", "-q"], ["npm", "run", "build"]],
+        "test_cwd": ["backend", "frontend"],
+        "message": "feat(S1.5): 论文分析 MVP——结构化解读、术语/公式解释、读懂检查题、保存笔记",
+    },
+    {
         "id": "learner-profile",
         "kind": "codex",
         "effort": "high",

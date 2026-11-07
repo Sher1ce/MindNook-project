@@ -497,3 +497,15 @@ export interface WordReviewResult {
   status: UserWord["status"];
   mastery: number;
 }
+export interface LearnerProfile {
+  goal: "期末" | "四六级" | "考研";
+  level: string;
+  preference: "先思路" | "直接答案";
+  daily_minutes: number;
+}
+
+export interface ProfileInsights {
+  window_days: number;
+  weak_points: { id: string; name: string; mastery: number; wrong_count: number; last_activity_at: string }[];
+  recent_mistakes: { question_id: string; stem: string; wrong_count: number; last_activity_at: string }[];
+}

@@ -22,6 +22,7 @@ from .services import prompts, research, websearch
 from .services.coverage import coverage
 from .services.documents import owned, validate_documents
 from .services.retrieval import retrieve
+from .services.profile import prompt_context
 
 router = APIRouter(prefix="/chat/sessions", tags=["对话"])
 logger = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     history = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == session_id
     ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-    messages = [{"role": "system", "content": prompts.chat_system(mode_used, hits)}]
+    messages = [{"role": "system", "content": prompts.chat_system(mode_used, hits) + prompt_context(db)}]
     if sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
     messages.extend({"role": item.role, "content": item.content} for item in reversed(history))

@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/PageHeader";
+import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Health } from "../api/types";
@@ -34,6 +35,7 @@ export function SettingsPage() {
           刷新状态
         </Button>
       </>} />
+      <LearnerProfilePanel />
       {loading ? (
         <Skeleton />
       ) : health ? (
