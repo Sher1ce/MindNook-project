@@ -13,9 +13,17 @@ import type {
   DocumentDetail,
   ChatSession,
   ChatMessage,
+  Citation,
   SendMessageInput,
   SendMessageResponse,
-  WebSearchMode,
+  LegacyWebSearchMode,
+  LegacySendMessageInput,
+  ResearchMeta,
+  ResearchStage,
+  SuggestIngest,
+  ResearchIngestInput,
+  ResearchIngestResult,
+  WebCitation,
   Quiz,
   QuizSummary,
   QuizResult,
@@ -78,6 +86,273 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 const id = encodeURIComponent;
 const remove = (path: string) => request<{ ok: boolean }>(path, json("DELETE"));
+
+/** 流式接口不可用（旧后端 / 非 SSE 环境）时抛出，调用方回退到非流式接口。 */
+export class StreamUnsupportedError extends Error {
+  constructor() {
+    super("当前服务或浏览器不支持流式回答。");
+    this.name = "StreamUnsupportedError";
+  }
+}
+
+export interface ChatStreamResult {
+  content: string;
+  citations: Citation[];
+  web_citations: WebCitation[];
+  meta: ResearchMeta | null;
+  message_id: string | null;
+  done: boolean;
+}
+
+export interface ChatStreamHandlers {
+  onStage?: (stage: ResearchStage) => void;
+  onDelta?: (text: string) => void;
+  onCitations?: (data: { citations?: Citation[]; web_citations?: WebCitation[] }) => void;
+  onMeta?: (meta: ResearchMeta) => void;
+  onDone?: (data: { message_id: string | null }) => void;
+  onError?: (detail: string) => void;
+}
+
+function numberOrUndefined(value: unknown): number | undefined {
+  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isFinite(number) ? number : undefined;
+}
+
+function recordArray(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item));
+}
+
+function normalizeCitations(value: unknown): Citation[] {
+  return recordArray(value).flatMap((item) => {
+    const index = numberOrUndefined(item.index);
+    if (index === undefined) return [];
+    return [{
+      index,
+      document_id: typeof item.document_id === "string" ? item.document_id : "",
+      document_title: typeof item.document_title === "string" && item.document_title ? item.document_title : "资料",
+      locator: typeof item.locator === "string" || item.locator === null ? item.locator : "",
+      quote: typeof item.quote === "string" ? item.quote : "",
+    } satisfies Citation];
+  });
+}
+
+function normalizeWebCitations(value: unknown): WebCitation[] {
+  return recordArray(value).flatMap((item) => {
+    const index = numberOrUndefined(item.index);
+    const url = typeof item.url === "string" ? item.url : "";
+    if (index === undefined || !url) return [];
+    return [{
+      index,
+      title: typeof item.title === "string" && item.title ? item.title : url,
+      url,
+      domain: typeof item.domain === "string" && item.domain ? item.domain : "",
+      fetched_at: typeof item.fetched_at === "string" ? item.fetched_at : "",
+    } satisfies WebCitation];
+  });
+}
+
+function normalizeSuggestIngest(value: unknown): SuggestIngest[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = recordArray(value).flatMap((item) => {
+    const url = typeof item.url === "string" ? item.url : "";
+    if (!url) return [];
+    return [{
+      url,
+      title: typeof item.title === "string" ? item.title : undefined,
+      domain: typeof item.domain === "string" ? item.domain : undefined,
+      snippet: typeof item.snippet === "string" ? item.snippet : undefined,
+      reason: typeof item.reason === "string" ? item.reason : undefined,
+      subject_id: typeof item.subject_id === "string" ? item.subject_id : undefined,
+      subject_name: typeof item.subject_name === "string" ? item.subject_name : undefined,
+    } satisfies SuggestIngest];
+  });
+  return items;
+}
+
+function normalizeMeta(data: Record<string, unknown>): ResearchMeta {
+  return {
+    web_search_used: typeof data.web_search_used === "boolean" ? data.web_search_used : undefined,
+    web_searches: numberOrUndefined(data.web_searches),
+    pages_read: numberOrUndefined(data.pages_read),
+    coverage: numberOrUndefined(data.coverage),
+    skip_reason: typeof data.skip_reason === "string" || data.skip_reason === null ? data.skip_reason : undefined,
+    usage_today: numberOrUndefined(data.usage_today),
+    usage_limit: numberOrUndefined(data.usage_limit),
+    suggest_ingest: normalizeSuggestIngest(data.suggest_ingest),
+  };
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ApiError("服务响应异常：流式数据格式不正确，请稍后重试。", 200);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * 用 fetch + ReadableStream 解析 SSE。
+ * - 404/405/501、非 SSE Content-Type、缺少流式能力 → StreamUnsupportedError（调用方回退）
+ * - HTTP/业务错误 → ApiError（中文 detail）
+ * - error 事件 → 先回调 onError，再抛出 ApiError，已收到的增量由调用方保留
+ */
+export async function streamMessage(
+  sessionId: string,
+  body: SendMessageInput,
+  handlers: ChatStreamHandlers = {},
+  signal?: AbortSignal,
+): Promise<ChatStreamResult> {
+  if (typeof fetch !== "function" || typeof ReadableStream === "undefined" || typeof TextDecoder === "undefined") {
+    throw new StreamUnsupportedError();
+  }
+  let response: Response;
+  try {
+    response = await fetch(`/api/chat/sessions/${id(sessionId)}/messages/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+    throw new ApiError("无法连接后端，请检查服务是否已启动。", 0, { cause: error });
+  }
+  if ([404, 405, 501].includes(response.status)) {
+    void response.body?.cancel().catch(() => {});
+    throw new StreamUnsupportedError();
+  }
+  if (!response.ok) {
+    let detail = `请求失败（${response.status}）`;
+    try {
+      const data: unknown = await response.json();
+      if (data && typeof data === "object" && "detail" in data && typeof data.detail === "string") detail = data.detail;
+    } catch {
+      // Keep the status-based message when the error body is not JSON.
+    }
+    throw new ApiError(detail, response.status);
+  }
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!response.body || !contentType.includes("text/event-stream")) {
+    void response.body?.cancel().catch(() => {});
+    throw new StreamUnsupportedError();
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const result: ChatStreamResult = {
+    content: "",
+    citations: [],
+    web_citations: [],
+    meta: null,
+    message_id: null,
+    done: false,
+  };
+  let buffer = "";
+  let eventType = "message";
+  let dataLines: string[] = [];
+
+  function dispatch(): void {
+    const type = eventType || "message";
+    const raw = dataLines.join("\n");
+    const hasData = dataLines.length > 0;
+    eventType = "message";
+    dataLines = [];
+    if (!hasData && type === "message") return;
+    const data = raw.trim() ? parseJsonObject(raw) : {};
+    switch (type) {
+      case "stage": {
+        const stage: ResearchStage = {
+          stage: typeof data.stage === "string" && data.stage ? data.stage : "generate",
+          detail: typeof data.detail === "string" ? data.detail : undefined,
+          current: numberOrUndefined(data.current ?? data.i ?? data.index ?? data.search_index),
+          total: numberOrUndefined(data.total ?? data.n ?? data.count ?? data.search_total),
+          page: numberOrUndefined(data.page ?? data.page_number),
+        };
+        handlers.onStage?.(stage);
+        break;
+      }
+      case "delta": {
+        const text = typeof data.text === "string" ? data.text : "";
+        if (text) {
+          result.content += text;
+          handlers.onDelta?.(text);
+        }
+        break;
+      }
+      case "citations": {
+        const citations = Array.isArray(data.citations) ? normalizeCitations(data.citations) : undefined;
+        const webCitations = Array.isArray(data.web_citations) ? normalizeWebCitations(data.web_citations) : undefined;
+        if (citations) result.citations = citations;
+        if (webCitations) result.web_citations = webCitations;
+        handlers.onCitations?.({ citations, web_citations: webCitations });
+        break;
+      }
+      case "meta": {
+        const meta = normalizeMeta(data);
+        result.meta = meta;
+        handlers.onMeta?.(meta);
+        break;
+      }
+      case "done": {
+        result.done = true;
+        result.message_id = typeof data.message_id === "string" ? data.message_id : null;
+        handlers.onDone?.({ message_id: result.message_id });
+        break;
+      }
+      case "error": {
+        const detail = typeof data.detail === "string" && data.detail.trim()
+          ? data.detail
+          : typeof data.message === "string" && data.message.trim()
+            ? data.message
+            : "研究助理暂时无法回答，请稍后重试。";
+        handlers.onError?.(detail);
+        throw new ApiError(detail, 200);
+      }
+      default:
+        break;
+    }
+  }
+
+  function consumeLine(rawLine: string): void {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (line === "") {
+      dispatch();
+      return;
+    }
+    if (line.startsWith(":")) return;
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "event") eventType = value;
+    else if (field === "data") dataLines.push(value);
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        consumeLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer) consumeLine(buffer);
+    dispatch();
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  }
+  if (!result.done && !result.content) {
+    throw new ApiError("流式连接中断，未收到回答内容，请重试。", 200);
+  }
+  return result;
+}
 type WritingTaskInput = Pick<WritingTask, "type" | "level" | "prompt"> & Partial<Pick<WritingTask, "direction">>;
 type WritingInput = { content: string; image_document_id?: string | null } & ({ task_id: string } | WritingTaskInput);
 async function writingRequest<T>(path: string, body: unknown, timeout: number): Promise<T> {
@@ -191,11 +466,12 @@ export const api = {
     request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
-  send: (key: string, content: string, document_ids: string[], webSearch: WebSearchMode = "off") =>
+  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off") =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
-      json("POST", { content, document_ids, web_search: webSearch } satisfies SendMessageInput),
+      json("POST", { content, document_ids, web_search: webSearch } satisfies LegacySendMessageInput),
     ),
+  researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),
   renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
   deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),
   generateQuiz: (document_ids: string[], count: number, types: QuestionType[], difficulty: "easy" | "medium" | "hard") =>

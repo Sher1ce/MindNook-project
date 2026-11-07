@@ -1,16 +1,72 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Send, Trash2, Save } from "lucide-react";
-import { api } from "../api/client";
-import type { ChatMessage, ChatSession, Document, WebSearchMode } from "../api/types";
+import { ArrowDown, Plus, Save, Send, Trash2 } from "lucide-react";
+import { api, ApiError, streamMessage, StreamUnsupportedError } from "../api/client";
+import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchStage, WebSearchMode } from "../api/types";
 import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
-import { MarkdownAnswer } from "../components/MarkdownAnswer";
+import { ChatMessageItem } from "../components/ChatMessageItem";
+import { stageKey, stageText } from "../components/ResearchTrace";
 import { useToast } from "../components/Toast";
-import { WebSources, webSearchStatus } from "../components/WebSources";
+import { readWebUsage, saveWebUsage, type WebUsage } from "../utils/research";
+
+interface StreamView {
+  sessionId: string;
+  user: ChatMessage;
+  assistant: ChatMessage;
+  activeStage: ResearchStage | null;
+  phase: "connecting" | "streaming" | "fallback";
+}
+
+function localId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeMessage(message: ChatMessage): ChatMessage {
+  return {
+    ...message,
+    content: typeof message.content === "string" ? message.content : "",
+    citations: Array.isArray(message.citations) ? message.citations : [],
+    web_citations: Array.isArray(message.web_citations) ? message.web_citations : [],
+    stages: Array.isArray(message.stages) ? message.stages : [],
+    suggest_ingest: Array.isArray(message.suggest_ingest)
+      ? message.suggest_ingest.filter((item) => item && typeof item.url === "string")
+      : [],
+  };
+}
+
+function appendStage(stages: ResearchStage[], stage: ResearchStage): ResearchStage[] {
+  const stamped = { ...stage, at: stage.at ?? Date.now() };
+  const last = stages[stages.length - 1];
+  if (
+    last
+    && last.stage === stamped.stage
+    && last.detail === stamped.detail
+    && last.current === stamped.current
+    && last.total === stamped.total
+    && last.page === stamped.page
+  ) {
+    return [...stages.slice(0, -1), stamped];
+  }
+  return [...stages, stamped];
+}
+
+function metaToMessage(meta: ResearchMeta): Partial<ChatMessage> {
+  return {
+    ...(meta.web_search_used !== undefined ? { web_search_used: meta.web_search_used } : {}),
+    ...(meta.web_searches !== undefined ? { web_searches: meta.web_searches } : {}),
+    ...(meta.pages_read !== undefined ? { pages_read: meta.pages_read } : {}),
+    ...(meta.coverage !== undefined ? { coverage: meta.coverage } : {}),
+    ...(meta.skip_reason !== undefined ? { web_search_skipped_reason: meta.skip_reason } : {}),
+    ...(meta.usage_today !== undefined ? { usage_today: meta.usage_today } : {}),
+    ...(meta.usage_limit !== undefined ? { usage_limit: meta.usage_limit } : {}),
+    ...(meta.suggest_ingest !== undefined ? { suggest_ingest: meta.suggest_ingest } : {}),
+  };
+}
+
 export function ChatPage() {
   const toast = useToast();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -18,13 +74,15 @@ export function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
-  const [webSearch, setWebSearch] = useState<WebSearchMode>(() => {
+  const [researchOn, setResearchOn] = useState(() => {
     try {
-      return localStorage.getItem("chat_web_search") === "fallback" ? "fallback" : "off";
+      return localStorage.getItem("chat_research_web") !== "off";
     } catch {
-      return "off";
+      return true;
     }
   });
+  const [localOnly, setLocalOnly] = useState(false);
+  const [usage, setUsage] = useState<WebUsage>(() => readWebUsage());
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
@@ -33,23 +91,88 @@ export function ChatPage() {
   const [messageLoading, setMessageLoading] = useState(false);
   const [messageError, setMessageError] = useState(false);
   const [initError, setInitError] = useState(false);
-  const bottom = useRef<HTMLDivElement>(null);
+  const [stream, setStream] = useState<StreamView | null>(null);
+  const [following, setFollowing] = useState(true);
+  const streamRef = useRef<StreamView | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const followRef = useRef(true);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const switching = useRef(0);
-  function changeWebSearch() {
-    const next = webSearch === "off" ? "fallback" : "off";
-    setWebSearch(next);
+
+  const commitStream = useCallback((next: StreamView | null) => {
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    streamRef.current = next;
+    setStream(next);
+  }, []);
+
+  const updateStream = useCallback((update: (currentView: StreamView) => StreamView) => {
+    if (!streamRef.current) return;
+    streamRef.current = update(streamRef.current);
+    if (frameRef.current === null) {
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = null;
+        setStream(streamRef.current);
+      });
+    }
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
+    const element = scrollRef.current;
+    if (element) element.scrollTo({ top: element.scrollHeight, behavior });
+  }, []);
+
+  const finalizeStream = useCallback((currentView: StreamView, options: { messageId?: string | null; error?: string } = {}) => {
+    const assistant: ChatMessage = {
+      ...currentView.assistant,
+      id: options.messageId || currentView.assistant.id,
+      stages: currentView.assistant.stages ?? [],
+      ...(options.error ? { stream_error: options.error } : {}),
+    };
+    setMessages((old) => [...old, currentView.user, assistant]);
+    commitStream(null);
+    if (!options.error) {
+      setSessions((old) => old.map((session) => (
+        session.id === currentView.sessionId
+          ? { ...session, message_count: session.message_count + 2 }
+          : session
+      )));
+    }
+    requestAnimationFrame(() => {
+      if (followRef.current) scrollToBottom();
+    });
+  }, [commitStream, scrollToBottom]);
+
+  const updateUsage = useCallback((meta: ResearchMeta) => {
+    if (typeof meta.usage_today !== "number" && typeof meta.usage_limit !== "number") return;
+    const previous = readWebUsage();
+    setUsage(saveWebUsage(meta.usage_today ?? previous.used, meta.usage_limit ?? previous.limit));
+  }, []);
+
+  function toggleResearch() {
+    const next = !researchOn;
+    setResearchOn(next);
+    if (!next) setLocalOnly(false);
     try {
-      localStorage.setItem("chat_web_search", next);
+      localStorage.setItem("chat_research_web", next ? "on" : "off");
     } catch {
       // Storage may be unavailable; keep the current page usable.
     }
   }
+
   function documentImported(document: Document) {
     setDocuments((old) => [document, ...old.filter((item) => item.id !== document.id)]);
   }
+
   const choose = useCallback(
     async (session: ChatSession) => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      commitStream(null);
       const sequence = ++switching.current;
       setCurrent(session);
       setTitle(session.title);
@@ -57,9 +180,11 @@ export function ChatPage() {
       setMessages([]);
       setMessageLoading(true);
       setMessageError(false);
+      followRef.current = true;
+      setFollowing(true);
       try {
         const data = await api.messages(session.id);
-        if (sequence === switching.current) setMessages(data);
+        if (sequence === switching.current) setMessages(data.filter(Boolean).map(normalizeMessage));
       } catch (error) {
         if (sequence === switching.current) {
           toast(error);
@@ -69,7 +194,7 @@ export function ChatPage() {
         if (sequence === switching.current) setMessageLoading(false);
       }
     },
-    [toast],
+    [commitStream, toast],
   );
   const initialize = useCallback(async () => {
     setLoading(true);
@@ -90,9 +215,19 @@ export function ChatPage() {
     void initialize();
     api.documents().then(setDocuments).catch(toast);
   }, [initialize, toast]);
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+  }, []);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, sending]);
+    followRef.current = true;
+    setFollowing(true);
+    const frame = requestAnimationFrame(() => scrollToBottom());
+    return () => cancelAnimationFrame(frame);
+  }, [current?.id, scrollToBottom]);
+  useEffect(() => {
+    if (followRef.current) scrollToBottom();
+  }, [messages, stream, sending, scrollToBottom]);
   useEffect(() => {
     const input = textarea.current;
     if (input) {
@@ -100,11 +235,28 @@ export function ChatPage() {
       input.style.height = `${Math.min(input.scrollHeight, 220)}px`;
     }
   }, [draft]);
+
+  function handleScroll() {
+    const element = scrollRef.current;
+    if (!element) return;
+    const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+    if (followRef.current !== nearBottom) {
+      followRef.current = nearBottom;
+      setFollowing(nearBottom);
+    }
+  }
+
+  function resumeFollow() {
+    followRef.current = true;
+    setFollowing(true);
+    scrollToBottom();
+  }
+
   async function create() {
     setBusy(true);
     try {
       const session = await api.createSession(scope);
-      setSessions((s) => [session, ...s]);
+      setSessions((list) => [session, ...list]);
       await choose(session);
     } catch (error) {
       toast(error);
@@ -118,7 +270,7 @@ export function ChatPage() {
     try {
       const session = await api.renameSession(current.id, title.trim());
       setCurrent(session);
-      setSessions((list) => list.map((s) => (s.id === session.id ? session : s)));
+      setSessions((list) => list.map((item) => (item.id === session.id ? session : item)));
     } catch (error) {
       toast(error);
     } finally {
@@ -130,7 +282,7 @@ export function ChatPage() {
     setBusy(true);
     try {
       await api.deleteSession(session.id);
-      const list = sessions.filter((s) => s.id !== session.id);
+      const list = sessions.filter((item) => item.id !== session.id);
       setSessions(list);
       if (current?.id === session.id) {
         if (list.length) await choose(list[0]);
@@ -146,33 +298,169 @@ export function ChatPage() {
       setBusy(false);
     }
   }
+
   async function send() {
     if (!current || !draft.trim() || sending || busy || messageLoading || messageError) return;
-    setSending(true);
+    if (abortRef.current) return;
     const content = draft.trim();
-    const mode = webSearch;
+    const sessionId = current.id;
+    const documentIds = scope;
+    const mode: WebSearchMode = researchOn && !localOnly ? "auto" : "off";
+    const createdAt = new Date().toISOString();
+    const user: ChatMessage = {
+      id: localId("user"),
+      session_id: sessionId,
+      role: "user",
+      content,
+      citations: [],
+      web_citations: [],
+      created_at: createdAt,
+    };
+    const assistant: ChatMessage = {
+      id: localId("assistant"),
+      session_id: sessionId,
+      role: "assistant",
+      content: "",
+      citations: [],
+      web_citations: [],
+      stages: [],
+      created_at: createdAt,
+    };
+    setSending(true);
+    setDraft("");
+    setLocalOnly(false);
+    followRef.current = true;
+    setFollowing(true);
+    commitStream({ sessionId, user, assistant, activeStage: null, phase: "connecting" });
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const result = await api.send(current.id, content, scope, mode);
-      const assistantMessage: ChatMessage = {
-        ...result.assistant_message,
-        web_search_used: result.web_search_used ?? result.assistant_message.web_search_used,
-        web_search_skipped_reason: result.web_search_skipped_reason !== undefined ? result.web_search_skipped_reason : result.assistant_message.web_search_skipped_reason,
-      };
-      setMessages((old) => [...old, result.user_message, assistantMessage]);
-      setDraft("");
-      setSessions((old) => old.map((s) => (s.id === current.id ? { ...s, message_count: s.message_count + 2 } : s)));
+      const result = await streamMessage(sessionId, {
+        content,
+        document_ids: documentIds,
+        web_search: mode,
+      }, {
+        onStage(stage) {
+          updateStream((currentView) => currentView ? {
+            ...currentView,
+            activeStage: stage,
+            assistant: {
+              ...currentView.assistant,
+              stages: appendStage(currentView.assistant.stages ?? [], stage),
+            },
+          } : currentView);
+        },
+        onDelta(text) {
+          updateStream((currentView) => {
+            if (!currentView) return currentView;
+            const stages = currentView.assistant.stages ?? [];
+            const nextStages = stages.some((item) => item.stage === "generate")
+              ? stages
+              : appendStage(stages, { stage: "generate", detail: "正在整理答案…" });
+            return {
+              ...currentView,
+              phase: "streaming",
+              activeStage: { stage: "generate", detail: "正在整理答案…" },
+              assistant: {
+                ...currentView.assistant,
+                content: currentView.assistant.content + text,
+                stages: nextStages,
+              },
+            };
+          });
+        },
+        onCitations(data) {
+          updateStream((currentView) => currentView ? {
+            ...currentView,
+            assistant: {
+              ...currentView.assistant,
+              ...(data.citations ? { citations: data.citations } : {}),
+              ...(data.web_citations ? { web_citations: data.web_citations } : {}),
+            },
+          } : currentView);
+        },
+        onMeta(meta) {
+          updateUsage(meta);
+          const patch = metaToMessage(meta);
+          updateStream((currentView) => currentView ? {
+            ...currentView,
+            assistant: { ...currentView.assistant, ...patch },
+          } : currentView);
+        },
+      }, controller.signal);
+
+      const currentView = streamRef.current;
+      if (!currentView || controller.signal.aborted) return;
+      if (result.done) {
+        if (!result.content.trim()) {
+          throw new ApiError("回答生成失败：服务未返回内容，请重试。", 200);
+        }
+        finalizeStream(currentView, { messageId: result.message_id });
+      } else if (currentView.assistant.content.trim()) {
+        toast("流式连接中断，回答可能不完整。");
+        finalizeStream(currentView, { messageId: result.message_id, error: "流式连接中断，回答可能不完整。" });
+      } else {
+        throw new ApiError("流式连接中断，未收到回答内容，请重试。", 200);
+      }
     } catch (error) {
+      if (controller.signal.aborted) {
+        commitStream(null);
+        return;
+      }
+      if (error instanceof StreamUnsupportedError) {
+        updateStream((currentView) => currentView ? {
+          ...currentView,
+          phase: "fallback",
+          activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
+        } : currentView);
+        try {
+          const result = await api.send(sessionId, content, documentIds, mode === "auto" ? "fallback" : "off");
+          const assistantMessage = normalizeMessage({
+            ...result.assistant_message,
+            web_search_used: result.web_search_used ?? result.assistant_message.web_search_used,
+            web_search_skipped_reason: result.web_search_skipped_reason !== undefined
+              ? result.web_search_skipped_reason
+              : result.assistant_message.web_search_skipped_reason,
+          });
+          setMessages((old) => [...old, normalizeMessage(result.user_message), assistantMessage]);
+          setSessions((old) => old.map((session) => (
+            session.id === sessionId ? { ...session, message_count: session.message_count + 2 } : session
+          )));
+          commitStream(null);
+          return;
+        } catch (fallbackError) {
+          if (controller.signal.aborted) {
+            commitStream(null);
+            return;
+          }
+          commitStream(null);
+          setDraft((old) => (old.trim() ? old : content));
+          toast(fallbackError);
+          return;
+        }
+      }
+      const detail = error instanceof Error ? error.message : "回答生成失败，请稍后重试。";
       toast(error);
+      const currentView = streamRef.current;
+      if (currentView && (currentView.assistant.content.trim() || (currentView.assistant.citations?.length ?? 0) > 0)) {
+        finalizeStream(currentView, { error: detail });
+      } else {
+        commitStream(null);
+        setDraft((old) => (old.trim() ? old : content));
+      }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setSending(false);
-      textarea.current?.focus();
+      requestAnimationFrame(() => textarea.current?.focus());
     }
   }
   const locked = busy || sending || loading;
+  const exhausted = usage.used >= usage.limit;
   return (
     <>
-      <PageHeader title="对话" description="围绕资料提问，让每个答案有据可查" />
-      <div className="flex min-h-[650px] flex-col md:flex-row overflow-hidden rounded-panel border border-line bg-white ">
+      <PageHeader title="对话" description="研究助理会在资料不足时自动联网，并分开标注资料与网页来源" />
+      <div className="flex min-h-[650px] flex-col overflow-hidden rounded-panel border border-line bg-white md:flex-row">
         <aside className="w-full shrink-0 border-b border-line bg-white p-3 md:w-60 md:border-b-0 md:border-r">
           <Button variant="secondary" className="mb-4 w-full" disabled={locked} onClick={() => void create()}>
             <Plus size={16} />
@@ -192,14 +480,14 @@ export function ChatPage() {
                   <button
                     disabled={locked || messageLoading}
                     onClick={() => void choose(session)}
-                    className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 min-w-0 flex-1 truncate p-3 text-left text-sm"
+                    className="min-w-0 flex-1 truncate p-3 text-left text-sm transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100"
                   >
                     {session.title}
                   </button>
                   <button
                     disabled={locked}
                     aria-label={`删除会话 ${session.title}`}
-                    className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 mr-2 p-1 text-muted hover:text-negative disabled:opacity-40"
+                    className="mr-2 p-1 text-muted transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out hover:text-negative active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
                     onClick={() => void remove(session)}
                   >
                     <Trash2 size={14} />
@@ -219,9 +507,9 @@ export function ChatPage() {
                     className="min-w-0 flex-1 font-medium"
                     value={title}
                     disabled={locked}
-                    onChange={(e) => setTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void rename();
+                    onChange={(event) => setTitle(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") void rename();
                     }}
                   />
                   <Button
@@ -241,70 +529,105 @@ export function ChatPage() {
                     <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={locked} />
                   </div>
                 </details>
-                <div className="flex items-center gap-2 text-sm" title="开启后，仅当你的资料里没有相关内容时才联网搜索（每次最多 1 次）">
-                  <span id="chat-web-search-label">联网补充</span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                  <span id="chat-research-label">研究助理（自动联网）</span>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={webSearch === "fallback"}
-                    aria-labelledby="chat-web-search-label"
+                    aria-checked={researchOn}
+                    aria-labelledby="chat-research-label"
                     disabled={locked}
-                    onClick={changeWebSearch}
-                    className={`rounded-lg px-3 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${webSearch === "fallback" ? "bg-surface text-accent" : "bg-surface text-muted"}`}
+                    onClick={toggleResearch}
+                    className={`relative inline-flex h-7 min-h-0 w-12 shrink-0 items-center rounded-control border transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 ${researchOn ? "border-accent bg-accent" : "border-control bg-control"}`}
                   >
-                    {webSearch === "fallback" ? "兜底" : "关"}
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-5 w-5 rounded-full bg-white transition-transform duration-150 ease-out ${researchOn ? "translate-x-[22px]" : "translate-x-1"}`}
+                    />
                   </button>
+                  <span className="text-[13px] text-muted">{researchOn ? "开" : "关"}</span>
+                  <p className="min-w-0 text-[13px] text-muted">
+                    {researchOn ? "资料不足时自动检索网页，并标注网页来源" : "仅使用资料库回答，不联网"}
+                  </p>
                 </div>
               </div>
-              <div className="max-h-[60vh] min-h-64 flex-1 space-y-5 overflow-y-auto p-5">
-                {messageLoading ? (
-                  <Skeleton rowClassName="h-24" />
-                ) : messageError ? (
-                  <EmptyState title="消息加载失败" action={<Button variant="secondary" onClick={() => void choose(current)}>重试</Button>} />
-                ) : !messages.length ? (
-                  <EmptyState
-                    title="开始一段学习对话"
-                    description="例如：这份资料的核心概念是什么？"
-                    action={
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setDraft("请总结资料中的核心概念");
-                          textarea.current?.focus();
-                        }}
-                      >
-                        试试这个问题
-                      </Button>
-                    }
-                  />
-                ) : (
-                  messages.map((message) => (
-                    <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
-                      <div
-                        className={`max-w-[95%] ${message.role === "user" ? "rounded-panel bg-canvas px-4 py-3" : "w-full bg-white py-3"}`}
-                      >
-                        <p className="mb-2 text-[13px] text-muted">{message.role === "user" ? "你" : "AI-learner"}</p>
-                        {message.role === "assistant" ? (
-                          <>
-                            <MarkdownAnswer content={message.content} citations={message.citations} />
-                            <WebSources citations={message.web_citations} onImported={documentImported} />
-                            {webSearchStatus(message) && <p role="status" className="mt-3 text-[13px] text-muted">{webSearchStatus(message)}</p>}
-                          </>
-                        ) : (
-                          <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={scrollRef}
+                  onScroll={handleScroll}
+                  tabIndex={0}
+                  aria-label="对话消息"
+                  className="max-h-[60vh] min-h-64 flex-1 space-y-5 overflow-y-auto p-5"
+                >
+                  {messageLoading ? (
+                    <Skeleton rowClassName="h-24" />
+                  ) : messageError ? (
+                    <EmptyState title="消息加载失败" action={<Button variant="secondary" onClick={() => void choose(current)}>重试</Button>} />
+                  ) : !messages.length && !stream ? (
+                    <EmptyState
+                      title="开始一段学习对话"
+                      description="例如：这份资料的核心概念是什么？"
+                      action={
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            setDraft("请总结资料中的核心概念");
+                            textarea.current?.focus();
+                          }}
+                        >
+                          试试这个问题
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    messages.map((message) => (
+                      <ChatMessageItem key={message.id} message={message} onImported={documentImported} />
+                    ))
+                  )}
+                  {stream && (
+                    <>
+                      <ChatMessageItem message={stream.user} onImported={documentImported} />
+                      <ChatMessageItem
+                        message={stream.assistant}
+                        streaming
+                        activeStage={stream.activeStage}
+                        onImported={documentImported}
+                      />
+                    </>
+                  )}
+                  {sending && !stream && (
+                    <p role="status" className="text-sm text-muted">
+                      <Spinner /> 研究中…
+                    </p>
+                  )}
+                </div>
+                {stream && !following && (
+                  <div className="pointer-events-none absolute bottom-4 right-4">
+                    <Button variant="secondary" className="pointer-events-auto min-h-0" onClick={resumeFollow}>
+                      <ArrowDown size={15} />
+                      回到底部
+                    </Button>
+                  </div>
                 )}
-                {sending && (
-                  <p role="status" className="text-sm text-muted">
-                    <Spinner /> 思考中…
-                  </p>
-                )}
-                <div ref={bottom} />
               </div>
               <div className="border-t border-line p-4">
+                {stream && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mb-3 flex flex-wrap items-center gap-2 rounded-row bg-surface px-3 py-2 text-[13px] text-muted"
+                  >
+                    <Spinner />
+                    <span key={`${stageKey(stream.activeStage)}-${stream.phase}`} className="min-w-0 break-words animate-fade-in">
+                      {stream.phase === "fallback"
+                        ? "当前环境不支持流式，正在生成回答…"
+                        : stream.activeStage
+                          ? stageText(stream.activeStage)
+                          : "正在准备研究…"}
+                    </span>
+                    <span className="ml-auto shrink-0">研究助理</span>
+                  </div>
+                )}
                 <textarea
                   ref={textarea}
                   aria-label="输入问题"
@@ -312,20 +635,43 @@ export function ChatPage() {
                   value={draft}
                   disabled={locked || messageLoading || messageError}
                   placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
                       void send();
                     }
                   }}
                 />
-                <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-                  {webSearch === "fallback" && <p className="text-[13px] text-muted">本地无结果时会联网</p>}
-                  <Button busy={sending} disabled={locked || messageLoading || messageError || !draft.trim()} onClick={() => void send()}>
-                    <Send size={16} />
-                    {sending ? "思考中…" : "发送"}
-                  </Button>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <span
+                    className={`num text-[13px] ${exhausted ? "text-warning" : "text-muted"}`}
+                    title="今日研究助理的联网额度用量；额度由后端配置"
+                  >
+                    今日联网 {usage.used}/{usage.limit}
+                  </span>
+                  {researchOn && (
+                    <label className="flex items-center gap-2 text-[13px] text-muted">
+                      <input
+                        type="checkbox"
+                        checked={localOnly}
+                        disabled={locked}
+                        onChange={(event) => setLocalOnly(event.target.checked)}
+                      />
+                      本次只用本地
+                    </label>
+                  )}
+                  {exhausted && researchOn && <span className="text-[13px] text-warning">额度已用完，将只用本地回答</span>}
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Button
+                      busy={sending}
+                      disabled={locked || messageLoading || messageError || !draft.trim()}
+                      onClick={() => void send()}
+                    >
+                      <Send size={16} />
+                      {sending ? "研究中…" : "发送"}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </>

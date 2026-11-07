@@ -7,9 +7,11 @@ import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
 import { useToast } from "../components/Toast";
+import { readWebUsage } from "../utils/research";
 export function SettingsPage() {
   const toast = useToast();
   const [health, setHealth] = useState<Health | null>(null);
+  const [usage] = useState(() => readWebUsage());
   const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,6 +56,30 @@ export function SettingsPage() {
           />
         </div>
       )}
+      <Card className="mb-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2 className="font-semibold">今日联网用量</h2>
+          <span className={`num text-lg ${usage.used >= usage.limit ? "text-warning" : "text-text"}`}>
+            {usage.used}/{usage.limit}
+          </span>
+        </div>
+        <p className="mt-2 text-[13px] text-muted">
+          今日研究助理已使用的联网额度，随每次研究回答更新；每日额度由后端 WEB_USAGE_DAILY_LIMIT 控制。
+        </p>
+        <div
+          role="progressbar"
+          aria-label="今日联网额度使用情况"
+          aria-valuemin={0}
+          aria-valuemax={usage.limit}
+          aria-valuenow={Math.min(usage.used, usage.limit)}
+          className="mt-3 h-1.5 overflow-hidden rounded-control bg-surface"
+        >
+          <div
+            className="h-full rounded-control bg-accent transition-[width] duration-300 ease-out"
+            style={{ width: `${usage.limit > 0 ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0}%` }}
+          />
+        </div>
+      </Card>
       <Card className="mb-6">
         <h2 className="mb-3 font-semibold">.env 配置指引</h2>
         <p className="mb-4 text-sm leading-7 text-muted">

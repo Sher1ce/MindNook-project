@@ -185,14 +185,51 @@ export interface Citation {
   index: number;
   document_id: string;
   document_title: string;
-  locator: string;
+  locator?: string | null;
   quote: string;
 }
-export type WebSearchMode = "off" | "fallback";
+export type WebSearchMode = "auto" | "off";
+/** 旧版非流式接口仍只接受 off / fallback。 */
+export type LegacyWebSearchMode = "off" | "fallback";
+export type ResearchMode = "auto" | "material" | "tutor";
+export type ResearchStageName = "local_search" | "query_rewrite" | "web_search" | "fetch" | "generate";
+export interface ResearchStage {
+  stage: ResearchStageName | string;
+  detail?: string;
+  current?: number;
+  total?: number;
+  page?: number;
+  at?: number;
+}
+export interface SuggestIngest {
+  url: string;
+  title?: string;
+  domain?: string;
+  snippet?: string;
+  reason?: string;
+  subject_id?: string | null;
+  subject_name?: string | null;
+}
+export interface ResearchMeta {
+  web_search_used?: boolean;
+  web_searches?: number;
+  pages_read?: number;
+  coverage?: number;
+  skip_reason?: string | null;
+  usage_today?: number;
+  usage_limit?: number;
+  suggest_ingest?: SuggestIngest[];
+}
 export interface SendMessageInput {
   content: string;
   document_ids: string[];
   web_search?: WebSearchMode;
+  mode?: ResearchMode;
+}
+export interface LegacySendMessageInput {
+  content: string;
+  document_ids: string[];
+  web_search?: LegacyWebSearchMode;
 }
 export interface WebCitation {
   index: number;
@@ -206,10 +243,19 @@ export interface ChatMessage {
   session_id: string;
   role: "user" | "assistant";
   content: string;
-  citations: Citation[];
+  citations?: Citation[];
   web_citations?: WebCitation[];
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
+  /** 研究过程与额度由流式事件补充，历史消息可能没有这些字段。 */
+  stages?: ResearchStage[];
+  suggest_ingest?: SuggestIngest[];
+  web_searches?: number;
+  pages_read?: number;
+  coverage?: number;
+  usage_today?: number;
+  usage_limit?: number;
+  stream_error?: string;
   created_at: string;
 }
 export interface SendMessageResponse {
@@ -217,6 +263,17 @@ export interface SendMessageResponse {
   assistant_message: ChatMessage;
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
+}
+export interface ResearchIngestInput {
+  url: string;
+  subject_id?: string | null;
+  tags?: string[];
+}
+/** 契约是 Document + classification；同时兼容 {document, classification} 包装。 */
+export interface ResearchIngestResult extends Partial<Document> {
+  document?: Document;
+  classification?: Classification | null;
+  already_exists?: boolean;
 }
 export type QuestionType = "single_choice" | "true_false" | "short_answer";
 export interface Option {

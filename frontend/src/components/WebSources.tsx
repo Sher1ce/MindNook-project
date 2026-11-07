@@ -6,14 +6,19 @@ import { useToast } from "./Toast";
 
 const skippedMessages: Record<string, string> = {
   hit_local: "本地资料已覆盖，未联网",
+  coverage_sufficient: "本地资料已覆盖，未联网",
   no_config: "未配置 Tavily，未联网",
   timeout: "联网超时，已用资料回答",
   no_results: "联网无结果",
   error: "联网失败，已用资料回答",
+  budget_exceeded: "今日联网额度已用完，未联网",
+  fetch_failed: "网页正文抓取失败，已用资料回答",
 };
 
 export function webSearchStatus(message: ChatMessage) {
-  if (message.web_search_used) return "本次已联网检索";
+  if (message.web_search_used) {
+    return message.web_searches ? `本次联网检索 ${message.web_searches} 次` : "本次已联网检索";
+  }
   const reason = message.web_search_skipped_reason ?? "";
   return Object.prototype.hasOwnProperty.call(skippedMessages, reason) ? skippedMessages[reason] : null;
 }
