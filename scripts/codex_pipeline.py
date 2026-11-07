@@ -189,7 +189,24 @@ def run_tests(task: dict) -> tuple[bool, str]:
     return True, "\n".join(logs)
 
 
+def acquire_lock() -> None:
+    """防止重复启动流水线（曾出现两个 --from 并行互相覆盖）。"""
+    PIPE.mkdir(parents=True, exist_ok=True)
+    lock = PIPE / ".lock"
+    if lock.exists():
+        try:
+            pid = int(lock.read_text().strip())
+            import subprocess as sp
+            alive = sp.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
+            if str(pid) in alive:
+                raise SystemExit(f"流水线已在运行（PID {pid}），拒绝重复启动")
+        except ValueError:
+            pass
+    lock.write_text(str(__import__("os").getpid()), encoding="utf-8")
+
+
 def main() -> int:
+    acquire_lock()
     start = int(sys.argv[sys.argv.index("--from") + 1]) if "--from" in sys.argv else 0
     dry = "--dry-run" in sys.argv
     codex = newest_codex()
