@@ -166,12 +166,28 @@ export interface Citation {
   locator: string;
   quote: string;
 }
+export type WebSearchMode = "off" | "fallback";
+export interface SendMessageInput {
+  content: string;
+  document_ids: string[];
+  web_search?: WebSearchMode;
+}
+export interface WebCitation {
+  index: number;
+  title: string;
+  url: string;
+  domain: string;
+  fetched_at: string;
+}
 export interface ChatMessage {
   id: string;
   session_id: string;
   role: "user" | "assistant";
   content: string;
   citations: Citation[];
+  web_citations?: WebCitation[];
+  web_search_used?: boolean;
+  web_search_skipped_reason?: string | null;
   created_at: string;
 }
 export type QuestionType = "single_choice" | "true_false" | "short_answer";

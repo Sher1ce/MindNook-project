@@ -1,4 +1,6 @@
 import re
+from datetime import timezone
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
@@ -9,11 +11,36 @@ from .db import get_db
 from .llm import get_llm
 from .models import ChatMessage, ChatSession, now
 from .schemas import ChatOut, MessageIn, MessageOut, OK, SessionIn, SessionOut, TitleIn
-from .services import prompts
+from .services import prompts, websearch
+from .services.coverage import coverage
 from .services.documents import owned, validate_documents
 from .services.retrieval import retrieve
 
 router = APIRouter(prefix="/chat/sessions", tags=["对话"])
+
+
+def web_sources(results: list[dict]) -> list[dict]:
+    sources = []
+    fetched_at = now().replace(tzinfo=timezone.utc).isoformat()
+    for result in results[:5]:
+        url = result.get("url")
+        if not isinstance(url, str) or any(char.isspace() or ord(char) < 32 for char in url):
+            continue
+        try:
+            parsed = urlparse(url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+                continue
+            parsed.port  # 拒绝格式错误的端口。
+        except ValueError:
+            continue
+        title, snippet = result.get("title", ""), result.get("snippet", "")
+        sources.append({
+            "index": len(sources) + 1,
+            "title": title[:200] if isinstance(title, str) else "",
+            "url": url, "domain": parsed.netloc, "fetched_at": fetched_at,
+            "snippet": snippet[:500] if isinstance(snippet, str) else "",
+        })
+    return sources
 
 
 def session_out(db: Session, session: ChatSession):
@@ -64,16 +91,40 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
     hits = retrieve(db, body.content, identifiers)
+    settings = get_settings()
+    local_coverage = coverage(body.content, [hit.chunk.text for hit in hits])
+    local_ok = bool(hits) and local_coverage >= settings.chat_web_coverage_threshold
+    sources = []
+    web_query = None
+    skipped_reason = "off"
+    if body.web_search == "fallback":
+        skipped_reason = "hit_local" if local_ok else "no_config"
+        if not local_ok and settings.tavily_api_key.strip():
+            web_query = body.content
+            try:
+                sources = web_sources(websearch.search_for_chat(body.content, 5, 8.0))
+                skipped_reason = None if sources else "no_results"
+            except websearch.WebSearchError as exc:
+                skipped_reason = "timeout" if exc.timed_out else "error"
+    web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
     history = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == session_id
     ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
     messages = [{"role": "system", "content": prompts.CHAT + "\n资料上下文：\n" + prompts.context(hits)}]
+    if sources:
+        messages[0]["content"] += "\n" + prompts.CHAT_WEB
     messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    if sources:
+        # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
+        messages.append({"role": "user", "content": prompts.web_context(sources)})
     messages.append({"role": "user", "content": body.content})
     content = llm.chat(messages)
     available = {index: hit for index, hit in enumerate(hits, 1)}
     # 同时移除无效正文编号，使正文引用与返回的引用列表一致。
     content = re.sub(r"\[(\d+)\]", lambda match: match.group() if int(match[1]) in available else "", content)
+    if body.web_search == "fallback":
+        available_web = {source["index"] for source in sources}
+        content = re.sub(r"\[W(\d+)\]", lambda match: match.group() if int(match[1]) in available_web else "", content)
     indices = list(dict.fromkeys(int(value) for value in re.findall(r"\[(\d+)\]", content)))
     citations = [
         {"index": index, "document_id": available[index].chunk.document_id,
@@ -82,13 +133,18 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         for index in indices
     ]
     user = ChatMessage(session_id=session_id, role="user", content=body.content)
-    assistant = ChatMessage(session_id=session_id, role="assistant", content=content, citations=citations)
+    assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
+                            citations=citations, web_citations=web_citations)
     db.add_all([user, assistant])
     session.updated_at = now()
     db.commit()
     return ChatOut(
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),
+        web_search_used=bool(sources),
+        web_search_query=web_query,
+        web_search_skipped_reason=skipped_reason,
+        web_search_local_coverage=round(local_coverage, 4),
     )
 
 

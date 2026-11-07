@@ -124,6 +124,7 @@ class ChatMessage(Identity, Owned, Created, Base):
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list] = mapped_column(JSON, default=list)
+    web_citations: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class Quiz(Identity, Owned, Created, Base):

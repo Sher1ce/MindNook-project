@@ -12,6 +12,8 @@ import type {
   DocumentDetail,
   ChatSession,
   ChatMessage,
+  SendMessageInput,
+  WebSearchMode,
   Quiz,
   QuizSummary,
   QuizResult,
@@ -165,10 +167,10 @@ export const api = {
     request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
-  send: (key: string, content: string, document_ids: string[]) =>
+  send: (key: string, content: string, document_ids: string[], webSearch: WebSearchMode = "off") =>
     request<{ user_message: ChatMessage; assistant_message: ChatMessage }>(
       `/chat/sessions/${id(key)}/messages`,
-      json("POST", { content, document_ids }),
+      json("POST", { content, document_ids, web_search: webSearch } satisfies SendMessageInput),
     ),
   renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
   deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Send, Trash2, Save } from "lucide-react";
 import { api } from "../api/client";
-import type { ChatMessage, ChatSession, Document } from "../api/types";
+import type { ChatMessage, ChatSession, Document, WebSearchMode } from "../api/types";
 import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
@@ -9,6 +9,7 @@ import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useToast } from "../components/Toast";
+import { WebSources, webSearchStatus } from "../components/WebSources";
 export function ChatPage() {
   const toast = useToast();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -16,6 +17,14 @@ export function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
+  const [webSearch, setWebSearch] = useState<WebSearchMode>(() => {
+    try {
+      return localStorage.getItem("chat_web_search") === "fallback" ? "fallback" : "off";
+    } catch {
+      return "off";
+    }
+  });
+  const requestModes = useRef<Record<string, WebSearchMode>>({});
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
@@ -27,6 +36,18 @@ export function ChatPage() {
   const bottom = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const switching = useRef(0);
+  function changeWebSearch() {
+    const next = webSearch === "off" ? "fallback" : "off";
+    setWebSearch(next);
+    try {
+      localStorage.setItem("chat_web_search", next);
+    } catch {
+      // Storage may be unavailable; keep the current page usable.
+    }
+  }
+  function documentImported(document: Document) {
+    setDocuments((old) => [document, ...old.filter((item) => item.id !== document.id)]);
+  }
   const choose = useCallback(
     async (session: ChatSession) => {
       const sequence = ++switching.current;
@@ -129,8 +150,10 @@ export function ChatPage() {
     if (!current || !draft.trim() || sending || busy || messageLoading || messageError) return;
     setSending(true);
     const content = draft.trim();
+    const mode = webSearch;
     try {
-      const result = await api.send(current.id, content, scope);
+      const result = await api.send(current.id, content, scope, mode);
+      requestModes.current[result.assistant_message.id] = mode;
       setMessages((old) => [...old, result.user_message, result.assistant_message]);
       setDraft("");
       setSessions((old) => old.map((s) => (s.id === current.id ? { ...s, message_count: s.message_count + 2 } : s)));
@@ -219,6 +242,20 @@ export function ChatPage() {
                     <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={locked} />
                   </div>
                 </details>
+                <div className="flex items-center gap-2 text-sm" title="开启后，仅当你的资料里没有相关内容时才联网搜索（每次最多 1 次）">
+                  <span id="chat-web-search-label">联网补充</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={webSearch === "fallback"}
+                    aria-labelledby="chat-web-search-label"
+                    disabled={locked}
+                    onClick={changeWebSearch}
+                    className={`rounded-lg px-3 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${webSearch === "fallback" ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-600"}`}
+                  >
+                    {webSearch === "fallback" ? "兜底" : "关"}
+                  </button>
+                </div>
               </div>
               <div className="max-h-[60vh] min-h-64 flex-1 space-y-5 overflow-y-auto p-5">
                 {messageLoading ? (
@@ -249,7 +286,17 @@ export function ChatPage() {
                       >
                         <p className="mb-2 text-xs text-slate-500">{message.role === "user" ? "你" : "AI-learner"}</p>
                         {message.role === "assistant" ? (
-                          <MarkdownAnswer content={message.content} citations={message.citations} />
+                          <>
+                            <MarkdownAnswer content={message.content} citations={message.citations} />
+                            {webSearch === "fallback" && (
+                              <>
+                                <WebSources citations={message.web_citations} onImported={documentImported} />
+                                {requestModes.current[message.id] !== "off" && webSearchStatus(message) && (
+                                  <p className="mt-3 text-xs text-slate-600">{webSearchStatus(message)}</p>
+                                )}
+                              </>
+                            )}
+                          </>
                         ) : (
                           <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
                         )}
@@ -280,7 +327,8 @@ export function ChatPage() {
                     }
                   }}
                 />
-                <div className="mt-2 flex justify-end">
+                <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                  {webSearch === "fallback" && <p className="text-xs text-slate-600">本地无结果时会联网</p>}
                   <Button busy={sending} disabled={locked || messageLoading || messageError || !draft.trim()} onClick={() => void send()}>
                     <Send size={16} />
                     {sending ? "思考中…" : "发送"}

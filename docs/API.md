@@ -466,8 +466,9 @@ Document、Question 增加 `chapter_id`（可空）与 `chapter_name`；`PATCH /
 ```
 默认 `off`（省略时完全保持旧行为）。`fallback` 仅在开启时生效。
 
-触发规则：`web_search=="fallback"` **且** 本地检索 `hits` 为空 → 联网一次（Tavily，最多 5 条，超时 8 秒）。
-注意：RRF 融合分不是相关度，本版本**不设阈值**，仅零命中触发；阈值化留待后续用真实问题回归校准。
+触发规则：`web_search=="fallback"` **且** 本地资料覆盖度不足 → 联网一次（Tavily，最多 5 条，超时 8 秒）。
+覆盖度 = query 词项（中文 2-gram / 英文词）在检索片段中的最大覆盖率；阈值 `CHAT_WEB_COVERAGE_THRESHOLD` 默认 **0.34**。
+实测校准：无关问题（诺贝尔奖）0.00–0.09、相关问题（导数定义）0.67。
 
 ### 14.2 响应扩展
 
@@ -476,7 +477,8 @@ assistant_message 保持原字段，新增：
 {"web_search_used": false,
  "web_search_query": null,
  "web_citations": [{"index":1,"title":"…","url":"https://…","domain":"example.com","fetched_at":"…"}],
- "web_search_skipped_reason": "off|no_config|hit_local|timeout|error|no_results"}
+ "web_search_skipped_reason": "off|no_config|hit_local|timeout|error|no_results",
+ "web_search_local_coverage": 0.0909}
 ```
 - 正文中网页来源用 `[W1][W2]` 标注，资料引用仍为 `[1][2]`，二者禁止混用编号；
 - `web_citations` 由**服务端**根据 Tavily 原始结果生成（不采信模型输出），URL 仅允许 http/https，标题截断 200 字；

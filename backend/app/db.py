@@ -49,6 +49,7 @@ def init_db() -> None:
         ("questions", "kp_analysis", "TEXT NOT NULL DEFAULT ''"),
         ("documents", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
         ("questions", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
+        ("chat_messages", "web_citations", "JSON NOT NULL DEFAULT '[]'"),
     ):
         try:
             with engine.begin() as connection:

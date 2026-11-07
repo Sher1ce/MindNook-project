@@ -129,6 +129,15 @@ class Citation(Output):
 class MessageIn(BaseModel):
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
+    web_search: Literal["off", "fallback"] = "off"
+
+
+class WebCitation(Output):
+    index: int = Field(ge=1)
+    title: str = Field(max_length=200)
+    url: str
+    domain: str
+    fetched_at: Timestamp
 
 
 class MessageOut(Output):
@@ -137,12 +146,17 @@ class MessageOut(Output):
     role: Literal["user", "assistant", "system"]
     content: str
     citations: list[Citation]
+    web_citations: list[WebCitation] = Field(default_factory=list)
     created_at: Timestamp
 
 
 class ChatOut(Output):
     user_message: MessageOut
     assistant_message: MessageOut
+    web_search_used: bool = False
+    web_search_local_coverage: float = Field(default=0.0, ge=0, le=1)
+    web_search_query: str | None = None
+    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results"] | None = "off"
 
 
 class Option(BaseModel):
