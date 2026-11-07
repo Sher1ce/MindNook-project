@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -15,6 +16,8 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
+    ocr_llm_fix: bool = True
+    ocr_llm_fix_timeout: float = Field(default=8.0, ge=1, le=10)
     tavily_api_key: str = ""
     embeddings: str = "auto"
     embedding_model: str = "BAAI/bge-small-zh-v1.5"

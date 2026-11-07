@@ -1,7 +1,7 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ImageUp } from "lucide-react";
+import { Copy, ImageUp } from "lucide-react";
 import { api, ocrPreview } from "../api/client";
 import type { ChatMessage, Document, OcrPreview, Subject } from "../api/types";
 import { Button } from "../components/Button";
@@ -31,7 +31,7 @@ export function OcrPage() {
   const [questionSubjectId, setQuestionSubjectId] = useState("");
   const [tags, setTags] = useState("");
   const [question, setQuestion] = useState("");
-  const [busy, setBusy] = useState<"save" | "ask" | null>(null);
+  const [busy, setBusy] = useState<"save" | "text" | "ask" | null>(null);
   const [saved, setSaved] = useState(false);
   const [classifiedDocument, setClassifiedDocument] = useState<Document | null>(null);
   const [answer, setAnswer] = useState<ChatMessage | null>(null);
@@ -147,6 +147,35 @@ export function OcrPage() {
     }
   }
 
+  async function saveText() {
+    if (!file || recognizing || operation.current || !text.trim()) return;
+    operation.current = true;
+    setBusy("text");
+    try {
+      const title = file.name.replace(/\.[^.]+$/, "") || file.name;
+      const document = await api.text(title, text, tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), subjectId || undefined, { auto_classify: true });
+      if (document.status === "failed") throw new Error(document.error || "文本入库失败");
+      if (!alive.current) return;
+      setSaved(true);
+      setClassifiedDocument(document);
+      toast("当前文本已保存到资料库", "success", <Link to="/library" className="underline">去资料库查看</Link>);
+    } catch (error) {
+      if (alive.current) toast(error);
+    } finally {
+      operation.current = false;
+      if (alive.current) setBusy(null);
+    }
+  }
+
+  async function copyBlock(content: string) {
+    try {
+      await navigator.clipboard.writeText(content);
+      if (alive.current) toast("代码已复制", "success");
+    } catch {
+      if (alive.current) toast("复制失败，请选中代码手动复制");
+    }
+  }
+
   const subjectOptions = <>
     <option value="">未分类</option>
     {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.icon} {subject.name}</option>)}
@@ -190,14 +219,29 @@ export function OcrPage() {
           {!file ? <p className="text-sm text-slate-500">选择图片后自动开始本地识别。</p> : <>
             <div aria-live="polite">
               {recognizing && <p role="status" className="mb-3 text-sm text-slate-500"><Spinner /> 本地识别中…</p>}
-              {ocr && !recognizing && <p className="num mb-3 text-sm text-slate-500">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>}
+              {ocr && !recognizing && <div className="mb-3 flex flex-wrap items-center gap-3">
+                <span className={`rounded-full px-2 py-1 text-xs font-medium ${ocr.calibrated ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{ocr.calibrated ? "已 AI 校准" : "未校准"}</span>
+                <p className="num text-sm text-slate-500">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>
+              </div>}
               {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-amber-700">没有识别到文字，试试更清晰的截图或手动输入</p>}
               {ocrFailed && <div className="mb-3 flex items-center gap-3 text-sm text-red-600">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
             </div>
             <label className="block text-sm">识别文本（可编辑）
               <textarea className="mt-2 min-h-56 w-full" value={text} disabled={recognizing || locked} onChange={(event) => setText(event.target.value)} placeholder="可在这里手动修正或输入文字" />
             </label>
-            <p className="num mt-2 text-xs text-slate-500">文本修改仅保留在本页；保存与提问会上传原图，由本地 OCR 重新识别入库。</p>
+            <p className="mt-2 text-xs text-slate-500">修正后请选择「保存当前文本」。保存原图与提问会上传原图，由本地 OCR 重新识别入库。</p>
+            {ocr && !recognizing && <details open className="mt-6 min-w-0">
+              <summary className="cursor-pointer text-sm font-medium">结构化预览</summary>
+              <p className="mt-2 text-xs text-slate-500">以下为原始识别结果，不随文本编辑更新。代码截图建议对照结构化结果核对缩进；手写体识别率有限，请人工核对。</p>
+              <div className="mt-3 min-w-0 space-y-4">
+                {(ocr.blocks?.length ? ocr.blocks : [{ type: "text" as const, text: ocr.text }]).map((block, index) => block.type === "code" ? <div key={index} className="min-w-0 rounded-lg bg-slate-900">
+                  <div className="flex justify-end px-2 pt-2">
+                    <button type="button" aria-label={`复制第 ${index + 1} 块代码`} onClick={() => void copyBlock(block.text)} className="inline-flex items-center gap-2 rounded px-2 py-1 text-xs text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"><Copy size={14} aria-hidden="true" />复制</button>
+                  </div>
+                  <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-xs font-mono text-slate-100"><code>{block.text}</code></pre>
+                </div> : <p key={index} className="whitespace-pre-wrap break-words text-sm">{block.text || "没有可预览的识别文本。"}</p>)}
+              </div>
+            </details>}
           </>}
         </Card>
 
@@ -209,7 +253,10 @@ export function OcrPage() {
               <h3 className="font-medium">保存到资料库</h3>
               <label className="block text-sm">学科<select className="mt-2 w-full" value={subjectId} disabled={locked} onChange={(event) => setSubjectId(event.target.value)}>{subjectOptions}</select></label>
               <label className="block text-sm">标签（可选，逗号分隔）<input className="mt-2 w-full" value={tags} disabled={locked} onChange={(event) => setTags(event.target.value)} /></label>
-              <Button type="submit" busy={busy === "save"} disabled={!file || recognizing || locked}>保存到资料库</Button>
+              <div className="flex flex-wrap gap-3">
+                <Button type="submit" variant="secondary" busy={busy === "save"} disabled={!file || recognizing || locked}>保存原图并入库</Button>
+                <Button busy={busy === "text"} disabled={!file || recognizing || locked || !text.trim()} onClick={() => void saveText()}>保存当前文本</Button>
+              </div>
             </form>
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("ask"); }}>
               <h3 className="font-medium">直接用这张图提问</h3>
@@ -218,7 +265,7 @@ export function OcrPage() {
               <Button type="submit" busy={busy === "ask"} disabled={!file || recognizing || locked || !question.trim()}>直接用这张图提问</Button>
             </form>
           </div>
-          {saved && <p role="status" className="mt-4 text-sm text-emerald-700">图片已保存。<Link to="/library" className="ml-2 underline">去资料库查看</Link></p>}
+          {saved && <p role="status" className="mt-4 text-sm text-emerald-700">资料已保存。<Link to="/library" className="ml-2 underline">去资料库查看</Link></p>}
         </Card>
         {(busy === "ask" || answer) && <Card>
           <h2 className="mb-3 text-lg font-semibold">回答</h2>

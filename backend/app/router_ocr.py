@@ -4,7 +4,8 @@ from time import perf_counter
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from .services import ocr
+from .config import get_settings
+from .services import ocr, ocr_calibrate, ocr_layout
 
 router = APIRouter(prefix="/ocr", tags=["识图"])
 
@@ -22,18 +23,18 @@ def preview(file: UploadFile = File(...)):
         with tempfile.NamedTemporaryFile(suffix=Path(file.filename).suffix.lower(), delete=False) as temp:
             path = Path(temp.name)
             temp.write(content)
-        lines = ocr.extract_lines(path)
-        width = height = 0
-        try:
-            from PIL import Image
-
-            with Image.open(path) as image:
-                width, height = image.size
-        except Exception:
-            pass
-        return {"text": "\n".join(lines), "line_count": len(lines),
+        width, height = ocr.image_size(path)
+        layout = ocr_layout.build_layout(ocr.extract_items(path), width, height)
+        calibration_started = perf_counter()
+        calibrated = ocr_calibrate.calibrate(layout["blocks"], get_settings())
+        immediate_skip = calibrated["skip_reason"] in {"disabled", "no_key", "no_text", "nothing_to_fix"}
+        calibration_ms = 0 if immediate_skip else int((perf_counter() - calibration_started) * 1000)
+        text = "\n".join(block["text"] for block in calibrated["blocks"])
+        return {"text": text, "line_count": len(layout["lines"]),
                 "elapsed_ms": int((perf_counter() - started) * 1000),
-                "width": width, "height": height}
+                "calibration_ms": calibration_ms,
+                "calibration_skipped": calibrated["skip_reason"],
+                "width": width, "height": height, **calibrated}
     except ocr.OcrError as exc:
         raise HTTPException(500, str(exc)) from exc
     finally:

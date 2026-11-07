@@ -56,10 +56,14 @@ cd frontend && npm install && npm run build && cd ..
 | 变量 | 必填 | 说明 |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | ✅ | <https://platform.deepseek.com/api_keys> |
+| `OCR_LLM_FIX` | 选填 | 默认 `true`；预览时将所有 text 块按换行合并，一次请求校正标点与空格，code 块不参与；设为 `false` 关闭 |
+| `OCR_LLM_FIX_TIMEOUT` | 选填 | 默认 `8.0` 秒，可配范围 `1–10` 秒；整个校正流程共享超时预算，超时回退原文 |
 | `TAVILY_API_KEY` | 选填 | 联网搜索；不填则该功能提示未配置 |
 | `EMBEDDINGS` | 选填 | `auto`（默认，可用则混合检索）/ `off`（纯关键词） |
 | `EMBEDDING_MODEL` | 选填 | 默认 `BAAI/bge-small-zh-v1.5` |
 | `HF_ENDPOINT` | 选填 | 模型下载站，默认 `https://hf-mirror.com`（国内可用） |
+
+OCR 校正返回后，先检查总行数，再按各 text 块的原行数切片还原，逐块执行原有校验（受保护内容、逐行差异与 25% 长度限制）。行数不一致或任一块校验失败时，整次回退原文，返回 `calibrated=false`、`skip_reason="validation_failed"`。启用校正且已配置 Key 时，text 内容会发送给 DeepSeek。
 
 ## 技术栈
 

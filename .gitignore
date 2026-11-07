@@ -34,3 +34,6 @@ Thumbs.db
 .vscode/
 *.swp
 data/*.db-shm
+
+# 跨智能体协商临时文件
+.agent-collab/

@@ -115,6 +115,8 @@ export interface Document extends ClassificationResponse {
   created_at: string;
 }
 export interface OcrPreview {
+  calibrated?: boolean;
+  blocks?: { type: "text" | "code"; text: string }[];
   text: string;
   line_count: number;
   elapsed_ms: number;

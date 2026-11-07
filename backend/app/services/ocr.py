@@ -35,15 +35,36 @@ def ocr_available() -> bool:
         return False
 
 
-def extract_lines(path: Path) -> list[str]:
+def extract_items(path: Path) -> list[dict]:
     try:
         result, _ = _get_engine()(str(path))
-        lines = []
+        items = []
         for box, text, score in result or []:
             text = text.strip()
             if score >= 0.5 and text:
-                lines.append((min(point[1] for point in box), text))
-        lines.sort(key=lambda line: line[0])
-        return [text for _, text in lines]
+                items.append({"box": [[float(x), float(y)] for x, y in box],
+                              "text": text, "score": float(score)})
+        return items
+    except Exception as exc:
+        raise OcrError(f"图片识别失败：{exc}") from exc
+
+
+def image_size(path: Path) -> tuple[int, int]:
+    try:
+        from PIL import Image
+
+        with Image.open(path) as image:
+            return image.size
+    except Exception:
+        return 0, 0
+
+
+def extract_lines(path: Path) -> list[str]:
+    from .ocr_layout import build_layout
+
+    try:
+        return build_layout(extract_items(path), *image_size(path))["lines"]
+    except OcrError:
+        raise
     except Exception as exc:
         raise OcrError(f"图片识别失败：{exc}") from exc

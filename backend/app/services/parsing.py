@@ -7,7 +7,7 @@ from docx import Document
 import pdfplumber
 import trafilatura
 
-from . import ocr
+from . import ocr, ocr_layout
 
 
 class ParseError(Exception):
@@ -107,9 +107,21 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
 def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
     try:
         if source_type == "image":
-            lines = ocr.extract_lines(path)
-            pages = [ParsedPage(text=line, locator=f"截图L{index + 1}")
-                     for index, line in enumerate(lines) if line.strip()]
+            blocks = ocr_layout.build_layout(ocr.extract_items(path), *ocr.image_size(path))["blocks"]
+            pages = []
+            body = "\n".join(block["text"] for block in blocks
+                             if block["type"] == "text" and block["text"].strip())
+            body_added = False
+            code_index = 0
+            for block in blocks:
+                if not block["text"].strip():
+                    continue
+                if block["type"] == "code":
+                    code_index += 1
+                    pages.append(ParsedPage(block["text"], f"截图代码{code_index}"))
+                elif not body_added:
+                    pages.append(ParsedPage(body, "截图正文"))
+                    body_added = True
             if not pages:
                 raise ParseError("图片中未识别到文字")
             return pages

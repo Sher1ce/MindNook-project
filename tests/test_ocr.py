@@ -19,6 +19,12 @@ LINES = ["软件工程概述", "什么是软件工程？", "软件工程研究�
 GET_ENGINE = ocr._get_engine
 
 
+def items_for(lines):
+    return [{"box": [[0, i * 40], [len(line) * 10, i * 40],
+                     [len(line) * 10, i * 40 + 20], [0, i * 40 + 20]],
+             "text": line, "score": 0.9} for i, line in enumerate(lines) if line.strip()]
+
+
 @pytest.fixture(autouse=True)
 def no_real_ocr(monkeypatch):
     def blocked():
@@ -29,7 +35,7 @@ def no_real_ocr(monkeypatch):
 
 @pytest.fixture
 def ocr_lines(monkeypatch):
-    monkeypatch.setattr(ocr, "extract_lines", lambda path: LINES)
+    monkeypatch.setattr(ocr, "extract_items", lambda path: items_for(LINES))
 
 
 def test_preview(client, ocr_lines, monkeypatch):
@@ -38,9 +44,9 @@ def test_preview(client, ocr_lines, monkeypatch):
     def extract(path):
         assert path.read_bytes() == PNG
         paths.append(path)
-        return LINES
+        return items_for(LINES)
 
-    monkeypatch.setattr(ocr, "extract_lines", extract)
+    monkeypatch.setattr(ocr, "extract_items", extract)
     response = client.post("/api/ocr/preview", files={"file": ("screen.PNG", PNG)})
     assert response.status_code == 200, response.text
     result = response.json()
@@ -48,6 +54,8 @@ def test_preview(client, ocr_lines, monkeypatch):
     assert result["line_count"] == 3
     assert result["width"] == result["height"] == 1
     assert type(result["elapsed_ms"]) is int and result["elapsed_ms"] >= 0
+    assert result["calibration_ms"] == 0
+    assert result["calibration_skipped"] == result["skip_reason"] == "no_key"
     assert paths and all(not path.exists() for path in paths)
     assert client.get("/api/documents").json() == []
 
@@ -86,10 +94,10 @@ def test_upload_and_raw(client, db_session, ocr_lines, extension, media_type):
     assert result["raw_available"] is True
     assert result["tags"] == ["课程", "截图"]
     assert result["subject_id"] == subject["id"]
-    assert result["char_count"] == sum(map(len, LINES))
+    assert result["char_count"] == len("\n".join(LINES))
     identifier = result["id"]
     chunks = db_session.scalars(select(Chunk).where(Chunk.document_id == identifier)).all()
-    assert chunks and chunks[0].locator.startswith("截图L1")
+    assert chunks and chunks[0].locator.startswith("截图正文")
     assert all(line in "".join(chunk.text for chunk in chunks) for line in LINES)
     assert db_session.scalar(text("SELECT count(*) FROM chunk_fts WHERE document_id=:id"), {"id": identifier}) == len(chunks)
     raw = client.get(f"/api/documents/{identifier}/raw")
@@ -133,7 +141,7 @@ def test_raw_ownership_and_unknown_id(client, ocr_lines, monkeypatch):
 
 @pytest.mark.parametrize("lines", [[], [" ", "\t"]])
 def test_empty_upload_fails(client, monkeypatch, lines):
-    monkeypatch.setattr(ocr, "extract_lines", lambda path: lines)
+    monkeypatch.setattr(ocr, "extract_items", lambda path: items_for(lines))
     response = client.post("/api/documents/upload", files={"file": ("empty.png", PNG)})
     assert response.status_code == 200
     result = response.json()
@@ -143,7 +151,7 @@ def test_empty_upload_fails(client, monkeypatch, lines):
 
 
 def test_preview_empty_and_unknown_dimensions(client, monkeypatch):
-    monkeypatch.setattr(ocr, "extract_lines", lambda path: [])
+    monkeypatch.setattr(ocr, "extract_items", lambda path: [])
     result = client.post("/api/ocr/preview", files={"file": ("blank.png", b"bad image")}).json()
     assert result["text"] == "" and result["line_count"] == 0
     assert result["width"] == result["height"] == 0
@@ -156,7 +164,7 @@ def test_ocr_failure_and_temp_cleanup(client, monkeypatch):
         paths.append(path)
         raise ocr.OcrError("图片识别失败：测试错误")
 
-    monkeypatch.setattr(ocr, "extract_lines", fail)
+    monkeypatch.setattr(ocr, "extract_items", fail)
     response = client.post("/api/ocr/preview", files={"file": ("bad.png", PNG)})
     assert response.status_code == 500
     assert response.json() == {"detail": "图片识别失败：测试错误"}
@@ -167,8 +175,8 @@ def test_ocr_failure_and_temp_cleanup(client, monkeypatch):
 
 def test_parse_image_locators(tmp_path, ocr_lines):
     pages = parse_file(tmp_path / "screen.png", "image")
-    assert [page.text for page in pages] == LINES
-    assert [page.locator for page in pages] == ["截图L1", "截图L2", "截图L3"]
+    assert [page.text for page in pages] == ["\n".join(LINES)]
+    assert [page.locator for page in pages] == ["截图正文"]
 
 
 def test_extract_filters_and_sorts(monkeypatch):
