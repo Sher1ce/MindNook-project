@@ -32,7 +32,7 @@ class DocumentOut(Output):
     subject_name: str | None
     title: str
     filename: str | None
-    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image", "archive"]
+    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image", "archive", "pack"]
     raw_available: bool = False
     source_url: str | None
     tags: list[str]
@@ -620,6 +620,8 @@ class WritingUpgrade(Output):
 
 class WritingSubmissionSummary(Output):
     id: str
+    task_id: str | None = None
+    task_prompt: str | None = None
     task_type: WritingType
     level: WritingLevel
     score: float = Field(ge=0, le=15)
@@ -629,7 +631,6 @@ class WritingSubmissionSummary(Output):
 
 
 class WritingSubmissionOut(WritingSubmissionSummary):
-    task_id: str | None
     task: WritingTaskOut | None
     content: str
     max_score: int = 15

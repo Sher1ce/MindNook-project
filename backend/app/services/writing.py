@@ -157,14 +157,15 @@ def grade_submission(db, user_id, payload):
     return submission
 
 
-def submission_summary(item):
-    return {"id": item.id, "task_type": item.type, "level": item.level, "score": item.score,
+def submission_summary(item, task_prompt=None):
+    return {"id": item.id, "task_id": item.task_id, "task_prompt": task_prompt[:60] if task_prompt else None,
+            "task_type": item.type, "level": item.level, "score": item.score,
             "band": item.band, "word_count": item.word_count, "created_at": item.created_at}
 
 
 def submission_out(db, item):
     task = owned(db, WritingTask, item.task_id, item.user_id) if item.task_id else None
-    return {**item.report, **submission_summary(item), "task_id": item.task_id,
+    return {**item.report, **submission_summary(item, task.prompt if task else None),
             "task": task, "content": item.content, "max_score": 15}
 
 

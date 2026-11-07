@@ -1,3 +1,21 @@
+export interface KnowledgePack {
+  id: string;
+  name: string;
+  description?: string | null;
+  subject_hint?: string | null;
+  doc_count?: number;
+  installed?: boolean;
+  tags?: string[];
+}
+export interface PackPreview {
+  title?: string;
+  preview?: string;
+  content?: string;
+}
+export interface PackInstallResult {
+  created?: number;
+  skipped?: number;
+}
 export type WritingType = "essay" | "translation" | "sentence";
 export type WritingLevel = "cet4" | "cet6";
 export interface WritingTask {
@@ -34,6 +52,8 @@ export interface WritingReport {
 }
 export interface WritingSubmission {
   id: string;
+  task_id?: string | null;
+  task_prompt?: string | null;
   task_type: WritingType;
   level: WritingLevel;
   score: number;
@@ -105,7 +125,7 @@ export interface Document extends ClassificationResponse {
   id: string;
   title: string;
   filename: string | null;
-  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image" | "archive";
+  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image" | "archive" | "pack";
   source_url: string | null;
   tags: string[];
   status: "processing" | "ready" | "failed";

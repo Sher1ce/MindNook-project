@@ -30,6 +30,7 @@ from .router_chapters import router as chapters
 from .router_classify import router as classify
 from .router_questions import router as questions
 from .router_archive import router as archive
+from .router_packs import router as packs
 from .services.websearch import SearchError, SearchNotConfigured
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_methods=["*"], allow_headers=["*"],
     )
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
-                   knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive):
+                   knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive, packs):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

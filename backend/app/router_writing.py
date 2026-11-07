@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -55,11 +55,17 @@ def submit(body: WritingSubmissionIn, db: Session = Depends(get_db)):
 
 
 @router.get("/submissions", response_model=list[WritingSubmissionSummary])
-def submissions(limit: int = Query(20, ge=1, le=500), db: Session = Depends(get_db)):
-    items = db.scalars(select(WritingSubmission).where(WritingSubmission.user_id == user_id())
-                       .order_by(WritingSubmission.created_at.desc(), WritingSubmission.id.desc())
-                       .limit(limit)).all()
-    return [service.submission_summary(item) for item in items]
+def submissions(limit: int = Query(20, ge=1, le=500), task_id: str | None = None,
+                db: Session = Depends(get_db)):
+    statement = select(WritingSubmission, WritingTask.prompt).outerjoin(WritingTask, and_(
+        WritingTask.id == WritingSubmission.task_id, WritingTask.user_id == user_id(),
+    )).where(WritingSubmission.user_id == user_id())
+    if task_id is not None:
+        statement = statement.where(WritingSubmission.task_id == task_id)
+    items = db.execute(statement.order_by(
+        WritingSubmission.created_at.desc(), WritingSubmission.id.desc(),
+    ).limit(limit)).all()
+    return [service.submission_summary(item, prompt) for item, prompt in items]
 
 
 @router.get("/submissions/{id}", response_model=WritingSubmissionOut)

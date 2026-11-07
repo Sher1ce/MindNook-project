@@ -1,4 +1,5 @@
 import type {
+  KnowledgePack, PackPreview, PackInstallResult,
   ArchiveJob,
   Chapter, Classification, ClassificationSelection, Question,
   WritingTask, WritingType, WritingLevel, WritingReport, WritingSubmission, WritingStats,
@@ -92,6 +93,9 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  listPacks: () => request<KnowledgePack[]>("/packs"),
+  previewPack: (key: string) => request<PackPreview>(`/packs/${id(key)}/preview`),
+  installPack: (key: string, subjectId: string | null) => request<PackInstallResult>(`/packs/${id(key)}/install`, json("POST", { subject_id: subjectId })),
   startSubjectArchive, getArchiveJob, listSubjectArchives, deleteArchiveJob, archiveMarkdownUrl,
   listChapters: (subjectId?: string) => request<Chapter[]>(`/chapters${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   createChapter: (body: { subject_id: string; name: string }) => request<Chapter>("/chapters", json("POST", body)),
@@ -107,7 +111,7 @@ export const api = {
     return request<WritingTask[]>(`/writing/tasks?${query}`);
   },
   submitWriting: (body: WritingInput) => writingRequest<WritingReport>("/writing/submissions", body, 120000),
-  listWritingSubmissions: (limit = 20) => request<WritingSubmission[]>(`/writing/submissions?limit=${limit}`),
+  listWritingSubmissions: (limit = 20, taskId?: string) => request<WritingSubmission[]>(`/writing/submissions?${new URLSearchParams({ limit: String(limit), ...(taskId ? { task_id: taskId } : {}) })}`),
   getWritingSubmission: (key: string) => request<WritingReport>(`/writing/submissions/${id(key)}`),
   writingStats: () => request<WritingStats>("/writing/stats"),
   searchWords: (q: string, limit = 20) => request<{ local: WordEntry[]; source: string }>(`/words/search?${new URLSearchParams({ q, limit: String(limit) })}`),

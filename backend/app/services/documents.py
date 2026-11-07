@@ -57,7 +57,7 @@ def clear_chunks(session: Session, document_id: str) -> None:
     session.execute(delete(Chunk).where(Chunk.document_id == document_id))
 
 
-def index_document(session: Session, document: Document) -> Document:
+def index_document(session: Session, document: Document, *, commit: bool = True) -> Document:
     identifier = document.id
     try:
         if document.source_type == "archive":
@@ -91,8 +91,13 @@ def index_document(session: Session, document: Document) -> Document:
         document.status = "ready"
         document.error = None
         document.updated_at = now()
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()
     except Exception as exc:
+        if not commit:
+            raise
         session.rollback()
         document = owned(session, Document, identifier)
         clear_chunks(session, identifier)
@@ -127,7 +132,8 @@ def new_document(session: Session, *, title: str, source_type: str,
     return document
 
 
-def save_and_index(session: Session, document: Document, content: bytes, suffix: str) -> Document:
+def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
+                   *, commit: bool = True) -> Document:
     relative = Path("data") / "uploads" / f"{document.id}{suffix}"
     try:
         path = STORAGE_ROOT / relative
@@ -136,14 +142,19 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         document.file_path = relative.as_posix()
         # 原始文件保存成功后再写入文档记录。
         session.add(document)
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()
     except OSError:
+        if not commit:
+            raise
         document.status = "failed"
         document.error = "文件保存失败，请检查磁盘空间与目录权限"
         session.add(document)
         session.commit()
         return document
-    return index_document(session, document)
+    return index_document(session, document, commit=commit)
 
 
 def ingestion_out(session, document, auto_classify=False):

@@ -183,7 +183,7 @@ def test_history_stats_and_recent_ten(client, db_session):
     assert stats["trend"] == [{"date": item.created_at.date().isoformat(), "score": item.score} for item in rows[2:]]
     history = client.get("/api/writing/submissions?limit=2").json()
     assert [item["id"] for item in history] == [rows[-1].id, rows[-2].id]
-    assert set(history[0]) == {"id", "task_type", "level", "score", "band", "word_count", "created_at"}
+    assert set(history[0]) == {"id", "task_id", "task_prompt", "task_type", "level", "score", "band", "word_count", "created_at"}
 
 
 def test_user_isolation(client, db_session, monkeypatch):

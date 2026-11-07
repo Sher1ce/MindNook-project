@@ -140,7 +140,7 @@ def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
         text = path.read_text(encoding="utf-8-sig")
         if source_type in {"html", "url"}:
             return parse_html(text)
-        if source_type in {"md", "txt", "text"}:
+        if source_type in {"md", "txt", "text", "pack"}:
             return parse_text(text)
         raise ParseError(f"暂不支持的文件类型：{source_type}")
     except ParseError:

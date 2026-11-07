@@ -1,8 +1,8 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal } from "lucide-react";
+import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, DocumentDetail, Subject, Chapter } from "../api/types";
@@ -18,8 +18,10 @@ import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
+const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
+  const [showPacks, setShowPacks] = useState(false);
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const tag = params.get("tag") ?? "";
@@ -175,10 +177,13 @@ export function LibraryPage() {
           <h1 className="text-2xl font-semibold tracking-tight">资料库</h1>
           <p className="page-subtitle">收集资料，构建你的学习知识库</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
         <Button variant="secondary" onClick={() => setMode("web")}>
           <Globe size={16} />
           联网搜索
         </Button>
+        </div>
       </div>
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-xs text-slate-500">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
@@ -371,6 +376,7 @@ export function LibraryPage() {
         </p>
       )}
       {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
+      {showPacks && <Suspense fallback={<p role="status">正在打开知识包…</p>}><KnowledgePacksModal onClose={() => setShowPacks(false)} onInstalled={async () => { await load(); await loadSubjects(); setChapterRetry(n => n + 1); }} /></Suspense>}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
       {moving && <Modal title={`移动“${moving.title}”到学科`} onClose={() => !busy && setMoving(null)}>
         <form className="space-y-4" onSubmit={(event) => {
