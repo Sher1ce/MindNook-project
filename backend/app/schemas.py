@@ -75,6 +75,7 @@ class TextIn(BaseModel):
     title: Nonempty
     text: Nonempty
     tags: list[str] = Field(default_factory=list)
+    source_url: str | None = None
 
 
 class URLIn(BaseModel):

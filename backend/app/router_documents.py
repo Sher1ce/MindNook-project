@@ -77,7 +77,7 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
 
 @router.post("/text", response_model=DocumentOut)
 def ingest_text(body: TextIn, db: Session = Depends(get_db)):
-    document = service.new_document(db, title=body.title, source_type="text", tags=body.tags,
+    document = service.new_document(db, title=body.title, source_type="text", tags=body.tags, source_url=body.source_url,
                                     subject_id=body.subject_id, chapter_id=body.chapter_id)
     return service.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"), body.auto_classify)
 

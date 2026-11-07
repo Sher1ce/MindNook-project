@@ -1,7 +1,7 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package, Folder, BookOpen } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
@@ -374,6 +374,10 @@ export function LibraryPage() {
               </div>
               <p className="num mb-4 text-[13px] text-muted">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                {["pdf", "arxiv", "url", "html"].includes(doc.source_type) && (
+                  <Link to={`/papers?document_id=${encodeURIComponent(doc.id)}`}
+                    className="inline-flex items-center rounded-control px-2 py-1 text-sm hover:bg-surface focus-visible:outline focus-visible:outline-2">论文分析</Link>
+                )}
                 <Button variant="ghost" className="!gap-1 !px-2 !py-1 !text-[13px]" disabled={busy} onClick={() => void view(doc.id)}>
                   <Eye size={14} />
                   查看

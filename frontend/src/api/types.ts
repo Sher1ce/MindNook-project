@@ -531,3 +531,37 @@ export interface ProfileInsights {
   weak_points: { id: string; name: string; mastery: number; wrong_count: number; last_activity_at: string }[];
   recent_mistakes: { question_id: string; stem: string; wrong_count: number; last_activity_at: string }[];
 }
+export interface PaperContent {
+  research_question: string;
+  methods: string;
+  data_and_experiments: string;
+  main_findings: string[];
+  limitations: string[];
+  reproducibility: string[];
+  glossary: { term: string; explanation: string }[];
+  key_formulas: { formula: string; explanation: string; variables: string }[];
+}
+export interface PaperAnalysis {
+  id: string;
+  document_id: string | null;
+  title: string;
+  source_url: string;
+  subject_id: string | null;
+  analysis: PaperContent;
+  warnings: string[];
+  quiz_id: string | null;
+  created_at: string;
+}
+export interface PaperCheckQuestion {
+  type: QuestionType;
+  stem: string;
+  options: Option[];
+  answer: string;
+  explanation: string;
+  source_document_id: string;
+  source_quote: string;
+}
+export interface PaperChecks {
+  questions: PaperCheckQuestion[];
+  quiz: Quiz | null;
+}

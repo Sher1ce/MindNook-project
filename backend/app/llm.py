@@ -75,6 +75,17 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "任务：论文分析" in task:
+            return json.dumps({
+                "research_question": "（测试模式）依据原文研究材料的行为与适用条件。",
+                "methods": "（测试模式）根据原文整理方法；原文未说明的步骤不作补充。",
+                "data_and_experiments": "原文未说明完整数据与实验设置。",
+                "main_findings": ["（测试模式）结论须对照原文核实。"],
+                "limitations": ["原文未说明完整适用范围。"],
+                "reproducibility": ["原文未说明代码、数据及环境。"],
+                "glossary": [{"term": "适用条件", "explanation": "结论成立所需的条件。"}],
+                "key_formulas": [],
+            }, ensure_ascii=False)
         if "任务：检索词改写" in task:
             try:
                 question = json.loads(messages[1]["content"]).get("question", "")
@@ -141,7 +152,7 @@ class FakeLLM:
                 ], ensure_ascii=False)
             questions = []
             types = payload["types"]
-            for index in range(2):
+            for index in range(payload["count"]):
                 kind = types[index % len(types)]
                 answer = {"single_choice": "A", "true_false": "true", "short_answer": "测试参考答案"}[kind]
                 options = [{"key": "A", "text": "正确选项"}, {"key": "B", "text": "错误选项"}]

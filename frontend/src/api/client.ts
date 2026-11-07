@@ -1,4 +1,5 @@
 import type {
+  PaperAnalysis, PaperChecks,
   TodaySummary,
   LearnerProfile, ProfileInsights,
   KnowledgePack, PackPreview, PackInstallResult,
@@ -388,6 +389,16 @@ async function writingRequest<T>(path: string, body: unknown, timeout: number): 
     throw error;
   } finally { clearTimeout(timer); }
 }
+export async function paperRequest<T>(path: string, body: unknown): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 100000);
+  try {
+    return await request<T>(path, { ...json("POST", body), signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError("论文处理超时，请稍后重试，或先上传 PDF 后再分析。", 408);
+    throw error;
+  } finally { clearTimeout(timer); }
+}
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
 export const archiveMarkdownUrl = (key: string) => `/api/archive/jobs/${id(key)}/markdown`;
 export const startSubjectArchive = (subjectId: string, maxBatches?: number) =>
@@ -411,6 +422,9 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  analyzePaper: (body: { document_id: string } | { url: string }) => paperRequest<PaperAnalysis>("/papers/analyze", body),
+  paperAnalysis: (key: string) => request<PaperAnalysis>(`/papers/${id(key)}`),
+  paperChecks: (key: string, count: number, saveAsQuiz = false) => paperRequest<PaperChecks>(`/papers/${id(key)}/questions`, { count, save_as_quiz: saveAsQuiz }),
   today: () => request<TodaySummary>("/today"),
   completeTodayKnowledge: (key: string) => request<{ ok: boolean }>(`/today/knowledge/${id(key)}/complete`, json("POST")),
   listPacks: () => request<KnowledgePack[]>("/packs"),
@@ -483,7 +497,7 @@ export const api = {
     if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
     return request<Document>("/documents/upload", { method: "POST", body }).then(checkDocumentImport);
   },
-  text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
+  text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean; source_url?: string } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
   ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
   ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })).then(checkDocumentImport),
   updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null } & Partial<ClassificationSelection>) =>

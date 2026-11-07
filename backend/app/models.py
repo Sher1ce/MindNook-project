@@ -83,6 +83,17 @@ class Document(Identity, Owned, Created, Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
+class PaperAnalysis(Identity, Owned, Created, Base):
+    __tablename__ = "paper_analyses"
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    title: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    result: Mapped[dict] = mapped_column(JSON)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    quiz_id: Mapped[str | None] = mapped_column(ForeignKey("quizzes.id", ondelete="SET NULL"))
+
+
 class Chunk(Identity, Owned, Created, Base):
     __tablename__ = "chunks"
     document_id: Mapped[str] = mapped_column(

@@ -1,5 +1,6 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Document, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
 import { Button } from "../components/Button";
@@ -16,6 +17,8 @@ const typeLabels: { value: QuestionType; label: string }[] = [
 ];
 export function QuizPage() {
   const toast = useToast();
+  const [params] = useSearchParams();
+  const requestedQuiz = params.get("quiz");
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
   const [count, setCount] = useState(10);
@@ -44,6 +47,15 @@ export function QuizPage() {
     api.documents().then(setDocuments).catch(toast);
     void loadHistory();
   }, [loadHistory, toast]);
+  useEffect(() => {
+    if (!requestedQuiz) return;
+    let active = true;
+    setBusy(true);
+    void api.quiz(requestedQuiz).then(data => {
+      if (active) { setQuiz(data); setResult(data.last_attempt); setAnswers(data.last_attempt?.answers ?? {}); }
+    }).catch(error => { if (active) toast(error); }).finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [requestedQuiz, toast]);
   async function generate() {
     setBusy(true);
     try {

@@ -46,6 +46,9 @@ mock("components/Button.tsx", {
 });
 
 async function quizHistory() {
+  const routerPath = frontendRequire.resolve("react-router-dom");
+  const router = frontendRequire("react-router-dom");
+  require.cache[routerPath].exports = { ...router, useSearchParams: () => [new URLSearchParams(), () => {}] };
   const attempt = {
     quiz_id: "quiz", score: 50, correct_count: 0, total: 1,
     answers: { question: "my saved answer" }, snapshot_available: true,
