@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Document, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
@@ -90,12 +91,8 @@ export function QuizPage() {
   const completed = quiz?.questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">自测</h1>
-          <p className="page-subtitle">用练习检验理解，错题自动进入复习队列</p>
-        </div>
-        {quiz && (
+      <PageHeader title="自测" description="用练习检验理解，错题自动进入复习队列" actions={<>
+{quiz && (
           <Button
             variant="secondary"
             disabled={busy}
@@ -110,7 +107,7 @@ export function QuizPage() {
             返回出题
           </Button>
         )}
-      </div>
+      </>} />
       {!quiz ? (
         <Card className="mb-6">
           <h2 className="mb-4 font-semibold">生成自测</h2>
@@ -124,7 +121,7 @@ export function QuizPage() {
             <div className="flex flex-wrap items-center gap-5">
               <label className="flex items-center text-sm">
                 题目数量
-                <select className="num ml-3 h-9 rounded-lg border-slate-300 !py-0" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
+                <select className="num ml-3 h-9 rounded-control border-control !py-0" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
                   {[5, 10, 15].map((n) => (
                     <option key={n} value={n}>
                       {n} 题
@@ -135,7 +132,7 @@ export function QuizPage() {
               <label className="flex items-center text-sm">
                 难度
                 <select
-                  className="ml-3 h-9 rounded-lg border-slate-300 !py-0"
+                  className="ml-3 h-9 rounded-control border-control !py-0"
                   value={difficulty}
                   disabled={busy}
                   onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
@@ -171,12 +168,12 @@ export function QuizPage() {
         <>
           {result ? (
             <Card className="mb-5 text-center">
-              <p className="text-sm text-slate-500">本次自测得分</p>
-              <p className="num my-3 text-6xl font-semibold text-slate-900">
+              <p className="text-sm text-muted">本次自测得分</p>
+              <p className="num my-3 text-[32px] font-normal text-text">
                 {result.score}
                 <span className="ml-2 text-lg">分</span>
               </p>
-              <p className="num text-sm text-slate-500">
+              <p className="num text-sm text-muted">
                 答对 {result.correct_count} / {result.total} 题
               </p>
             </Card>
@@ -188,19 +185,19 @@ export function QuizPage() {
                 </span>
                 <span className="num">已作答 {completed} 题</span>
               </div>
-              <progress className="h-2 w-full accent-slate-500" value={completed} max={quiz.questions.length} />
+              <progress className="h-2 w-full accent-accent" value={completed} max={quiz.questions.length} />
             </div>
           )}
-          <div className="space-y-4">
+          <div className="stagger-list space-y-4">
             {quiz.questions.map((q) => {
               const item = result?.results.find((r) => r.question_id === q.id);
               return (
-                <Card key={q.id} className={item && !item.correct ? "!bg-red-50/40" : ""}>
+                <Card key={q.id}>
                   <div className="mb-4 flex justify-between gap-2">
                     <h2 className="num font-medium">
                       {q.ordinal}. {q.stem}
                     </h2>
-                    <span className={`shrink-0 text-sm ${item?.correct ? "text-emerald-600" : "text-red-600"}`}>
+                    <span className={`h-fit shrink-0 rounded-row px-2 py-1 text-[13px] ${item?.correct ? "badge-positive" : item ? "badge-negative" : ""}`}>
                       {item ? (item.correct ? "✓ 正确" : "✕ 错误") : ""}
                     </span>
                   </div>
@@ -212,11 +209,11 @@ export function QuizPage() {
                     disabled={busy || !!result}
                   />
                   {item && (
-                    <div className="mt-4 space-y-2 border-t border-slate-200/70 pt-4 text-sm">
+                    <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
                       <p>你的答案：{item.your_answer || "未作答"}</p>
-                      <p className="font-medium text-emerald-700">正确答案：{item.correct_answer}</p>
+                      <p className="font-medium text-positive">正确答案：{item.correct_answer}</p>
                       <p className="whitespace-pre-wrap">解析：{item.explanation}</p>
-                      <blockquote className="border-l-2 border-slate-300 pl-3 text-slate-500">
+                      <blockquote className="border-l-2 border-control pl-3 text-muted">
                         来源片段：{item.source_quote || "未提供"}
                       </blockquote>
                     </div>
@@ -230,7 +227,7 @@ export function QuizPage() {
               <Button busy={busy} disabled={completed !== quiz.questions.length || !quiz.questions.length} onClick={() => void submit()}>
                 提交答案
               </Button>
-              <span className="text-sm text-slate-500">完成所有题目后提交</span>
+              <span className="text-sm text-muted">完成所有题目后提交</span>
             </div>
           )}
         </>
@@ -244,14 +241,14 @@ export function QuizPage() {
       {loading ? (
         <Skeleton />
       ) : historyError ? (
-        <EmptyState title="历史加载失败" action={<Button onClick={() => void loadHistory()}>重试</Button>} />
+        <EmptyState title="历史加载失败" action={<Button variant="secondary" onClick={() => void loadHistory()}>重试</Button>} />
       ) : history.length ? (
-        <div className="space-y-2">
+        <div className="stagger-list space-y-2">
           {history.map((item) => (
             <Card key={item.id} className="flex items-center justify-between gap-3">
               <div>
                 <p className="font-medium">{item.title}</p>
-                <p className="num mt-1 text-xs text-slate-500">
+                <p className="num mt-1 text-[13px] text-muted">
                   {new Date(item.created_at).toLocaleString("zh-CN")} · {item.question_count} 题 ·{" "}
                   {item.last_score === null ? "未提交" : `${item.last_score} 分`}
                 </p>

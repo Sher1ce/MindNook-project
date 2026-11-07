@@ -31,9 +31,9 @@ export function Layout() {
   return (
     <>
       <Sidebar health={health} checked={checked} />
-      <main className="ml-16 min-h-screen bg-slate-50 lg:ml-56">
-        <div className="mx-auto max-w-6xl px-8 py-6">
-          <div key={pathname} className="animate-fade-up">
+      <main className="min-h-screen min-w-0 bg-canvas md:pl-16 lg:pl-60">
+        <div className="mx-auto max-w-[1200px] px-4 py-6 md:px-8 md:py-8">
+          <div key={pathname} className="page-content min-w-0">
             <Outlet />
           </div>
         </div>

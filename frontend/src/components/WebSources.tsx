@@ -55,19 +55,19 @@ export function WebSources({ citations, onImported }: {
 
   if (!citations?.length) return null;
   return (
-    <details className="mt-4 border-t border-slate-200/70 pt-3">
-      <summary className="cursor-pointer text-sm text-slate-600">网页来源（{citations.length}）</summary>
+    <details className="mt-4 border-t border-line pt-3">
+      <summary className="cursor-pointer text-sm text-muted">网页来源（{citations.length}）</summary>
       <ul className="mt-2 space-y-3">
         {citations.map((citation) => {
           const url = safeUrl(citation.url);
           return (
             <li key={`${citation.index}-${citation.url}`} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-              <span className="num shrink-0 text-slate-600">[W{citation.index}]</span>
+              <span className="num shrink-0 text-accent">[W{citation.index}]</span>
               <span className="min-w-0 flex-1 truncate" title={citation.title}>{citation.title}</span>
-              <span className="max-w-full truncate text-xs text-slate-600">{citation.domain}</span>
+              <span className="max-w-full truncate text-[13px] text-muted">{citation.domain}</span>
               {url ? (
-                <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-indigo-600 underline underline-offset-2" aria-label={`打开网页：${citation.title}`}>打开</a>
-              ) : <span className="text-xs text-slate-600">链接不可用</span>}
+                <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-accent underline underline-offset-2" aria-label={`打开网页：${citation.title}`}>打开</a>
+              ) : <span className="text-[13px] text-muted">链接不可用</span>}
               <Button variant="secondary" busy={url !== null && importing.includes(url)} disabled={!url || imported.includes(url)} onClick={() => { if (url) void ingest(url); }}>
                 {url && imported.includes(url) ? "已导入" : "导入资料库"}
               </Button>

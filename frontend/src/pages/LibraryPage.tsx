@@ -1,13 +1,15 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
-import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package } from "lucide-react";
+import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package, Folder, BookOpen } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, DocumentDetail, Subject, Chapter } from "../api/types";
+import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { PageHeader } from "../components/PageHeader";
+import { StatTile } from "../components/StatTile";
 import { Badge } from "../components/Badge";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
@@ -18,6 +20,7 @@ import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
+import { useInitialEntrance } from "../hooks/useInitialEntrance";
 const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
@@ -44,8 +47,25 @@ export function LibraryPage() {
   const [destination, setDestination] = useState("");
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [wordbookStats, setWordbookStats] = useState<WordbookStats | null>(null);
+  const [knowledgeCount, setKnowledgeCount] = useState<number | null>(null);
+  const [statsChecked, setStatsChecked] = useState(false);
+  // Refresh global totals after uploads, imports and deletions as well as on entry.
+  useEffect(() => {
+    let live = true;
+    void Promise.allSettled([api.stats(), api.wordbookStats(), api.listKnowledgePoints()]).then(([overview, words, points]) => {
+      if (!live) return;
+      setStats(overview.status === "fulfilled" ? overview.value : null);
+      setWordbookStats(words.status === "fulfilled" ? words.value : null);
+      setKnowledgeCount(points.status === "fulfilled" && Array.isArray(points.value) ? points.value.length : null);
+      setStatsChecked(true);
+    });
+    return () => { live = false; };
+  }, [documents]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const entrance = useInitialEntrance(visibleDocuments(documents).map(doc => doc.id), !loading);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -172,45 +192,47 @@ export function LibraryPage() {
   }
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">资料库</h1>
-          <p className="page-subtitle">收集资料，构建你的学习知识库</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader title="资料库" description="收集资料，构建你的学习知识库" actions={<>
         <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
         <Button variant="secondary" onClick={() => setMode("web")}>
           <Globe size={16} />
           联网搜索
         </Button>
-        </div>
-      </div>
-      {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-xs text-slate-500">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
+      </>} />
+      {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
+      <section aria-label="学习统计" aria-busy={!statsChecked} className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
+        {[
+          { label: "资料数", value: stats?.documents },
+          { label: "知识点数", value: typeof stats?.knowledge_points === "number" && Number.isFinite(stats.knowledge_points) ? stats.knowledge_points : knowledgeCount },
+          { label: "今日待复习", value: stats?.review_due },
+          { label: "生词数", value: wordbookStats?.total },
+        ].map((tile, index) => <StatTile key={tile.label} {...tile} className="stagger-enter" style={{ "--enter-delay": `${180 + index * 60}ms` } as CSSProperties} />)}
+      </section>
+      {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
-        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
-          <span className="text-3xl">{subjectId === "none" ? "📂" : activeSubject?.icon ?? "📘"}</span>
+        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-panel border border-line bg-canvas p-5">
+          <span className="text-muted">{subjectId === "none" ? <Folder size={24} /> : <BookOpen size={24} />}</span>
           <div className="min-w-0 flex-1">
             <h2 className="break-words font-semibold">{subjectId === "none" ? "未分类资料" : activeSubject?.name ?? "学科资料"}</h2>
-            <p className="mt-1 break-words text-sm text-slate-500">{subjectId === "none" ? "尚未归入学科的资料" : activeSubject?.description}</p>
+            <p className="mt-1 break-words text-sm text-muted">{subjectId === "none" ? "尚未归入学科的资料" : activeSubject?.description}</p>
           </div>
           <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
         </div>
-      ) : (
-        <div className="mb-6 flex items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
-          <Button className="shrink-0 rounded-full" onClick={() => filter("subject", "")}>全部资料</Button>
-          {subjects.map((subject) => <Button key={subject.id} variant="secondary" className="num shrink-0 rounded-full" onClick={() => filter("subject", subject.id)}>{subject.icon} {subject.name}（{subject.document_count}）</Button>)}
-          <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => filter("subject", "none")}>未分类</Button>
+      ) : null}
+        <div className="scrollbar-none mb-6 flex items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
+          <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId} onClick={() => filter("subject", "")}>全部资料</Button>
+          {subjects.map((subject) => <Button key={subject.id} variant="secondary" className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: subject.color }} />{subject.name}（{subject.document_count}）</Button>)}
+          <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={subjectId === "none"} onClick={() => filter("subject", "none")}>未分类</Button>
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
         </div>
-      )}
       {uploadSubjectId && <div className="mb-5 flex flex-wrap gap-2" aria-label="按章节筛选">
-        <Button variant={chapterId ? "secondary" : "primary"} className="rounded-full" onClick={() => filter("chapter", "")}>全部章节</Button>
-        {chapters.map((chapter) => <Button key={chapter.id} variant={chapterId === chapter.id ? "primary" : "secondary"} className="rounded-full" onClick={() => filter("chapter", chapter.id)}>{chapter.name}</Button>)}
+        <Button variant="secondary" aria-pressed={!chapterId} className="filter-pill" onClick={() => filter("chapter", "")}>全部章节</Button>
+        {chapters.map((chapter) => <Button key={chapter.id} variant="secondary" aria-pressed={chapterId === chapter.id} className="filter-pill" onClick={() => filter("chapter", chapter.id)}>{chapter.name}</Button>)}
         <Button variant="secondary" className="rounded-full" onClick={() => setCreatingChapter(true)}>＋新建章节</Button>
-        {chapterError && <p role="alert" className="text-sm text-red-600">{chapterError} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
+        {chapterError && <p role="alert" className="text-sm text-negative">{chapterError} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
       </div>}
       {creatingChapter && uploadSubjectId && <CreateChapter key={uploadSubjectId} subjectId={uploadSubjectId} onClose={() => setCreatingChapter(false)} onCreated={() => { setCreatingChapter(false); setChapterRetry((n) => n + 1); }} />}
-      {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
+      {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
       <div
         role="button"
         tabIndex={busy ? -1 : 0}
@@ -233,11 +255,11 @@ export function LibraryPage() {
           setDrag(false);
           void upload(e.dataTransfer.files);
         }}
-        className={`mb-6 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors duration-150 ease-out ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 bg-white"} ${busy ? "opacity-60" : "hover:border-indigo-400"}`}
+        className={`upload-zone mb-6 cursor-pointer rounded-panel border border-dashed p-8 text-center transition-[background-color,border-color] duration-150 ${drag ? "border-accent bg-surface" : "border-control bg-canvas"} ${busy ? "opacity-60" : ""}`}
       >
-        <UploadCloud className="mx-auto mb-3 text-indigo-600" size={32} />
+        <UploadCloud className="mx-auto mb-3 text-muted" size={24} aria-hidden="true" />
         <p className="font-medium">拖拽文件到这里，或点击上传</p>
-        <p className="mt-2 text-xs text-slate-500">PDF / Word / Markdown / 图片 等 · 支持多选，单张图片 ≤ 10MB</p>
+        <p className="mt-2 text-[13px] text-muted">PDF / Word / Markdown / 图片 等 · 支持多选，单张图片 ≤ 10MB</p>
         <input
           ref={fileRef}
           type="file"
@@ -255,16 +277,16 @@ export function LibraryPage() {
               aria-valuenow={progress}
               aria-valuemin={0}
               aria-valuemax={100}
-              className="h-2 overflow-hidden rounded bg-slate-100"
+              className="h-2 overflow-hidden rounded bg-surface"
             >
-              <div className="h-full bg-slate-500 transition-colors duration-150 ease-out" style={{ width: `${progress}%` }} />
+              <div className="h-full bg-accent transition-colors duration-150 ease-out" style={{ width: `${progress}%` }} />
             </div>
           </div>
         )}
       </div>
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <label className="relative min-w-48 flex-1">
-          <Search size={16} className="absolute left-3 top-3 text-slate-400" />
+          <Search size={16} className="absolute left-3 top-3 text-muted" />
           <input
             aria-label="搜索资料"
             className="w-full !pl-9"
@@ -297,27 +319,24 @@ export function LibraryPage() {
           action={<Button onClick={() => fileRef.current?.click()}>上传资料</Button>}
         />
       ) : (
-        <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visibleDocuments(documents).map((doc) => (
-            <Card key={doc.id} className="flex min-w-0 flex-col">
+            <Card key={doc.id} {...entrance(doc.id)} interactive className={`flex min-w-0 flex-col ${entrance(doc.id).className ?? ""}`}>
               <div className="mb-3 flex items-start justify-between gap-2">
-                <h2 className="min-w-0 flex-1 truncate font-semibold" title={doc.title}>{doc.title}</h2>
+                <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={doc.title}>{doc.title}</h2>
                 <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
-                  {doc.source_type === "archive" ? <span className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-500">归档</span> : <Badge>{doc.source_type === "image" ? "图片" : doc.source_type}</Badge>}
+                  <Badge>{doc.source_type === "archive" ? "归档" : doc.source_type === "image" ? "图片" : doc.source_type}</Badge>
                   {doc.chapter_name && <Badge>{doc.chapter_name}</Badge>}
-                  {doc.subject_name && (() => {
-                    const color = subjects.find((subject) => subject.id === doc.subject_id)?.color ?? "#6366f1";
-                    return <span className="max-w-full truncate rounded px-2 py-0.5 text-xs" title={doc.subject_name} style={{ color, backgroundColor: `${color}1a` }}>{doc.subject_name}</span>;
-                  })()}
+                  {doc.subject_name && <Badge>{doc.subject_name}</Badge>}
                 </div>
                 <div className="relative shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={(event) => { if (event.key === "Escape") setMenu(null); }}>
-                  <Button variant="secondary" className="!p-1" disabled={busy} aria-label={`${doc.title} 的操作`} aria-expanded={menu === doc.id} onClick={() => setMenu(menu === doc.id ? null : doc.id)}><MoreHorizontal size={16} /></Button>
-                  {menu === doc.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg bg-white p-1 shadow-float">
-                    <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); setMenu(null); }}>移动到学科</button>
+                  <Button variant="ghost" className="!p-1" disabled={busy} aria-label={`${doc.title} 的操作`} aria-expanded={menu === doc.id} onClick={() => setMenu(menu === doc.id ? null : doc.id)}><MoreHorizontal size={16} /></Button>
+                  {menu === doc.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-row border border-line bg-ground p-1 shadow-float">
+                    <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-surface" onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); setMenu(null); }}>移动到学科</button>
                   </div>}
                 </div>
               </div>
-              <div className="mb-3 flex items-center gap-2 text-xs">
+              <div className="mb-3 flex items-center gap-2 text-[13px]">
                 <Badge danger={doc.status === "failed"}>
                   {doc.status === "processing" ? (
                     <>
@@ -330,23 +349,23 @@ export function LibraryPage() {
                     "已就绪"
                   )}
                 </Badge>
-                <span className="num text-slate-500">{doc.chunk_count} 个片段</span>
+                <span className="num text-muted">{doc.chunk_count} 个片段</span>
               </div>
-              {doc.error && <p className="mb-2 text-xs text-red-600">{doc.error}</p>}
+              {doc.error && <p className="mb-2 text-[13px] text-negative">{doc.error}</p>}
               <div className="mb-3 flex flex-wrap gap-1">
                 {doc.tags.map((t) => (
                   <Badge key={t}>{t}</Badge>
                 ))}
               </div>
-              <p className="num mb-4 mt-auto text-xs text-slate-500">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
-              <div className="flex flex-wrap gap-2 border-t border-slate-200/70 pt-3">
-                <Button variant="secondary" className="!gap-1 !px-2 !py-1 !text-xs" disabled={busy} onClick={() => void view(doc.id)}>
+              <p className="num mb-4 text-[13px] text-muted">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
+              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                <Button variant="ghost" className="!gap-1 !px-2 !py-1 !text-[13px]" disabled={busy} onClick={() => void view(doc.id)}>
                   <Eye size={14} />
                   查看
                 </Button>
                 <Button
-                  variant="secondary"
-                  className="!gap-1 !px-2 !py-1 !text-xs"
+                  variant="ghost"
+                  className="!gap-1 !px-2 !py-1 !text-[13px]"
                   disabled={busy || doc.status === "processing"}
                   onClick={() => void operate(() => api.reindex(doc.id))}
                 >
@@ -354,8 +373,8 @@ export function LibraryPage() {
                   重建
                 </Button>
                 <Button
-                  variant="secondary"
-                  className="!gap-1 !px-2 !py-1 !text-xs hover:!border-red-200 hover:!bg-red-50 hover:!text-red-600"
+                  variant="ghost"
+                  className="!gap-1 !px-2 !py-1 !text-[13px] hover:!bg-surface"
                   disabled={busy}
                   aria-label={`删除 ${doc.title}`}
                   onClick={() => {
@@ -371,7 +390,7 @@ export function LibraryPage() {
         </div>
       )}
       {busy && progress === null && (
-        <p role="status" className="my-3 text-sm text-slate-500">
+        <p role="status" className="my-3 text-sm text-muted">
           <Spinner /> 操作中…
         </p>
       )}
@@ -392,13 +411,13 @@ export function LibraryPage() {
               {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.icon} {subject.name}</option>)}
             </select>
           </label>
-          <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => setMoving(null)}>取消</Button><Button type="submit" busy={busy}>移动</Button></div>
+          <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setMoving(null)}>取消</Button><Button type="submit" busy={busy}>移动</Button></div>
         </form>
       </Modal>}
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)}>
           <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); void load(); setChapterRetry((n) => n + 1); }} />
-          <p className="num mb-3 text-xs text-slate-500">预览 · {preview.char_count.toLocaleString()} 字</p>
+          <p className="num mb-3 text-[13px] text-muted">预览 · {preview.char_count.toLocaleString()} 字</p>
           {preview.source_type === "image" && preview.raw_available && (
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
           )}

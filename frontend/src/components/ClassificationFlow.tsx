@@ -40,7 +40,7 @@ export function ClassificationFlow({ response, recordId, kind, automatic, canCon
   if (!initial && !needsConfirmation) return null;
   return <>
     {classification && <ClassifyResult classification={classification} automatic={automatic && classification.auto} onEdit={() => setEditing(true)} />}
-    {!classification && needsConfirmation && <div className="mb-4 flex items-center justify-between rounded-lg bg-amber-50 p-3 text-sm text-amber-800"><span>内容已保存，分类待确认</span><Button variant="secondary" onClick={() => setEditing(true)}>选择分类</Button></div>}
+    {!classification && needsConfirmation && <div className="mb-4 flex items-center justify-between rounded-lg badge-warning p-3 text-sm text-warning"><span>内容已保存，分类待确认</span><Button variant="secondary" onClick={() => setEditing(true)}>选择分类</Button></div>}
     {editing && canConfirm && <ClassifyConfirm candidates={initial?.candidates ?? response.candidates ?? emptyCandidates} initial={classification ?? initial ?? undefined} onConfirm={confirm} onCancel={() => { setEditing(false); onResolved?.(); }} />}
   </>;
 }

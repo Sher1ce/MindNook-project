@@ -52,17 +52,17 @@ export function MistakeModal({ onClose, onSaved }: { onClose: () => void; onSave
   return <Modal title={result ? "错题已录入" : "录入错题"} onClose={() => { if (!busy && !recognizing) onClose(); }}>
     {result ? <div className="space-y-5">
       <ClassificationFlow key={result.question.id} response={result} recordId={result.question.id} kind="question" onUpdated={onSaved} />
-      <p className="whitespace-pre-wrap break-words font-medium">{result.question.stem}</p><p className="text-emerald-700">正确答案：{result.question.answer}</p>
+      <p className="whitespace-pre-wrap break-words font-medium">{result.question.stem}</p><p className="text-positive">正确答案：{result.question.answer}</p>
       <section><h3 className="mb-2 font-semibold">答案解析</h3><MarkdownAnswer content={result.question.explanation || "暂无答案解析"} /></section>
       <section><h3 className="mb-2 font-semibold">知识点解析</h3><MarkdownAnswer content={result.question.kp_analysis || "暂无知识点解析"} /></section>
       <section><h3 className="mb-2 font-semibold">归属知识点</h3><KnowledgeChips points={result.knowledge_points} /></section><Button onClick={onClose}>完成</Button>
     </div> : <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <div><Button variant="secondary" busy={recognizing} disabled={busy} onClick={() => fileRef.current?.click()}>上传截图识别</Button><input ref={fileRef} type="file" accept={imageAccept} className="hidden" aria-label="选择错题截图" disabled={busy || recognizing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognize(file); }} /><p className="mt-2 text-xs text-slate-500">支持 PNG / JPEG / WebP / BMP，单张 ≤ 10MB；识别后可编辑题干。</p></div>
+      <div><Button variant="secondary" busy={recognizing} disabled={busy} onClick={() => fileRef.current?.click()}>上传截图识别</Button><input ref={fileRef} type="file" accept={imageAccept} className="hidden" aria-label="选择错题截图" disabled={busy || recognizing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognize(file); }} /><p className="mt-2 text-[13px] text-muted">支持 PNG / JPEG / WebP / BMP，单张 ≤ 10MB；识别后可编辑题干。</p></div>
       <label className="block text-sm">题干（必填）<textarea required rows={5} className="mt-2 w-full" value={stem} disabled={busy || recognizing} onChange={(event) => setStem(event.target.value)} /></label>
       <label className="block text-sm">我的答案（选填）<textarea rows={2} className="mt-2 w-full" value={myAnswer} disabled={busy} onChange={(event) => setMyAnswer(event.target.value)} /></label>
       <label className="block text-sm">正确答案（选填）<textarea rows={2} className="mt-2 w-full" value={correctAnswer} disabled={busy} onChange={(event) => setCorrectAnswer(event.target.value)} /></label>
       <label className="block text-sm">学科（选填）<select className="mt-2 w-full" value={subject} disabled={busy} onChange={(event) => setSubject(event.target.value)}><option value="">不指定学科</option>{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      {subjectError && <p role="alert" className="text-sm text-red-600">{subjectError} <button type="button" className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}
+      {subjectError && <p role="alert" className="text-sm text-negative">{subjectError} <button type="button" className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}
       <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy || recognizing} onClick={onClose}>取消</Button><Button type="submit" busy={busy} disabled={recognizing || !stem.trim()}>{busy ? "正在生成 AI 解析…" : "录入并解析"}</Button></div>
     </form>}
   </Modal>;

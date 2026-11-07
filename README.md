@@ -1,6 +1,6 @@
 # 📚 AI-learner
 
-**Beta 1.6** · [Beta 1.6 开发日志](docs/AI-learner-Beta1.6-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
+**Beta 1.7** · [Beta 1.7 开发日志](docs/AI-learner-Beta1.7-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
 
 一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成可问答的知识库——能带出处回答、按资料出题、记录错题并按遗忘曲线安排复习。
 
@@ -21,6 +21,8 @@
 - **英语学习**：单词本（离线查词/遗忘曲线/闪卡）＋ **写作助手**（四六级作文与翻译批改、AI 出题、15 分制报告、参考范文）。
 - **学科归档**：一键把整门课的资料分层总结成一份结构化归档（总览/大纲/知识点/考点/复习优先级），后台执行带进度，可下载 Markdown、可继续问答。
 - **自动归类**：识图/录题/上传资料时自动判断学科、章节、知识点；判不准就弹窗问你。
+- **知识包**：内置四六级写作/翻译、高数公式、软工导论原创学习包，可预览、选学科安装（幂等）。
+- **对话联网**：默认关；开启后本地覆盖不足才联网，网页引用独立标 `[W1]`。
 - **单词本**：CET-4/6 核心词离线查词（中英双向）、生词本、遗忘曲线复习、闪卡/选择题、每日提醒，并接入考试救急。
 - **识图**：截图/拖拽/粘贴图片 → 本地 OCR 识别（可编辑）→ 存入资料库或直接用这张图提问；全程不上传第三方。
 - **语义检索**：装 `fastembed` 后自动启用「关键词 + 向量」混合检索（BM25 + BGE 中文模型 + RRF 融合），没装则自动退化为关键词检索。
@@ -87,6 +89,7 @@ docs/AI-learner-Beta1.3-开发日志.md   Beta 1.3 开发日志（单词本）
 docs/AI-learner-Beta1.4-开发日志.md   Beta 1.4 开发日志（英语学习与自动归类）
 docs/AI-learner-Beta1.5-开发日志.md   Beta 1.5 开发日志（学科归档）
 docs/AI-learner-Beta1.6-开发日志.md   Beta 1.6 开发日志（视觉系统与动效）
+docs/AI-learner-Beta1.7-开发日志.md   Beta 1.7 开发日志（前端重新设计 + 识图/联网/知识包）
 docs/tasks/        多智能体分工任务单（Codex 执行用）
 scripts/e2e_check.py  端到端验收脚本
 samples/           可直接导入的样例 PDF

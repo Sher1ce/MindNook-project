@@ -1,3 +1,4 @@
+import { EmptyState } from "./EmptyState";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { KnowledgePack, PackPreview, Subject } from "../api/types";
@@ -29,10 +30,10 @@ export function KnowledgePacksModal({ onClose, onInstalled }: { onClose: () => v
     setLoading(true); setError("");
     Promise.all([api.listPacks(), api.listSubjects()]).then(([list, options]) => {
       if (active) { setPacks(list); setSubjects(options); }
-    }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "知识包加载失败"); })
+    }).catch((err: unknown) => { if (active) { toast(err); setError(err instanceof Error ? err.message : "知识包加载失败"); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [retry]);
+  }, [retry, toast]);
   useEffect(() => () => { ++previewSequence.current; }, []);
 
   async function showPreview(key: string) {
@@ -41,7 +42,7 @@ export function KnowledgePacksModal({ onClose, onInstalled }: { onClose: () => v
     try {
       const data = await api.previewPack(key);
       if (token === previewSequence.current) setPreview(data);
-    } catch (err) { if (token === previewSequence.current) setPreviewError(err instanceof Error ? err.message : "预览加载失败"); }
+    } catch (err) { if (token === previewSequence.current) { toast(err); setPreviewError(err instanceof Error ? err.message : "预览加载失败"); } }
     finally { if (token === previewSequence.current) setPreviewLoading(false); }
   }
   async function install(key: string) {
@@ -67,23 +68,23 @@ export function KnowledgePacksModal({ onClose, onInstalled }: { onClose: () => v
   }
   return <Modal title="公共知识包" onClose={() => { if (!installing) onClose(); }}>
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">选择知识包并安装到资料库。重复安装会跳过已有文档，不会重复入库。</p>
-      {installing && <p role="status" className="text-sm text-indigo-700">正在安装，请稍候…</p>}
-      {success && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
-      {installError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">安装未完成：{installError}，请再次确认安装。</p>}
-      {loading ? <Skeleton label="正在加载知识包…" rowClassName="h-24" /> : error ? <div role="alert" className="space-y-3 rounded-lg bg-red-50 p-4 text-sm text-red-700"><p>无法加载知识包：{error}</p><Button variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button></div> : !packs.length ? <p className="rounded-lg bg-slate-50 p-6 text-center text-sm text-slate-500">暂无公共知识包，请稍后再来。</p> : packs.map(pack => <article key={pack.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-words font-semibold">{pack.name}</h3><span className={`rounded px-2 py-1 text-xs ${pack.installed ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{pack.installed ? "已安装" : "未安装"}</span></div>
-        <p className="break-words text-sm text-slate-500">{pack.description || "暂无描述"}</p>
-        <div className="flex flex-wrap gap-2 text-xs text-slate-600"><span>{pack.doc_count == null ? "文档数量待提供" : `${pack.doc_count} 篇文档`}</span><span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">{pack.subject_hint || "不限学科"}</span></div>
-        <div className="flex flex-wrap gap-2"><Button variant="secondary" aria-expanded={previewId === pack.id} onClick={() => void showPreview(pack.id)}>预览</Button><Button disabled={!!installing} onClick={() => { setTarget(pack.id); setSubjectId(subjects.find(subject => subject.name.trim() === pack.subject_hint?.trim())?.id ?? ""); }}>{pack.installed ? "重新安装" : "安装"}</Button></div>
-        {target === pack.id && <form className="space-y-3 rounded-lg bg-slate-50 p-3" onSubmit={event => { event.preventDefault(); void install(pack.id); }}>
+      <p className="text-sm text-muted">选择知识包并安装到资料库。重复安装会跳过已有文档，不会重复入库。</p>
+      {installing && <p role="status" className="text-sm text-accent">正在安装，请稍候…</p>}
+      {success && <p role="status" className="rounded-lg badge-positive p-3 text-sm text-positive">{success}</p>}
+      {installError && <p role="alert" className="rounded-row bg-surface p-3 text-sm text-muted">安装未完成：{installError}，请再次确认安装。</p>}
+      {loading ? <Skeleton label="正在加载知识包…" rowClassName="h-24" /> : error ? <EmptyState title="知识包加载失败" description={error} action={<Button variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>} /> : !packs.length ? <EmptyState title="暂无公共知识包" description="请稍后再来" /> : packs.map(pack => <article key={pack.id} className="min-w-0 space-y-3 rounded-panel border border-line p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-words text-sm font-medium">{pack.name}</h3><span className={`rounded px-2 py-1 text-[13px] ${pack.installed ? "badge-positive" : "bg-surface text-muted"}`}>{pack.installed ? "已安装" : "未安装"}</span></div>
+        <p className="break-words text-sm text-muted">{pack.description || "暂无描述"}</p>
+        <div className="flex flex-wrap gap-2 text-[13px] text-muted"><span className="num">{pack.doc_count == null ? "文档数量待提供" : `${pack.doc_count} 篇文档`}</span><span className="rounded bg-surface px-2 py-1 text-accent">{pack.subject_hint || "不限学科"}</span></div>
+        <div className="flex flex-wrap gap-2"><Button variant="secondary" aria-expanded={previewId === pack.id} onClick={() => void showPreview(pack.id)}>预览</Button><Button variant="secondary" disabled={!!installing} onClick={() => { setTarget(pack.id); setSubjectId(subjects.find(subject => subject.name.trim() === pack.subject_hint?.trim())?.id ?? ""); }}>{pack.installed ? "重新安装" : "安装"}</Button></div>
+        {target === pack.id && <form className="space-y-3 rounded-lg bg-canvas p-3" onSubmit={event => { event.preventDefault(); void install(pack.id); }}>
           <label className="block text-sm">目标学科<select className="mt-2 w-full" value={subjectId} disabled={!!installing} onChange={event => setSubjectId(event.target.value)}><option value="">自动匹配推荐学科，无匹配则未分类</option>{subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
-          {pack.installed && <p className="text-xs text-slate-500">重新安装只补充缺失文档；已有文档会跳过，不会移动到其他学科。</p>}
-          <div className="flex flex-wrap gap-2"><Button type="submit" busy={installing === pack.id} disabled={!!installing}>确认安装</Button><Button variant="secondary" disabled={!!installing} onClick={() => setTarget(null)}>取消</Button></div>
+          {pack.installed && <p className="text-[13px] text-muted">重新安装只补充缺失文档；已有文档会跳过，不会移动到其他学科。</p>}
+          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" busy={installing === pack.id} disabled={!!installing}>确认安装</Button><Button variant="secondary" disabled={!!installing} onClick={() => setTarget(null)}>取消</Button></div>
         </form>}
-        {previewId === pack.id && <section aria-label={`${pack.name}预览`} className="space-y-3 rounded-lg bg-slate-50 p-3">
+        {previewId === pack.id && <section aria-label={`${pack.name}预览`} className="space-y-3 rounded-lg bg-canvas p-3">
           <div className="flex items-center justify-between gap-2"><h4 className="text-sm font-medium">{preview?.title || "首篇文档预览"}（前 800 字）</h4><Button variant="secondary" onClick={() => { ++previewSequence.current; setPreviewId(null); }}>关闭预览</Button></div>
-          {previewLoading ? <Skeleton label="正在加载预览…" /> : previewError ? <div role="alert" className="text-sm text-red-700">{previewError}<Button variant="secondary" onClick={() => void showPreview(pack.id)}>重试</Button></div> : <p className="whitespace-pre-wrap break-words text-sm leading-7">{(preview?.preview ?? preview?.content)?.slice(0, 800) || "暂无可预览内容"}</p>}
+          {previewLoading ? <Skeleton label="正在加载预览…" /> : previewError ? <div role="alert" className="text-sm text-negative">{previewError}<Button variant="secondary" onClick={() => void showPreview(pack.id)}>重试</Button></div> : <p className="whitespace-pre-wrap break-words text-sm leading-7">{(preview?.preview ?? preview?.content)?.slice(0, 800) || "暂无可预览内容"}</p>}
         </section>}
       </article>)}
     </div>

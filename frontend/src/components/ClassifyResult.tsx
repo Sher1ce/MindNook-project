@@ -12,5 +12,5 @@ export function ClassifyResult({ classification, onEdit, automatic = false }: { 
     }).catch(() => {});
     return () => { active = false; };
   }, [classification]);
-  return <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><span>{automatic ? "已自动归到" : "已归到"} {[classification.subject_name || names.subject, classification.chapter_name || names.chapter].filter(Boolean).join(" · ") || (classification.subject_id ? "所选学科" : "未分类")}</span><Button variant="secondary" onClick={onEdit}>修改</Button></div>;
+  return <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-positive badge-positive p-3 text-sm text-positive"><span>{automatic ? "已自动归到" : "已归到"} {[classification.subject_name || names.subject, classification.chapter_name || names.chapter].filter(Boolean).join(" · ") || (classification.subject_id ? "所选学科" : "未分类")}</span><Button variant="secondary" onClick={onEdit}>修改</Button></div>;
 }

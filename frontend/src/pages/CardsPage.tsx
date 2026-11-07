@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trash2, RotateCw } from "lucide-react";
 import { api } from "../api/client";
@@ -76,12 +77,7 @@ export function CardsPage() {
   }
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">学习卡片</h1>
-          <p className="page-subtitle">翻转卡片，主动回忆关键知识</p>
-        </div>
-      </div>
+      <PageHeader title="学习卡片" description="翻转卡片，主动回忆关键知识" />
       <Card className="mb-6">
         <div ref={form}>
           <h2 className="mb-4 font-semibold">生成笔记卡片</h2>
@@ -125,7 +121,7 @@ export function CardsPage() {
             ))}
           </select>
         </label>
-        <span className="text-sm text-slate-500">点击卡片翻面</span>
+        <span className="text-sm text-muted">点击卡片翻面</span>
       </div>
       {loading ? (
         <Skeleton rowClassName="h-64" />
@@ -147,45 +143,45 @@ export function CardsPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+        <div className="stagger-list grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {cards.map((card) => {
             const back = flipped.includes(card.id);
             return (
-              <div key={card.id} className="flip-card group relative hover-lift rounded-card">
+              <div key={card.id} className="flip-card group relative">
                 <button
                   aria-label={`删除卡片 ${card.front}`}
                   disabled={busy}
                   onClick={() => void remove(card)}
-                  className="active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-white p-2 text-red-500 opacity-0 shadow-card transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 group-hover:opacity-100 disabled:opacity-30"
+                  className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-white p-2 text-negative opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
                 >
                   <Trash2 size={16} />
                 </button>
                 <button
                   aria-pressed={back}
                   aria-label={`翻转卡片：${card.front}`}
-                  className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 block w-full text-left"
+                  className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 block w-full text-left"
                   onClick={() => setFlipped((old) => (back ? old.filter((key) => key !== card.id) : [...old, card.id]))}
                 >
                   <div className={`flip-inner relative grid min-h-64 ${back ? "flipped" : ""}`}>
                     <div
                       aria-hidden={back}
-                      className="flip-face col-start-1 row-start-1 flex flex-col rounded-card bg-white p-6 shadow-card"
+                      className="flip-face col-start-1 row-start-1 flex flex-col rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control "
                     >
-                      <p className="mb-4 text-xs text-slate-500">问题</p>
+                      <p className="mb-4 text-[13px] text-muted">问题</p>
                       <p className="flex-1 whitespace-pre-wrap break-words font-medium">{card.front}</p>
-                      <span className="mt-5 flex items-center gap-1 text-xs text-slate-500">
+                      <span className="mt-5 flex items-center gap-1 text-[13px] text-muted">
                         <RotateCw size={13} />
                         点击查看答案
                       </span>
                     </div>
                     <div
                       aria-hidden={!back}
-                      className="flip-face flip-back col-start-1 row-start-1 rounded-card bg-slate-50 p-6 shadow-card"
+                      className="flip-face flip-back col-start-1 row-start-1 rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control "
                     >
-                      <p className="mb-4 text-xs text-slate-500">答案</p>
+                      <p className="mb-4 text-[13px] text-muted">答案</p>
                       <p className="whitespace-pre-wrap break-words text-sm leading-7">{card.back}</p>
                       {card.source_quote && (
-                        <p className="mt-4 border-t border-slate-200/70 pt-3 text-xs text-slate-500">来源：{card.source_quote}</p>
+                        <p className="mt-4 border-t border-line pt-3 text-[13px] text-muted">来源：{card.source_quote}</p>
                       )}
                       <div className="mt-3 flex flex-wrap gap-1">
                         {card.tags.map((tag) => (

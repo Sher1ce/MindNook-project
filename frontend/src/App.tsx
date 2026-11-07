@@ -36,7 +36,7 @@ export function App() {
             <EmptyState
               title="页面不存在"
               action={
-                <Link className="text-indigo-600" to="/">
+                <Link className="text-accent" to="/">
                   返回资料库
                 </Link>
               }

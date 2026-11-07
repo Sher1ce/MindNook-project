@@ -75,6 +75,7 @@ export interface Health {
   embeddings: { mode: "hybrid" | "fts"; model: string };
 }
 export interface Stats {
+  knowledge_points?: number;
   subjects?: number;
   documents: number;
   chunks: number;

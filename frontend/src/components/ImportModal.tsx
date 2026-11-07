@@ -116,7 +116,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
         </Button>
       </form>
       {guidance && (
-        <div className="mt-4 rounded-lg bg-indigo-50 p-4 text-sm text-indigo-800">
+        <div className="mt-4 rounded-lg bg-surface p-4 text-sm text-accent">
           {guidance}
           <p className="mt-2">
             请到{" "}
@@ -130,11 +130,11 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
       <div className="mt-5 space-y-3">
         {web.map((r) => (
           <Card key={r.url}>
-            <a className="font-medium text-indigo-600" href={r.url} target="_blank" rel="noreferrer">
+            <a className="font-medium text-accent" href={r.url} target="_blank" rel="noreferrer">
               {r.title}
             </a>
-            <p className="my-2 text-xs text-slate-500">{domain(r.url)}</p>
-            <p className="mb-3 text-sm text-slate-500">{r.snippet}</p>
+            <p className="my-2 text-[13px] text-muted">{domain(r.url)}</p>
+            <p className="mb-3 text-sm text-muted">{r.snippet}</p>
             <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url, [], subjectId, { auto_classify: true }))}>
               {imported.includes(r.url) ? "已导入" : "导入"}
             </Button>
@@ -142,13 +142,13 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
         ))}
         {arxiv.map((r) => (
           <Card key={r.pdf_url}>
-            <a className="font-medium text-indigo-600" href={r.abs_url} target="_blank" rel="noreferrer">
+            <a className="font-medium text-accent" href={r.abs_url} target="_blank" rel="noreferrer">
               {r.title}
             </a>
-            <p className="my-2 text-xs text-slate-500">
+            <p className="my-2 text-[13px] text-muted">
               {r.authors.join("、")} · {r.published}
             </p>
-            <p className="mb-3 text-sm text-slate-500">{r.summary}</p>
+            <p className="mb-3 text-sm text-muted">{r.summary}</p>
             <Button
               disabled={busy || imported.includes(r.pdf_url)}
               onClick={() => void ingest(r.pdf_url, () => api.ingestArxiv(r.pdf_url, r.title, subjectId))}

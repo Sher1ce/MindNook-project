@@ -1,3 +1,6 @@
+import { Badge } from "../components/Badge";
+import { EmptyState } from "../components/EmptyState";
+import { PageHeader } from "../components/PageHeader";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -183,9 +186,7 @@ export function OcrPage() {
 
   return (
     <>
-      <div className="page-heading">
-        <div><h1>识图</h1><p className="page-subtitle">截图转文字，保存学习资料或直接提问 · 本地识别</p></div>
-      </div>
+      <PageHeader title="识图" description="截图转文字，保存学习资料或直接提问 · 本地识别" />
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-6">
         <Card>
@@ -194,7 +195,7 @@ export function OcrPage() {
             selectFile(event.target.files?.[0]);
             event.target.value = "";
           }} />
-          <button type="button" disabled={locked} className={`active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 w-full rounded-xl border-2 border-dashed p-8 text-center transition-[transform,background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 ${drag ? "border-indigo-400 bg-indigo-50" : "border-slate-300 hover:border-indigo-400"}`}
+          <button type="button" disabled={locked} className={`upload-zone w-full rounded-panel border border-dashed bg-canvas p-8 text-center transition-[border-color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 ${drag ? "border-accent bg-surface" : "border-control"}`}
             onClick={() => fileInput.current?.click()}
             onDragOver={(event) => { event.preventDefault(); if (!operation.current) setDrag(true); }}
             onDragLeave={() => setDrag(false)}
@@ -203,42 +204,42 @@ export function OcrPage() {
               if (event.dataTransfer.files.length > 1) toast("每次请选择一张图片");
               else selectFile(event.dataTransfer.files[0]);
             }}>
-            <ImageUp size={32} className="mx-auto mb-3 text-indigo-600" />
+            <ImageUp size={32} className="mx-auto mb-3 text-accent" />
             <span className="block font-medium">点击选择、拖拽图片，或 Ctrl+V 粘贴截图</span>
-            <span className="mt-2 block text-xs text-slate-500">PNG / JPEG / WebP / BMP · 单张 ≤ 10MB</span>
+            <span className="mt-2 block text-[13px] text-muted">PNG / JPEG / WebP / BMP · 单张 ≤ 10MB</span>
           </button>
           {file && <div className="mt-4 flex flex-wrap items-center gap-4">
             {imageUrl && <img src={imageUrl} alt="所选图片预览" className="max-h-48 max-w-full rounded object-contain" />}
-            <div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{file.name}</p><p className="num mt-1 text-xs text-slate-500">{(file.size / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} KB</p></div>
+            <div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{file.name}</p><p className="num mt-1 text-[13px] text-muted">{(file.size / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} KB</p></div>
             <Button variant="secondary" disabled={locked} onClick={() => fileInput.current?.click()}>重新选择</Button>
           </div>}
         </Card>
 
         <Card>
           <h2 className="mb-4 text-lg font-semibold">② 识别</h2>
-          {!file ? <p className="text-sm text-slate-500">选择图片后自动开始本地识别。</p> : <>
+          {!file ? <EmptyState title="等待识别图片" description="选择图片后自动开始本地识别" action={<Button variant="secondary" onClick={() => fileInput.current?.click()}>选择图片</Button>} /> : <>
             <div aria-live="polite">
-              {recognizing && <p role="status" className="mb-3 text-sm text-slate-500"><Spinner /> 本地识别中…</p>}
+              {recognizing && <p role="status" className="mb-3 text-sm text-muted"><Spinner /> 本地识别中…</p>}
               {ocr && !recognizing && <div className="mb-3 flex flex-wrap items-center gap-3">
-                <span className={`rounded-full px-2 py-1 text-xs font-medium ${ocr.calibrated ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{ocr.calibrated ? "已 AI 校准" : "未校准"}</span>
-                <p className="num text-sm text-slate-500">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>
+                <Badge tone={ocr.calibrated ? "positive" : "neutral"}>{ocr.calibrated ? "已 AI 校准" : "未校准"}</Badge>
+                <p className="num text-sm text-muted">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>
               </div>}
-              {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-amber-700">没有识别到文字，试试更清晰的截图或手动输入</p>}
-              {ocrFailed && <div className="mb-3 flex items-center gap-3 text-sm text-red-600">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
+              {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-warning">没有识别到文字，试试更清晰的截图或手动输入</p>}
+              {ocrFailed && <div className="mb-3 flex items-center gap-3 text-sm text-negative">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
             </div>
             <label className="block text-sm">识别文本（可编辑）
               <textarea className="mt-2 min-h-56 w-full" value={text} disabled={recognizing || locked} onChange={(event) => setText(event.target.value)} placeholder="可在这里手动修正或输入文字" />
             </label>
-            <p className="mt-2 text-xs text-slate-500">修正后请选择「保存当前文本」。保存原图与提问会上传原图，由本地 OCR 重新识别入库。</p>
+            <p className="mt-2 text-[13px] text-muted">修正后请选择「保存当前文本」。保存原图与提问会上传原图，由本地 OCR 重新识别入库。</p>
             {ocr && !recognizing && <details open className="mt-6 min-w-0">
               <summary className="cursor-pointer text-sm font-medium">结构化预览</summary>
-              <p className="mt-2 text-xs text-slate-500">以下为原始识别结果，不随文本编辑更新。代码截图建议对照结构化结果核对缩进；手写体识别率有限，请人工核对。</p>
+              <p className="mt-2 text-[13px] text-muted">以下为原始识别结果，不随文本编辑更新。代码截图建议对照结构化结果核对缩进；手写体识别率有限，请人工核对。</p>
               <div className="mt-3 min-w-0 space-y-4">
-                {(ocr.blocks?.length ? ocr.blocks : [{ type: "text" as const, text: ocr.text }]).map((block, index) => block.type === "code" ? <div key={index} className="min-w-0 rounded-lg bg-slate-900">
+                {(ocr.blocks?.length ? ocr.blocks : [{ type: "text" as const, text: ocr.text }]).map((block, index) => block.type === "code" ? <div key={index} className="min-w-0 rounded-lg bg-text">
                   <div className="flex justify-end px-2 pt-2">
-                    <button type="button" aria-label={`复制第 ${index + 1} 块代码`} onClick={() => void copyBlock(block.text)} className="inline-flex items-center gap-2 rounded px-2 py-1 text-xs text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"><Copy size={14} aria-hidden="true" />复制</button>
+                    <button type="button" aria-label={`复制第 ${index + 1} 块代码`} onClick={() => void copyBlock(block.text)} className="inline-flex items-center gap-2 rounded px-2 py-1 text-[13px] text-ground hover:bg-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Copy size={14} aria-hidden="true" />复制</button>
                   </div>
-                  <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-xs font-mono text-slate-100"><code>{block.text}</code></pre>
+                  <pre className="overflow-x-auto rounded-lg bg-text p-4 text-[13px] font-mono text-ground"><code>{block.text}</code></pre>
                 </div> : <p key={index} className="whitespace-pre-wrap break-words text-sm">{block.text || "没有可预览的识别文本。"}</p>)}
               </div>
             </details>}
@@ -247,7 +248,7 @@ export function OcrPage() {
 
         <Card>
           <h2 className="mb-4 text-lg font-semibold">③ 使用</h2>
-          {subjectsFailed && <p className="mb-4 text-sm text-red-600">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
+          {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
           <div className="grid gap-6 lg:grid-cols-2">
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("save"); }}>
               <h3 className="font-medium">保存到资料库</h3>
@@ -255,7 +256,7 @@ export function OcrPage() {
               <label className="block text-sm">标签（可选，逗号分隔）<input className="mt-2 w-full" value={tags} disabled={locked} onChange={(event) => setTags(event.target.value)} /></label>
               <div className="flex flex-wrap gap-3">
                 <Button type="submit" variant="secondary" busy={busy === "save"} disabled={!file || recognizing || locked}>保存原图并入库</Button>
-                <Button busy={busy === "text"} disabled={!file || recognizing || locked || !text.trim()} onClick={() => void saveText()}>保存当前文本</Button>
+                <Button variant="secondary" busy={busy === "text"} disabled={!file || recognizing || locked || !text.trim()} onClick={() => void saveText()}>保存当前文本</Button>
               </div>
             </form>
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("ask"); }}>
@@ -265,12 +266,12 @@ export function OcrPage() {
               <Button type="submit" busy={busy === "ask"} disabled={!file || recognizing || locked || !question.trim()}>直接用这张图提问</Button>
             </form>
           </div>
-          {saved && <p role="status" className="mt-4 text-sm text-emerald-700">资料已保存。<Link to="/library" className="ml-2 underline">去资料库查看</Link></p>}
+          {saved && <p role="status" className="mt-4 text-sm text-positive">资料已保存。<Link to="/library" className="ml-2 underline">去资料库查看</Link></p>}
         </Card>
         {(busy === "ask" || answer) && <Card>
           <h2 className="mb-3 text-lg font-semibold">回答</h2>
-          <p className="mb-4 whitespace-pre-wrap break-words text-sm text-slate-500">{askedQuestion}</p>
-          {busy === "ask" ? <p role="status" className="text-sm text-slate-500"><Spinner /> 正在保存图片并生成回答…</p> : answer && <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />}
+          <p className="mb-4 whitespace-pre-wrap break-words text-sm text-muted">{askedQuestion}</p>
+          {busy === "ask" ? <p role="status" className="text-sm text-muted"><Spinner /> 正在保存图片并生成回答…</p> : answer && <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />}
         </Card>}
       </div>
     </>

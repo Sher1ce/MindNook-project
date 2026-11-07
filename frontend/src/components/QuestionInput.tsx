@@ -1,5 +1,5 @@
 import type { QuestionType, Option } from "../api/types";
-import { Button } from "./Button";
+import { useId } from "react";
 export function QuestionInput({
   type,
   options,
@@ -13,6 +13,7 @@ export function QuestionInput({
   onChange: (answer: string) => void;
   disabled?: boolean;
 }) {
+  const name = useId();
   return type === "short_answer" ? (
     <textarea
       aria-label="你的答案"
@@ -23,21 +24,15 @@ export function QuestionInput({
       placeholder="写下你的答案…"
     />
   ) : (
-    <div className="flex flex-wrap gap-2">
+    <div className="space-y-2">
       {options.map((o) => (
-        <Button
+        <label
           key={o.key}
-          disabled={disabled}
-          variant="secondary"
-          className={value === o.key ? "!border-indigo-600 !bg-indigo-50 !text-indigo-700 hover:!bg-indigo-100" : "hover:!border-indigo-300"}
-          aria-pressed={value === o.key}
-          onClick={() => onChange(o.key)}
+          className={`flex items-start gap-3 rounded-row border px-4 py-3 text-sm transition-colors ${disabled ? "cursor-default" : "cursor-pointer hover:border-control"} ${value === o.key ? "border-accent bg-[#f2f7f6]" : "border-line bg-white"}`}
         >
-          <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${value === o.key ? "border-indigo-600" : "border-slate-300"}`}>
-            {value === o.key && <span className="h-2 w-2 rounded-full bg-indigo-600" />}
-          </span>
-          {o.key}. {o.text}
-        </Button>
+          <input type="radio" name={name} value={o.key} checked={value === o.key} disabled={disabled} onChange={() => onChange(o.key)} className="mt-1 shrink-0" />
+          <span className="min-w-0 whitespace-pre-wrap break-words">{o.key}. {o.text}</span>
+        </label>
       ))}
     </div>
   );

@@ -1,185 +1,129 @@
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/instrument-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/instrument-sans-500.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/instrument-sans-600.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/instrument-serif-400.woff2") format("woff2"); }
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-inout: cubic-bezier(0.77, 0, 0.175, 1);
+  --ground: #ffffff; --canvas: #f9fafb; --surface: #f9f9f9;
+  --border: #eaeaea; --rule: #f3f3f3; --control-border: #d9d9d6;
+  --text: #1f201d; --muted: #636361; --accent: #1b6e66; --accent-ink: #ffffff;
+  --positive: #2e7d32; --negative: #b42318; --warning: #92400e;
+  --radius-panel: 22px; --radius-control: 999px; --radius-row: 10px;
+  --shadow-float: 0 8px 24px rgba(20,20,19,.10), 0 2px 6px rgba(20,20,19,.06);
+  --sidebar-width: 240px; --gap: 16px; --pad: 20px;
+  --fs-title: 24px; --fs-greeting: 44px; --fs-section: 15px; --fs-kpi: 32px; --fs-body: 15px; --fs-small: 13px;
+  --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1);
 }
 
 @layer base {
-  html {
-    -webkit-text-size-adjust: 100%;
-  }
+  html { -webkit-text-size-adjust: 100%; }
   body {
-    @apply m-0 bg-slate-50 text-slate-800 antialiased;
-    font-family:
-      ui-sans-serif,
-      -apple-system,
-      "Segoe UI",
-      "Microsoft YaHei",
-      "PingFang SC",
-      "Noto Sans SC",
-      sans-serif;
+    @apply m-0 bg-ground font-sans text-sm text-text antialiased;
     font-synthesis-weight: none;
+    font-variant-numeric: tabular-nums;
+    font-size: var(--fs-body);
   }
-
-  /* 标题：平衡换行 + 收紧字距，让层级靠字重/字号表达而不是装饰 */
-  h1,
-  h2,
-  h3 {
-    text-wrap: balance;
+  h1, h2, h3 { text-wrap: balance; }
+  fieldset { min-width: 0; }
+  input, select, textarea { min-width: 0; max-width: 100%; }
+  img, video, svg { max-width: 100%; }
+  h1 { @apply text-2xl font-normal; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea {
+    @apply rounded-control border border-control bg-ground px-3 py-2 text-sm outline-none transition-[border-color] duration-150 placeholder:text-muted focus:border-accent disabled:bg-surface;
+    caret-color: var(--accent);
   }
-  h1 {
-    @apply text-2xl font-semibold tracking-[-0.02em];
+  textarea { @apply rounded-row; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+  button:focus-visible, a:focus-visible, [role="button"]:focus-visible,
+  input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
   }
-  h2 {
-    @apply tracking-[-0.015em];
-  }
-
-  /* 表单控件：去掉浏览器默认外观，统一到设计系统 */
-  input:not([type="checkbox"]):not([type="file"]),
-  select,
-  textarea {
-    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100;
-    caret-color: #4f46e5;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  [role="button"]:focus-visible,
-  input[type="checkbox"]:focus-visible {
-    @apply outline-none ring-2 ring-indigo-500 ring-offset-2 ring-offset-white;
-  }
-
-  /* 浏览器自带的表面也要属于这套设计：选区、滚动条 */
-  ::selection {
-    @apply bg-indigo-200/70 text-slate-900;
-  }
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    @apply rounded-full border-2 border-solid border-transparent bg-slate-400/50 bg-clip-content;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-500/60;
-  }
+  ::selection { background: color-mix(in srgb, var(--accent) 18%, white); color: var(--text); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { @apply rounded-control border-2 border-solid border-transparent bg-control bg-clip-content; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
 }
 
 @layer components {
-  .page-heading {
-    @apply mb-6 flex flex-wrap items-center justify-between gap-3;
-  }
-  .page-subtitle {
-    @apply mt-1 text-sm text-slate-500;
-  }
-  /* 数字型数据统一等宽数字，避免滚动/更新时抖动 */
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-  .markdown {
-    @apply break-words text-sm leading-7;
-  }
-  .markdown p,
-  .markdown ul,
-  .markdown ol,
-  .markdown pre,
-  .markdown blockquote {
-    @apply my-3;
-  }
-  .markdown pre {
-    @apply overflow-x-auto rounded-lg bg-slate-900 p-4 text-slate-100;
-  }
-  .markdown code {
-    @apply rounded bg-slate-100 px-1 py-0.5 text-xs;
-  }
-  .markdown pre code {
-    @apply bg-transparent p-0 text-inherit;
-  }
-  .markdown ul {
-    @apply list-disc pl-6;
-  }
-  .markdown ol {
-    @apply list-decimal pl-6;
-  }
-  .markdown a {
-    @apply text-indigo-600 underline underline-offset-2;
-  }
-  .markdown h1,
-  .markdown h2,
-  .markdown h3 {
-    @apply my-3 text-lg font-semibold;
-  }
-  .markdown table {
-    @apply block max-w-full overflow-x-auto border-collapse;
-  }
-  .markdown td,
-  .markdown th {
-    @apply border border-slate-200 px-3 py-1;
-  }
-  .markdown blockquote {
-    @apply border-l-2 border-slate-300 pl-3 text-slate-500;
-  }
+  .page-heading { @apply mb-6 flex flex-wrap items-center justify-between gap-3; }
+  .page-subtitle { @apply mt-1 text-[13px] text-muted; }
+  .page-content { overflow-wrap: anywhere; }
+  .num { font-variant-numeric: tabular-nums; }
+  .markdown { @apply break-words text-sm leading-7 text-text; }
+  .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote { @apply my-3; }
+  .markdown pre { @apply overflow-x-auto rounded-row bg-text p-4 text-ground; }
+  .markdown code { @apply rounded bg-surface px-1 py-0.5 text-[13px]; }
+  .markdown pre code { @apply bg-transparent p-0 text-inherit; }
+  .markdown ul { @apply list-disc pl-6; }
+  .markdown ol { @apply list-decimal pl-6; }
+  .markdown a { @apply text-accent underline underline-offset-2; }
+  .markdown h1, .markdown h2, .markdown h3 { @apply my-3 text-lg font-semibold; }
+  .markdown table { @apply block max-w-full overflow-x-auto border-collapse; }
+  .markdown td, .markdown th { @apply border border-line px-3 py-1; }
+  .markdown blockquote { @apply border-l-2 border-control pl-3 text-muted; }
+  .stagger-list > :nth-child(-n+6) { animation: fade-up 180ms var(--ease-out) both; animation-delay: 0ms; }
+  .stagger-list > :nth-child(2) { animation-delay: 60ms; }
+  .stagger-list > :nth-child(3) { animation-delay: 120ms; }
+  .stagger-list > :nth-child(4) { animation-delay: 180ms; }
+  .stagger-list > :nth-child(5) { animation-delay: 240ms; }
+  .stagger-list > :nth-child(6) { animation-delay: 300ms; }
+
+  .button-primary { @apply bg-accent text-accent-ink; }
+  .button-secondary { @apply border border-control bg-ground text-text; }
+  .button-danger { @apply border border-control bg-ground text-negative; }
+  .button-ghost { @apply text-muted; }
+  .nav-link { @apply text-muted; }
+  .nav-link[aria-current="page"], .filter-pill[aria-pressed="true"] { @apply border-transparent bg-[#efefed] font-medium text-text; }
+  .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, white); }
+  .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, white); }
+  .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, white); }
 }
 
-/* 交互卡片的悬停抬升：只在真正有指针的设备上生效，触屏不误触发 */
+@layer utilities {
+  .text-sm { font-size: var(--fs-body); line-height: 1.5rem; }
+  .text-xs { font-size: var(--fs-small); line-height: 1.25rem; }
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .hover-lift {
-    transition:
-      transform 150ms var(--ease-out),
-      box-shadow 150ms ease;
-  }
-  .hover-lift:hover {
-    transform: translateY(-2px);
-    box-shadow:
-      0 2px 4px rgba(15, 23, 42, 0.05),
-      0 18px 40px -24px rgba(15, 23, 42, 0.42);
-  }
+  .button-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent), black 6%); }
+  .button-secondary:hover:not(:disabled), .button-ghost:hover:not(:disabled) { background: var(--surface); }
+  .button-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--negative) 6%, white); }
+  .card-interactive:hover, .hover-lift:hover { border-color: var(--control-border); }
+  .nav-link:hover:not([aria-current="page"]) { background: var(--surface); color: var(--text); }
+  .upload-zone:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
+}
+.hover-lift { transition: border-color 150ms ease; }
+.mobile-navigation::backdrop { animation: fade-in 160ms var(--ease-out) both; }
+dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
+
+@media (max-width: 767px) {
+  button, a, [role="button"] { touch-action: manipulation; }
+  button { min-height: 44px; }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
 }
 
-/* 原生 <dialog> 的遮罩淡入（::backdrop 不能用 Tailwind class 直接写） */
-dialog::backdrop {
-  animation: fade-in 160ms ease-out both;
-}
+/* Heading first, then at most six tiles/cards at 60ms intervals. */
+.stagger-enter { animation: fade-up 180ms var(--ease-out) both; animation-delay: var(--enter-delay, 180ms); }
 
-.flip-card {
-  perspective: 1000px;
-}
-.flip-inner {
-  transform-style: preserve-3d;
-  transition: transform 0.5s var(--ease-inout);
-}
-.flip-inner.flipped {
-  transform: rotateY(180deg);
-}
-.flip-face {
-  backface-visibility: hidden;
-}
-.flip-back {
-  transform: rotateY(180deg);
-}
+.flip-card { perspective: 1000px; }
+.flip-inner { transform-style: preserve-3d; transition: transform .5s var(--ease-inout); }
+.flip-inner.flipped { transform: rotateY(180deg); }
+.flip-face { backface-visibility: hidden; }
+.flip-back { transform: rotateY(180deg); }
 
-/* 减少动态：保留理解所需的淡入，去掉位移与缩放 */
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
-  .animate-panel-in,
-  .animate-toast-in {
-    animation: none;
-  }
-  .animate-fade-in {
-    animation-duration: 0.01ms;
-  }
-  .hover-lift,
-  .hover-lift:hover {
-    transition: none;
-    transform: none;
-  }
-  .flip-inner {
-    transition: none;
-  }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+  .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
+  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter { animation-name: fade-in; }
+  .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
+  button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
+  .flip-inner { transition: none; }
 }

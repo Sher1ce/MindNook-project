@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Send, Trash2, Save } from "lucide-react";
 import { api } from "../api/client";
@@ -167,40 +168,35 @@ export function ChatPage() {
   const locked = busy || sending || loading;
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">对话</h1>
-          <p className="page-subtitle">围绕资料提问，让每个答案有据可查</p>
-        </div>
-      </div>
-      <div className="flex min-h-[650px] overflow-hidden rounded-card bg-white shadow-card">
-        <aside className="w-[260px] shrink-0 border-r border-slate-200/70 bg-slate-50/60 p-3">
-          <Button className="mb-4 w-full" disabled={locked} onClick={() => void create()}>
+      <PageHeader title="对话" description="围绕资料提问，让每个答案有据可查" />
+      <div className="flex min-h-[650px] flex-col md:flex-row overflow-hidden rounded-panel border border-line bg-white ">
+        <aside className="w-full shrink-0 border-b border-line bg-white p-3 md:w-60 md:border-b-0 md:border-r">
+          <Button variant="secondary" className="mb-4 w-full" disabled={locked} onClick={() => void create()}>
             <Plus size={16} />
             新建会话
           </Button>
           {loading ? (
             <Skeleton rowClassName="h-12" />
           ) : initError ? (
-            <EmptyState title="会话加载失败" action={<Button onClick={() => void initialize()}>重试</Button>} />
+            <EmptyState title="会话加载失败" action={<Button variant="secondary" onClick={() => void initialize()}>重试</Button>} />
           ) : (
-            <div className="space-y-2">
+            <div className="stagger-list max-h-48 space-y-2 overflow-y-auto md:max-h-[70vh]">
               {sessions.map((session) => (
                 <div
                   key={session.id}
-                  className={`flex items-center rounded-lg ${current?.id === session.id ? "bg-indigo-50 text-indigo-700" : "hover:bg-slate-100"}`}
+                  className={`flex items-center rounded-lg ${current?.id === session.id ? "bg-[#efefed] text-text" : "hover:bg-surface"}`}
                 >
                   <button
                     disabled={locked || messageLoading}
                     onClick={() => void choose(session)}
-                    className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 min-w-0 flex-1 truncate p-3 text-left text-sm"
+                    className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 min-w-0 flex-1 truncate p-3 text-left text-sm"
                   >
                     {session.title}
                   </button>
                   <button
                     disabled={locked}
                     aria-label={`删除会话 ${session.title}`}
-                    className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 mr-2 p-1 text-slate-500 hover:text-red-600 disabled:opacity-40"
+                    className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 mr-2 p-1 text-muted hover:text-negative disabled:opacity-40"
                     onClick={() => void remove(session)}
                   >
                     <Trash2 size={14} />
@@ -213,7 +209,7 @@ export function ChatPage() {
         <section className="flex min-w-0 flex-1 flex-col">
           {current && (
             <>
-              <div className="space-y-3 border-b border-slate-200/70 p-4">
+              <div className="space-y-3 border-b border-line p-4">
                 <div className="flex gap-2">
                   <input
                     aria-label="会话标题"
@@ -235,7 +231,7 @@ export function ChatPage() {
                   </Button>
                 </div>
                 <details>
-                  <summary className="num cursor-pointer text-sm text-slate-500">
+                  <summary className="num cursor-pointer text-sm text-muted">
                     资料范围：{scope.length ? `已选 ${scope.length} 份` : "全库"}
                   </summary>
                   <div className="pt-2">
@@ -251,7 +247,7 @@ export function ChatPage() {
                     aria-labelledby="chat-web-search-label"
                     disabled={locked}
                     onClick={changeWebSearch}
-                    className={`rounded-lg px-3 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${webSearch === "fallback" ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-600"}`}
+                    className={`rounded-lg px-3 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${webSearch === "fallback" ? "bg-surface text-accent" : "bg-surface text-muted"}`}
                   >
                     {webSearch === "fallback" ? "兜底" : "关"}
                   </button>
@@ -261,7 +257,7 @@ export function ChatPage() {
                 {messageLoading ? (
                   <Skeleton rowClassName="h-24" />
                 ) : messageError ? (
-                  <EmptyState title="消息加载失败" action={<Button onClick={() => void choose(current)}>重试</Button>} />
+                  <EmptyState title="消息加载失败" action={<Button variant="secondary" onClick={() => void choose(current)}>重试</Button>} />
                 ) : !messages.length ? (
                   <EmptyState
                     title="开始一段学习对话"
@@ -282,9 +278,9 @@ export function ChatPage() {
                   messages.map((message) => (
                     <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
                       <div
-                        className={`max-w-[95%] rounded-xl p-4 ${message.role === "user" ? "bg-slate-100" : "w-full border border-slate-200 bg-white"}`}
+                        className={`max-w-[95%] ${message.role === "user" ? "rounded-panel bg-canvas px-4 py-3" : "w-full bg-white py-3"}`}
                       >
-                        <p className="mb-2 text-xs text-slate-500">{message.role === "user" ? "你" : "AI-learner"}</p>
+                        <p className="mb-2 text-[13px] text-muted">{message.role === "user" ? "你" : "AI-learner"}</p>
                         {message.role === "assistant" ? (
                           <>
                             <MarkdownAnswer content={message.content} citations={message.citations} />
@@ -292,7 +288,7 @@ export function ChatPage() {
                               <>
                                 <WebSources citations={message.web_citations} onImported={documentImported} />
                                 {requestModes.current[message.id] !== "off" && webSearchStatus(message) && (
-                                  <p className="mt-3 text-xs text-slate-600">{webSearchStatus(message)}</p>
+                                  <p className="mt-3 text-[13px] text-muted">{webSearchStatus(message)}</p>
                                 )}
                               </>
                             )}
@@ -305,17 +301,17 @@ export function ChatPage() {
                   ))
                 )}
                 {sending && (
-                  <p role="status" className="text-sm text-slate-500">
+                  <p role="status" className="text-sm text-muted">
                     <Spinner /> 思考中…
                   </p>
                 )}
                 <div ref={bottom} />
               </div>
-              <div className="border-t border-slate-200/70 p-4">
+              <div className="border-t border-line p-4">
                 <textarea
                   ref={textarea}
                   aria-label="输入问题"
-                  className="max-h-56 min-h-20 w-full resize-none"
+                  className="max-h-56 min-h-20 w-full resize-none border-control bg-white"
                   value={draft}
                   disabled={locked || messageLoading || messageError}
                   placeholder="输入问题，Enter 发送，Shift+Enter 换行"
@@ -328,7 +324,7 @@ export function ChatPage() {
                   }}
                 />
                 <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-                  {webSearch === "fallback" && <p className="text-xs text-slate-600">本地无结果时会联网</p>}
+                  {webSearch === "fallback" && <p className="text-[13px] text-muted">本地无结果时会联网</p>}
                   <Button busy={sending} disabled={locked || messageLoading || messageError || !draft.trim()} onClick={() => void send()}>
                     <Send size={16} />
                     {sending ? "思考中…" : "发送"}

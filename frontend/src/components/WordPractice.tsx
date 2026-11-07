@@ -1,3 +1,4 @@
+import { useToast } from "./Toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { TodayWord } from "../api/types";
@@ -15,6 +16,7 @@ function shuffled<T>(items: T[]): T[] {
 const meaning = (item: TodayWord) => item.word.translation.join("；").trim();
 
 export function WordPractice({ onChanged }: { onChanged: () => void }) {
+  const toast = useToast();
   const [queue, setQueue] = useState<TodayWord[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -42,9 +44,9 @@ export function WordPractice({ onChanged }: { onChanged: () => void }) {
       if (!alive.current) return;
       setQueue(data); setIndex(0); setCompleted({ new: 0, review: 0 });
       setFlipped(false); setAnswer(null); setError("");
-    } catch (error) { if (alive.current) setLoadError(error instanceof Error ? error.message : "今日任务加载失败"); }
+    } catch (error) { if (alive.current) { toast(error); setLoadError(error instanceof Error ? error.message : "今日任务加载失败"); } }
     finally { if (alive.current) setLoading(false); }
-  }, []);
+  }, [toast]);
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; clearTimeout(timer.current); }; }, [load]);
 
   useEffect(() => {
@@ -93,21 +95,21 @@ export function WordPractice({ onChanged }: { onChanged: () => void }) {
       if (selected !== undefined) timer.current = setTimeout(advance, Math.max(0, 1200 - (Date.now() - started)));
       else advance();
     } catch (error) {
-      if (alive.current) { setError(error instanceof Error ? error.message : "提交失败，请重试"); setBusy(false); }
+      if (alive.current) { toast(error); setError(error instanceof Error ? error.message : "提交失败，请重试"); setBusy(false); }
       lock.current = false;
     }
   }
   return <section aria-label="今日单词任务">
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div role="tablist" aria-label="练习模式" className="flex gap-2">{([["flash", "闪卡"], ["quiz", "选择题"]] as const).map(([value, label]) => <button key={value} role="tab" aria-selected={mode === value} disabled={busy || answer !== null} onClick={() => { setMode(value); setFlipped(false); setError(""); }} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 rounded-lg px-4 py-2 text-sm disabled:opacity-50 ${mode === value ? "bg-indigo-600 text-white" : "border bg-white text-slate-500"}`}>{label}</button>)}</div>
-      {!loading && !loadError && queue.length > 0 && <p className="num text-sm text-slate-500" aria-live="polite">进度 {Math.min(index + 1, queue.length)} / {queue.length} · 已完成 {index}</p>}</div>
-    {loading ? <Skeleton rowClassName="h-24" /> : loadError ? <EmptyState title="今日任务加载失败" description={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : !current ? <Card className="py-12 text-center"><h2 className="num text-xl font-semibold">今日完成！新词 {completed.new} · 复习 {completed.review}</h2><p className="num my-4 text-sm text-slate-500">{queue.length ? "继续坚持，每天进步一点。" : "当前没有可学习的单词，可以先搜索并加入生词本。"}</p><Button onClick={() => void load()}>再来一轮</Button></Card> : <Card className="mx-auto max-w-2xl space-y-6 py-8">
-      <div className="text-center"><span className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-500">{current.mode === "new" ? "新词" : "复习"}</span><h2 className="mt-5 break-words text-3xl font-semibold">{current.word.word}</h2><p className="mt-3 text-slate-500">{current.word.phonetic && `/${current.word.phonetic}/`}</p></div>
-      {mode === "flash" ? <><div className="min-h-28 text-center">{flipped ? <div className="space-y-2 whitespace-pre-wrap text-slate-800">{current.word.translation.length ? current.word.translation.map((text, i) => <p key={i}>{text}</p>) : <p>暂无中文释义，可在搜索区查询详情。</p>}</div> : <p className="text-sm text-slate-500">回想释义，再点击翻面</p>}</div><div className="text-center"><Button variant="secondary" disabled={busy} onClick={() => setFlipped((old) => !old)}>{flipped ? "查看正面" : "翻面"}</Button></div><div className="flex flex-wrap justify-center gap-3"><Button disabled={busy} onClick={() => void submit("known")}>认识</Button><Button variant="secondary" disabled={busy} onClick={() => void submit("fuzzy")}>模糊</Button><Button variant="danger" disabled={busy} onClick={() => void submit("forgot")}>忘了</Button></div></> : <>
-        {!correct ? <p className="text-center text-sm text-amber-700">此词暂无中文释义，请切换闪卡学习。</p> : optionsBusy ? <Skeleton rows={4} rowClassName="h-14" /> : optionsError ? <div className="space-y-3 text-center"><p role="status" className="text-sm text-amber-700">{optionsError}</p><Button variant="secondary" onClick={() => setOptionsRetry((old) => old + 1)}>重试选项</Button></div> : <div className="grid gap-3">{options.map((option, i) => <button key={option} disabled={busy || answer !== null} onClick={() => void submit(option === correct ? "known" : "forgot", option)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 rounded-lg border p-4 text-left text-sm disabled:cursor-default ${answer !== null && option === correct ? "border-emerald-500 bg-emerald-50 text-emerald-800" : answer === option ? "border-red-400 bg-red-50 text-red-700" : "bg-white hover:border-indigo-300"}`}><span className="mr-3 font-semibold">{"ABCD"[i]}.</span>{option}</button>)}</div>}
-        {answer !== null && <p role="status" className={`whitespace-pre-wrap text-sm ${answer === correct ? "text-emerald-700" : "text-red-700"}`}>{answer === correct ? "回答正确！" : "回答错误。"}正确释义：{correct}</p>}
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div role="tablist" aria-label="练习模式" className="flex gap-2 border-b border-line">{([["flash", "闪卡"], ["quiz", "选择题"]] as const).map(([value, label]) => <button key={value} role="tab" aria-selected={mode === value} disabled={busy || answer !== null} onClick={() => { setMode(value); setFlipped(false); setError(""); }} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 border-b-2 px-4 py-2 text-sm disabled:opacity-50 ${mode === value ? "border-accent text-text" : "border-transparent text-muted"}`}>{label}</button>)}</div>
+      {!loading && !loadError && queue.length > 0 && <p className="num text-sm text-muted" aria-live="polite">进度 {Math.min(index + 1, queue.length)} / {queue.length} · 已完成 {index}</p>}</div>
+    {loading ? <Skeleton rowClassName="h-24" /> : loadError ? <EmptyState title="今日任务加载失败" description={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : !current ? <EmptyState title={`今日完成！新词 ${completed.new} · 复习 ${completed.review}`} description={queue.length ? "继续坚持，每天进步一点。" : "当前没有可学习的单词，可以先搜索并加入生词本。"} action={<Button onClick={() => void load()}>再来一轮</Button>} /> : <Card className="mx-auto max-w-2xl space-y-6 py-8">
+      <div className="text-center"><span className="rounded bg-surface px-2 py-1 text-[13px] text-muted">{current.mode === "new" ? "新词" : "复习"}</span><h2 className="mt-5 break-words text-[28px] font-medium">{current.word.word}</h2><p className="mt-3 text-muted">{current.word.phonetic && `/${current.word.phonetic}/`}</p></div>
+      {mode === "flash" ? <><div className="min-h-28 text-center">{flipped ? <div className="space-y-2 whitespace-pre-wrap text-text">{current.word.translation.length ? current.word.translation.map((text, i) => <p key={i}>{text}</p>) : <p>暂无中文释义，可在搜索区查询详情。</p>}</div> : <p className="text-sm text-muted">回想释义，再点击翻面</p>}</div><div className="text-center"><Button variant="secondary" disabled={busy} onClick={() => setFlipped((old) => !old)}>{flipped ? "查看正面" : "翻面"}</Button></div><div className="grid grid-cols-3 gap-3"><Button variant="secondary" disabled={busy} onClick={() => void submit("known")}>认识</Button><Button variant="secondary" disabled={busy} onClick={() => void submit("fuzzy")}>模糊</Button><Button variant="ghost" disabled={busy} onClick={() => void submit("forgot")}>忘了</Button></div></> : <>
+        {!correct ? <p className="text-center text-sm text-warning">此词暂无中文释义，请切换闪卡学习。</p> : optionsBusy ? <Skeleton rows={4} rowClassName="h-14" /> : optionsError ? <div className="space-y-3 text-center"><p role="status" className="text-sm text-warning">{optionsError}</p><Button variant="secondary" onClick={() => setOptionsRetry((old) => old + 1)}>重试选项</Button></div> : <div className="grid gap-3">{options.map((option, i) => <button key={option} disabled={busy || answer !== null} onClick={() => void submit(option === correct ? "known" : "forgot", option)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 rounded-row border border-line px-4 py-3 text-left text-sm disabled:cursor-default ${answer !== null && option === correct ? "border-positive badge-positive" : answer === option ? "border-negative badge-negative" : "bg-white hover:border-control"}`}><span className="mr-3 font-semibold">{"ABCD"[i]}.</span>{option}</button>)}</div>}
+        {answer !== null && <p role="status" className={`whitespace-pre-wrap text-sm ${answer === correct ? "text-positive" : "text-negative"}`}>{answer === correct ? "回答正确！" : "回答错误。"}正确释义：{correct}</p>}
       </>}
-      {busy && <p role="status" className="text-center text-sm text-slate-500">{answer !== null ? "正在保存并准备下一题…" : "正在保存…"}</p>}
-      {error && <div role="alert" className="space-y-3 text-center"><p className="text-sm text-red-600">{error}，本题尚未完成。</p>{answer !== null && <Button variant="secondary" onClick={() => void submit(answer === correct ? "known" : "forgot", answer)}>重试提交</Button>}</div>}
+      {busy && <p role="status" className="text-center text-sm text-muted">{answer !== null ? "正在保存并准备下一题…" : "正在保存…"}</p>}
+      {error && <div role="alert" className="space-y-3 text-center"><p className="text-sm text-negative">{error}，本题尚未完成。</p>{answer !== null && <Button variant="secondary" onClick={() => void submit(answer === correct ? "known" : "forgot", answer)}>重试提交</Button>}</div>}
     </Card>}
   </section>;
 }

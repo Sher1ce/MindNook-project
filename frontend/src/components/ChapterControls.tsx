@@ -13,7 +13,7 @@ export function CreateChapter({ subjectId, onClose, onCreated }: { subjectId: st
     e.preventDefault(); if (!name.trim() || busy) return;
     setBusy(true); setError("");
     void api.createChapter({ subject_id: subjectId, name: name.trim() }).then(onCreated).catch((e: unknown) => setError(e instanceof Error ? e.message : "新建章节失败")).finally(() => setBusy(false));
-  }}><label className="block text-sm">章节名称<input required autoFocus className="mt-2 w-full" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label>{error && <p role="alert" className="text-sm text-red-600">{error}</p>}<div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button type="submit" busy={busy} disabled={!name.trim()}>创建</Button></div></form></Modal>;
+  }}><label className="block text-sm">章节名称<input required autoFocus className="mt-2 w-full" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label>{error && <p role="alert" className="text-sm text-negative">{error}</p>}<div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button type="submit" busy={busy} disabled={!name.trim()}>创建</Button></div></form></Modal>;
 }
 
 export function DocumentChapter({ document, onUpdated }: { document: DocumentDetail; onUpdated: (document: DocumentDetail) => void }) {
@@ -33,5 +33,5 @@ export function DocumentChapter({ document, onUpdated }: { document: DocumentDet
   return <div className="mb-4 space-y-2 text-sm"><p>所属章节：{document.chapter_name || "未指定"}</p><label>修改章节<select aria-label="修改章节" className="ml-3" disabled={!document.subject_id || busy || loading || !!error} value={document.chapter_id ?? ""} onChange={(e) => {
     setBusy(true);
     void api.updateDocument(document.id, { chapter_id: e.target.value || null }).then((updated) => onUpdated({ ...document, ...updated })).catch(toast).finally(() => setBusy(false));
-  }}><option value="">不指定章节</option>{chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{!document.subject_id && <p className="text-slate-500">先将资料移入学科，即可选择章节。</p>}{error && <p role="alert" className="text-red-600">{error} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}</div>;
+  }}><option value="">不指定章节</option>{chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{!document.subject_id && <p className="text-muted">先将资料移入学科，即可选择章节。</p>}{error && <p role="alert" className="text-negative">{error} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}</div>;
 }

@@ -54,7 +54,7 @@ export function DocumentSelect({
   return (
     <div
       ref={rootRef}
-      className="relative text-sm text-slate-500"
+      className="relative text-sm text-muted"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -73,7 +73,7 @@ export function DocumentSelect({
           if (!open) setSearch("");
           setOpen(!open);
         }}
-        className="active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 flex h-9 w-full items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-left transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
+        className="active:scale-[0.98] disabled:active:scale-100 flex h-9 w-full items-center justify-between gap-3 rounded-lg border border-control bg-white px-3 text-left transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-control disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-60"
       >
         <span className="num" id={`${id}-value`}>{value.length ? `已选 ${value.length} 份` : `全部资料（${documents.length} 份）`}</span>
         <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform duration-150 ease-out ${expanded ? "rotate-180" : ""}`} />
@@ -86,7 +86,7 @@ export function DocumentSelect({
           aria-describedby={`${id}-hint`}
           className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg bg-white shadow-float"
         >
-          <div className="sticky top-0 z-10 border-b border-slate-200/70 bg-white p-3">
+          <div className="sticky top-0 z-10 border-b border-line bg-white p-3">
             <input
               ref={searchRef}
               type="search"
@@ -99,14 +99,14 @@ export function DocumentSelect({
               }}
               className="w-full"
             />
-            <div className="mt-2 flex gap-4 text-xs text-indigo-600">
-              <button type="button" onClick={() => onChange(documents.map((doc) => doc.id))} className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 rounded hover:text-indigo-800">全选</button>
-              <button type="button" onClick={() => onChange([])} className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:active:scale-100 rounded hover:text-indigo-800">清空</button>
+            <div className="mt-2 flex gap-4 text-[13px] text-accent">
+              <button type="button" onClick={() => onChange(documents.map((doc) => doc.id))} className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 rounded hover:text-accent">全选</button>
+              <button type="button" onClick={() => onChange([])} className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 rounded hover:text-accent">清空</button>
             </div>
           </div>
           <div role="group" aria-label="选择资料" className="space-y-1 p-2">
             {filtered.map((doc) => (
-              <label key={doc.id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 transition-colors duration-150 ease-out ${value.includes(doc.id) ? "bg-indigo-50 text-indigo-700" : "hover:bg-slate-50"}`}>
+              <label key={doc.id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 transition-colors duration-150 ease-out ${value.includes(doc.id) ? "bg-surface text-accent" : "hover:bg-surface"}`}>
                 <input
                   type="checkbox"
                   checked={value.includes(doc.id)}
@@ -117,17 +117,17 @@ export function DocumentSelect({
                       toggle(doc.id);
                     }
                   }}
-                  className="shrink-0 accent-indigo-600"
+                  className="shrink-0 accent-accent"
                 />
                 <span className="min-w-0 flex-1 truncate" title={doc.subject_name ? `${doc.subject_name} · ${doc.title}` : doc.title}>
-                  {doc.subject_name && <span className="text-xs text-slate-500">{doc.subject_name} · </span>}{doc.title}
+                  {doc.subject_name && <span className="text-[13px] text-muted">{doc.subject_name} · </span>}{doc.title}
                 </span>
                 <span className="shrink-0"><Badge>{doc.source_type}</Badge></span>
               </label>
             ))}
-            {!filtered.length && <p className="num px-2 py-4 text-center text-slate-500">{documents.length ? "没有匹配的资料" : "暂无资料"}</p>}
+            {!filtered.length && <p className="num px-2 py-4 text-center text-muted">{documents.length ? "没有匹配的资料" : "暂无资料"}</p>}
           </div>
-          <p id={`${id}-hint`} className="sticky bottom-0 border-t border-slate-200/70 bg-white px-3 py-2 text-xs text-slate-500">不选 = 全库检索</p>
+          <p id={`${id}-hint`} className="sticky bottom-0 border-t border-line bg-white px-3 py-2 text-[13px] text-muted">不选 = 全库检索</p>
         </div>
       )}
     </div>
