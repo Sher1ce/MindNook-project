@@ -9,6 +9,7 @@ import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats }
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
+import { TodayTasksCard } from "../components/TodayTasksCard";
 import { StatTile } from "../components/StatTile";
 import { Badge } from "../components/Badge";
 import { Skeleton } from "../components/Skeleton";
@@ -206,6 +207,7 @@ export function LibraryPage() {
           联网搜索
         </Button>
       </>} />
+      <TodayTasksCard />
       {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
       <section aria-label="学习统计" aria-busy={!statsChecked} className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {[

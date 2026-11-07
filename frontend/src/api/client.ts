@@ -1,4 +1,5 @@
 import type {
+  TodaySummary,
   LearnerProfile, ProfileInsights,
   KnowledgePack, PackPreview, PackInstallResult,
   ArchiveJob,
@@ -410,6 +411,8 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  today: () => request<TodaySummary>("/today"),
+  completeTodayKnowledge: (key: string) => request<{ ok: boolean }>(`/today/knowledge/${id(key)}/complete`, json("POST")),
   listPacks: () => request<KnowledgePack[]>("/packs"),
   previewPack: (key: string) => request<PackPreview>(`/packs/${id(key)}/preview`),
   installPack: (key: string, subjectId: string | null) => request<PackInstallResult>(`/packs/${id(key)}/install`, json("POST", { subject_id: subjectId })),
@@ -434,8 +437,9 @@ export const api = {
   searchWords: (q: string, limit = 20) => request<{ local: WordEntry[]; source: string }>(`/words/search?${new URLSearchParams({ q, limit: String(limit) })}`),
   getWord: (word: string) => request<WordEntry>(`/words/${id(word)}`),
   lookupWord: (word: string) => request<WordLookupResult>("/words/lookup", json("POST", { word })),
-  listWordbook: (params: { status?: UserWord["status"]; due?: boolean } = {}) => {
+  listWordbook: (params: { status?: UserWord["status"]; due?: boolean; word?: string } = {}) => {
     const query = new URLSearchParams();
+    if (params.word) query.set("word", params.word);
     if (params.status) query.set("status", params.status);
     if (params.due !== undefined) query.set("due", String(params.due));
     return request<UserWord[]>(`/wordbook?${query}`);
@@ -506,7 +510,7 @@ export const api = {
   submitQuiz: (key: string, answers: { question_id: string; answer: string }[]) =>
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers })),
   deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),
-  reviewItems: (due = true, limit = 50) => request<ReviewItem[]>(`/review/items?due=${due}&limit=${limit}`),
+  reviewItems: (due = true, limit = 50, itemId?: string) => request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ...(itemId ? { item_id: itemId } : {}) })}`),
   reviewStats: () => request<ReviewStats>("/review/stats"),
   attempt: (key: string, answer: string, quality?: 5 | 3 | 1) => request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }) })),
   deleteReview: (key: string) => remove(`/review/items/${id(key)}`),

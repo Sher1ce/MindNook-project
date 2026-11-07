@@ -1,6 +1,6 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { ReviewItem, ReviewStats } from "../api/types";
 import { StatTile } from "../components/StatTile";
@@ -12,7 +12,9 @@ import { useToast } from "../components/Toast";
 import { MistakeModal } from "../components/MistakeModal";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { KnowledgeChips } from "../components/KnowledgeDetails";
-export function ReviewPage() {
+export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onCompleted?: () => void } = {}) {
+  const [params] = useSearchParams();
+  const targetId = itemId ?? params.get("item") ?? undefined;
   const toast = useToast();
   const [stats, setStats] = useState<ReviewStats | null>(null);
   const [items, setItems] = useState<ReviewItem[]>([]);
@@ -27,7 +29,7 @@ export function ReviewPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, data] = await Promise.all([api.reviewStats(), api.reviewItems()]);
+      const [s, data] = await Promise.all([api.reviewStats(), api.reviewItems(true, 50, targetId)]);
       setStats(s);
       setItems(data);
       setEnded(false);
@@ -40,7 +42,7 @@ export function ReviewPage() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, targetId]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -55,6 +57,7 @@ export function ReviewPage() {
       setRevealed(false);
       setCompleted((c) => c + 1);
       toast(`已记录复习：${quality === 5 ? "记得" : quality === 3 ? "模糊" : "忘了"}`, "success");
+      onCompleted?.();
       try {
         setStats(await api.reviewStats());
       } catch (error) {
@@ -68,7 +71,7 @@ export function ReviewPage() {
   }
   return (
     <>
-      <PageHeader title="错题本" description="定期回顾，让知识记得更牢" actions={<>
+      {!onCompleted && <><PageHeader title="错题本" description="定期回顾，让知识记得更牢" actions={<>
 <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
         <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>
@@ -78,7 +81,7 @@ export function ReviewPage() {
       </>} />
       <div className="stagger-list mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 [&>:last-child]:col-span-2 sm:[&>:last-child]:col-span-1">
         {[{ label: "今日待复习", value: stats?.due_today }, { label: "总数", value: stats?.total }, { label: "已掌握", value: stats?.mastered }].map((tile) => <StatTile key={tile.label} {...tile} />)}
-      </div>
+      </div></>}
       {loading ? (
         <Skeleton />
       ) : failed ? (
@@ -94,7 +97,7 @@ export function ReviewPage() {
           title="太棒了，今天没有待复习的错题"
           description={`本次已复习 ${completed} 题`}
           action={
-            <Link to="/quiz" className="button-secondary inline-block rounded-control px-4 py-2 text-sm">
+            onCompleted ? <Button onClick={onCompleted}>任务已更新，继续</Button> : <Link to="/quiz" className="button-secondary inline-block rounded-control px-4 py-2 text-sm">
               去自测
             </Link>
           }
@@ -132,11 +135,11 @@ export function ReviewPage() {
               </div>
             )}
           </section>
-          <div className="mt-5">
+          {!onCompleted && <div className="mt-5">
             <Button variant="secondary" disabled={busy} onClick={() => setEnded(true)}>
               今天不复习了
             </Button>
-          </div>
+          </div>}
         </>
       )}
       {recording && <MistakeModal onClose={() => setRecording(false)} onSaved={() => void load()} />}

@@ -52,8 +52,10 @@ def detail(word: str, db: Session = Depends(get_db)):
 
 @router.get("/wordbook", response_model=list[UserWordOut])
 def listing(status: Literal["new", "learning", "mastered"] | None = None,
-            due: bool = False, db: Session = Depends(get_db)):
+            due: bool = False, word: WordText | None = None, db: Session = Depends(get_db)):
     statement = select(UserWord).where(UserWord.user_id == user_id())
+    if word is not None:
+        statement = statement.where(UserWord.word == word)
     if status:
         statement = statement.where(UserWord.status == status)
     if due:

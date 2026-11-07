@@ -34,11 +34,20 @@ export function KnowledgeChips({ points }: { points: { id: string; name: string 
   return <div className="flex flex-wrap gap-2">{points.map((point) => <Link key={point.id} to={`/knowledge?kp=${encodeURIComponent(point.id)}`} className="rounded-full bg-surface px-3 py-1 text-[13px] text-accent hover:bg-surface">{point.name}</Link>)}</div>;
 }
 
-export function KnowledgeDetails({ id, onClose }: { id: string; onClose: () => void }) {
+export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onClose: () => void; onReviewed?: () => Promise<void> }) {
   const toast = useToast();
   const [detail, setDetail] = useState<KpDetail | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  async function reviewed() {
+    if (!onReviewed || saving) return;
+    setSaving(true); setSaveError("");
+    try { await onReviewed(); }
+    catch (cause) { setSaveError(cause instanceof Error ? cause.message : "保存失败，请重试"); }
+    finally { setSaving(false); }
+  }
   useEffect(() => {
     let active = true;
     setDetail(null);
@@ -46,7 +55,7 @@ export function KnowledgeDetails({ id, onClose }: { id: string; onClose: () => v
     api.getKnowledgePoint(id).then((data) => { if (active) setDetail(data); }).catch((error: unknown) => { if (active) { toast(error); setError(error instanceof Error ? error.message : "加载失败"); } });
     return () => { active = false; };
   }, [id, retry, toast]);
-  return <Modal title={detail?.name ?? "知识点详情"} onClose={onClose}>
+  return <Modal title={detail?.name ?? "知识点详情"} onClose={() => { if (!saving) onClose(); }}>
     {error ? <EmptyState title="知识点详情加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !detail ? <Skeleton /> : <div className="space-y-5" style={subjectStyle(detail.subject_id)}>
       <p className="flex items-center gap-2 text-sm text-muted"><span className="subject-dot" aria-hidden="true" />{detail.subject_name || "未分类"}</p>
       <ImportanceBlocks value={detail.importance} />
@@ -58,7 +67,7 @@ export function KnowledgeDetails({ id, onClose }: { id: string; onClose: () => v
         {detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-accent underline" to={`/library?subject=${encodeURIComponent(detail.subject_id ?? "none")}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-muted">暂无来源资料</p>}
       </section>
       <section><h3 className="mb-2 font-semibold">关联错题</h3>{detail.questions.length ? <ul className="space-y-3">{detail.questions.map((question) => <li key={question.id} className="rounded-lg bg-canvas p-3"><p className="whitespace-pre-wrap break-words text-sm">{question.stem}</p><p className="num mt-1 text-[13px] text-negative">错 {question.wrong_count} 次</p></li>)}</ul> : <p className="text-sm text-muted">暂无关联错题</p>}</section>
-      <Link to="/review" className="inline-block rounded-control bg-accent px-4 py-2 text-sm text-white">去复习</Link>
+      {onReviewed ? <div className="space-y-3"><Button busy={saving} onClick={() => void reviewed()}>已复习，继续</Button>{saveError && <p role="alert" className="text-sm text-negative">{saveError}</p>}</div> : <Link to="/review" className="inline-block rounded-control bg-accent px-4 py-2 text-sm text-white">去复习</Link>}
     </div>}
   </Modal>;
 }

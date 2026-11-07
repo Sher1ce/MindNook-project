@@ -16,11 +16,14 @@ router = APIRouter(prefix="/review", tags=["复习"])
 
 
 @router.get("/items", response_model=list[ReviewOut])
-def list_review(due: bool = False, limit: int = Query(50, ge=1, le=500),
+def list_review(due: bool = False, limit: int = Query(50, ge=1, le=500), item_id: str | None = None,
                 db: Session = Depends(get_db)):
     query = select(ReviewItem, Question).join(Question).where(
-        ReviewItem.user_id == get_settings().default_user_id
+        ReviewItem.user_id == get_settings().default_user_id,
+        Question.user_id == get_settings().default_user_id,
     )
+    if item_id is not None:
+        query = query.where(ReviewItem.id == item_id)
     if due:
         query = query.where(ReviewItem.due_at <= now())
     rows = db.execute(query.order_by(ReviewItem.due_at).limit(limit))

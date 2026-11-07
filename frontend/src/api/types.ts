@@ -450,6 +450,28 @@ export interface MistakeResult extends ClassificationResponse {
   review_item: { id: string; due_at: string; interval_days: number };
 }
 
+export interface TodayTask {
+  id: string;
+  title: string;
+  entry_url: string;
+}
+export interface TodayCategory {
+  count: number;
+  estimated_minutes: number;
+  entry_url: string;
+  items: TodayTask[];
+}
+export interface TodaySummary {
+  date: string;
+  generated_at: string;
+  total: number;
+  estimated_minutes: number;
+  reviews: TodayCategory;
+  words: TodayCategory;
+  knowledge_points: TodayCategory;
+  completed: boolean;
+}
+
 export interface WordEntry {
   word: string;
   phonetic: string;

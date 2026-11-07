@@ -236,6 +236,15 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
+class TodayKnowledgeCompletion(Base):
+    __tablename__ = "today_knowledge_completions"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    knowledge_point_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"), primary_key=True,
+    )
+
+
 class KnowledgePointDocument(Identity, Base):
     __tablename__ = "kp_documents"
     __table_args__ = (UniqueConstraint("knowledge_point_id", "document_id"),)
