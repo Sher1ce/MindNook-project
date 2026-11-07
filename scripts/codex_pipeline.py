@@ -196,6 +196,9 @@ def main() -> int:
     PIPE.mkdir(parents=True, exist_ok=True)
     for task in TASKS[start:]:
         task_id = task["id"]
+        if (PIPE / f"{task_id}.done").exists():
+            print(f"skip done: {task_id}")
+            continue
         log_path = PIPE / f"{task_id}.log"
         status({"current": task_id, "state": "running", "codex": codex})
         if dry:
