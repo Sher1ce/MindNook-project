@@ -27,6 +27,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
   const [searched, setSearched] = useState(false);
   const [guidance, setGuidance] = useState("");
   const [imported, setImported] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const tagList = () =>
     tags
       .split(/[,，]/)
@@ -35,6 +36,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
   async function submit() {
     setBusy(true);
     setGuidance("");
+    setErrors((old) => ({ ...old, form: "" }));
     try {
       if (mode === "text") {
         const document = await api.text(title.trim(), text, tagList(), subjectId, { auto_classify: true });
@@ -53,19 +55,24 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
       }
     } catch (error) {
       if (mode === "web" && error instanceof ApiError && error.status === 503) setGuidance(error.detail);
-      else toast(error);
+      else {
+        if (mode === "text" || mode === "url") setErrors((old) => ({ ...old, form: error instanceof Error ? error.message : "导入失败，请重试。" }));
+        toast(error);
+      }
     } finally {
       setBusy(false);
     }
   }
   async function ingest(key: string, action: () => Promise<Document>) {
     setBusy(true);
+    setErrors((old) => ({ ...old, [key]: "" }));
     try {
       const document = await action();
       setImported((v) => [...v, key]);
       toast("已导入资料库", "success");
       await onImported(document);
     } catch (error) {
+      setErrors((old) => ({ ...old, [key]: error instanceof Error ? error.message : "导入失败，请重试。" }));
       toast(error);
     } finally {
       setBusy(false);
@@ -111,8 +118,9 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
             <input className="mt-1 w-full" value={tags} onChange={(e) => setTags(e.target.value)} disabled={busy} />
           </label>
         )}
+        {errors.form && <p role="alert" className="break-words text-sm text-negative">{errors.form}</p>}
         <Button type="submit" busy={busy} disabled={mode === "text" ? !title.trim() || !text.trim() : !query.trim()}>
-          {mode === "text" || mode === "url" ? "导入资料" : "搜索"}
+          {mode === "text" || mode === "url" ? errors.form ? "重试导入" : "导入资料" : "搜索"}
         </Button>
       </form>
       {guidance && (
@@ -135,8 +143,9 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
             </a>
             <p className="my-2 text-[13px] text-muted">{domain(r.url)}</p>
             <p className="mb-3 text-sm text-muted">{r.snippet}</p>
+            {errors[r.url] && <p role="alert" className="mb-3 break-words text-sm text-negative">{errors[r.url]}</p>}
             <Button disabled={busy || imported.includes(r.url)} onClick={() => void ingest(r.url, () => api.ingestUrl(r.url, [], subjectId, { auto_classify: true }))}>
-              {imported.includes(r.url) ? "已导入" : "导入"}
+              {imported.includes(r.url) ? "已导入" : errors[r.url] ? "重试导入" : "导入"}
             </Button>
           </Card>
         ))}
@@ -149,11 +158,12 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
               {r.authors.join("、")} · {r.published}
             </p>
             <p className="mb-3 text-sm text-muted">{r.summary}</p>
+            {errors[r.pdf_url] && <p role="alert" className="mb-3 break-words text-sm text-negative">{errors[r.pdf_url]}</p>}
             <Button
               disabled={busy || imported.includes(r.pdf_url)}
               onClick={() => void ingest(r.pdf_url, () => api.ingestArxiv(r.pdf_url, r.title, subjectId))}
             >
-              {imported.includes(r.pdf_url) ? "已导入" : "导入"}
+              {imported.includes(r.pdf_url) ? "已导入" : errors[r.pdf_url] ? "重试导入" : "导入"}
             </Button>
           </Card>
         ))}

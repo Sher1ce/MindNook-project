@@ -133,18 +133,20 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         for index in indices
     ]
     user = ChatMessage(session_id=session_id, role="user", content=body.content)
+    web_status = dict(
+        web_search_used=bool(sources), web_search_query=web_query,
+        web_search_skipped_reason=skipped_reason,
+        web_search_local_coverage=round(local_coverage, 4),
+    )
     assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
-                            citations=citations, web_citations=web_citations)
+                            citations=citations, web_citations=web_citations, **web_status)
     db.add_all([user, assistant])
     session.updated_at = now()
     db.commit()
     return ChatOut(
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),
-        web_search_used=bool(sources),
-        web_search_query=web_query,
-        web_search_skipped_reason=skipped_reason,
-        web_search_local_coverage=round(local_coverage, 4),
+        **web_status,
     )
 
 

@@ -49,8 +49,7 @@ export function ReviewPage() {
     if (!item) return;
     setBusy(true);
     try {
-      // T02 requests quality=5/3/1; API v1 only accepts answer. Keep the actual answer unchanged.
-      await api.attempt(item.id, answer);
+      await api.attempt(item.id, answer, quality);
       setItems((old) => old.filter((i) => i.id !== item.id));
       setAnswer("");
       setRevealed(false);

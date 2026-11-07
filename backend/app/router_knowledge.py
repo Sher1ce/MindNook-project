@@ -15,7 +15,7 @@ router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 
 
 @router.get("", response_model=list[KnowledgePointOut])
-def list_points(subject_id: str | None = None, q: str = "",
+def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | None = None,
                 sort: Literal["mastery", "importance", "recent"] = "mastery",
                 db: Session = Depends(get_db)):
     query = select(KnowledgePoint).where(KnowledgePoint.user_id == get_settings().default_user_id)
@@ -26,6 +26,9 @@ def list_points(subject_id: str | None = None, q: str = "",
     if sort == "recent":
         rows.sort(key=lambda kp: kp.last_activity_at, reverse=True)
     results = [point_out(db, kp) for kp in rows]
+    if chapter_id is not None:
+        results = [kp for kp in results if (not kp.chapter_ids if chapter_id == "none"
+                                           else chapter_id in kp.chapter_ids)]
     if sort != "recent":
         results.sort(key=lambda kp: getattr(kp, sort), reverse=sort == "importance")
     return results

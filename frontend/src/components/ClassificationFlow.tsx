@@ -21,8 +21,9 @@ export function ClassificationFlow({ response, recordId, kind, automatic, canCon
   const [editing, setEditing] = useState(!!needsConfirmation);
   const [classification, setClassification] = useState<Classification | null>(initial && !needsConfirmation && initial.auto ? initial : null);
   async function confirm(value: ClassificationSelection) {
-    if (kind === "document") await api.updateDocument(recordId, { subject_id: value.subject_id, chapter_id: value.chapter_id });
-    else await api.updateQuestion(recordId, value);
+    const body = { subject_id: value.subject_id, chapter_id: value.chapter_id, knowledge_point_ids: value.knowledge_point_ids };
+    if (kind === "document") await api.updateDocument(recordId, body);
+    else await api.updateQuestion(recordId, body);
     const next = { ...value, auto: false };
     setClassification(next);
     setEditing(false);

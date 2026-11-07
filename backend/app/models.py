@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
@@ -125,6 +125,10 @@ class ChatMessage(Identity, Owned, Created, Base):
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list] = mapped_column(JSON, default=list)
     web_citations: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    web_search_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    web_search_local_coverage: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    web_search_query: Mapped[str | None] = mapped_column(Text)
+    web_search_skipped_reason: Mapped[str | None] = mapped_column(String(30).evaluates_none(), default="off", server_default="off")
 
 
 class Quiz(Identity, Owned, Created, Base):

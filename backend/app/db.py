@@ -50,12 +50,25 @@ def init_db() -> None:
         ("documents", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
         ("questions", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
         ("chat_messages", "web_citations", "JSON NOT NULL DEFAULT '[]'"),
+        ("chat_messages", "web_search_used", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("chat_messages", "web_search_local_coverage", "FLOAT NOT NULL DEFAULT 0"),
+        ("chat_messages", "web_search_query", "TEXT"),
+        ("chat_messages", "web_search_skipped_reason", "VARCHAR(30) DEFAULT 'off'"),
     ):
         try:
             with engine.begin() as connection:
                 columns = connection.execute(text(f"PRAGMA table_info({table})")).mappings()
                 if column not in {row["name"] for row in columns}:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+                    if table == "chat_messages" and column == "web_search_used":
+                        connection.execute(text(
+                            "UPDATE chat_messages SET web_search_used=1 "
+                            "WHERE json_array_length(web_citations)>0"
+                        ))
+                    if table == "chat_messages" and column == "web_search_skipped_reason":
+                        connection.execute(text(
+                            "UPDATE chat_messages SET web_search_skipped_reason=NULL WHERE web_search_used=1"
+                        ))
                 if column == "chapter_id":
                     connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_chapter_id ON {table} (chapter_id)"))
         except SQLAlchemyError:

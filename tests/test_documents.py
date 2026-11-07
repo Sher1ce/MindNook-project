@@ -98,7 +98,7 @@ def test_url_and_arxiv_ingest_are_mocked(client, monkeypatch):
         body = pdf_bytes() if "arxiv" in url else ("<html><title>网页标题</title><article>" + "应力集中现象。" * 80 + "</article></html>").encode()
         return httpx.Response(200, content=body, request=httpx.Request("GET", url))
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("app.router_documents.download", get)
     result = client.post("/api/documents/ingest-url", json={"url": "https://example.com/page", "tags": ["网页"]}).json()
     assert result["status"] == "ready" and result["title"] == "网页标题"
     result = client.post("/api/documents/ingest-arxiv", json={"pdf_url": "https://arxiv.org/pdf/1234", "title": "论文"}).json()
@@ -110,8 +110,9 @@ def test_download_failure_and_bad_url(client, monkeypatch):
     def fail(*args, **kwargs):
         raise httpx.ConnectError("连接失败")
 
-    monkeypatch.setattr(httpx, "get", fail)
-    result = client.post("/api/documents/ingest-url", json={"url": "https://example.com"}).json()
+    with monkeypatch.context() as patch:
+        patch.setattr("app.router_documents.download", fail)
+        result = client.post("/api/documents/ingest-url", json={"url": "https://example.com"}).json()
     assert result["status"] == "failed" and result["error"]
     assert client.post("/api/documents/ingest-url", json={"url": "file:///secret"}).status_code == 422
     assert client.post("/api/documents/upload", files={"file": ("bad.exe", b"bad")}).status_code == 422

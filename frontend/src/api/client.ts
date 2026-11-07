@@ -14,6 +14,7 @@ import type {
   ChatSession,
   ChatMessage,
   SendMessageInput,
+  SendMessageResponse,
   WebSearchMode,
   Quiz,
   QuizSummary,
@@ -30,8 +31,9 @@ export class ApiError extends Error {
   constructor(
     public detail: string,
     public status: number,
+    options?: ErrorOptions,
   ) {
-    super(detail);
+    super(detail, options);
     this.name = "ApiError";
   }
 }
@@ -42,7 +44,16 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   } catch {
     throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
   }
-  const data: unknown = await response.json().catch(() => null);
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch (cause) {
+    throw new ApiError(
+      response.ok ? "服务响应异常：无法解析 JSON 数据，请稍后重试。" : `请求失败（${response.status}）：服务未返回有效 JSON，请稍后重试。`,
+      response.status,
+      { cause },
+    );
+  }
   if (!response.ok) {
     const detail =
       data && typeof data === "object" && "detail" in data && typeof data.detail === "string"
@@ -50,7 +61,16 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
         : `请求失败（${response.status}）`;
     throw new ApiError(detail, response.status);
   }
+  if (data === null || typeof data !== "object") {
+    throw new ApiError("服务响应异常：返回的数据格式不正确，请稍后重试。", response.status);
+  }
   return data as T;
+}
+export function checkDocumentImport(document: Document): Document {
+  if (document.status === "failed") {
+    throw new ApiError(`资料导入失败：${document.error || "处理失败，请重试。"}`, 200);
+  }
+  return document;
 }
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
@@ -157,14 +177,14 @@ export const api = {
     if (options.auto_classify !== undefined) body.append("auto_classify", String(options.auto_classify));
     if (options.chapter_id) body.append("chapter_id", options.chapter_id);
     if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
-    return request<Document>("/documents/upload", { method: "POST", body });
+    return request<Document>("/documents/upload", { method: "POST", body }).then(checkDocumentImport);
   },
-  text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })),
-  ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })),
-  ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })),
+  text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
+  ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
+  ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })).then(checkDocumentImport),
   updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null } & Partial<ClassificationSelection>) =>
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
-  reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")),
+  reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
   deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
   sessions: () => request<ChatSession[]>("/chat/sessions"),
   createSession: (document_ids: string[] = [], title = "新对话") =>
@@ -172,7 +192,7 @@ export const api = {
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
   send: (key: string, content: string, document_ids: string[], webSearch: WebSearchMode = "off") =>
-    request<{ user_message: ChatMessage; assistant_message: ChatMessage }>(
+    request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
       json("POST", { content, document_ids, web_search: webSearch } satisfies SendMessageInput),
     ),
@@ -187,7 +207,7 @@ export const api = {
   deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),
   reviewItems: (due = true, limit = 50) => request<ReviewItem[]>(`/review/items?due=${due}&limit=${limit}`),
   reviewStats: () => request<ReviewStats>("/review/stats"),
-  attempt: (key: string, answer: string) => request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer })),
+  attempt: (key: string, answer: string, quality?: 5 | 3 | 1) => request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }) })),
   deleteReview: (key: string) => remove(`/review/items/${id(key)}`),
   cards: (document_id = "") => request<Card[]>(`/cards?${new URLSearchParams({ document_id })}`),
   generateCards: (document_ids: string[], count: number) => request<Card[]>("/cards/generate", json("POST", { document_ids, count })),

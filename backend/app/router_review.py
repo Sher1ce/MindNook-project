@@ -40,9 +40,9 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
     item = owned(db, ReviewItem, item_id)
     question = owned(db, Question, item.question_id)
     grade = grade_question(question, body.answer)
-    schedule(item, grade.correct)
+    schedule(item, grade.correct, body.quality)
     for kp in points_for_question(db, question):
-        touch(kp, correct=grade.correct)
+        touch(kp, correct=grade.correct if body.quality is None else body.quality >= 3)
     db.commit()
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       interval_days=item.interval_days, ease=item.ease, status=item.status)

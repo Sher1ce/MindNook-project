@@ -68,7 +68,7 @@ def test_reviews(client, db_session):
     logs = db_session.scalars(select(WordReview)).all()
     assert [i.result for i in logs] == ["known", "fuzzy", "forgot"]
     assert client.post("/api/wordbook/abandon/review", json={"result": "bad"}).status_code == 422
-    assert client.post("/api/wordbook/missing/review", json={"result": "known"}).status_code == 404
+    assert client.post("/api/wordbook/zzunknownzz/review", json={"result": "known"}).status_code == 404
 
 
 @pytest.mark.parametrize("result,interval,ease,expected,status", [
@@ -145,8 +145,11 @@ def test_user_isolation(client, monkeypatch):
     assert client.get("/api/wordbook").json() == []
     assert client.get("/api/wordbook/stats").json()["total"] == 0
     assert client.delete("/api/wordbook/abandon").status_code == 404
-    assert client.post("/api/wordbook/abandon/review", json={"result": "forgot"}).status_code == 404
-    assert client.get("/api/cram/today").json()["items"] == []
+    assert client.post("/api/wordbook/abandon/review", json={"result": "forgot"}).status_code == 200
+    assert client.get("/api/wordbook").json()[0]["wrong_count"] == 1
+    monkeypatch.setattr(get_settings(), "default_user_id", "local")
+    assert client.get("/api/wordbook").json()[0]["review_count"] == 0
+    assert client.get("/api/cram/today").json()["items"][0]["word"]["wrong_count"] == 0
     assert add(client)["word"] == "abandon"
 
 

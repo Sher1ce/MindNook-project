@@ -188,7 +188,7 @@ def test_document_ingestion_chapter_and_auto(client, subject, chapter, monkeypat
         assert response.status_code == 200, response.text
         result = response.json()
     else:
-        monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, text="<article>极限</article>", request=httpx.Request("GET", url)))
+        monkeypatch.setattr("app.router_documents.download", lambda url, **kw: httpx.Response(200, text="<article>极限</article>", request=httpx.Request("GET", url)))
         response = client.post("/api/documents/ingest-url", json={**payload, "url": "https://example.com"})
         assert response.status_code == 200, response.text
         result = response.json()

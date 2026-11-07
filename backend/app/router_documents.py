@@ -1,7 +1,7 @@
+import logging
 from pathlib import Path
 from time import perf_counter
 from mimetypes import guess_type
-from urllib.parse import urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -19,6 +19,7 @@ from .schemas import (
 )
 from .services import documents as service
 from .services import ocr
+from .services.downloads import download
 from .services.knowledge import point_out, points_for_document
 from .services.summarize import summarize_document
 from .services.chapters import validate_chapter
@@ -71,16 +72,14 @@ def ingest_text(body: TextIn, db: Session = Depends(get_db)):
 def download_document(db: Session, url: str, source_type: str, title: str | None = None,
                       tags: list[str] | None = None, subject_id: str | None = None,
                       chapter_id: str | None = None, auto_classify: bool = False):
-    parts = urlsplit(url)
-    if parts.scheme not in {"http", "https"} or not parts.netloc:
-        raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址")
     document = service.new_document(
         db, title=title or url, source_type=source_type, source_url=url, tags=tags,
         subject_id=subject_id, chapter_id=chapter_id,
     )
     try:
-        response = httpx.get(url, timeout=20, follow_redirects=True)
-        response.raise_for_status()
+        response = download(url)
+    except (ValueError, httpx.InvalidURL) as exc:
+        raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址，检查主机名与端口") from exc
     except httpx.HTTPError:
         document.status = "failed"
         document.error = "下载失败，请检查链接与网络连接"
@@ -128,6 +127,12 @@ def get_raw(document_id: str, db: Session = Depends(get_db)):
     image_types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                    ".webp": "image/webp", ".bmp": "image/bmp"}
     media_type = image_types.get(path.suffix.lower()) or guess_type(str(path))[0]
+    if path.suffix.lower() in {".html", ".htm"}:
+        return FileResponse(path, media_type="text/html", filename=document.filename or path.name,
+                            content_disposition_type="attachment", headers={
+                                "Content-Security-Policy": "sandbox; default-src 'none'; script-src 'none'",
+                                "X-Content-Type-Options": "nosniff",
+                            })
     return FileResponse(path, media_type=media_type or "application/octet-stream")
 
 
@@ -178,12 +183,36 @@ def get_summary(document_id: str, db: Session = Depends(get_db)):
 @router.delete("/{document_id}", response_model=OK)
 def delete_document(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
+    original = None
+    quarantined = None
     if document.file_path:
         try:
-            (service.STORAGE_ROOT / document.file_path).unlink(missing_ok=True)
+            original = (service.STORAGE_ROOT / document.file_path).resolve()
+            if not original.is_relative_to(service.STORAGE_ROOT.resolve()):
+                raise OSError("原始文件路径超出存储目录")
+            if original.is_file():
+                quarantine_dir = (original.parent / ".quarantine").resolve()
+                if not quarantine_dir.is_relative_to(original.parent):
+                    raise OSError("隔离目录超出原始文件目录")
+                quarantine_dir.mkdir(exist_ok=True)
+                quarantined = quarantine_dir / f"{service.new_id()}-{original.name}"
+                original.replace(quarantined)
         except OSError as exc:
-            raise HTTPException(500, "删除原始文件失败，请检查目录权限") from exc
-    service.clear_chunks(db, document_id)
-    db.delete(document)
-    db.commit()
+            raise HTTPException(500, "隔离原始文件失败，请检查目录权限") from exc
+    try:
+        service.clear_chunks(db, document_id)
+        db.delete(document)
+        db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        finally:
+            if quarantined is not None:
+                quarantined.replace(original)
+        raise
+    if quarantined is not None:
+        try:
+            quarantined.unlink()
+        except OSError:
+            logging.getLogger(__name__).warning("文档已删除，隔离文件清理失败：%s", quarantined, exc_info=True)
     return OK()

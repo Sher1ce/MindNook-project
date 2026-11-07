@@ -11,12 +11,13 @@ export function writingBandColor(band: string) {
   return "badge-negative";
 }
 export function WritingReport({ report }: { report: Report }) {
+  const task = report.task;
   return <article className="space-y-6 rounded-panel border border-line bg-white p-5 sm:p-6" aria-label="批改报告">
     <header>
       <div className="flex flex-wrap items-center gap-4"><p><strong className="num text-[32px] font-normal text-text">{report.score}</strong><span className="num ml-2 text-muted">/ {report.max_score}</span></p><span className={`rounded-full px-3 py-1 text-sm font-medium ${writingBandColor(report.band)}`}>{writingBandLabel(report.band)}</span></div>
       <p className="mt-3 text-sm text-muted">{report.band_desc}</p>
-      <p className="num mt-2 text-[13px] text-muted">{writingTypeNames[report.task.type]} · {report.task.level === "cet6" ? "CET-6" : "CET-4"} · {report.word_count} 词</p>
-      <details className="mt-3 text-sm"><summary className="cursor-pointer text-accent">查看题目</summary><p className="mt-2 whitespace-pre-wrap break-words">{report.task.prompt}</p></details>
+      <p className="num mt-2 text-[13px] text-muted">{task && `${writingTypeNames[task.type]} · ${task.level === "cet6" ? "CET-6" : "CET-4"} · `}{report.word_count} 词</p>
+      {task ? <details className="mt-3 text-sm"><summary className="cursor-pointer text-accent">查看题目</summary><p className="mt-2 whitespace-pre-wrap break-words">{task.prompt}</p></details> : <p role="status" className="mt-3 text-sm text-muted">题面缺失：此记录没有关联题目，仍可查看批改结果。</p>}
     </header>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{report.dimensions.map((dimension, index) => <div key={`${dimension.name}-${index}`} className="rounded-lg bg-canvas p-4">
       <div className="flex justify-between gap-2 text-sm font-medium"><span>{dimension.name}</span><span className="num">{dimension.score} / {dimension.max}</span></div>
@@ -32,6 +33,6 @@ export function WritingReport({ report }: { report: Report }) {
       </div>)}
     </div> : <p className="text-sm text-muted">未发现明显句子问题</p>}</section>
     <section><h4 className="mb-3 font-semibold">词句升级</h4>{report.upgrades.length ? <ul className="space-y-3">{report.upgrades.map((upgrade, index) => <li key={index} className="rounded-lg bg-canvas p-3 text-sm"><p className="break-words">{upgrade.original} <span aria-label="升级为">→</span> <strong className="font-semibold text-text">{upgrade.better}</strong></p><p className="mt-1 text-muted">{upgrade.note}</p></li>)}</ul> : <p className="text-sm text-muted">暂无词句升级建议</p>}</section>
-    <details key={report.id} open={report.task.type === "essay"}><summary className="cursor-pointer font-semibold text-accent">{report.task.type === "essay" ? "参考范文" : "参考译文"}</summary><div className="mt-3"><MarkdownAnswer content={report.reference || "暂无参考内容"} /></div></details>
+    <details key={report.id} open={task?.type === "essay"}><summary className="cursor-pointer font-semibold text-accent">{task ? task.type === "essay" ? "参考范文" : "参考译文" : "参考内容"}</summary><div className="mt-3"><MarkdownAnswer content={report.reference || "暂无参考内容"} /></div></details>
   </article>;
 }

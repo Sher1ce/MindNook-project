@@ -70,6 +70,9 @@ export function LibraryPage() {
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [uploadFailures, setUploadFailures] = useState<{ file: File; error: string }[]>([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const refresh = useCallback(() => setRefreshVersion((version) => version + 1), []);
   const [mode, setMode] = useState<ImportMode | null>(null);
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -118,7 +121,7 @@ export function LibraryPage() {
       clearTimeout(timer);
       generation.current++;
     };
-  }, [load]);
+  }, [load, refreshVersion]);
   useEffect(() => {
     if (!documents.some((d) => d.status === "processing")) return;
     const timer = setInterval(() => void load(), 5000);
@@ -151,16 +154,19 @@ export function LibraryPage() {
     }
     setBusy(true);
     setProgress(0);
+    setUploadFailures((old) => old.filter((failure) => !list.includes(failure.file)));
     try {
       for (let i = 0; i < list.length; i++) {
         try {
           received(await api.upload(list[i], "", uploadSubjectId, { auto_classify: true, ...(chapterId ? { chapter_id: chapterId } : {}) }));
         } catch (error) {
-          toast(`${list[i].name}：${error instanceof Error ? error.message : "上传失败"}`);
+          const message = error instanceof Error ? error.message : "上传失败，请重试。";
+          setUploadFailures((old) => [...old, { file: list[i], error: message }]);
+          toast(`${list[i].name}：${message}`);
         }
         setProgress(Math.round(((i + 1) / list.length) * 100));
       }
-      await load();
+      refresh();
       await loadSubjects();
     } finally {
       setBusy(false);
@@ -172,7 +178,7 @@ export function LibraryPage() {
     setBusy(true);
     try {
       await action();
-      await load();
+      refresh();
       await loadSubjects();
     } catch (error) {
       toast(error);
@@ -208,7 +214,7 @@ export function LibraryPage() {
           { label: "生词数", value: wordbookStats?.total },
         ].map((tile, index) => <StatTile key={tile.label} {...tile} className="stagger-enter" style={{ "--enter-delay": `${180 + index * 60}ms` } as CSSProperties} />)}
       </section>
-      {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
+      {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
         <div className="mb-6 flex flex-wrap items-center gap-4 rounded-panel border border-line bg-canvas p-5">
           <span className="text-muted">{subjectId === "none" ? <Folder size={24} /> : <BookOpen size={24} />}</span>
@@ -284,6 +290,12 @@ export function LibraryPage() {
           </div>
         )}
       </div>
+      {uploadFailures.length > 0 && <section aria-label="上传失败的文件" className="mb-6 space-y-3">
+        {uploadFailures.map((failure, index) => <div key={`${failure.file.name}-${index}`} className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="min-w-0 flex-1 break-words text-sm text-negative">{failure.file.name}：{failure.error}</p>
+          <Button variant="secondary" disabled={busy} onClick={() => void upload([failure.file])}>重试上传</Button>
+        </div>)}
+      </section>}
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <label className="relative min-w-48 flex-1">
           <Search size={16} className="absolute left-3 top-3 text-muted" />
@@ -370,7 +382,7 @@ export function LibraryPage() {
                   onClick={() => void operate(() => api.reindex(doc.id))}
                 >
                   <RotateCw size={14} />
-                  重建
+                  {doc.status === "failed" ? "重试处理" : "重建"}
                 </Button>
                 <Button
                   variant="ghost"
@@ -394,8 +406,8 @@ export function LibraryPage() {
           <Spinner /> 操作中…
         </p>
       )}
-      {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); await load(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
-      {showPacks && <Suspense fallback={<p role="status">正在打开知识包…</p>}><KnowledgePacksModal onClose={() => setShowPacks(false)} onInstalled={async () => { await load(); await loadSubjects(); setChapterRetry(n => n + 1); }} /></Suspense>}
+      {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
+      {showPacks && <Suspense fallback={<p role="status">正在打开知识包…</p>}><KnowledgePacksModal onClose={() => setShowPacks(false)} onInstalled={async () => { refresh(); await loadSubjects(); setChapterRetry(n => n + 1); }} /></Suspense>}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
       {moving && <Modal title={`移动“${moving.title}”到学科`} onClose={() => !busy && setMoving(null)}>
         <form className="space-y-4" onSubmit={(event) => {
@@ -416,7 +428,7 @@ export function LibraryPage() {
       </Modal>}
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)}>
-          <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); void load(); setChapterRetry((n) => n + 1); }} />
+          <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); refresh(); setChapterRetry((n) => n + 1); }} />
           <p className="num mb-3 text-[13px] text-muted">预览 · {preview.char_count.toLocaleString()} 字</p>
           {preview.source_type === "image" && preview.raw_available && (
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />

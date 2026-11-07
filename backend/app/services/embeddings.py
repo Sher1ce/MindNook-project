@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 
@@ -9,6 +10,7 @@ from ..config import ROOT_DIR, get_settings
 logger = logging.getLogger(__name__)
 _model = None
 _failed = False
+_load_lock = Lock()
 
 
 def cache_dir() -> Path:
@@ -18,7 +20,17 @@ def cache_dir() -> Path:
     return path
 
 
+def is_ready() -> bool:
+    """只读取就绪状态，不加载模型或创建缓存目录。"""
+    return get_settings().embeddings.lower() != "off" and _model is not None and not _failed
+
+
 def is_available() -> bool:
+    with _load_lock:
+        return _load_model()
+
+
+def _load_model() -> bool:
     global _model, _failed
     settings = get_settings()
     if settings.embeddings.lower() == "off" or _failed:

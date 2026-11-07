@@ -18,7 +18,7 @@ def health():
         llm={"configured": bool(settings.deepseek_api_key.strip()), "model": settings.deepseek_model},
         search={"tavily_configured": bool(settings.tavily_api_key.strip())},
         embeddings={
-            "mode": "hybrid" if embeddings.is_available() else "fts5",
+            "mode": "hybrid" if embeddings.is_ready() else "fts5",
             "model": settings.embedding_model,
         },
     )

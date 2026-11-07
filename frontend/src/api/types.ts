@@ -37,7 +37,7 @@ export interface WritingDimension {
 }
 export interface WritingReport {
   id: string;
-  task: WritingTask;
+  task: WritingTask | null;
   score: number;
   max_score: number;
   band: string;
@@ -210,6 +210,12 @@ export interface ChatMessage {
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
   created_at: string;
+}
+export interface SendMessageResponse {
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
+  web_search_used?: boolean;
+  web_search_skipped_reason?: string | null;
 }
 export type QuestionType = "single_choice" | "true_false" | "short_answer";
 export interface Option {

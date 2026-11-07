@@ -446,7 +446,8 @@ def test_existing_search_keeps_default_timeout_and_accepts_override(monkeypatch,
     assert calls[0]["timeout"] == expected
 
 
-def test_legacy_messages_migrate_with_empty_json_and_survive_restart(tmp_path, monkeypatch):
+@pytest.mark.parametrize("existing_web_citations", [False, True])
+def test_legacy_messages_migrate_with_empty_json_and_survive_restart(tmp_path, monkeypatch, existing_web_citations):
     engine = db.make_engine(f"sqlite:///{(tmp_path / 'old-chat.db').as_posix()}")
     monkeypatch.setattr(db, "engine", engine)
     monkeypatch.setattr(db, "SessionLocal", sessionmaker(bind=engine, expire_on_commit=False))
@@ -457,6 +458,11 @@ def test_legacy_messages_migrate_with_empty_json_and_survive_restart(tmp_path, m
                                     "role VARCHAR(20), content TEXT, citations JSON)"))
             connection.execute(text("INSERT INTO chat_messages VALUES "
                                     "('old', 'local', CURRENT_TIMESTAMP, 'session', 'assistant', '旧回答', '[]')"))
+            if existing_web_citations:
+                connection.execute(text("ALTER TABLE chat_messages ADD COLUMN web_citations JSON NOT NULL DEFAULT '[]'"))
+                connection.execute(text(
+                    "INSERT INTO chat_messages (id, content, web_citations) VALUES ('sourced', '旧联网回答', :sources)"
+                ), {"sources": json.dumps([{"index": 1, "url": "https://example.com"}])})
         db.init_db()
         column = next(column for column in inspect(engine).get_columns("chat_messages")
                       if column["name"] == "web_citations")
@@ -464,17 +470,38 @@ def test_legacy_messages_migrate_with_empty_json_and_survive_restart(tmp_path, m
         assert str(column["type"]) == "JSON"
         with db.SessionLocal() as session:
             old = session.get(ChatMessage, "old")
+            if existing_web_citations:
+                sourced = session.get(ChatMessage, "sourced")
+                assert sourced.web_search_used is True
+                assert sourced.web_search_skipped_reason is None
             assert old.content == "旧回答"
             assert old.web_citations == []
+            assert old.web_search_used is False
+            assert old.web_search_query is None
+            assert old.web_search_local_coverage == 0.0
+            assert old.web_search_skipped_reason == "off"
             old.web_citations = [{"index": 1, "title": "标题", "url": "https://example.com", "domain": "example.com",
                                   "fetched_at": "2026-01-01T00:00:00+00:00"}]
+            old.web_search_used = True
+            old.web_search_query = "历史搜索"
+            old.web_search_local_coverage = 0.1234
+            old.web_search_skipped_reason = None
             session.commit()
         db.init_db()
         with db.SessionLocal() as session:
-            assert session.get(ChatMessage, "old").web_citations[0]["index"] == 1
+            old = session.get(ChatMessage, "old")
+            assert old.web_citations[0]["index"] == 1
+            assert old.web_search_used is True
+            assert old.web_search_query == "历史搜索"
+            assert old.web_search_local_coverage == 0.1234
+            assert old.web_search_skipped_reason is None
         with engine.begin() as connection:
             connection.execute(text("INSERT INTO chat_messages (id, content) VALUES ('new', 'raw insert')"))
             assert json.loads(connection.scalar(text("SELECT web_citations FROM chat_messages WHERE id='new'"))) == []
+            assert connection.execute(text(
+                "SELECT web_search_used, web_search_query, web_search_local_coverage, web_search_skipped_reason "
+                "FROM chat_messages WHERE id='new'"
+            )).one() == (0, None, 0.0, "off")
             assert connection.scalar(text("PRAGMA integrity_check")) == "ok"
     finally:
         engine.dispose()

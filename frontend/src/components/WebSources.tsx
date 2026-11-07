@@ -35,17 +35,20 @@ export function WebSources({ citations, onImported }: {
   const pending = useRef(new Set<string>());
   const [importing, setImporting] = useState<string[]>([]);
   const [imported, setImported] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   async function ingest(url: string) {
     if (pending.current.has(url) || imported.includes(url)) return;
     pending.current.add(url);
     setImporting((old) => [...old, url]);
+    setErrors((old) => ({ ...old, [url]: "" }));
     try {
       const document = await api.ingestUrl(url, ["联网"]);
       setImported((old) => [...old, url]);
       onImported(document);
       toast("已导入资料库", "success");
     } catch (error) {
+      setErrors((old) => ({ ...old, [url]: error instanceof Error ? error.message : "导入失败，请重试。" }));
       toast(error);
     } finally {
       pending.current.delete(url);
@@ -69,8 +72,9 @@ export function WebSources({ citations, onImported }: {
                 <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-accent underline underline-offset-2" aria-label={`打开网页：${citation.title}`}>打开</a>
               ) : <span className="text-[13px] text-muted">链接不可用</span>}
               <Button variant="secondary" busy={url !== null && importing.includes(url)} disabled={!url || imported.includes(url)} onClick={() => { if (url) void ingest(url); }}>
-                {url && imported.includes(url) ? "已导入" : "导入资料库"}
+                {url && imported.includes(url) ? "已导入" : url && errors[url] ? "重试导入" : "导入资料库"}
               </Button>
+              {url && errors[url] && <p role="alert" className="w-full break-words text-sm text-negative">{errors[url]}</p>}
             </li>
           );
         })}

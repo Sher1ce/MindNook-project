@@ -140,7 +140,14 @@ class WebCitation(Output):
     fetched_at: Timestamp
 
 
-class MessageOut(Output):
+class WebSearchStatus(Output):
+    web_search_used: bool = False
+    web_search_local_coverage: float = Field(default=0.0, ge=0, le=1)
+    web_search_query: str | None = None
+    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results"] | None = "off"
+
+
+class MessageOut(WebSearchStatus):
     id: str
     session_id: str
     role: Literal["user", "assistant", "system"]
@@ -150,13 +157,9 @@ class MessageOut(Output):
     created_at: Timestamp
 
 
-class ChatOut(Output):
+class ChatOut(WebSearchStatus):
     user_message: MessageOut
     assistant_message: MessageOut
-    web_search_used: bool = False
-    web_search_local_coverage: float = Field(default=0.0, ge=0, le=1)
-    web_search_query: str | None = None
-    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results"] | None = "off"
 
 
 class Option(BaseModel):
@@ -275,6 +278,7 @@ class ReviewOut(Output):
 
 class AttemptIn(BaseModel):
     answer: str
+    quality: Literal[0, 1, 3, 5] | None = None
 
 
 class AttemptOut(Output):
@@ -428,6 +432,7 @@ class KnowledgePointOut(Output):
     review_count: int
     review_correct: int
     document_ids: list[str]
+    chapter_ids: list[str] = Field(default_factory=list)
     last_activity_at: Timestamp
     created_at: Timestamp
 

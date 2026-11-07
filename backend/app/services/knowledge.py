@@ -3,7 +3,7 @@ import unicodedata
 from datetime import timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import object_session
 
 from ..models import (
@@ -123,10 +123,21 @@ def point_out(db, kp) -> KnowledgePointOut:
     documents = db.scalars(select(Document.id).join(KnowledgePointDocument).where(
         KnowledgePointDocument.knowledge_point_id == kp.id, Document.user_id == kp.user_id
     ).order_by(Document.created_at, Document.id)).all()
+    document_chapters = select(Document.chapter_id).join(KnowledgePointDocument).where(
+        KnowledgePointDocument.knowledge_point_id == kp.id, Document.user_id == kp.user_id,
+    )
+    question_chapters = select(func.coalesce(Question.chapter_id, Document.chapter_id)).join(
+        KnowledgePointQuestion, KnowledgePointQuestion.question_id == Question.id,
+    ).outerjoin(Document, (Document.id == Question.source_document_id)
+                & (Document.user_id == kp.user_id)).where(
+        KnowledgePointQuestion.knowledge_point_id == kp.id, Question.user_id == kp.user_id,
+    )
+    chapters = sorted(identifier for identifier in db.scalars(document_chapters.union(question_chapters))
+                      if identifier is not None)
     return KnowledgePointOut(
         **{field: getattr(kp, field) for field in KnowledgePointOut.model_fields
-           if field not in {"mastery", "subject_name", "document_ids"}},
-        mastery=mastery_of(kp), document_ids=documents,
+           if field not in {"mastery", "subject_name", "document_ids", "chapter_ids"}},
+        mastery=mastery_of(kp), document_ids=documents, chapter_ids=chapters,
         subject_name=db.scalar(select(Subject.name).where(
             Subject.id == kp.subject_id, Subject.user_id == kp.user_id
         )) if kp.subject_id else None,

@@ -99,7 +99,18 @@ def review(db, user_id, word, result):
         raise HTTPException(422, "复习结果必须为 known、fuzzy 或 forgot")
     item = get(db, user_id, word)
     if item is None:
-        raise HTTPException(404, "生词本中没有该词")
+        if lookup(word) is None:
+            raise HTTPException(404, "生词本中没有该词")
+        item = UserWord(user_id=user_id, word=word.strip().lower(), due_at=now())
+        db.add(item)
+        # 初始化模型默认值，新增词条与首次复习一并提交。
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            item = get(db, user_id, word)
+            if item is None:
+                raise
     if result == "known":
         item.interval_days = max(1, round(item.interval_days * item.ease))
         item.ease = min(2.8, item.ease + 0.1)

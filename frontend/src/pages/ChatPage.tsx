@@ -25,7 +25,6 @@ export function ChatPage() {
       return "off";
     }
   });
-  const requestModes = useRef<Record<string, WebSearchMode>>({});
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
@@ -154,8 +153,12 @@ export function ChatPage() {
     const mode = webSearch;
     try {
       const result = await api.send(current.id, content, scope, mode);
-      requestModes.current[result.assistant_message.id] = mode;
-      setMessages((old) => [...old, result.user_message, result.assistant_message]);
+      const assistantMessage: ChatMessage = {
+        ...result.assistant_message,
+        web_search_used: result.web_search_used ?? result.assistant_message.web_search_used,
+        web_search_skipped_reason: result.web_search_skipped_reason !== undefined ? result.web_search_skipped_reason : result.assistant_message.web_search_skipped_reason,
+      };
+      setMessages((old) => [...old, result.user_message, assistantMessage]);
       setDraft("");
       setSessions((old) => old.map((s) => (s.id === current.id ? { ...s, message_count: s.message_count + 2 } : s)));
     } catch (error) {
@@ -284,14 +287,8 @@ export function ChatPage() {
                         {message.role === "assistant" ? (
                           <>
                             <MarkdownAnswer content={message.content} citations={message.citations} />
-                            {webSearch === "fallback" && (
-                              <>
-                                <WebSources citations={message.web_citations} onImported={documentImported} />
-                                {requestModes.current[message.id] !== "off" && webSearchStatus(message) && (
-                                  <p className="mt-3 text-[13px] text-muted">{webSearchStatus(message)}</p>
-                                )}
-                              </>
-                            )}
+                            <WebSources citations={message.web_citations} onImported={documentImported} />
+                            {webSearchStatus(message) && <p role="status" className="mt-3 text-[13px] text-muted">{webSearchStatus(message)}</p>}
                           </>
                         ) : (
                           <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>

@@ -59,6 +59,7 @@ def clear_chunks(session: Session, document_id: str) -> None:
 
 def index_document(session: Session, document: Document, *, commit: bool = True) -> Document:
     identifier = document.id
+    previous_status = document.status
     try:
         if document.source_type == "archive":
             result = session.scalar(select(ArchiveJob.result).where(
@@ -100,8 +101,8 @@ def index_document(session: Session, document: Document, *, commit: bool = True)
             raise
         session.rollback()
         document = owned(session, Document, identifier)
-        clear_chunks(session, identifier)
-        document.status = "failed"
+        # 替换片段和 FTS 的事务已回滚，保留仍可用的旧索引与状态。
+        document.status = previous_status if previous_status == "ready" else "failed"
         document.error = str(exc) if isinstance(exc, ParseError) else "文档索引失败，请检查文件后重试"
         document.updated_at = now()
         session.commit()
