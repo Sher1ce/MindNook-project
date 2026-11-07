@@ -285,3 +285,10 @@ cd D:\Projects\study-agent\backend
 - `web_usage` 以服务器本地自然日统计；2 次搜索计 1 次为本轮取舍，如产品希望按实际搜索次数计，只需调整 `research.reserve_usage()` 的 delta 与 `usage_today` 展示。
 
 
+
+
+## 内存纪律（2026-11-08）
+
+- 任何截图/无头浏览器操作（Edge headless 等）结束后**必须**执行 `scripts/cleanup-browsers.bat`（或 taskkill msedge/chrome），避免残留进程累积占内存。
+- 子代理/Codex 任务的提示词里要显式带上这条纪律。
+- 长任务（OCR 校准、归档、批量索引）结束确认无残留 python 子进程。
