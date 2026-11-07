@@ -1,6 +1,8 @@
+import re
 import string
 import unicodedata
 from datetime import timezone
+from difflib import SequenceMatcher
 from types import SimpleNamespace
 
 from fastapi import HTTPException
@@ -16,9 +18,59 @@ from .concurrency import atomic_update
 
 
 def normalized_name(name: str) -> str:
-    return "".join(char for char in name.strip()
-                   if char not in string.punctuation
-                   and not unicodedata.category(char).startswith("P")).strip()
+    return "".join(char for char in unicodedata.normalize("NFKC", name).casefold()
+                   if not char.isspace() and char not in string.punctuation
+                   and not unicodedata.category(char).startswith("P"))
+
+
+def similar_names(left: str, right: str) -> bool:
+    left, right = normalized_name(left), normalized_name(right)
+    if left == right:
+        return bool(left)
+    # 中文连接词不参与相似度，减少共同句式对短名称的影响。
+    left, right = left.replace("的", ""), right.replace("的", "")
+    # 编号、年份、阶数等数值不同的知识点应分别保留。
+    if re.findall(r"\d+", left) != re.findall(r"\d+", right):
+        return False
+    return bool(left and right) and max(
+        SequenceMatcher(None, left, right, autojunk=False).ratio(),
+        SequenceMatcher(None, right, left, autojunk=False).ratio(),
+    ) >= 0.85
+
+
+def point_groups(points):
+    """按用户、学科及名称聚合，最早创建的知识点作为稳定入口。"""
+    groups = []
+    for kp in sorted(points, key=lambda point: (point.created_at, point.id)):
+        matches = [group for group in groups
+                   if (group[0].user_id, group[0].subject_id) == (kp.user_id, kp.subject_id)
+                   and any(similar_names(kp.name, member.name) for member in group)]
+        if not matches:
+            groups.append([kp])
+            continue
+        matches[0].append(kp)
+        for group in matches[1:]:
+            matches[0].extend(group)
+            groups.remove(group)
+    return groups
+
+
+def merged_view(group):
+    values = {column.key: getattr(group[0], column.key) for column in KnowledgePoint.__table__.columns}
+    for field in ("summary", "detail"):
+        values[field] = max((getattr(kp, field) for kp in group), key=len)
+    for field in ("wrong_count", "review_count", "review_correct"):
+        values[field] = sum(getattr(kp, field) for kp in group)
+    values["importance"] = max(kp.importance for kp in group)
+    values["last_activity_at"] = max(kp.last_activity_at for kp in group)
+    return SimpleNamespace(**values)
+
+
+def normalized_stem(stem):
+    # 保留数学运算符和括号，避免把 x+1 / x-1 等不同题目合并。
+    return "".join(char for char in unicodedata.normalize("NFKC", stem).casefold()
+                   if not char.isspace() and (char in "+-*/^=<>()[].{}|_%"
+                   or not unicodedata.category(char).startswith("P")))
 
 
 def mastery_of(kp) -> float:
@@ -82,24 +134,33 @@ def link_question(kp, question_id):
 
 
 def upsert_points(db, user_id, subject_id, document_id, items) -> list[KnowledgePoint]:
+    # SQLite 写锁覆盖查询和创建，即使学科中还没有知识点也能串行判重。
+    db.execute(update(KnowledgePoint).where(
+        KnowledgePoint.user_id == user_id, KnowledgePoint.subject_id == subject_id,
+    ).values(version=KnowledgePoint.version, updated_at=KnowledgePoint.updated_at)
+        .execution_options(synchronize_session=False))
     existing = db.scalars(select(KnowledgePoint).where(
         KnowledgePoint.user_id == user_id, KnowledgePoint.subject_id == subject_id
     ).order_by(KnowledgePoint.created_at, KnowledgePoint.id)).all()
-    by_name = {normalized_name(kp.name): kp for kp in existing}
     involved = {}
     for item in items:
         name = item["name"].strip()
         key = normalized_name(name)
         if not key:
             raise HTTPException(422, "知识点名称不能为空或只有标点")
-        kp = by_name.get(key)
+        matches = [kp for kp in existing if similar_names(kp.name, name)]
+        kp = matches[0] if matches else None
+        for duplicate in matches[1:]:
+            merge_points(db, duplicate, kp)
+            existing.remove(duplicate)
+            involved.pop(duplicate.id, None)
         if kp is None:
             kp = KnowledgePoint(user_id=user_id, subject_id=subject_id, name=name,
                                 summary=item.get("summary", ""), detail=item.get("detail", ""),
                                 importance=item.get("importance", 3))
             db.add(kp)
             db.flush()
-            by_name[key] = kp
+            existing.append(kp)
         else:
             for field in ("summary", "detail"):
                 if len(item.get(field, "")) > len(getattr(kp, field)):
@@ -166,26 +227,57 @@ def points_out(db, points) -> list[KnowledgePointOut]:
     ) for kp in points]
 
 
+def grouped_points_out(db, groups):
+    """只聚合展示，GET 请求不修改存量数据。"""
+    serialized = {item.id: item for item in points_out(db, [kp for group in groups for kp in group])}
+    result = []
+    for group in groups:
+        view = merged_view(group)
+        result.append(serialized[view.id].model_copy(update={
+            **{field: getattr(view, field) for field in (
+                "summary", "detail", "importance", "wrong_count", "review_count", "review_correct", "last_activity_at",
+            )},
+            "mastery": mastery_of(view),
+            "document_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].document_ids}),
+            "chapter_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].chapter_ids}),
+        }))
+    return result
+
+
 def point_detail(db, kp) -> KnowledgePointDetail:
+    candidates = db.scalars(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == kp.user_id, KnowledgePoint.subject_id == kp.subject_id,
+    )).all()
+    group = next(group for group in point_groups(candidates) if kp in group)
+    identifiers = [point.id for point in group]
     documents = db.scalars(select(Document).join(KnowledgePointDocument).where(
-        KnowledgePointDocument.knowledge_point_id == kp.id, Document.user_id == kp.user_id
-    ).order_by(Document.created_at, Document.id)).all()
+        KnowledgePointDocument.knowledge_point_id.in_(identifiers), Document.user_id == kp.user_id
+    ).distinct().order_by(Document.created_at, Document.id)).all()
     questions = db.execute(select(Question, ReviewItem.wrong_count).join(
         KnowledgePointQuestion, KnowledgePointQuestion.question_id == Question.id
     ).outerjoin(ReviewItem, (ReviewItem.question_id == Question.id)
                 & (ReviewItem.user_id == kp.user_id)).where(
-        KnowledgePointQuestion.knowledge_point_id == kp.id, Question.user_id == kp.user_id
+        KnowledgePointQuestion.knowledge_point_id.in_(identifiers), Question.user_id == kp.user_id
     ).order_by(Question.id)).all()
+    unique_questions = {}
+    for q, wrong in questions:
+        key = normalized_stem(q.stem)
+        if key not in unique_questions or (wrong or 0) > unique_questions[key][1]:
+            unique_questions[key] = (q, wrong or 0)
     return KnowledgePointDetail(
-        **point_out(db, kp).model_dump(),
+        **grouped_points_out(db, [group])[0].model_dump(),
         documents=[{"id": doc.id, "title": doc.title} for doc in documents],
         questions=[{"id": q.id, "stem": q.stem, "type": q.type, "wrong_count": wrong or 0}
-                   for q, wrong in questions],
+                   for q, wrong in unique_questions.values()],
     )
 
 
 def merge_points(db, source, target):
     """PATCH 改名/换学科撞名时保留所有关联及历史计数。"""
+    if source.id == target.id:
+        return target
+    if source.user_id != target.user_id or source.subject_id != target.subject_id:
+        raise ValueError("只能合并同一用户、同一学科的知识点")
     for field in ("summary", "detail"):
         if len(getattr(source, field)) > len(getattr(target, field)):
             setattr(target, field, getattr(source, field))

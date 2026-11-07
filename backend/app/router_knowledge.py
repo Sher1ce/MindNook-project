@@ -9,7 +9,10 @@ from .db import get_db
 from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
 from .schemas import KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK
 from .services.documents import owned, validate_subject
-from .services.knowledge import merge_points, normalized_name, point_detail, point_out, points_out, upsert_points
+from .services.knowledge import (
+    grouped_points_out, merge_points, normalized_name, point_detail, point_groups,
+    point_out, similar_names, upsert_points,
+)
 
 router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 
@@ -41,14 +44,18 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
         query = query.where(func.instr(func.casefold(
             KnowledgePoint.name + KnowledgePoint.summary + KnowledgePoint.detail,
         ), q.casefold()) > 0)
-    order = {
-        "mastery": func.knowledge_mastery(KnowledgePoint.wrong_count, KnowledgePoint.review_count,
-                                          KnowledgePoint.review_correct, KnowledgePoint.last_activity_at),
-        "importance": KnowledgePoint.importance.desc(),
-        "recent": KnowledgePoint.last_activity_at.desc(),
-    }[sort]
-    rows = db.scalars(query.order_by(order, KnowledgePoint.created_at, KnowledgePoint.id).limit(limit)).all()
-    return points_out(db, rows)
+    matches = KnowledgePoint.id.in_(query.with_only_columns(KnowledgePoint.id).correlate(None))
+    candidates = db.execute(select(KnowledgePoint, matches).where(
+        KnowledgePoint.user_id == get_settings().default_user_id,
+    )).all()
+    matching_ids = {point.id for point, matched in candidates if matched}
+    points = [point for point, _ in candidates]
+    groups = [group for group in point_groups(points) if any(point.id in matching_ids for point in group)]
+    rows = grouped_points_out(db, groups)
+    rows.sort(key=lambda point: (point.created_at, point.id))
+    rows.sort(key=lambda point: getattr(point, {"recent": "last_activity_at"}.get(sort, sort)),
+              reverse=sort != "mastery")
+    return rows[:limit]
 
 
 @router.get("/{point_id}", response_model=KnowledgePointDetail)
@@ -80,7 +87,7 @@ def patch_point(point_id: str, body: KnowledgePointPatch, db: Session = Depends(
         KnowledgePoint.user_id == kp.user_id, KnowledgePoint.subject_id == subject_id,
         KnowledgePoint.id != kp.id,
     ).order_by(KnowledgePoint.created_at, KnowledgePoint.id)).all()
-    duplicate = next((item for item in candidates if normalized_name(item.name) == normalized_name(name)), None)
+    duplicate = next((item for item in candidates if similar_names(item.name, name)), None)
     for field, value in values.items():
         if duplicate is not None:
             if field in {"summary", "detail"} and len(value) <= len(getattr(kp, field)):

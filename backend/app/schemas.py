@@ -221,6 +221,7 @@ class QuizOut(Output):
     title: str
     created_at: Timestamp
     questions: list[QuestionOut]
+    last_attempt: "QuizAttemptOut | None" = None
 
 
 class QuizSummary(Output):
@@ -244,6 +245,8 @@ class GradeResult(Output):
     question_id: str
     correct: bool
     your_answer: str
+    my_answer: str
+    score: float
     correct_answer: str
     explanation: str
     source_quote: str | None
@@ -255,6 +258,18 @@ class SubmitOut(Output):
     correct_count: int
     total: int
     results: list[GradeResult]
+
+
+class QuizAttemptOut(Output):
+    id: str
+    submitted_at: Timestamp
+    quiz_id: str
+    score: float
+    correct_count: int | None
+    total: int
+    answers: dict[str, str]
+    results: list[GradeResult]
+    snapshot_available: bool
 
 
 class ReviewOut(Output):

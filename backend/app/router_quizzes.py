@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import Question, Quiz, QuizAttempt
-from .schemas import GradeResult, OK, QuestionOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut
+from .schemas import GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut
 from .services.documents import owned, validate_documents
 from .services.quiz import generate_questions, grade_question, record_wrongs
 from .services.knowledge import question_refs, record_quiz_errors
@@ -21,11 +21,25 @@ def questions_for(db: Session, quiz_id: str):
 
 
 def quiz_out(db: Session, quiz: Quiz):
+    questions = questions_for(db, quiz.id)
+    attempt = db.scalar(select(QuizAttempt).where(
+        QuizAttempt.quiz_id == quiz.id, QuizAttempt.user_id == quiz.user_id,
+    ).order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()).limit(1))
+    last_attempt = None
+    if attempt is not None:
+        results = attempt.results or []
+        last_attempt = QuizAttemptOut(
+            id=attempt.id, submitted_at=attempt.submitted_at, quiz_id=quiz.id,
+            score=attempt.score, answers=attempt.answers or {}, results=results,
+            correct_count=sum(item["correct"] for item in results) if attempt.results is not None else None,
+            total=len(results) if attempt.results is not None else len(questions),
+            snapshot_available=attempt.results is not None,
+        )
     return QuizOut(
         id=quiz.id, title=quiz.title, created_at=quiz.created_at,
         questions=[QuestionOut.model_validate(question).model_copy(update={
             "knowledge_points": question_refs(db, question), "chapter_name": chapter_name(db, question)
-        }) for question in questions_for(db, quiz.id)],
+        }) for question in questions], last_attempt=last_attempt,
     )
 
 
@@ -98,6 +112,7 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
         credits.append(grade.credit)
         results.append(GradeResult(
             question_id=question.id, correct=grade.correct, your_answer=answer,
+            my_answer=answer, score=round(grade.credit * 100, 2),
             correct_answer=question.answer, explanation=grade.explanation,
             source_quote=question.source_quote,
         ))
@@ -105,7 +120,9 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
     owned(db, Quiz, quiz_id)
     record_wrongs(db, wrong)
     record_quiz_errors(db, wrong, get_settings().default_user_id)
-    db.add(QuizAttempt(quiz_id=quiz_id, score=score))
+    db.add(QuizAttempt(quiz_id=quiz_id, score=score,
+                       answers={question.id: answers.get(question.id, "") for question in questions},
+                       results=[item.model_dump(mode="json") for item in results]))
     db.commit()
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results)

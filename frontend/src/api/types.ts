@@ -47,6 +47,7 @@ export interface WritingReport {
   sentence_fixes: { original: string; issue: string; suggestion: string }[];
   upgrades: { original: string; better: string; note: string }[];
   reference: string;
+  content: string;
   word_count: number;
   created_at: string;
 }
@@ -241,6 +242,7 @@ export interface Quiz {
   title: string;
   created_at: string;
   questions: Question[];
+  last_attempt: QuizAttempt | null;
 }
 export interface QuizSummary {
   id: string;
@@ -252,16 +254,24 @@ export interface QuizSummary {
 export interface QuizResult {
   quiz_id: string;
   score: number;
-  correct_count: number;
+  correct_count: number | null;
   total: number;
   results: {
     question_id: string;
     correct: boolean;
     your_answer: string;
+    my_answer: string;
+    score: number;
     correct_answer: string;
     explanation: string;
-    source_quote: string;
+    source_quote: string | null;
   }[];
+}
+export interface QuizAttempt extends QuizResult {
+  id: string;
+  submitted_at: string;
+  answers: Record<string, string>;
+  snapshot_available: boolean;
 }
 export interface ReviewItem {
   kp_analysis?: string;

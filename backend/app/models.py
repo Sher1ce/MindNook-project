@@ -165,6 +165,8 @@ class QuizAttempt(Identity, Owned, Base):
         ForeignKey("quizzes.id", ondelete="CASCADE"), index=True
     )
     score: Mapped[float] = mapped_column(Float)
+    answers: Mapped[dict | None] = mapped_column(JSON)
+    results: Mapped[list | None] = mapped_column(JSON)
     submitted_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

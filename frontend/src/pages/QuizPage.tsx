@@ -62,9 +62,10 @@ export function QuizPage() {
     if (quiz && !result && Object.values(answers).some(Boolean) && !window.confirm("离开后本次未提交的答案将丢失，是否继续？")) return;
     setBusy(true);
     try {
-      setQuiz(await api.quiz(key));
-      setResult(null);
-      setAnswers({});
+      const data = await api.quiz(key);
+      setQuiz(data);
+      setResult(data.last_attempt);
+      setAnswers(data.last_attempt?.answers ?? {});
     } catch (error) {
       toast(error);
     } finally {
@@ -174,7 +175,7 @@ export function QuizPage() {
                 <span className="ml-2 text-lg">分</span>
               </p>
               <p className="num text-sm text-muted">
-                答对 {result.correct_count} / {result.total} 题
+                {result.correct_count === null ? "该历史记录仅保留总分，未保存作答明细与解析" : `答对 ${result.correct_count} / ${result.total} 题`}
               </p>
             </Card>
           ) : (
@@ -210,7 +211,8 @@ export function QuizPage() {
                   />
                   {item && (
                     <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
-                      <p>你的答案：{item.your_answer || "未作答"}</p>
+                      <p>你的答案：{item.my_answer || "未作答"}</p>
+                      <p className="num">本题得分：{item.score} 分（满分 100）</p>
                       <p className="font-medium text-positive">正确答案：{item.correct_answer}</p>
                       <p className="whitespace-pre-wrap">解析：{item.explanation}</p>
                       <blockquote className="border-l-2 border-control pl-3 text-muted">

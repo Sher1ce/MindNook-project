@@ -3,7 +3,7 @@ from sqlalchemy import select
 from ..config import get_settings
 from ..models import KnowledgePoint, now
 from ..schemas import CramOut
-from .knowledge import point_out
+from .knowledge import grouped_points_out, point_groups
 from .wordbook import cram_items
 
 
@@ -13,8 +13,9 @@ def today(db, limit):
     ).order_by(KnowledgePoint.id)).all()
     items = []
     weak = critical = 0
+    points = grouped_points_out(db, point_groups(points))
     for kp in points:
-        serialized = point_out(db, kp)
+        serialized = kp
         mastery = serialized.mastery
         weak += mastery < 60
         critical += mastery < 40

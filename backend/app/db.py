@@ -65,6 +65,8 @@ def init_db() -> None:
         ("documents", "summary", "TEXT NOT NULL DEFAULT ''"),
         ("documents", "summary_status", "VARCHAR(20) NOT NULL DEFAULT 'none'"),
         ("questions", "kp_analysis", "TEXT NOT NULL DEFAULT ''"),
+        ("quiz_attempts", "answers", "JSON"),
+        ("quiz_attempts", "results", "JSON"),
         ("documents", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
         ("questions", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
         ("chat_messages", "web_citations", "JSON NOT NULL DEFAULT '[]'"),
