@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from urllib.parse import urlparse
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -70,11 +70,11 @@ def today() -> str:
 
 
 def usage_today(db: Session) -> int:
-    row = db.scalar(select(WebUsage).where(
+    count = db.scalar(select(WebUsage.count).where(
         WebUsage.user_id == get_settings().default_user_id,
         WebUsage.date == today(),
     ))
-    return int(row.count) if row else 0
+    return int(count or 0)
 
 
 def reserve_usage(db: Session, limit: int) -> bool:
@@ -86,27 +86,17 @@ def reserve_usage(db: Session, limit: int) -> bool:
         return False
     user_id = get_settings().default_user_id
     day = today()
-    row = db.scalar(select(WebUsage).where(
-        WebUsage.user_id == user_id, WebUsage.date == day
-    ))
-    if row is None:
-        db.add(WebUsage(user_id=user_id, date=day, count=1))
-        try:
-            db.commit()
-            return True
-        except IntegrityError:
-            # 并发首次写入时退回读改写；唯一约束保证不会出现两行。
-            db.rollback()
-            row = db.scalar(select(WebUsage).where(
-                WebUsage.user_id == user_id, WebUsage.date == day
-            ))
-            if row is None:
-                return False
-    if int(row.count) >= limit:
-        return False
-    row.count = int(row.count) + 1
-    db.commit()
-    return True
+    # 独立短事务避免提交调用方的消息，也避免先读后写导致并发丢计数。
+    statement = insert(WebUsage).values(user_id=user_id, date=day, count=1)
+    statement = statement.on_conflict_do_update(
+        index_elements=[WebUsage.user_id, WebUsage.date],
+        set_={"count": WebUsage.count + 1},
+        where=WebUsage.count < limit,
+    ).returning(WebUsage.count)
+    with Session(db.get_bind()) as reservation:
+        count = reservation.scalar(statement)
+        reservation.commit()
+    return count is not None
 
 
 def rewrite_queries(question: str, llm=None) -> list[str]:
@@ -283,10 +273,7 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "no_config"
     elif used >= plan.usage_limit:
         plan.skip_reason = "budget_exceeded"
-    elif not reserve_usage(db, plan.usage_limit):
-        plan.skip_reason = "budget_exceeded"
     else:
-        plan.usage_today = min(used + 1, plan.usage_limit)
         yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
         queries = rewrite_queries(plan.question, plan.llm)
         plan.search_query = " | ".join(queries)
@@ -294,6 +281,13 @@ def run(db: Session, plan: Plan):
         for index, query in enumerate(queries):
             yield {"stage": "web_search", "detail": f"正在联网搜索（{index + 1}/{len(queries)}）…",
                    "current": index + 1, "total": len(queries)}
+            # 在首个实际搜索前计费。阶段事件后取消、改写期间取消都不占额度。
+            if index == 0:
+                if not reserve_usage(db, plan.usage_limit):
+                    plan.skip_reason = "budget_exceeded"
+                    plan.usage_today = usage_today(db)
+                    break
+                plan.usage_today = usage_today(db)
             try:
                 batch = websearch.search_for_chat(query, MAX_RESULTS, SEARCH_TIMEOUT)
             except websearch.WebSearchError as exc:
@@ -326,7 +320,7 @@ def run(db: Session, plan: Plan):
                 break
 
         if not results:
-            plan.skip_reason = search_error or "no_results"
+            plan.skip_reason = plan.skip_reason or search_error or "no_results"
             if not search_error:
                 yield {"stage": "web_search", "detail": "没有找到相关网页，继续使用本地资料…"}
         else:
@@ -406,12 +400,17 @@ def stream_answer(plan: Plan):
     llm = plan.llm if plan.llm is not None else get_llm()
     streamer = getattr(llm, "chat_stream", None)
     chunks = streamer(plan.messages) if callable(streamer) else [llm.chat(plan.messages)]
-    for chunk in chunks:
-        if not isinstance(chunk, str) or not chunk:
-            continue
-        piece = citation_filter.feed(chunk)
-        if piece:
-            yield piece
+    try:
+        for chunk in chunks:
+            if not isinstance(chunk, str) or not chunk:
+                continue
+            piece = citation_filter.feed(chunk)
+            if piece:
+                yield piece
+    finally:
+        close = getattr(chunks, "close", None)
+        if callable(close):
+            close()
     tail = citation_filter.flush()
     if tail:
         yield tail

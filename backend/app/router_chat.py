@@ -1,10 +1,12 @@
 import json
 import logging
 import re
+from contextlib import closing
 from datetime import timezone
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends
+import anyio
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -163,7 +165,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
 
 
 @router.post("/{session_id}/messages/stream")
-def stream_message(session_id: str, body: StreamMessageIn, db: Session = Depends(get_db)):
+def stream_message(session_id: str, body: StreamMessageIn, request: Request, db: Session = Depends(get_db)):
     """研究助理流式回答：stage/delta/citations/meta/done/error 事件。"""
     session = owned(db, ChatSession, session_id)
     # 显式传入空数组表示全库；省略该字段时继承会话范围（与非流式接口一致）。
@@ -175,17 +177,26 @@ def stream_message(session_id: str, body: StreamMessageIn, db: Session = Depends
         mode=research.resolve_mode(body.mode, identifiers),
     )
 
-    def events():
+    bind = db.get_bind()
+
+    def generate(stream_db):
         try:
-            for stage in research.run(db, plan):
-                yield _sse("stage", stage)
+            with closing(research.run(stream_db, plan)) as stages:
+                for stage in stages:
+                    yield _sse("stage", stage)
             parts = []
-            for delta in research.stream_answer(plan):
-                parts.append(delta)
-                yield _sse("delta", {"text": delta})
+            with closing(research.stream_answer(plan)) as answer:
+                for delta in answer:
+                    parts.append(delta)
+                    yield _sse("delta", {"text": delta})
             content = "".join(parts)
+            if not content.strip():
+                raise LLMError("模型返回了空内容，请重试")
             citations, web_citations = research.citations(plan, content)
             yield _sse("citations", {"citations": citations, "web_citations": web_citations})
+            plan.usage_today = research.usage_today(stream_db)
+            metadata = research.meta(plan)
+            yield _sse("meta", metadata)
             user = ChatMessage(session_id=session_id, role="user", content=body.content)
             assistant = ChatMessage(
                 session_id=session_id, role="assistant", content=content,
@@ -194,19 +205,41 @@ def stream_message(session_id: str, body: StreamMessageIn, db: Session = Depends
                 web_search_local_coverage=round(plan.coverage_score, 4),
                 web_search_skipped_reason=plan.skip_reason,
             )
-            db.add_all([user, assistant])
+            session = owned(stream_db, ChatSession, session_id)
+            stream_db.add_all([user, assistant])
             session.updated_at = now()
-            db.commit()
-            yield _sse("meta", research.meta(plan))
+            stream_db.commit()
             yield _sse("done", {"message_id": assistant.id})
         except Exception as exc:
-            db.rollback()
+            stream_db.rollback()
             logger.exception("研究助理流式回答失败")
             detail = str(exc) if isinstance(exc, LLMError) and str(exc) else "研究助理处理失败，请稍后重试"
             yield _sse("error", {"detail": detail})
+        finally:
+            stream_db.rollback()
+
+    def events():
+        # FastAPI 依赖会在开始发送流之前退出，流必须持有自己的数据库会话。
+        with Session(bind, expire_on_commit=False) as stream_db:
+            yield from generate(stream_db)
+
+    async def connected_events():
+        iterator = events()
+        end = object()
+        try:
+            while not await request.is_disconnected():
+                event = await anyio.to_thread.run_sync(next, iterator, end)
+                await anyio.lowlevel.checkpoint()
+                if event is end or await request.is_disconnected():
+                    break
+                yield event
+        finally:
+            # 等待当前同步步骤退出后再关闭，避免跨线程关闭正在运行的生成器。
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(iterator.close)
 
     return StreamingResponse(
-        events(), media_type="text/event-stream",
+        connected_events(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 

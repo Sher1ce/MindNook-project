@@ -254,6 +254,7 @@ export async function streamMessage(
     done: false,
   };
   let buffer = "";
+  let skipLF = false;
   let eventType = "message";
   let dataLines: string[] = [];
 
@@ -300,6 +301,9 @@ export async function streamMessage(
         break;
       }
       case "done": {
+        if (typeof data.message_id !== "string" || !data.message_id.trim()) {
+          throw new ApiError("服务响应异常：缺少完整回答的消息编号。", 200);
+        }
         result.done = true;
         result.message_id = typeof data.message_id === "string" ? data.message_id : null;
         handlers.onDone?.({ message_id: result.message_id });
@@ -334,27 +338,39 @@ export async function streamMessage(
     else if (field === "data") dataLines.push(value);
   }
 
+  const cancelRead = () => { void reader.cancel().catch(() => {}); };
+  signal?.addEventListener("abort", cancelRead, { once: true });
   try {
-    while (true) {
+    while (!result.done) {
+      signal?.throwIfAborted();
       const { value, done } = await reader.read();
+      signal?.throwIfAborted();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      let newline = buffer.indexOf("\n");
-      while (newline >= 0) {
+      if (skipLF && buffer) {
+        if (buffer.startsWith("\n")) buffer = buffer.slice(1);
+        skipLF = false;
+      }
+      let newline = buffer.search(/[\r\n]/);
+      while (newline >= 0 && !result.done) {
+        const isCR = buffer[newline] === "\r";
         consumeLine(buffer.slice(0, newline));
         buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf("\n");
+        if (isCR) {
+          if (buffer.startsWith("\n")) buffer = buffer.slice(1);
+          else if (!buffer) skipLF = true;
+        }
+        newline = buffer.search(/[\r\n]/);
       }
     }
-    buffer += decoder.decode();
-    if (buffer) consumeLine(buffer);
-    dispatch();
-  } catch (error) {
-    void reader.cancel().catch(() => {});
-    throw error;
-  }
-  if (!result.done && !result.content) {
-    throw new ApiError("流式连接中断，未收到回答内容，请重试。", 200);
+    // EOF 中未以空行结束的事件不完整，不能把半截 done 当作成功。
+    if (!result.done) {
+      throw new ApiError("流式连接中断，回答可能不完整，请重试。", 200);
+    }
+  } finally {
+    signal?.removeEventListener("abort", cancelRead);
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
   return result;
 }

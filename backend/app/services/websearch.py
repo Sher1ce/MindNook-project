@@ -81,6 +81,14 @@ PAGE_USER_AGENT = (
 )
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _CHARSET_RE = re.compile(r"charset\s*=\s*[\"']?([\w.-]+)", re.IGNORECASE)
+_PAGE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="page-fetch")
+
+
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise PageFetchError("网页抓取超时", reason="timeout")
+    return remaining
 
 
 def _decode_html(raw: bytes, content_type: str) -> str:
@@ -107,6 +115,7 @@ def _extract_page(html: str) -> tuple[str, str]:
 
 
 def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tuple[int, dict, bytes]:
+    deadline = time.monotonic() + timeout
     headers = {
         "Host": target.netloc.decode("ascii"),
         "User-Agent": PAGE_USER_AGENT,
@@ -119,21 +128,26 @@ def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tu
                 with client.stream(
                     "GET", target.copy_with(host=address), headers=headers,
                     extensions={"sni_hostname": target.host},
+                    timeout=_remaining(deadline),
                 ) as response:
+                    _remaining(deadline)
                     status = response.status_code
                     page_headers = {key.lower(): value for key, value in response.headers.items()}
                     if status in _REDIRECT_STATUSES or status >= 400:
                         return status, page_headers, b""
                     declared = page_headers.get("content-length", "")
-                    if declared.isdecimal() and int(declared) > MAX_PAGE_BYTES:
+                    if declared.isdecimal() and (len(declared) > 10 or int(declared) > MAX_PAGE_BYTES):
                         raise PageFetchError("网页超过抓取大小上限", reason="blocked")
+                    if page_headers.get("content-encoding", "identity").lower() != "identity":
+                        raise PageFetchError("网页未遵守非压缩传输要求", reason="blocked")
                     if response.is_stream_consumed:
                         content = response.content
                         if len(content) > MAX_PAGE_BYTES:
                             raise PageFetchError("网页超过抓取大小上限", reason="blocked")
                         return status, page_headers, content
                     body = bytearray()
-                    for block in response.iter_raw(chunk_size=64 * 1024):
+                    for block in response.iter_raw():
+                        _remaining(deadline)
                         if len(body) + len(block) > MAX_PAGE_BYTES:
                             raise PageFetchError("网页超过抓取大小上限", reason="blocked")
                         body.extend(block)
@@ -144,20 +158,17 @@ def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tu
     raise AssertionError("网页抓取未结束")
 
 
-def fetch_page(url: str, timeout: float = 8.0) -> dict:
-    """抓取公网网页正文，逐跳校验重定向目标；返回 title/text/url/fetched_at。"""
-    started = time.monotonic()
+def _fetch_page(url: str, deadline: float) -> dict:
     current = url
     try:
         for hop in range(MAX_PAGE_REDIRECTS + 1):
-            remaining = timeout - (time.monotonic() - started)
-            if remaining <= 0:
-                raise PageFetchError("网页抓取超时", reason="timeout")
+            _remaining(deadline)
             try:
                 target, addresses = downloads.resolve_target(current, allow_literal=False)
             except HTTPException as exc:
                 raise PageFetchError(str(exc.detail), reason="blocked") from exc
-            status, headers, raw = _request_page(target, addresses, remaining)
+            status, headers, raw = _request_page(target, addresses, _remaining(deadline))
+            _remaining(deadline)
             if status in _REDIRECT_STATUSES:
                 location = headers.get("location")
                 if not location:
@@ -179,6 +190,7 @@ def fetch_page(url: str, timeout: float = 8.0) -> dict:
                 raise PageFetchError("网页不是可阅读的文本内容", reason="blocked")
             html = _decode_html(raw, content_type)
             title, text = _extract_page(html)
+            _remaining(deadline)
             if not text:
                 raise PageFetchError("网页没有可提取的正文", reason="empty")
             return {
@@ -194,4 +206,16 @@ def fetch_page(url: str, timeout: float = 8.0) -> dict:
     except httpx.HTTPError as exc:
         raise PageFetchError("网页抓取失败", reason="error") from exc
     raise AssertionError("网页抓取未结束")
+
+
+def fetch_page(url: str, timeout: float = 8.0) -> dict:
+    """总超时覆盖排队、DNS、重定向、慢速响应和正文解析。"""
+    deadline = time.monotonic() + timeout
+    _remaining(deadline)
+    future = _PAGE_EXECUTOR.submit(_fetch_page, url, deadline)
+    try:
+        return future.result(timeout=_remaining(deadline))
+    except TimeoutError as exc:
+        future.cancel()
+        raise PageFetchError("网页抓取超时", reason="timeout") from exc
 

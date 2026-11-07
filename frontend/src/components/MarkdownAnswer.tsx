@@ -74,7 +74,9 @@ export function MarkdownAnswer({
       <div className={`markdown ${variant === "tutor" ? "markdown-tutor" : ""}`}>
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkMath, citationPlugin]}
-          rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
+          rehypePlugins={[[rehypeKatex, {
+            throwOnError: false, strict: "ignore", trust: false, maxExpand: 1000, maxSize: 20,
+          }]]}
           components={{
             a: ({ href, children }) =>
               href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (

@@ -45,19 +45,31 @@ class LLMClient:
 
     def chat_stream(self, messages, temperature=0.3, max_tokens=2000):
         """逐段产出模型增量；已经开始输出后不再重试，避免重复正文。"""
+        stream = None
         try:
             stream = self.client.chat.completions.create(
                 model=self.model, messages=messages, temperature=temperature,
                 max_tokens=max_tokens, stream=True,
             )
+            finished = False
             for chunk in stream:
                 if not getattr(chunk, "choices", None):
                     continue
                 text = getattr(chunk.choices[0].delta, "content", None)
                 if text:
                     yield text
+                reason = chunk.choices[0].finish_reason
+                if reason is not None:
+                    if reason != "stop":
+                        raise LLMError("回答未完整生成，请重试")
+                    finished = True
+            if not finished:
+                raise LLMError("模型连接中断，回答未完整生成，请重试")
         except Exception as exc:
             raise LLMError("模型服务调用失败，请稍后重试") from exc
+        finally:
+            if stream is not None:
+                stream.close()
 
 
 class FakeLLM:

@@ -37,9 +37,17 @@ def resolve_target(value: str, *, allow_literal: bool = True) -> tuple[httpx.URL
     except (ValueError, httpx.InvalidURL) as exc:
         raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址，检查主机名与端口") from exc
     try:
-        literal = ipaddress.ip_address(url.host)
+        literal = ipaddress.ip_address(url.host.rstrip("."))
     except ValueError:
         literal = None
+    if literal is None and not allow_literal:
+        try:
+            # 拒绝 inet_aton 支持的整数、十六进制、八进制和缩写 IPv4。
+            socket.inet_aton(url.host.rstrip("."))
+        except OSError:
+            pass
+        else:
+            raise HTTPException(422, "抓取地址必须使用域名，禁止 IP 直连")
     if literal is not None:
         if not allow_literal:
             raise HTTPException(422, "抓取地址必须使用域名，禁止 IP 直连")
