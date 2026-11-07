@@ -6,7 +6,7 @@ import type { WritingReport, WritingSubmission } from "../api/types";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { Skeleton } from "./Skeleton";
-import { writingBandLabel } from "./WritingReport";
+import { writingBandColor, writingBandLabel } from "./WritingReport";
 
 export function WritingCompare({ items, onClose }: { items: WritingSubmission[]; onClose: () => void }) {
   const toast = useToast();
@@ -38,7 +38,7 @@ export function WritingCompare({ items, onClose }: { items: WritingSubmission[];
     <div className="space-y-6">
       <header className="space-y-2"><h3 className="font-semibold">题目原文</h3><p className="whitespace-pre-wrap break-words text-sm leading-7">{reports?.[1].task?.prompt || latest?.task_prompt || "未关联题目"}</p><p className="break-all text-[13px] text-muted">题目 ID：{latest?.task_id || "未关联题目"}</p></header>
       <section className="space-y-3" aria-label="同题分数趋势"><h3 className="font-semibold">分数趋势（按提交时间）</h3>{ordered.map((item, index) => <div key={item.id} className="space-y-1 text-[13px]">
-        <div className="flex flex-wrap justify-between gap-2"><span>第 {index + 1} 次 · {writingBandLabel(item.band)}</span><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("zh-CN")}</time></div>
+        <div className="flex flex-wrap justify-between gap-2"><span>第 {index + 1} 次 · <span className={`rounded px-2 py-1 ${writingBandColor(item.band)}`}>{writingBandLabel(item.band)}</span></span><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("zh-CN")}</time></div>
         <div className="flex items-center gap-3"><div className="h-4 flex-1 overflow-hidden rounded bg-surface"><div className="h-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, item.score / 15 * 100))}%` }} /></div><span className="num w-16 shrink-0 text-right">{item.score} / 15</span></div>
       </div>)}</section>
       <section className="space-y-4"><h3 className="font-semibold">对比最近两次</h3>
@@ -46,7 +46,7 @@ export function WritingCompare({ items, onClose }: { items: WritingSubmission[];
         {error && <EmptyState title="对比报告加载失败" description={error} action={<Button variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>} />}
         {reports && <>
           <div className="grid gap-4 sm:grid-cols-2">{reports.map((report, index) => <article key={`${index}-${report.id}`} className="min-w-0 space-y-3 rounded-panel border border-line p-4">
-            <h4 className="font-medium">{index === 0 ? "上次提交" : "本次提交"}</h4><p className="num text-right text-xl font-normal">{report.score} / {report.max_score ?? 15}</p><p className="text-sm">{writingBandLabel(report.band)}</p><time className="block text-[13px] text-muted" dateTime={report.created_at}>{new Date(report.created_at).toLocaleString("zh-CN")}</time>
+            <h4 className="font-medium">{index === 0 ? "上次提交" : "本次提交"}</h4><p className="num text-right text-xl font-normal">{report.score} / {report.max_score ?? 15}</p><p className="text-sm"><span className={`rounded px-2 py-1 ${writingBandColor(report.band)}`}>{writingBandLabel(report.band)}</span></p><time className="block text-[13px] text-muted" dateTime={report.created_at}>{new Date(report.created_at).toLocaleString("zh-CN")}</time>
             <dl className="space-y-2 text-sm">{(report.dimensions ?? []).map((dimension, i) => <div key={`${dimension.name}-${i}`} className="flex justify-between gap-2"><dt className="break-words">{dimension.name}</dt><dd className="num shrink-0 text-right">{dimension.score} / {dimension.max}</dd></div>)}</dl>
             {!report.dimensions?.length && <p className="text-sm text-muted">暂无维度小分</p>}<p className="num text-right text-sm">逐句修改：{report.sentence_fixes?.length ?? 0} 条</p>
           </article>)}</div>

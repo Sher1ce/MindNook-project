@@ -21,6 +21,7 @@ import { SubjectModal } from "../components/SubjectModal";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useInitialEntrance } from "../hooks/useInitialEntrance";
+import { subjectStyle } from "../utils/colors";
 const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
@@ -227,7 +228,7 @@ export function LibraryPage() {
       ) : null}
         <div className="scrollbar-none mb-6 flex items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId} onClick={() => filter("subject", "")}>全部资料</Button>
-          {subjects.map((subject) => <Button key={subject.id} variant="secondary" className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: subject.color }} />{subject.name}（{subject.document_count}）</Button>)}
+          {subjects.map((subject) => <Button key={subject.id} variant="secondary" style={subjectStyle(subject.id)} className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="subject-dot" />{subject.name}（{subject.document_count}）</Button>)}
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={subjectId === "none"} onClick={() => filter("subject", "none")}>未分类</Button>
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
         </div>

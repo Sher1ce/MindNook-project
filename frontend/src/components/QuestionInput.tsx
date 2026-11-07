@@ -28,7 +28,7 @@ export function QuestionInput({
       {options.map((o) => (
         <label
           key={o.key}
-          className={`flex items-start gap-3 rounded-row border px-4 py-3 text-sm transition-colors ${disabled ? "cursor-default" : "cursor-pointer hover:border-control"} ${value === o.key ? "border-accent bg-[#f2f7f6]" : "border-line bg-white"}`}
+          className={`flex items-start gap-3 rounded-row border px-4 py-3 text-sm transition-colors ${disabled ? "cursor-default" : "cursor-pointer hover:border-control"} ${value === o.key ? "border-accent bg-surface" : "border-line bg-white"}`}
         >
           <input type="radio" name={name} value={o.key} checked={value === o.key} disabled={disabled} onChange={() => onChange(o.key)} className="mt-1 shrink-0" />
           <span className="min-w-0 whitespace-pre-wrap break-words">{o.key}. {o.text}</span>

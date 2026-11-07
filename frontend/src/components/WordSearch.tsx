@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { Card } from "./Card";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
+import { WordLevels } from "./WordLevels";
 
 function webUrl(value: string) {
   try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) ? url : null; }
@@ -98,9 +99,9 @@ export function WordSearch({ revision, members, onChanged }: { revision: number;
         const inBook = members.has(entry.word) || added.has(entry.word) || entry.in_wordbook;
         return <div key={entry.word}><div className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground p-4 hover-lift">
           <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 min-w-40 flex-1 text-left" aria-expanded={selected === entry.word} onClick={() => setSelected(selected === entry.word ? null : entry.word)}>
-            <span className="text-lg font-bold">{entry.word}</span><span className="ml-3 text-sm text-muted">{entry.phonetic && `/${entry.phonetic}/`} {entry.pos}</span>
+            <span className="block break-words text-3xl font-medium">{entry.word}</span><span className="mt-2 block text-sm text-muted">{entry.phonetic ? `/${entry.phonetic}/` : "暂无音标"} {entry.pos}</span>
             <span className="mt-2 block line-clamp-2 whitespace-pre-wrap text-sm text-muted">{entry.translation.join("；") || "暂无中文释义"}</span>
-            <span className="mt-2 flex gap-2">{entry.levels.map((level) => <span key={level} className={`rounded px-2 py-1 text-[13px] ${level.toLowerCase() === "cet6" ? "bg-surface text-muted" : "bg-surface text-accent"}`}>{level.toUpperCase()}</span>)}</span>
+            <span className="mt-3 block w-fit"><WordLevels levels={entry.levels} /></span>
           </button>
           <Button variant="secondary" disabled={inBook} busy={adding.has(entry.word)} onClick={() => void add(entry.word)}>{inBook ? "已在" : "＋ 加入生词本"}</Button>
         </div>{selected === entry.word && <WordDetails key={entry.word} word={entry.word} initial={entry} />}</div>;

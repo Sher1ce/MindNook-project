@@ -5,10 +5,10 @@ export const writingTypeNames = { essay: "作文", translation: "段落翻译", 
 export const writingBandLabel = (band: string) => band.replace(/^一般/, "及格");
 export function writingBandColor(band: string) {
   if (band.startsWith("优秀")) return "badge-positive";
-  if (band.startsWith("良好")) return "bg-surface text-accent";
+  if (band.startsWith("良好")) return "badge-positive";
   if (band.startsWith("及格") || band.startsWith("一般")) return "badge-warning";
-  if (band.startsWith("较差")) return "badge-warning";
-  return "badge-negative";
+  if (band.startsWith("较差") || band.startsWith("差") || band.startsWith("零分")) return "badge-negative";
+  return "bg-surface text-muted";
 }
 export function WritingReport({ report }: { report: Report }) {
   const task = report.task;

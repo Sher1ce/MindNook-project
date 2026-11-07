@@ -4,8 +4,8 @@ import type { Subject } from "../api/types";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
+import { subjectStyle } from "../utils/colors";
 
-const colors = ["#1b6e66", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#636361"];
 const icons = ["📘", "📐", "🧮", "🔬", "🧪", "🧬", "💻", "🌍", "📖", "🎨", "🎵", "⚖️"];
 
 export function SubjectModal({ subject, onClose, onSaved }: {
@@ -16,14 +16,13 @@ export function SubjectModal({ subject, onClose, onSaved }: {
   const toast = useToast();
   const [name, setName] = useState(subject?.name ?? "");
   const [description, setDescription] = useState(subject?.description ?? "");
-  const [color, setColor] = useState(subject?.color ?? colors[0]);
   const [icon, setIcon] = useState(subject?.icon ?? icons[0]);
   const [busy, setBusy] = useState(false);
   async function save() {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      const body = { name: name.trim(), description: description.trim(), color, icon };
+      const body = { name: name.trim(), description: description.trim(), color: subject?.color ?? "#496989", icon };
       const saved = subject ? await api.updateSubject(subject.id, body) : await api.createSubject(body);
       onSaved(saved);
       onClose();
@@ -42,12 +41,7 @@ export function SubjectModal({ subject, onClose, onSaved }: {
         <label className="block text-sm">描述
           <textarea disabled={busy} className="mt-1 min-h-24 w-full" value={description} onChange={(event) => setDescription(event.target.value)} />
         </label>
-        <fieldset disabled={busy}>
-          <legend className="mb-2 text-sm">颜色</legend>
-          <div className="flex flex-wrap gap-3">
-            {colors.map((value) => <button key={value} type="button" aria-label={`颜色 ${value}`} aria-pressed={color === value} onClick={() => setColor(value)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 h-8 w-8 rounded-full border-2 ${color === value ? "border-control ring-2 ring-line" : "border-transparent"}`} style={{ backgroundColor: value }} />)}
-          </div>
-        </fieldset>
+        <p className="flex items-center gap-2 text-sm text-muted" style={subjectStyle(subject?.id)}><span aria-hidden="true" className="subject-dot" />学科色按学科固定分配{subject ? "" : "，创建后显示"}</p>
         <fieldset disabled={busy}>
           <legend className="mb-2 text-sm">图标</legend>
           <div className="grid grid-cols-6 gap-2">

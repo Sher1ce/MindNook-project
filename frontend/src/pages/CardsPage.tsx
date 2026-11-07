@@ -152,7 +152,7 @@ export function CardsPage() {
                   aria-label={`删除卡片 ${card.front}`}
                   disabled={busy}
                   onClick={() => void remove(card)}
-                  className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-white p-2 text-negative opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
+                  className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-white p-2 text-muted opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
                 >
                   <Trash2 size={16} />
                 </button>

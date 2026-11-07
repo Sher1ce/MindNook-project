@@ -531,7 +531,7 @@ export function ChatPage() {
                   <button
                     disabled={locked}
                     aria-label={`删除会话 ${session.title}`}
-                    className="mr-2 p-1 text-muted transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out hover:text-negative active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
+                  className="mr-2 p-1 text-muted transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out hover:text-text active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
                     onClick={() => void remove(session)}
                   >
                     <Trash2 size={14} />

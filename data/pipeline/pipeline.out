@@ -1,0 +1,4 @@
+warning: in the working copy of 'backend/app/services/prompts.py', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/MarkdownAnswer.tsx', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'data/pipeline/status.json', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'tests/frontend_research.cjs', LF will be replaced by CRLF the next time Git touches it

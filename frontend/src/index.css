@@ -1,4 +1,5 @@
 @import "/katex/katex.min.css";
+@config "./tailwind.config.js";
 
 @font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/instrument-sans-400.woff2") format("woff2"); }
 @font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/instrument-sans-500.woff2") format("woff2"); }
@@ -12,8 +13,11 @@
 :root {
   --ground: #ffffff; --canvas: #f9fafb; --surface: #f9f9f9;
   --border: #eaeaea; --rule: #f3f3f3; --control-border: #d9d9d6;
-  --text: #1f201d; --muted: #636361; --accent: #1b6e66; --accent-ink: #ffffff;
-  --positive: #2e7d32; --negative: #b42318; --warning: #92400e;
+  --text: #1f201d; --muted: #636361; --accent: #333431; --accent-ink: #ffffff;
+  --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
+  --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
+  --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
+  --positive: var(--status-positive); --negative: var(--status-negative); --warning: var(--status-warning);
   --radius-panel: 22px; --radius-control: 999px; --radius-row: 10px;
   --shadow-float: 0 8px 24px rgba(20,20,19,.10), 0 2px 6px rgba(20,20,19,.06);
   --sidebar-width: 240px; --gap: 16px; --pad: 20px;
@@ -102,13 +106,23 @@
 
   .button-primary { @apply bg-accent text-accent-ink; }
   .button-secondary { @apply border border-control bg-ground text-text; }
-  .button-danger { @apply border border-control bg-ground text-negative; }
+  .button-danger { @apply border border-control bg-ground text-text; }
   .button-ghost { @apply text-muted; }
   .nav-link { @apply text-muted; }
   .nav-link[aria-current="page"], .filter-pill[aria-pressed="true"] { @apply border-transparent bg-[#efefed] font-medium text-text; }
   .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, white); }
   .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, white); }
   .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, white); }
+  .subject-dot { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--subject-color, var(--muted)); }
+  .knowledge-card { position: relative; overflow: hidden; }
+  .knowledge-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--subject-color, var(--muted)); }
+  .importance-block { background: color-mix(in srgb, var(--subject-color, var(--muted)) var(--importance-strength), white); }
+  .word-level { display: inline-flex; align-items: center; gap: 8px; color: var(--word-level-color, var(--muted)); }
+  .word-level::before { content: ""; width: 24px; height: 4px; border-radius: 2px; background: currentColor; }
+  .word-level-cet4 { --word-level-color: var(--subject-blue); }
+  .word-level-cet6 { --word-level-color: var(--subject-purple); }
+  .word-practice-card { transition: transform 300ms var(--ease-out); }
+  .word-practice-card[data-raised="true"] { transform: translateY(-4px); box-shadow: var(--shadow-float); }
 }
 
 @layer utilities {
@@ -121,7 +135,7 @@
 @media (hover: hover) and (pointer: fine) {
   .button-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent), black 6%); }
   .button-secondary:hover:not(:disabled), .button-ghost:hover:not(:disabled) { background: var(--surface); }
-  .button-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--negative) 6%, white); }
+  .button-danger:hover:not(:disabled) { background: var(--surface); }
   .card-interactive:hover, .hover-lift:hover { border-color: var(--control-border); }
   .nav-link:hover:not([aria-current="page"]) { background: var(--surface); color: var(--text); }
   .upload-zone:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
@@ -152,4 +166,5 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
   button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
   .flip-inner { transition: none; }
+  .word-practice-card[data-raised="true"] { transform: none; }
 }

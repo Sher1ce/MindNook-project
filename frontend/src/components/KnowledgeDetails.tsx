@@ -8,21 +8,25 @@ import { Modal } from "./Modal";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
+import type { CSSProperties } from "react";
+import { masteryTone, subjectStyle } from "../utils/colors";
 
 export function MasteryBar({ value }: { value: number }) {
   const mastery = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
-  return <div className="space-y-2">
-    <p className="num text-sm text-muted">掌握度 {mastery.toFixed(1)}%</p>
-    <div role="progressbar" aria-label="掌握度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mastery} className="h-1 overflow-hidden rounded-full bg-surface">
-      <div className={`h-full ${mastery < 40 ? "bg-negative" : mastery < 70 ? "bg-warning" : "bg-positive"}`} style={{ width: `${mastery}%` }} />
-    </div>
+  return <div className="flex items-center gap-3">
+    <svg role="progressbar" aria-label="掌握度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mastery} viewBox="0 0 40 40" width="40" height="40" className="shrink-0">
+      <circle cx="20" cy="20" r="16" fill="none" stroke="var(--border)" strokeWidth="3" />
+      <circle cx="20" cy="20" r="16" fill="none" stroke={`var(--${masteryTone(mastery)})`} strokeWidth="3" pathLength="100" strokeDasharray={`${mastery} 100`} transform="rotate(-90 20 20)" />
+    </svg>
+    <p className="num text-sm text-muted">掌握度 <span className="font-medium text-text">{mastery.toFixed(1)}%</span></p>
   </div>;
 }
 
 export function ImportanceBlocks({ value }: { value: number }) {
   const importance = Number.isFinite(value) ? Math.max(0, Math.min(5, Math.round(value))) : 0;
-  return <div className="flex gap-1" role="img" aria-label={`重要度 ${importance} / 5`}>
-    {Array.from({ length: 5 }, (_, index) => <span key={index} aria-hidden="true" className={`h-2 w-2 rounded-sm ${index < importance ? "bg-accent" : "bg-surface"}`} />)}
+  return <div className="flex items-center gap-2" role="img" aria-label={`重要度 ${importance} / 5`}>
+    <span aria-hidden="true" className="text-xs text-muted">重要度 {importance} / 5</span>
+    <span className="flex gap-1">{Array.from({ length: 5 }, (_, index) => <span key={index} aria-hidden="true" style={{ "--importance-strength": `${40 + index * 15}%` } as CSSProperties} className={`h-2 w-2 rounded-sm ${index < importance ? "importance-block" : "bg-rule"}`} />)}</span>
   </div>;
 }
 
@@ -43,7 +47,9 @@ export function KnowledgeDetails({ id, onClose }: { id: string; onClose: () => v
     return () => { active = false; };
   }, [id, retry, toast]);
   return <Modal title={detail?.name ?? "知识点详情"} onClose={onClose}>
-    {error ? <EmptyState title="知识点详情加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !detail ? <Skeleton /> : <div className="space-y-5">
+    {error ? <EmptyState title="知识点详情加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !detail ? <Skeleton /> : <div className="space-y-5" style={subjectStyle(detail.subject_id)}>
+      <p className="flex items-center gap-2 text-sm text-muted"><span className="subject-dot" aria-hidden="true" />{detail.subject_name || "未分类"}</p>
+      <ImportanceBlocks value={detail.importance} />
       <p className="text-sm text-muted">{detail.summary}</p>
       <MasteryBar value={detail.mastery} />
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />

@@ -211,7 +211,7 @@ export function QuizPage() {
                   />
                   {item && (
                     <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
-                      <p>你的答案：{item.my_answer || "未作答"}</p>
+                      <p className={item.correct ? "text-positive" : "text-negative"}>你的答案：{item.my_answer || "未作答"}</p>
                       <p className="num">本题得分：{item.score} 分（满分 100）</p>
                       <p className="font-medium text-positive">正确答案：{item.correct_answer}</p>
                       <p className="whitespace-pre-wrap">解析：{item.explanation}</p>
