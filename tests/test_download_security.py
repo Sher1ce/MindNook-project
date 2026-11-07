@@ -153,8 +153,8 @@ def test_httpx_invalid_url_returns_chinese_422(client, network, monkeypatch):
     def invalid(*args, **kwargs):
         raise httpx.InvalidURL("invalid URL")
 
-    monkeypatch.setattr(httpx.Client, "get", invalid)
-    # TestClient.get 也继承自 httpx.Client，直接使用 post 调用导入入口。
+    monkeypatch.setattr(httpx.Client, "stream", invalid)
+    # 模拟流式下载建立连接时的 URL 校验失败。
     result = client.post("/api/documents/ingest-url", json={"url": "https://example.com"})
     assert result.status_code == 422
     assert "地址" in result.json()["detail"]

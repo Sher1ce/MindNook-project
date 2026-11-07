@@ -5,9 +5,9 @@ from mimetypes import guess_type
 
 import httpx
 from bs4 import BeautifulSoup
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -19,6 +19,7 @@ from .schemas import (
 )
 from .services import documents as service
 from .services import ocr
+from .services import limits
 from .services.downloads import download
 from .services.knowledge import point_out, points_for_document
 from .services.summarize import summarize_document
@@ -29,15 +30,19 @@ router = APIRouter(prefix="/documents", tags=["文档"])
 
 @router.get("", response_model=list[DocumentOut])
 def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
+                   limit: int = Query(100, ge=1, le=500),
                    db: Session = Depends(get_db)):
     query = select(Document).where(
         Document.user_id == get_settings().default_user_id
     )
     if subject_id is not None:
         query = query.where(Document.subject_id == (None if subject_id == "none" else subject_id))
-    rows = db.scalars(query.order_by(Document.created_at.desc())).all()
-    return [service.document_out(db, row) for row in rows
-            if (not q or q.casefold() in row.title.casefold()) and (not tag or tag in row.tags)]
+    if q:
+        query = query.where(func.instr(func.casefold(Document.title), q.casefold()) > 0)
+    if tag:
+        query = query.where(text("EXISTS (SELECT 1 FROM json_each(documents.tags) WHERE value=:tag)")).params(tag=tag)
+    rows = db.scalars(query.order_by(Document.created_at.desc(), Document.id.desc()).limit(limit)).all()
+    return service.documents_out(db, rows)
 
 
 @router.post("/upload", response_model=DocumentOut)
@@ -50,9 +55,17 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
     image = ocr.is_image(filename)
     if not image and suffix not in {".pdf", ".docx", ".md", ".txt", ".html", ".htm"}:
         raise HTTPException(422, "仅支持 PDF、DOCX、Markdown、TXT 和 HTML 文件")
-    content = file.file.read(ocr.MAX_IMAGE_BYTES + 1) if image else file.file.read()
+    content = file.file.read((ocr.MAX_IMAGE_BYTES if image else limits.MAX_DOCUMENT_BYTES) + 1)
     if image and len(content) > ocr.MAX_IMAGE_BYTES:
         raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
+    limits.check_bytes(len(content))
+    if image:
+        try:
+            limits.check_image(content)
+        except limits.ResourceLimitError:
+            raise
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     document = service.new_document(
         db, title=Path(filename).stem, filename=filename,
         source_type="image" if image else ("html" if suffix == ".htm" else suffix[1:]),
@@ -78,6 +91,8 @@ def download_document(db: Session, url: str, source_type: str, title: str | None
     )
     try:
         response = download(url)
+    except limits.ResourceLimitError:
+        raise
     except (ValueError, httpx.InvalidURL) as exc:
         raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址，检查主机名与端口") from exc
     except httpx.HTTPError:

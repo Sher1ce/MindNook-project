@@ -3,6 +3,7 @@ import json
 from datetime import timedelta
 from difflib import get_close_matches
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from sqlalchemy import select, or_
@@ -11,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from .. import config
 from ..models import UserWord, WordReview, now
 from ..schemas import UserWordOut
+from .concurrency import atomic_update
 
 WORDLIST_PATH = config.ROOT_DIR / "backend" / "data" / "cet_words.json"
 _words = None
@@ -111,20 +113,25 @@ def review(db, user_id, word, result):
             item = get(db, user_id, word)
             if item is None:
                 raise
+    state = SimpleNamespace(**{field: getattr(item, field) for field in
+                               ("interval_days", "ease", "correct_count", "wrong_count")})
     if result == "known":
-        item.interval_days = max(1, round(item.interval_days * item.ease))
-        item.ease = min(2.8, item.ease + 0.1)
-        item.correct_count += 1
+        state.interval_days = max(1, round(state.interval_days * state.ease))
+        state.ease = min(2.8, state.ease + 0.1)
+        state.correct_count += 1
     elif result == "fuzzy":
-        item.interval_days = max(1, round(item.interval_days * item.ease * 0.6))
+        state.interval_days = max(1, round(state.interval_days * state.ease * 0.6))
     else:
-        item.interval_days = 0
-        item.ease = max(1.3, item.ease - 0.2)
-        item.wrong_count += 1
-    item.review_count += 1
-    item.status = "mastered" if item.interval_days > 60 else "learning"
-    item.mastery = max(0, min(100, 50 + 10 * item.correct_count - 15 * item.wrong_count))
-    item.due_at = now() + timedelta(days=item.interval_days)
+        state.interval_days = 0
+        state.ease = max(1.3, state.ease - 0.2)
+        state.wrong_count += 1
+    atomic_update(db, item, {
+        "interval_days": state.interval_days, "ease": state.ease,
+        "status": "mastered" if state.interval_days > 60 else "learning",
+        "mastery": max(0, min(100, 50 + 10 * state.correct_count - 15 * state.wrong_count)),
+        "due_at": now() + timedelta(days=state.interval_days),
+    }, {"review_count": 1, "correct_count": int(result == "known"),
+        "wrong_count": int(result == "forgot")})
     db.add(WordReview(user_id=user_id, word=item.word, result=result, interval_days=item.interval_days))
     db.commit()
     return dict(next_due_at=item.due_at, interval_days=item.interval_days, ease=item.ease,

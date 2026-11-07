@@ -89,6 +89,9 @@ class Chunk(Identity, Owned, Created, Base):
 class ArchiveJob(Identity, Owned, Created, Base):
     __tablename__ = "archive_jobs"
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    lease_token: Mapped[str | None] = mapped_column(String(36))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime)
     status: Mapped[str] = mapped_column(String(20), default="queued")
     progress: Mapped[int] = mapped_column(Integer, default=0)
     stage: Mapped[str] = mapped_column(String(100), default="排队中")
@@ -167,6 +170,8 @@ class QuizAttempt(Identity, Owned, Base):
 
 class ReviewItem(Identity, Owned, Created, Base):
     __tablename__ = "review_items"
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     question_id: Mapped[str] = mapped_column(
         ForeignKey("questions.id", ondelete="CASCADE"), unique=True
     )
@@ -194,6 +199,8 @@ class Card(Identity, Owned, Created, Base):
 
 class KnowledgePoint(Identity, Owned, Created, Base):
     __tablename__ = "knowledge_points"
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     subject_id: Mapped[str | None] = mapped_column(
         ForeignKey("subjects.id", ondelete="SET NULL"), index=True
     )
@@ -233,6 +240,8 @@ class KnowledgePointQuestion(Identity, Base):
 
 class UserWord(Identity, Owned, Created, Base):
     __tablename__ = "user_words"
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     __table_args__ = (UniqueConstraint("user_id", "word"),)
     word: Mapped[str] = mapped_column(String(100), index=True)
     status: Mapped[str] = mapped_column(String(20), default="new")
@@ -276,3 +285,14 @@ class WritingSubmission(Identity, Owned, Created, Base):
     score: Mapped[float] = mapped_column(Float, default=0)
     band: Mapped[str] = mapped_column(String(40), default="")
     report: Mapped[dict] = mapped_column(JSON, default=dict)
+
+class IdempotentRequest(Identity, Owned, Created, Base):
+    __tablename__ = "idempotent_requests"
+    __table_args__ = (UniqueConstraint("user_id", "scope", "key"),)
+    scope: Mapped[str] = mapped_column(String(60))
+    key: Mapped[str] = mapped_column(String(200))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    token: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    lease_expires_at: Mapped[datetime] = mapped_column(DateTime)
+    response: Mapped[dict | None] = mapped_column(JSON)

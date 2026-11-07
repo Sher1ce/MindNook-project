@@ -1,13 +1,17 @@
 import re
+import heapq
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import select, text
+from sqlalchemy import case, select, text
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import Chunk, Document
 from . import embeddings
+
+MAX_VECTOR_CANDIDATES = 1024
+MAX_RETRIEVAL_K = 100
 
 
 @dataclass
@@ -27,6 +31,9 @@ class Hit:
 
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
              k: int = 8) -> list[Hit]:
+    k = max(0, min(k, MAX_RETRIEVAL_K))
+    if not k:
+        return []
     user_id = get_settings().default_user_id
     scope = [Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
     if document_ids:
@@ -84,17 +91,22 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
             vector = np.frombuffer(encoded[0], dtype=np.float32)
             norm = float(np.linalg.norm(vector))
             if norm:
-                for chunk, _ in session.execute(base.where(Chunk.embedding.is_not(None))):
-                    if len(chunk.embedding) % 4:
+                candidates = select(Chunk.id, Chunk.embedding).join(Document).where(
+                    *scope, Chunk.embedding.is_not(None),
+                ).order_by(case((Chunk.id.in_(lexical), 0), else_=1),
+                           Document.created_at.desc(), Chunk.ordinal, Chunk.id).limit(MAX_VECTOR_CANDIDATES)
+                for identifier, encoded_candidate in session.execute(candidates):
+                    if len(encoded_candidate) % 4:
                         continue
-                    candidate = np.frombuffer(chunk.embedding, dtype=np.float32)
+                    candidate = np.frombuffer(encoded_candidate, dtype=np.float32)
                     denominator = norm * float(np.linalg.norm(candidate))
                     if candidate.shape == vector.shape and denominator:
                         similarity = float(np.dot(vector, candidate) / denominator)
                         if np.isfinite(similarity):
-                            vector_hits.append((chunk.id, similarity))
-        vector_hits.sort(key=lambda item: item[1], reverse=True)
-        rankings.append([identifier for identifier, _ in vector_hits[:30]])
+                            heapq.heappush(vector_hits, (similarity, identifier))
+                            if len(vector_hits) > 30:
+                                heapq.heappop(vector_hits)
+        rankings.append([identifier for _, identifier in sorted(vector_hits, reverse=True)])
     fused = {}
     for ranking in rankings:
         for rank, identifier in enumerate(ranking, 1):

@@ -5,9 +5,10 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from ..config import ROOT_DIR, get_settings
-from ..models import ArchiveJob, Chunk, Document, Subject, new_id, now
+from ..models import ArchiveJob, Chapter, Chunk, Document, Subject, new_id, now
 from ..schemas import DocumentOut
 from . import embeddings
+from .limits import check_bytes
 from .chunking import chunk_pages
 from .parsing import ParsedPage, ParseError, parse_file
 
@@ -29,20 +30,29 @@ def validate_documents(session: Session, identifiers: list[str]) -> None:
 
 
 def document_out(session: Session, document: Document) -> DocumentOut:
-    from .chapters import chapter_name
-    count = session.scalar(select(func.count()).select_from(Chunk).where(
-        Chunk.document_id == document.id
-    ))
-    return DocumentOut(
+    return documents_out(session, [document])[0]
+
+
+def documents_out(session: Session, documents) -> list[DocumentOut]:
+    if not documents:
+        return []
+    identifiers = [document.id for document in documents]
+    counts = dict(session.execute(select(Chunk.document_id, func.count()).where(
+        Chunk.document_id.in_(identifiers), Chunk.user_id == documents[0].user_id,
+    ).group_by(Chunk.document_id)).all())
+    subjects = dict(session.execute(select(Subject.id, Subject.name).where(
+        Subject.id.in_({doc.subject_id for doc in documents}), Subject.user_id == documents[0].user_id,
+    )).all())
+    chapters = dict(session.execute(select(Chapter.id, Chapter.name).where(
+        Chapter.id.in_({doc.chapter_id for doc in documents}), Chapter.user_id == documents[0].user_id,
+    )).all())
+    return [DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
            if key not in {"chunk_count", "subject_name", "raw_available", "chapter_name", "classification"}},
-        chapter_name=chapter_name(session, document),
+        chapter_name=chapters.get(document.chapter_id),
         raw_available=raw_path(document) is not None,
-        subject_name=session.scalar(select(Subject.name).where(
-            Subject.id == document.subject_id, Subject.user_id == document.user_id
-        )) if document.subject_id else None,
-        chunk_count=count,
-    )
+        subject_name=subjects.get(document.subject_id), chunk_count=counts.get(document.id, 0),
+    ) for document in documents]
 
 
 def raw_path(document: Document) -> Path | None:
@@ -57,24 +67,33 @@ def clear_chunks(session: Session, document_id: str) -> None:
     session.execute(delete(Chunk).where(Chunk.document_id == document_id))
 
 
-def index_document(session: Session, document: Document, *, commit: bool = True) -> Document:
+def prepare_index(pages):
+    pieces = chunk_pages(pages)
+    if not pieces:
+        raise ParseError("未提取到有效文字")
+    vectors = embeddings.embed([piece.text for piece in pieces])
+    if vectors and len(vectors) != len(pieces):
+        raise ParseError("向量数量与文档片段不匹配")
+    return pages, pieces, vectors
+
+
+def index_document(session: Session, document: Document, *, commit: bool = True, prepared=None) -> Document:
     identifier = document.id
     previous_status = document.status
     try:
-        if document.source_type == "archive":
-            result = session.scalar(select(ArchiveJob.result).where(
-                ArchiveJob.document_id == document.id, ArchiveJob.user_id == document.user_id,
-                ArchiveJob.status == "ready",
-            ))
-            if not result or not result.get("markdown"):
-                raise ParseError("归档正文不存在")
-            pages = [ParsedPage(result["markdown"], "归档正文")]
-        else:
-            pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
-        pieces = chunk_pages(pages)
-        if not pieces:
-            raise ParseError("未提取到有效文字")
-        vectors = embeddings.embed([piece.text for piece in pieces])
+        if prepared is None:
+            if document.source_type == "archive":
+                result = session.scalar(select(ArchiveJob.result).where(
+                    ArchiveJob.document_id == document.id, ArchiveJob.user_id == document.user_id,
+                    ArchiveJob.status == "ready",
+                ))
+                if not result or not result.get("markdown"):
+                    raise ParseError("归档正文不存在")
+                pages = [ParsedPage(result["markdown"], "归档正文")]
+            else:
+                pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
+        prepared = prepared if prepared is not None else prepare_index(pages)
+        pages, pieces, vectors = prepared
         clear_chunks(session, document.id)
         for index, piece in enumerate(pieces):
             chunk = Chunk(
@@ -134,7 +153,8 @@ def new_document(session: Session, *, title: str, source_type: str,
 
 
 def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
-                   *, commit: bool = True) -> Document:
+                   *, commit: bool = True, prepared=None) -> Document:
+    check_bytes(len(content))
     relative = Path("data") / "uploads" / f"{document.id}{suffix}"
     try:
         path = STORAGE_ROOT / relative
@@ -155,7 +175,7 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         session.add(document)
         session.commit()
         return document
-    return index_document(session, document, commit=commit)
+    return index_document(session, document, commit=commit, prepared=prepared)
 
 
 def ingestion_out(session, document, auto_classify=False):

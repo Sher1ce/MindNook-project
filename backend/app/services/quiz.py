@@ -5,9 +5,10 @@ from datetime import timedelta
 from fastapi import HTTPException
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
 
 from ..llm import LLMError, get_llm
-from ..models import ReviewItem, now
+from ..models import ReviewItem, new_id, now
 from ..schemas import GeneratedCard, GeneratedQuestion
 from . import prompts
 
@@ -119,18 +120,26 @@ def grade_question(question, answer: str) -> Grade:
     return Grade(credit == 1, credit, result.feedback)
 
 
-def record_wrong(db, question):
-    item = db.scalar(select(ReviewItem).where(
-        ReviewItem.question_id == question.id, ReviewItem.user_id == question.user_id
+def record_wrongs(db, questions):
+    if not questions:
+        return
+    timestamp = now()
+    statement = insert(ReviewItem).values([{
+        "id": new_id(), "question_id": question.id, "user_id": question.user_id,
+        "document_id": question.source_document_id, "wrong_count": 1,
+        "interval_days": 0, "ease": 2.5, "due_at": timestamp - timedelta(minutes=1),
+        "status": "learning", "version": 1, "created_at": timestamp,
+    } for question in questions])
+    db.execute(statement.on_conflict_do_update(
+        index_elements=[ReviewItem.question_id],
+        set_={"wrong_count": ReviewItem.wrong_count + 1, "version": ReviewItem.version + 1,
+              "interval_days": 0, "due_at": timestamp - timedelta(minutes=1), "status": "learning"},
+        where=ReviewItem.user_id == statement.excluded.user_id,
     ))
-    if item is None:
-        item = ReviewItem(question_id=question.id, user_id=question.user_id,
-                          document_id=question.source_document_id, wrong_count=1)
-        db.add(item)
-    else:
-        item.wrong_count += 1
-    item.interval_days = 0
-    # 刚做错的题立刻进入今日待复习，而不是等到明天
-    item.due_at = now() - timedelta(minutes=1)
-    item.status = "learning"
-    return item
+
+
+def record_wrong(db, question):
+    record_wrongs(db, [question])
+    return db.scalar(select(ReviewItem).where(
+        ReviewItem.question_id == question.id, ReviewItem.user_id == question.user_id,
+    ).execution_options(populate_existing=True))

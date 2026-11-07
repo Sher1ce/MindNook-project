@@ -152,7 +152,8 @@ def test_empty_upload_fails(client, monkeypatch, lines):
 
 def test_preview_empty_and_unknown_dimensions(client, monkeypatch):
     monkeypatch.setattr(ocr, "extract_items", lambda path: [])
-    result = client.post("/api/ocr/preview", files={"file": ("blank.png", b"bad image")}).json()
+    monkeypatch.setattr(ocr, "image_size", lambda path: (0, 0))
+    result = client.post("/api/ocr/preview", files={"file": ("blank.png", PNG)}).json()
     assert result["text"] == "" and result["line_count"] == 0
     assert result["width"] == result["height"] == 0
 
@@ -174,6 +175,7 @@ def test_ocr_failure_and_temp_cleanup(client, monkeypatch):
 
 
 def test_parse_image_locators(tmp_path, ocr_lines):
+    (tmp_path / "screen.png").write_bytes(PNG)
     pages = parse_file(tmp_path / "screen.png", "image")
     assert [page.text for page in pages] == ["\n".join(LINES)]
     assert [page.locator for page in pages] == ["截图正文"]

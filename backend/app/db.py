@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime
+from types import SimpleNamespace
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -7,6 +9,14 @@ from sqlalchemy.pool import StaticPool
 
 from .config import get_settings
 from .models import Base, User
+
+
+def _sqlite_mastery(wrong, reviews, correct, activity):
+    from .services.knowledge import mastery_of
+    return mastery_of(SimpleNamespace(
+        wrong_count=wrong, review_count=reviews, review_correct=correct,
+        last_activity_at=datetime.fromisoformat(activity) if activity else None,
+    ))
 
 
 def make_engine(url: str):
@@ -19,6 +29,8 @@ def make_engine(url: str):
     if url.startswith("sqlite"):
         @event.listens_for(result, "connect")
         def configure_sqlite(connection, _):
+            connection.create_function("casefold", 1, lambda value: (value or "").casefold(), deterministic=True)
+            connection.create_function("knowledge_mastery", 4, _sqlite_mastery)
             cursor = connection.cursor()
             cursor.execute("PRAGMA journal_mode=WAL")
             cursor.execute("PRAGMA foreign_keys=ON")
@@ -44,6 +56,12 @@ def init_db() -> None:
         logging.getLogger(__name__).warning("学科档案迁移失败，请检查数据库", exc_info=True)
     # 每列独立迁移：部分失败不影响其他列，重复启动也可安全重试。
     for table, column, definition in (
+        ("review_items", "version", "INTEGER NOT NULL DEFAULT 1"),
+        ("knowledge_points", "version", "INTEGER NOT NULL DEFAULT 1"),
+        ("user_words", "version", "INTEGER NOT NULL DEFAULT 1"),
+        ("archive_jobs", "lease_token", "VARCHAR(36)"),
+        ("archive_jobs", "lease_expires_at", "DATETIME"),
+        ("archive_jobs", "heartbeat_at", "DATETIME"),
         ("documents", "summary", "TEXT NOT NULL DEFAULT ''"),
         ("documents", "summary_status", "VARCHAR(20) NOT NULL DEFAULT 'none'"),
         ("questions", "kp_analysis", "TEXT NOT NULL DEFAULT ''"),

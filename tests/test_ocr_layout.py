@@ -538,7 +538,8 @@ def test_preview_exposes_calibrated_blocks_and_preserves_code(client, monkeypatc
 
 def test_preview_skip_reason_and_unknown_dimensions(client, monkeypatch):
     monkeypatch.setattr(ocr, "extract_items", lambda path: [item("正文")])
-    result = client.post("/api/ocr/preview", files={"file": ("shot.png", b"bad image")}).json()
+    monkeypatch.setattr(ocr, "image_size", lambda path: (0, 0))
+    result = client.post("/api/ocr/preview", files={"file": ("shot.png", PNG)}).json()
     assert result["blocks"] == [{"type": "text", "text": "正文"}]
     assert result["calibrated"] is False and result["skip_reason"] == "no_key"
     assert result["calibration_ms"] == 0
@@ -558,6 +559,7 @@ def mock_image_blocks(monkeypatch):
 
 def test_image_pages_use_blocks_and_preserve_code_indent(tmp_path, monkeypatch):
     blocks = mock_image_blocks(monkeypatch)
+    (tmp_path / "test.png").write_bytes(PNG)
     pages = parsing.parse_file(tmp_path / "test.png", "image")
     assert [(p.locator, p.text) for p in pages] == [
         ("截图正文", "正文说明\n后续正文"), ("截图代码1", blocks[1]["text"]), ("截图代码2", blocks[3]["text"])]
@@ -573,6 +575,7 @@ def test_upload_stores_code_indentation_in_chunks(client, db_session, monkeypatc
 
 
 def test_image_with_only_code_has_no_empty_body_page(tmp_path, monkeypatch):
+    (tmp_path / "test.png").write_bytes(PNG)
     monkeypatch.setattr(ocr, "extract_items", lambda path: [])
     monkeypatch.setattr(ocr_layout, "build_layout", lambda *args: {
         "blocks": [{"type": "text", "text": " "}, {"type": "code", "text": "    x=1;"}], "lines": []})

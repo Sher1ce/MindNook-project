@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import Chunk, Document, Subject
+from .models import ArchiveJob, Chunk, Document, Subject
 from .schemas import OK, SubjectIn, SubjectOut, SubjectPatch
 from .services.documents import owned
 
@@ -13,17 +13,30 @@ router = APIRouter(prefix="/subjects", tags=["学科"])
 
 
 def subject_out(db: Session, subject: Subject) -> SubjectOut:
-    documents = select(Document.id).where(
-        Document.subject_id == subject.id, Document.user_id == subject.user_id
-    )
-    return SubjectOut(
+    return subjects_out(db, [subject])[0]
+
+
+def subjects_out(db, subjects):
+    if not subjects:
+        return []
+    identifiers = [subject.id for subject in subjects]
+    user_id = subjects[0].user_id
+    documents = dict(db.execute(select(Document.subject_id, func.count()).where(
+        Document.subject_id.in_(identifiers), Document.user_id == user_id,
+    ).group_by(Document.subject_id)).all())
+    chunks = dict(db.execute(select(Document.subject_id, func.count()).join(
+        Chunk, Chunk.document_id == Document.id,
+    ).where(Document.subject_id.in_(identifiers), Document.user_id == user_id,
+            Chunk.user_id == user_id).group_by(Document.subject_id)).all())
+    archives = dict(db.execute(select(ArchiveJob.subject_id, func.count()).where(
+        ArchiveJob.subject_id.in_(identifiers), ArchiveJob.user_id == user_id,
+    ).group_by(ArchiveJob.subject_id)).all())
+    return [SubjectOut(
         **{key: getattr(subject, key) for key in SubjectOut.model_fields
-           if key not in {"document_count", "chunk_count"}},
-        document_count=db.scalar(select(func.count()).select_from(documents.subquery())),
-        chunk_count=db.scalar(select(func.count()).select_from(Chunk).where(
-            Chunk.document_id.in_(documents), Chunk.user_id == subject.user_id
-        )),
-    )
+           if key not in {"document_count", "chunk_count", "archive_count"}},
+        document_count=documents.get(subject.id, 0), chunk_count=chunks.get(subject.id, 0),
+        archive_count=archives.get(subject.id, 0),
+    ) for subject in subjects]
 
 
 def save_subject(db: Session, subject: Subject, values: dict) -> SubjectOut:
@@ -52,11 +65,11 @@ def save_subject(db: Session, subject: Subject, values: dict) -> SubjectOut:
 
 
 @router.get("", response_model=list[SubjectOut])
-def list_subjects(db: Session = Depends(get_db)):
+def list_subjects(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
     rows = db.scalars(select(Subject).where(
         Subject.user_id == get_settings().default_user_id
-    ).order_by(Subject.created_at.asc())).all()
-    return [subject_out(db, row) for row in rows]
+    ).order_by(Subject.created_at.asc(), Subject.id).limit(limit)).all()
+    return subjects_out(db, rows)
 
 
 @router.post("", response_model=SubjectOut)

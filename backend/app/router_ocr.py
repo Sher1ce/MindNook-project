@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from .config import get_settings
 from .services import ocr, ocr_calibrate, ocr_layout
+from .services import limits
 
 router = APIRouter(prefix="/ocr", tags=["识图"])
 
@@ -17,6 +18,12 @@ def preview(file: UploadFile = File(...)):
     content = file.file.read(ocr.MAX_IMAGE_BYTES + 1)
     if len(content) > ocr.MAX_IMAGE_BYTES:
         raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
+    try:
+        limits.check_image(content)
+    except limits.ResourceLimitError:
+        raise
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     started = perf_counter()
     path = None
     try:

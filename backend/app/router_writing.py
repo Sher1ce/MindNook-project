@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from .schemas import (
     WritingSubmissionSummary, WritingTaskIn, WritingTaskOut, WritingType,
 )
 from .services import writing as service
+from .services import idempotency
 
 router = APIRouter(prefix="/writing", tags=["写作助手"])
 
@@ -19,8 +20,13 @@ def user_id():
 
 
 @router.post("/tasks/generate", response_model=WritingTaskOut)
-def generate(body: WritingGenerateIn, db: Session = Depends(get_db)):
-    return service.generate_task(db, user_id(), **body.model_dump())
+def generate(body: WritingGenerateIn, db: Session = Depends(get_db),
+             idempotency_key: str | None = Header(None)):
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    payload = body.model_dump(exclude={"idempotency_key"})
+    return idempotency.execute(db, "writing.generate", key, payload,
+                              lambda: WritingTaskOut.model_validate(
+                                  service.generate_task(db, user_id(), **payload, commit=False)))
 
 
 @router.post("/tasks", response_model=WritingTaskOut)
@@ -50,8 +56,13 @@ def task_detail(id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/submissions", response_model=WritingSubmissionOut)
-def submit(body: WritingSubmissionIn, db: Session = Depends(get_db)):
-    return service.submission_out(db, service.grade_submission(db, user_id(), body.model_dump()))
+def submit(body: WritingSubmissionIn, db: Session = Depends(get_db),
+           idempotency_key: str | None = Header(None)):
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    payload = body.model_dump(exclude={"idempotency_key"})
+    return idempotency.execute(db, "writing.submit", key, payload, lambda: WritingSubmissionOut.model_validate(
+        service.submission_out(db, service.grade_submission(db, user_id(), payload, commit=False)),
+    ))
 
 
 @router.get("/submissions", response_model=list[WritingSubmissionSummary])

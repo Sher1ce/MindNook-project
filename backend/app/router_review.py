@@ -39,6 +39,7 @@ def list_review(due: bool = False, limit: int = Query(50, ge=1, le=500),
 def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db)):
     item = owned(db, ReviewItem, item_id)
     question = owned(db, Question, item.question_id)
+    db.commit()
     grade = grade_question(question, body.answer)
     schedule(item, grade.correct, body.quality)
     for kp in points_for_question(db, question):

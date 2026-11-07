@@ -1,15 +1,15 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import KnowledgePoint
+from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
 from .schemas import KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK
 from .services.documents import owned, validate_subject
-from .services.knowledge import merge_points, normalized_name, point_detail, point_out, upsert_points
+from .services.knowledge import merge_points, normalized_name, point_detail, point_out, points_out, upsert_points
 
 router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 
@@ -17,21 +17,38 @@ router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 @router.get("", response_model=list[KnowledgePointOut])
 def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | None = None,
                 sort: Literal["mastery", "importance", "recent"] = "mastery",
+                limit: int = Query(100, ge=1, le=500),
                 db: Session = Depends(get_db)):
     query = select(KnowledgePoint).where(KnowledgePoint.user_id == get_settings().default_user_id)
     if subject_id is not None:
         query = query.where(KnowledgePoint.subject_id == (None if subject_id == "none" else subject_id))
-    rows = db.scalars(query.order_by(KnowledgePoint.created_at, KnowledgePoint.id)).all()
-    rows = [kp for kp in rows if not q or q.casefold() in (kp.name + kp.summary + kp.detail).casefold()]
-    if sort == "recent":
-        rows.sort(key=lambda kp: kp.last_activity_at, reverse=True)
-    results = [point_out(db, kp) for kp in rows]
     if chapter_id is not None:
-        results = [kp for kp in results if (not kp.chapter_ids if chapter_id == "none"
-                                           else chapter_id in kp.chapter_ids)]
-    if sort != "recent":
-        results.sort(key=lambda kp: getattr(kp, sort), reverse=sort == "importance")
-    return results
+        user_id = get_settings().default_user_id
+        documents = select(KnowledgePointDocument.knowledge_point_id).join(
+            Document, Document.id == KnowledgePointDocument.document_id,
+        ).where(Document.user_id == user_id, Document.chapter_id.is_not(None))
+        questions = select(KnowledgePointQuestion.knowledge_point_id).join(
+            Question, Question.id == KnowledgePointQuestion.question_id,
+        ).outerjoin(Document, (Document.id == Question.source_document_id) & (Document.user_id == user_id))
+        inferred = func.coalesce(Question.chapter_id, Document.chapter_id)
+        questions = questions.where(Question.user_id == user_id, inferred.is_not(None))
+        if chapter_id != "none":
+            documents = documents.where(Document.chapter_id == chapter_id)
+            questions = questions.where(inferred == chapter_id)
+        matches = KnowledgePoint.id.in_(documents.union(questions))
+        query = query.where(~matches if chapter_id == "none" else matches)
+    if q:
+        query = query.where(func.instr(func.casefold(
+            KnowledgePoint.name + KnowledgePoint.summary + KnowledgePoint.detail,
+        ), q.casefold()) > 0)
+    order = {
+        "mastery": func.knowledge_mastery(KnowledgePoint.wrong_count, KnowledgePoint.review_count,
+                                          KnowledgePoint.review_correct, KnowledgePoint.last_activity_at),
+        "importance": KnowledgePoint.importance.desc(),
+        "recent": KnowledgePoint.last_activity_at.desc(),
+    }[sort]
+    rows = db.scalars(query.order_by(order, KnowledgePoint.created_at, KnowledgePoint.id).limit(limit)).all()
+    return points_out(db, rows)
 
 
 @router.get("/{point_id}", response_model=KnowledgePointDetail)

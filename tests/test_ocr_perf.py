@@ -9,6 +9,7 @@ import pytest
 
 from app.config import Settings, get_settings
 from app.services import ocr, ocr_calibrate
+from test_ocr import PNG
 
 
 @pytest.mark.parametrize("text", [
@@ -74,7 +75,7 @@ def test_preview_calibration_timing(client, monkeypatch, text, reason):
         return json.dumps({"corrected": text})
 
     monkeypatch.setattr(ocr_calibrate, "_request_correction", request)
-    result = client.post("/api/ocr/preview", files={"file": ("x.png", b"bad image")}).json()
+    result = client.post("/api/ocr/preview", files={"file": ("x.png", PNG)}).json()
     assert type(result["calibration_ms"]) is int
     assert result["calibration_skipped"] == result["skip_reason"] == reason
     if reason:
@@ -98,7 +99,7 @@ def test_failed_request_reports_time_without_retry(client, monkeypatch):
     real_client = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(
         **kwargs, transport=httpx.MockTransport(handle)))
-    result = client.post("/api/ocr/preview", files={"file": ("x.png", b"bad image")}).json()
+    result = client.post("/api/ocr/preview", files={"file": ("x.png", PNG)}).json()
     assert len(calls) == 1
     assert result["skip_reason"] == result["calibration_skipped"] == "request_failed"
     assert 20 <= result["calibration_ms"] <= result["elapsed_ms"]

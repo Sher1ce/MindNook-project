@@ -1,7 +1,11 @@
 """Persistent archive jobs; LLM work runs outside the request session."""
 
 import json
+import logging
+from contextlib import contextmanager
+from datetime import timedelta
 from itertools import islice
+from threading import Event, Thread
 from time import perf_counter
 
 from fastapi import HTTPException
@@ -23,6 +27,56 @@ from .knowledge import mastery_of
 from .parsing import ParsedPage
 
 CONFLICT = "该学科已有归档任务在进行中"
+LEASE_SECONDS = 120
+HEARTBEAT_SECONDS = 20
+
+
+def recover_jobs():
+    with database.SessionLocal() as db:
+        db.execute(update(ArchiveJob).where(
+            ArchiveJob.status == "running",
+            or_(ArchiveJob.lease_expires_at.is_(None), ArchiveJob.lease_expires_at <= now()),
+        ).values(status="failed", stage="任务中断", error="归档任务租约已过期，请重新归档",
+                 lease_token=None, lease_expires_at=None, updated_at=now()))
+        queued = list(db.scalars(select(ArchiveJob.id).where(ArchiveJob.status == "queued")))
+        db.commit()
+        return queued
+
+
+def _lease_owner(job_id, token):
+    return (ArchiveJob.id == job_id, ArchiveJob.status == "running",
+            ArchiveJob.lease_token == token, ArchiveJob.lease_expires_at > now())
+
+
+def heartbeat(job_id, token):
+    with database.SessionLocal() as db:
+        timestamp = now()
+        changed = db.execute(update(ArchiveJob).where(*_lease_owner(job_id, token)).values(
+            heartbeat_at=timestamp, lease_expires_at=timestamp + timedelta(seconds=LEASE_SECONDS),
+        ))
+        db.commit()
+        return changed.rowcount == 1
+
+
+@contextmanager
+def _keep_alive(job_id, token):
+    stopped = Event()
+
+    def renew():
+        while not stopped.wait(HEARTBEAT_SECONDS):
+            try:
+                if not heartbeat(job_id, token):
+                    return
+            except Exception:
+                logging.getLogger(__name__).warning("归档心跳更新失败", exc_info=True)
+
+    worker = Thread(target=renew, name="archive-heartbeat", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        worker.join()
 
 
 class _Summary(BaseModel):
@@ -176,9 +230,11 @@ def _context(db, job, documents):
 
 
 def _checkpoint(db, job_id, progress, stage, result):
+    timestamp = now()
     changed = db.execute(update(ArchiveJob).where(
-        ArchiveJob.id == job_id, ArchiveJob.status == "running",
-    ).values(progress=progress, stage=stage, result=result, updated_at=now()))
+        *_lease_owner(job_id, db.info["archive_lease_token"]),
+    ).values(progress=progress, stage=stage, result=result, updated_at=timestamp,
+             heartbeat_at=timestamp, lease_expires_at=timestamp + timedelta(seconds=LEASE_SECONDS)))
     if changed.rowcount != 1:
         raise _JobDeleted()
     # Release the DB transaction before each potentially slow LLM call.
@@ -261,13 +317,22 @@ def _write_document(db, job, subject_name, result, markdown):
 
 
 def run_job(job_id: str) -> None:
+    token = new_id()
+    with _keep_alive(job_id, token):
+        _run_job(job_id, token)
+
+
+def _run_job(job_id: str, token: str) -> None:
     started = perf_counter()
     with database.SessionLocal() as db:
+        db.info["archive_lease_token"] = token
         try:
             # Atomic claim also makes an accidental second invocation harmless.
             claimed = db.execute(update(ArchiveJob).where(
                 ArchiveJob.id == job_id, ArchiveJob.status == "queued",
-            ).values(status="running", progress=5, stage="① 准备资料", updated_at=now()))
+            ).values(status="running", progress=5, stage="① 准备资料", updated_at=now(),
+                     lease_token=token, heartbeat_at=now(),
+                     lease_expires_at=now() + timedelta(seconds=LEASE_SECONDS)))
             db.commit()
             if claimed.rowcount != 1:
                 return
@@ -316,9 +381,10 @@ def run_job(job_id: str) -> None:
             result["markdown"] = markdown
             document = _write_document(db, job, subject_name, result, markdown)
             changed = db.execute(update(ArchiveJob).where(
-                ArchiveJob.id == job_id, ArchiveJob.status == "running",
+                *_lease_owner(job_id, token),
             ).values(status="ready", progress=100, stage="归档完成", document_id=document.id,
-                     result=result, elapsed_ms=round((perf_counter() - started) * 1000), updated_at=now()))
+                     result=result, elapsed_ms=round((perf_counter() - started) * 1000), updated_at=now(),
+                     lease_token=None, lease_expires_at=None))
             if changed.rowcount != 1:
                 raise _JobDeleted()
             db.commit()
@@ -327,9 +393,10 @@ def run_job(job_id: str) -> None:
         except Exception as exc:
             db.rollback()
             db.execute(update(ArchiveJob).where(
-                ArchiveJob.id == job_id, ArchiveJob.status == "running",
+                *_lease_owner(job_id, token),
             ).values(status="failed", stage="归档失败", error=(str(exc) or type(exc).__name__)[:500],
-                     elapsed_ms=round((perf_counter() - started) * 1000), updated_at=now()))
+                     elapsed_ms=round((perf_counter() - started) * 1000), updated_at=now(),
+                     lease_token=None, lease_expires_at=None))
             db.commit()
 
 

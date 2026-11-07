@@ -1,9 +1,10 @@
 import string
 import unicodedata
 from datetime import timezone
+from types import SimpleNamespace
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import object_session
 
 from ..models import (
@@ -11,6 +12,7 @@ from ..models import (
     Question, ReviewItem, Subject, now,
 )
 from ..schemas import KnowledgePointDetail, KnowledgePointOut, KnowledgePointRef
+from .concurrency import atomic_update
 
 
 def normalized_name(name: str) -> str:
@@ -38,13 +40,21 @@ def touch(kp, *, wrong: bool | None = None, correct: bool | None = None):
     """wrong 标记测验错误；correct 标记复习结果，复习失败只扣复习分。"""
     if (wrong is None) == (correct is None):
         raise ValueError("应指定一次测验错误或复习结果")
-    if wrong is True:
-        kp.wrong_count = (kp.wrong_count or 0) + 1
+    increments = {"wrong_count": 1} if wrong is True else {
+        "review_count": 1, "review_correct": int(correct if correct is not None else True),
+    }
+    activity = now()
+    state = SimpleNamespace(**{field: (getattr(kp, field) or 0) + increments.get(field, 0)
+                               for field in ("wrong_count", "review_count", "review_correct")},
+                            last_activity_at=activity)
+    db = object_session(kp) if hasattr(kp, "_sa_instance_state") else None
+    if db is not None and kp.id is not None:
+        atomic_update(db, kp, {"last_activity_at": activity, "mastery": mastery_of(state)}, increments)
     else:
-        kp.review_count = (kp.review_count or 0) + 1
-        kp.review_correct = (kp.review_correct or 0) + int(correct if correct is not None else True)
-    kp.last_activity_at = now()
-    kp.mastery = mastery_of(kp)
+        for field in increments:
+            setattr(kp, field, getattr(state, field))
+        kp.last_activity_at = activity
+        kp.mastery = mastery_of(state)
 
 
 def _link(kp, identifier: str, model, target, field: str):
@@ -120,28 +130,40 @@ def points_for_document(db, document) -> list[KnowledgePoint]:
 
 
 def point_out(db, kp) -> KnowledgePointOut:
-    documents = db.scalars(select(Document.id).join(KnowledgePointDocument).where(
-        KnowledgePointDocument.knowledge_point_id == kp.id, Document.user_id == kp.user_id
-    ).order_by(Document.created_at, Document.id)).all()
-    document_chapters = select(Document.chapter_id).join(KnowledgePointDocument).where(
-        KnowledgePointDocument.knowledge_point_id == kp.id, Document.user_id == kp.user_id,
-    )
-    question_chapters = select(func.coalesce(Question.chapter_id, Document.chapter_id)).join(
-        KnowledgePointQuestion, KnowledgePointQuestion.question_id == Question.id,
-    ).outerjoin(Document, (Document.id == Question.source_document_id)
-                & (Document.user_id == kp.user_id)).where(
-        KnowledgePointQuestion.knowledge_point_id == kp.id, Question.user_id == kp.user_id,
-    )
-    chapters = sorted(identifier for identifier in db.scalars(document_chapters.union(question_chapters))
-                      if identifier is not None)
-    return KnowledgePointOut(
+    return points_out(db, [kp])[0]
+
+
+def points_out(db, points) -> list[KnowledgePointOut]:
+    if not points:
+        return []
+    identifiers = [kp.id for kp in points]
+    user_id = points[0].user_id
+    documents = {identifier: [] for identifier in identifiers}
+    chapters = {identifier: set() for identifier in identifiers}
+    for identifier, document_id, chapter_id in db.execute(select(
+        KnowledgePointDocument.knowledge_point_id, Document.id, Document.chapter_id,
+    ).join(Document, Document.id == KnowledgePointDocument.document_id).where(
+        KnowledgePointDocument.knowledge_point_id.in_(identifiers), Document.user_id == user_id,
+    ).order_by(Document.created_at, Document.id)):
+        documents[identifier].append(document_id)
+        if chapter_id is not None:
+            chapters[identifier].add(chapter_id)
+    for identifier, chapter_id in db.execute(select(
+        KnowledgePointQuestion.knowledge_point_id, func.coalesce(Question.chapter_id, Document.chapter_id),
+    ).join(Question, Question.id == KnowledgePointQuestion.question_id).outerjoin(
+        Document, (Document.id == Question.source_document_id) & (Document.user_id == user_id),
+    ).where(KnowledgePointQuestion.knowledge_point_id.in_(identifiers), Question.user_id == user_id)):
+        if chapter_id is not None:
+            chapters[identifier].add(chapter_id)
+    subjects = dict(db.execute(select(Subject.id, Subject.name).where(
+        Subject.id.in_({kp.subject_id for kp in points}), Subject.user_id == user_id,
+    )).all())
+    return [KnowledgePointOut(
         **{field: getattr(kp, field) for field in KnowledgePointOut.model_fields
            if field not in {"mastery", "subject_name", "document_ids", "chapter_ids"}},
-        mastery=mastery_of(kp), document_ids=documents, chapter_ids=chapters,
-        subject_name=db.scalar(select(Subject.name).where(
-            Subject.id == kp.subject_id, Subject.user_id == kp.user_id
-        )) if kp.subject_id else None,
-    )
+        mastery=mastery_of(kp), document_ids=documents[kp.id], chapter_ids=sorted(chapters[kp.id]),
+        subject_name=subjects.get(kp.subject_id),
+    ) for kp in points]
 
 
 def point_detail(db, kp) -> KnowledgePointDetail:
@@ -187,3 +209,23 @@ def points_document_ids(db, kp):
     return db.scalars(select(KnowledgePointDocument.document_id).where(
         KnowledgePointDocument.knowledge_point_id == kp.id
     )).all()
+
+
+def record_quiz_errors(db, questions, user_id):
+    if not questions:
+        return
+    counts = select(KnowledgePointQuestion.knowledge_point_id, func.count().label("total")).where(
+        KnowledgePointQuestion.question_id.in_([question.id for question in questions]),
+    ).group_by(KnowledgePointQuestion.knowledge_point_id).cte("wrong_knowledge_counts")
+    delta = select(counts.c.total).where(
+        counts.c.knowledge_point_id == KnowledgePoint.id,
+    ).scalar_subquery()
+    wrong = KnowledgePoint.wrong_count + delta
+    mastery = func.max(0, func.min(100, 50 - func.min(60, 15 * wrong)
+        + func.min(50, 10 * KnowledgePoint.review_correct)
+        - func.min(50, 10 * (KnowledgePoint.review_count - KnowledgePoint.review_correct))))
+    db.execute(update(KnowledgePoint).where(
+        KnowledgePoint.user_id == user_id,
+        KnowledgePoint.id.in_(select(counts.c.knowledge_point_id)),
+    ).values(wrong_count=wrong, version=KnowledgePoint.version + 1,
+             last_activity_at=now(), mastery=mastery).execution_options(synchronize_session=False))

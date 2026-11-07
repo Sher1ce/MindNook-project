@@ -110,7 +110,7 @@ def normalize_report(data, task_type):
     }
 
 
-def generate_task(db, user_id, type, level, topic=None):
+def generate_task(db, user_id, type, level, topic=None, *, commit=True):
     def normalize(data):
         task = WritingTaskIn.model_validate({**data, "type": type, "level": level})
         if not task.prompt.strip():
@@ -120,11 +120,14 @@ def generate_task(db, user_id, type, level, topic=None):
     result = _request(prompts.WRITING_TASK, {"type": type, "level": level, "topic": topic}, normalize)
     task = WritingTask(user_id=user_id, source="ai", **result)
     db.add(task)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return task
 
 
-def grade_submission(db, user_id, payload):
+def grade_submission(db, user_id, payload, *, commit=True):
     task_id = payload.get("task_id")
     if task_id:
         task = owned(db, WritingTask, task_id, user_id)
@@ -144,6 +147,7 @@ def grade_submission(db, user_id, payload):
         raise HTTPException(422, "内容太短，至少 20 个字符")
     if len(content) > 8000:
         raise HTTPException(422, "内容太长，最多 8000 个字符")
+    db.commit()
     report = _request(prompts.WRITING_GRADE, {**context, "content": content},
                       lambda data: normalize_report(data, context["type"]))
     submission = WritingSubmission(
@@ -153,7 +157,10 @@ def grade_submission(db, user_id, payload):
         score=report["score"], band=report["band"], report=report,
     )
     db.add(submission)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return submission
 
 

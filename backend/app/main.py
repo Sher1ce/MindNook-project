@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from concurrent.futures import ThreadPoolExecutor
 import logging
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
 from . import db
@@ -32,6 +34,8 @@ from .router_questions import router as questions
 from .router_archive import router as archive
 from .router_packs import router as packs
 from .services.websearch import SearchError, SearchNotConfigured
+from .services.limits import ResourceLimitError
+from .request_limits import UploadBudgetMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +43,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    yield
+    from .services import archive as archive_service
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="archive-recovery") as recovery:
+        for job_id in archive_service.recover_jobs():
+            recovery.submit(archive_service.run_job, job_id)
+        yield
 
 
 class SPAFiles(StaticFiles):
@@ -61,6 +69,7 @@ class SPAFiles(StaticFiles):
 
 def create_app(dist_dir=None) -> FastAPI:
     application = FastAPI(title="AI-learner", version="Beta 1.7", lifespan=lifespan)
+    application.add_middleware(UploadBudgetMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -82,6 +91,14 @@ def create_app(dist_dir=None) -> FastAPI:
     async def validation_error(request: Request, exc: RequestValidationError):
         fields = "、".join(".".join(map(str, error["loc"])) for error in exc.errors())
         return JSONResponse(status_code=422, content={"detail": f"请求参数不符合要求：{fields}"})
+
+    @application.exception_handler(ResourceLimitError)
+    async def resource_limit(request: Request, exc: ResourceLimitError):
+        return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+    @application.exception_handler(StaleDataError)
+    async def stale_record(request: Request, exc: StaleDataError):
+        return JSONResponse(status_code=409, content={"detail": "记录已被另一请求更新，请刷新后重试"})
 
     @application.exception_handler(LLMError)
     async def llm_error(request: Request, exc: LLMError):

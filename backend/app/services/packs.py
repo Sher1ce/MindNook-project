@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Document, Subject
 from . import documents
+from .parsing import parse_text
 
 logger = logging.getLogger(__name__)
 PACKS_DIR = Path(__file__).resolve().parents[2] / "data" / "packs"
@@ -84,6 +85,17 @@ def list_packs(db: Session | None = None, user_id: str | None = None) -> list[di
 
 def install_pack(db: Session, user_id: str, pack_id: str, subject_id: str | None = None) -> dict:
     pack = get_pack(pack_id)
+    if subject_id is not None and db.scalar(select(Subject.id).where(
+        Subject.id == subject_id, Subject.user_id == user_id,
+    )) is None:
+        raise HTTPException(400, "学科不存在")
+    ready_titles = set(db.scalars(select(Document.title).where(
+        Document.user_id == user_id, Document.source_type == "pack", Document.status == "ready",
+    )))
+    db.commit()
+    # Parsing and embedding can download/initialize models. No writer lock is held here.
+    prepared = {item["title"]: documents.prepare_index(parse_text(item["content"]))
+                for item in pack["documents"] if item["title"] not in ready_titles}
     created = skipped = 0
     result = []
     raw_backups = []
@@ -107,6 +119,8 @@ def install_pack(db: Session, user_id: str, pack_id: str, subject_id: str | None
             if document is not None and document.status == "ready":
                 skipped += 1
             else:
+                if item["title"] not in prepared:
+                    raise HTTPException(409, "知识包资料已变更，请重试安装")
                 if document is None:
                     document = Document(user_id=user_id, title=item["title"], source_type="pack",
                                         subject_id=subject_id)
@@ -115,7 +129,8 @@ def install_pack(db: Session, user_id: str, pack_id: str, subject_id: str | None
                 document.tags = list(dict.fromkeys([*(document.tags or []), *pack["tags"], *item["tags"]]))
                 path = documents.STORAGE_ROOT / "data" / "uploads" / f"{document.id}.txt"
                 raw_backups.append((path, path.read_bytes() if path.exists() else None))
-                documents.save_and_index(db, document, item["content"].encode("utf-8"), ".txt", commit=False)
+                documents.save_and_index(db, document, item["content"].encode("utf-8"), ".txt", commit=False,
+                                         prepared=prepared[item["title"]])
                 created += 1
             result.append(documents.document_out(db, document))
         db.commit()

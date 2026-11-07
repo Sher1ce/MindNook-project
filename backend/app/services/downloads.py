@@ -1,10 +1,12 @@
 """Public-network downloads with validated, pinned addresses on every hop."""
 import ipaddress
 import socket
+import zlib
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
+from . import limits
 
 MAX_REDIRECTS = 10
 
@@ -52,6 +54,38 @@ def resolve_target(value: str) -> tuple[httpx.URL, list[str]]:
     return url, list(dict.fromkeys(item[4][0] for item in addresses))
 
 
+def _read_bounded(response):
+    declared = response.headers.get("content-length")
+    if declared and declared.isdecimal():
+        limits.check_bytes(int(declared))
+    # Mock/preloaded responses have already consumed their stream.
+    if response.is_stream_consumed:
+        limits.check_bytes(len(response.content))
+        return response.content
+    encoding = response.headers.get("content-encoding", "identity").lower()
+    if encoding not in {"identity", "gzip", "deflate"}:
+        raise httpx.DecodingError("下载压缩格式不受支持")
+    decoder = None if encoding == "identity" else zlib.decompressobj(
+        16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS,
+    )
+    content = bytearray()
+    transferred = 0
+    try:
+        for block in response.iter_raw(chunk_size=64 * 1024):
+            transferred += len(block)
+            limits.check_bytes(transferred)
+            decoded = decoder.decompress(block, limits.MAX_DOCUMENT_BYTES - len(content) + 1) if decoder else block
+            limits.check_bytes(len(content) + len(decoded))
+            content.extend(decoded)
+        if decoder and not decoder.eof:
+            raise httpx.DecodingError("下载压缩内容不完整")
+        if decoder and decoder.unused_data:
+            raise httpx.DecodingError("下载压缩内容包含额外数据")
+    except zlib.error as exc:
+        raise httpx.DecodingError("下载压缩内容损坏") from exc
+    return bytes(content)
+
+
 def download(url: str) -> httpx.Response:
     for hop in range(MAX_REDIRECTS + 1):
         target, addresses = resolve_target(url)
@@ -60,11 +94,22 @@ def download(url: str) -> httpx.Response:
             try:
                 for address in addresses:
                     try:
-                        response = client.get(
-                            target.copy_with(host=address),
-                            headers={"Host": target.netloc.decode("ascii")},
+                        with client.stream(
+                            "GET", target.copy_with(host=address),
+                            headers={"Host": target.netloc.decode("ascii"), "Accept-Encoding": "identity"},
                             extensions={"sni_hostname": target.host},
-                        )
+                        ) as response:
+                            if response.status_code in {301, 302, 303, 307, 308} and "location" in response.headers:
+                                if hop == MAX_REDIRECTS:
+                                    raise httpx.TooManyRedirects("重定向次数过多", request=response.request)
+                                url = str(target.join(response.headers["location"]))
+                            else:
+                                response.raise_for_status()
+                                content = _read_bounded(response)
+                                headers = {key: value for key, value in response.headers.items()
+                                           if key not in {"content-encoding", "content-length"}}
+                                return httpx.Response(response.status_code, headers=headers,
+                                                      content=content, request=response.request)
                         break
                     except (httpx.ConnectError, httpx.ConnectTimeout):
                         if address == addresses[-1]:
@@ -74,11 +119,4 @@ def download(url: str) -> httpx.Response:
                 if str(exc).startswith("Invalid URL in location header:"):
                     raise httpx.InvalidURL("重定向地址格式不正确") from exc
                 raise
-        if response.status_code in {301, 302, 303, 307, 308} and "location" in response.headers:
-            if hop == MAX_REDIRECTS:
-                raise httpx.TooManyRedirects("重定向次数过多", request=response.request)
-            url = str(target.join(response.headers["location"]))
-            continue
-        response.raise_for_status()
-        return response
     raise AssertionError("重定向处理未结束")

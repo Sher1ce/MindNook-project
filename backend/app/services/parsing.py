@@ -6,8 +6,10 @@ from bs4 import BeautifulSoup
 from docx import Document
 import pdfplumber
 import trafilatura
+from pdfminer.pdfpage import PDFPage
 
 from . import ocr, ocr_layout
+from . import limits
 
 
 class ParseError(Exception):
@@ -94,6 +96,11 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
     """pdfplumber（pdfminer.six 内核）抽取顺序比 pypdf 更接近原文版式。"""
     pages: list[ParsedPage] = []
     try:
+        limits.check_bytes(path.stat().st_size)
+        with path.open("rb") as stream:
+            for index, _ in enumerate(PDFPage.get_pages(stream), 1):
+                if index > limits.MAX_PDF_PAGES:
+                    raise ParseError("PDF 页数超过处理上限，请拆分后重试")
         with pdfplumber.open(str(path)) as pdf:
             for index, page in enumerate(pdf.pages, 1):
                 text = clean_text(page.extract_text() or "")
@@ -106,7 +113,9 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
 
 def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
     try:
+        limits.check_bytes(path.stat().st_size)
         if source_type == "image":
+            limits.check_image(path)
             blocks = ocr_layout.build_layout(ocr.extract_items(path), *ocr.image_size(path))["blocks"]
             pages = []
             body = "\n".join(block["text"] for block in blocks
@@ -131,6 +140,7 @@ def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
                 raise ParseError("可能是扫描版 PDF，未提取到文字")
             return pages
         if source_type == "docx":
+            limits.check_docx(path)
             paragraphs = [clean_text(p.text) for p in Document(path).paragraphs]
             return [
                 ParsedPage(text, f"第{index + 1}段起")

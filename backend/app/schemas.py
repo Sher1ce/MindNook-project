@@ -207,6 +207,7 @@ class GeneratedQuestion(BaseModel):
 
 
 class QuizIn(BaseModel):
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
     document_ids: list[str] = Field(default_factory=list)
     count: int = Field(default=10, ge=1, le=50)
     types: list[QuestionType] = Field(
@@ -399,6 +400,7 @@ class SubjectOut(Output):
     color: str
     icon: str
     document_count: int
+    archive_count: int = 0
     chunk_count: int
     created_at: Timestamp
 
@@ -562,6 +564,7 @@ WritingDirection = Literal["zh2en", "en2zh"]
 
 
 class WritingGenerateIn(BaseModel):
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
     type: WritingType
     level: WritingLevel
     topic: str | None = None
@@ -587,6 +590,7 @@ class WritingTaskOut(Output):
 
 
 class WritingSubmissionIn(BaseModel):
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
     task_id: str | None = None
     type: WritingType | None = None
     level: WritingLevel | None = None
