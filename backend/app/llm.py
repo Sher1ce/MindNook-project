@@ -139,6 +139,15 @@ class FakeLLM:
                     "answer": answer, "explanation": "依据资料 [1]。",
                 })
             return json.dumps(questions, ensure_ascii=False)
+        if "任务：解题辅导" in task:
+            return (
+                "## 审题\n求函数 $f(x)=x^2$ 在 $x=1$ 处的导数。\n\n"
+                "## 思路\n利用幂函数的求导公式，再代入 $x=1$。\n\n"
+                "## 分步解答\n1. 由 $f'(x)=2x$。\n2. 代入 $x=1$，得 $f'(1)=2$。\n\n"
+                "## 答案\n$f'(1)=2$。[通用]\n\n"
+                "## 易错点\n求导时不要漏掉系数 2。\n\n"
+                "## 涉及知识点\n- 导数定义\n- 幂函数求导\n"
+            )
         # 对话系统消息附带资料上下文，资料标题也可能含“学科归档”。
         archive_task = task.split("\n资料上下文：\n", 1)[0]
         if "归档批次" in archive_task or "要点压缩" in archive_task:

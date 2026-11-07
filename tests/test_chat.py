@@ -28,7 +28,10 @@ def test_scope_inheritance_explicit_empty_and_override(client, document):
     path = f"/api/chat/sessions/{session['id']}/messages"
     assert client.post(path, json={"content": "应力集中"}).json()["assistant_message"]["citations"] == []
     for scope in ([], [document["id"]]):
-        result = client.post(path, json={"content": "应力集中", "document_ids": scope}).json()
+        # 显式空数组表示全库检索；自动模式按“无资料范围”会走 tutor，这里锁定 material。
+        result = client.post(
+            path, json={"content": "应力集中", "document_ids": scope, "mode": "material"},
+        ).json()
         assert result["assistant_message"]["citations"][0]["document_id"] == document["id"]
 
 

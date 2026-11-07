@@ -292,3 +292,31 @@ cd D:\Projects\study-agent\backend
 - 任何截图/无头浏览器操作（Edge headless 等）结束后**必须**执行 `scripts/cleanup-browsers.bat`（或 taskkill msedge/chrome），避免残留进程累积占内存。
 - 子代理/Codex 任务的提示词里要显式带上这条纪律。
 - 长任务（OCR 校准、归档、批量索引）结束确认无残留 python 子进程。
+
+## 2026-11-08：T31 对话双模式（后端）
+
+### 实现
+
+- `POST /api/chat/sessions/{id}/messages` 与 `/messages/stream` 请求体新增 `mode: auto|material|tutor`，默认 `auto`。`services/research.resolve_mode()`：`auto` + 生效资料范围（显式 `document_ids`；省略时继承会话范围）非空 → `material`，否则 `tutor`；显式 `material`/`tutor` 不被覆盖。
+- `services/prompts.py` 拆为 `MATERIAL_SYSTEM`（原有资料答疑语义：只依据资料、[1][2] 引用、没有就写“资料中未找到”、补充知识标 [通用知识]）与 `TUTOR_SYSTEM`（老师式六段：审题/思路/分步解答/答案/易错点/涉及知识点；资料句标 [1][2]，通用知识标 [通用]，可引网页 [W1]）。二者共用 `CITATION_RULES` 与 `SAFETY_RULES`；`CHAT` 保留为 `MATERIAL_SYSTEM` 别名。新增 `TUTOR_WEB`：tutor 联网时仍要求 [W1] 且不得改变解题结构与 [通用] 标注；`TUTOR_NO_CONTEXT`：无本地命中时用中性占位，避免“资料中未找到”诱导拒答。
+- `research.build_messages()` 按 `plan.mode` 选择 system 与网页附加规则；`research.meta()` 返回 `mode_used`；`run()` 入口兜底解析模式。流式 tutor 仍完整走研究助理编排（本地覆盖度不足 → 改写 → Tavily ≤2 → 抓正文 ≤3 → [W] 引用），回答结构由 `TUTOR_SYSTEM` 约束。
+- 非流式 `send_message()` 同样解析模式并选择提示词；`ChatOut` 新增顶层 `mode_used`。非流式仍沿用原 `web_search=off|fallback` 联网路径（不做抓正文编排），tutor 联网时使用 `TUTOR_WEB`。
+- material 的正文 `[n]`/`[Wn]` 服务端校验逻辑未改：伪造编号仍被移除，引用列表仍按实际编号生成。
+- `FakeLLM` 增加 tutor 分支（六段示例 + `$...$` + [通用]），测试模式与离线联调可直接看到 tutor 结构。
+
+### 模式边界
+
+- 无 `mode` 字段的旧请求仍被接受并按 `auto` 解析：带资料（显式非空或继承会话范围）时与旧提示词语义一致（`prompts.CHAT` 别名保持不变）；未带资料时按设计走 tutor，这是双模式的预期变化。
+- 显式 `document_ids: []` 表示全库检索，但按“资料范围为空”判定为 tutor；需要资料答疑时显式传 `mode="material"`（前端 `effectiveChatMode` 与后端判定一致：有选中资料才 material）。
+
+### 测试
+
+新增 `tests/test_chat_modes.py`（18 项）：`resolve_mode` 七种组合、流式 auto 有/无 document_ids、显式模式覆盖 auto、会话范围继承、tutor 六段标题与 [通用]/[W1]、tutor 覆盖度不足仍联网并返回 [W1]、非流式两种 auto 判定、无 mode 字段旧请求（带资料）提示词与引用不变、非法 mode 422、material 提示词不含 tutor 结构且保留“资料中未找到”。
+
+因默认模式改为 auto，同步调整 3 项既有测试：无资料范围的旧用例显式传 `mode="material"`（`test_chat.py::test_scope_inheritance...` 的显式空数组、`test_chat_web.py` 的本地命中与 material 提示词用例），不改变其原验证目标。
+
+在 `backend/` 执行 `../.venv/Scripts/python.exe -m pytest -q`：**857 passed，1 warning，101.86 秒**（原有 839 + 新增 18）。警告仍为 Starlette TestClient 的 AnyIO 弃用别名。
+
+### 范围
+
+仅改 `backend/`、`tests/` 并追加本节；未改 `frontend/`、`data/study.db`，未执行 git commit，未启动/重启 8000 端口服务；测试均为临时 SQLite/临时上传目录，未真实联网。

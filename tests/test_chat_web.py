@@ -209,8 +209,9 @@ def test_default_and_explicit_off_never_initialize_search(client, chat_path, mon
     assert calls == []
 
 
-def test_off_preserves_original_prompt(client, chat_path, monkeypatch, captured_llm):
-    send(client, chat_path, web_search="off")
+def test_off_preserves_material_prompt(client, chat_path, monkeypatch, captured_llm):
+    # 双模式后自动模式在无资料时走 tutor；这里显式锁定 material 的原提示词。
+    send(client, chat_path, web_search="off", mode="material")
     assert captured_llm == [[
         {"role": "system", "content": prompts.CHAT + "\n资料上下文：\n资料中未找到"},
         {"role": "user", "content": "零命中的问题"},
@@ -226,7 +227,8 @@ def test_local_hit_skips_web_even_with_tiny_score(client, document, chat_path, c
         return [Hit(hits[0].chunk, hits[0].document_title, score=1e-100)]
 
     monkeypatch.setattr(router_chat, "retrieve", retrieve)
-    result = send(client, chat_path, content="应力集中")
+    # 无资料范围的自动模式会走 tutor；本用例验证本地命中与联网决策，锁定 material。
+    result = send(client, chat_path, content="应力集中", mode="material")
     assert_skipped(result, "hit_local")
     assert result["web_search_local_coverage"] == 1.0
     assert result["assistant_message"]["citations"][0]["document_id"] == document["id"]

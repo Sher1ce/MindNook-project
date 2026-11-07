@@ -100,6 +100,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     # 显式传入空数组表示全库；省略该字段时继承会话范围。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
+    mode_used = research.resolve_mode(body.mode, identifiers)
     hits = retrieve(db, body.content, identifiers)
     settings = get_settings()
     local_coverage = coverage(body.content, [hit.chunk.text for hit in hits])
@@ -120,9 +121,9 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     history = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == session_id
     ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-    messages = [{"role": "system", "content": prompts.CHAT + "\n资料上下文：\n" + prompts.context(hits)}]
+    messages = [{"role": "system", "content": prompts.chat_system(mode_used, hits)}]
     if sources:
-        messages[0]["content"] += "\n" + prompts.CHAT_WEB
+        messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
     messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
@@ -156,6 +157,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     return ChatOut(
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),
+        mode_used=mode_used,
         **web_status,
     )
 
@@ -169,7 +171,8 @@ def stream_message(session_id: str, body: StreamMessageIn, db: Session = Depends
     validate_documents(db, identifiers)
     plan = research.Plan(
         session_id=session_id, question=body.content, document_ids=identifiers,
-        web_search=body.web_search, mode=body.mode,
+        web_search=body.web_search,
+        mode=research.resolve_mode(body.mode, identifiers),
     )
 
     def events():

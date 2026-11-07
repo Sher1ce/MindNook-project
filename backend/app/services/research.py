@@ -57,6 +57,13 @@ class Plan:
     llm: object | None = None
 
 
+def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
+    """auto 仅在指定了资料范围时走材料答疑，否则按解题辅导。"""
+    if requested == "auto":
+        return "material" if document_ids else "tutor"
+    return requested
+
+
 def today() -> str:
     """额度按本机自然日统计。"""
     return date.today().isoformat()
@@ -229,10 +236,10 @@ def build_suggestions(db: Session, plan: Plan) -> list[dict]:
 def build_messages(db: Session, plan: Plan) -> list[dict]:
     messages = [{
         "role": "system",
-        "content": prompts.CHAT + "\n资料上下文：\n" + prompts.context(plan.hits),
+        "content": prompts.chat_system(plan.mode, plan.hits),
     }]
     if plan.sources:
-        messages[0]["content"] += "\n" + prompts.CHAT_RESEARCH
+        messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
     history = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == plan.session_id
     ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
@@ -253,6 +260,8 @@ def _utc_iso(value) -> str:
 def run(db: Session, plan: Plan):
     """生成 stage 事件并填充 plan；最后一条 stage 是 generate。"""
     settings = get_settings()
+    # 路由层已解析；直接构造 Plan 时也在编排入口兜底解析。
+    plan.mode = resolve_mode(plan.mode, plan.document_ids)
     plan.usage_limit = settings.web_usage_daily_limit
     used = usage_today(db)
     plan.usage_today = used
@@ -427,6 +436,7 @@ def citations(plan: Plan, content: str) -> tuple[list[dict], list[dict]]:
 
 def meta(plan: Plan) -> dict:
     return {
+        "mode_used": plan.mode,
         "web_search_used": bool(plan.sources),
         "web_searches": plan.web_searches,
         "pages_read": plan.pages_read,

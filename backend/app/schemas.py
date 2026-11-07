@@ -130,6 +130,7 @@ class MessageIn(BaseModel):
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
     web_search: Literal["off", "fallback"] = "off"
+    mode: Literal["auto", "material", "tutor"] = "auto"
 
 
 class StreamMessageIn(BaseModel):
@@ -181,6 +182,7 @@ class MessageOut(WebSearchStatus):
 class ChatOut(WebSearchStatus):
     user_message: MessageOut
     assistant_message: MessageOut
+    mode_used: Literal["material", "tutor"]
 
 
 class Option(BaseModel):
