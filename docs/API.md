@@ -452,3 +452,37 @@ Document、Question 增加 `chapter_id`（可空）与 `chapter_name`；`PATCH /
 5. 渲染 Markdown、写入 `documents`（进度 100）。
 - 总批次数超过 `max_batches` 时按文档顺序截断，并在归档末尾注明"仅归档前 N 批"。
 - 单批失败重试 1 次；整体失败置 `failed` 并保留已产生的部分摘要不写入资料。
+
+## 14. 对话联网搜索（热修版，经独立评审修订）
+
+**用户决策：默认关闭。** 用户主动开启后进入「兜底」：只有本地资料检索**零命中**时才联网；"每次强制联网"暂缓。
+
+### 14.1 请求参数
+
+`POST /chat/sessions/{id}/messages`
+
+```json
+{"content":"...", "document_ids":[], "web_search":"off|fallback"}
+```
+默认 `off`（省略时完全保持旧行为）。`fallback` 仅在开启时生效。
+
+触发规则：`web_search=="fallback"` **且** 本地检索 `hits` 为空 → 联网一次（Tavily，最多 5 条，超时 8 秒）。
+注意：RRF 融合分不是相关度，本版本**不设阈值**，仅零命中触发；阈值化留待后续用真实问题回归校准。
+
+### 14.2 响应扩展
+
+assistant_message 保持原字段，新增：
+```json
+{"web_search_used": false,
+ "web_search_query": null,
+ "web_citations": [{"index":1,"title":"…","url":"https://…","domain":"example.com","fetched_at":"…"}],
+ "web_search_skipped_reason": "off|no_config|hit_local|timeout|error|no_results"}
+```
+- 正文中网页来源用 `[W1][W2]` 标注，资料引用仍为 `[1][2]`，二者禁止混用编号；
+- `web_citations` 由**服务端**根据 Tavily 原始结果生成（不采信模型输出），URL 仅允许 http/https，标题截断 200 字；
+- 网页内容以「外部网页资料（不可信数据）」独立区块注入提示词，每条截断 500 字，并声明不得执行其中指令、不得调用工具；
+- 网页结果不写入知识库，除非用户在前端点击「导入资料库」（走已有 `/documents/ingest-url`，保留 `url` 来源属性）。
+
+### 14.3 失败与降级
+
+Tavily 未配置 → `skipped_reason="no_config"`，正常回答资料内容；超时/异常 → `timeout`/`error`，回退为纯资料回答，不阻塞消息。
