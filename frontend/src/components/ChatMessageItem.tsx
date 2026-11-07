@@ -3,18 +3,25 @@ import { IngestSuggestions } from "./IngestSuggestions";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 import { ResearchTrace, stageText } from "./ResearchTrace";
 import { Spinner } from "./Spinner";
+import { TutorActions, isTutorAnswer } from "./TutorActions";
 import { WebSources, webSearchStatus } from "./WebSources";
 
 export function ChatMessageItem({
   message,
   streaming = false,
   activeStage = null,
+  question,
+  actionsDisabled = false,
   onImported,
+  onAskVariant,
 }: {
   message: ChatMessage;
   streaming?: boolean;
   activeStage?: ResearchStage | null;
+  question?: string;
+  actionsDisabled?: boolean;
   onImported: (document: Document) => void;
+  onAskVariant?: (question: string, answer: string) => void;
 }) {
   if (message.role === "user") {
     return (
@@ -27,6 +34,7 @@ export function ChatMessageItem({
     );
   }
   const status = webSearchStatus(message);
+  const tutor = isTutorAnswer(message.content, message.mode_used);
   return (
     <div className="flex justify-start">
       <div className="w-full bg-white py-3">
@@ -38,8 +46,17 @@ export function ChatMessageItem({
             <span className="min-w-0 break-words">{activeStage ? stageText(activeStage) : "正在准备回答…"}</span>
           </p>
         ) : message.content ? (
-          <MarkdownAnswer content={message.content} citations={message.citations} />
+          <MarkdownAnswer content={message.content} citations={message.citations} variant={tutor ? "tutor" : "default"} />
         ) : null}
+        {!streaming && tutor && onAskVariant && (
+          <TutorActions
+            content={message.content}
+            question={question}
+            disabled={actionsDisabled}
+            onImported={onImported}
+            onAskVariant={onAskVariant}
+          />
+        )}
         {message.stream_error && (
           <p role="alert" className="mt-3 rounded-row bg-canvas px-3 py-2 text-[13px] text-negative">
             回答中断：{message.stream_error}（已保留上面的内容）

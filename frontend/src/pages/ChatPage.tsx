@@ -2,16 +2,17 @@ import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, Plus, Save, Send, Trash2 } from "lucide-react";
 import { api, ApiError, streamMessage, StreamUnsupportedError } from "../api/client";
-import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchStage, WebSearchMode } from "../api/types";
+import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, ResearchStage, WebSearchMode } from "../api/types";
 import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { ChatMessageItem } from "../components/ChatMessageItem";
+import { AnswerModeSelect } from "../components/AnswerModeSelect";
 import { stageKey, stageText } from "../components/ResearchTrace";
 import { useToast } from "../components/Toast";
-import { readWebUsage, saveWebUsage, type WebUsage } from "../utils/research";
+import { effectiveChatMode, readChatMode, readWebUsage, saveChatMode, saveWebUsage, type WebUsage } from "../utils/research";
 
 interface StreamView {
   sessionId: string;
@@ -64,7 +65,34 @@ function metaToMessage(meta: ResearchMeta): Partial<ChatMessage> {
     ...(meta.usage_today !== undefined ? { usage_today: meta.usage_today } : {}),
     ...(meta.usage_limit !== undefined ? { usage_limit: meta.usage_limit } : {}),
     ...(meta.suggest_ingest !== undefined ? { suggest_ingest: meta.suggest_ingest } : {}),
+    ...(meta.mode_used !== undefined ? { mode_used: meta.mode_used } : {}),
   };
+}
+
+function previousUserContent(messages: ChatMessage[], index: number): string | undefined {
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (messages[cursor].role === "user") return messages[cursor].content;
+  }
+  return undefined;
+}
+
+function tutorAnswerExcerpt(content: string): string {
+  const heading = /^#{1,4}[ \t]*答案[ \t]*\r?\n/m.exec(content);
+  if (!heading) return "";
+  const rest = content.slice(heading.index + heading[0].length);
+  const next = /^#{1,4}[ \t]+\S/m.exec(rest);
+  const section = next ? rest.slice(0, next.index) : rest;
+  return section.replace(/\s+/g, " ").trim().slice(0, 280);
+}
+
+/** 变式题沿用当前题面与答案要点；完整上下文仍通过会话历史传给后端。 */
+function buildVariantPrompt(question: string, answer: string): string {
+  const answerText = tutorAnswerExcerpt(answer);
+  return [
+    "请基于下面的原题与参考答案，生成 1 道同类型变式题：保留考点，改变数字或情境，并按审题、思路、分步解答、答案、易错点、涉及知识点六段给出完整解答。",
+    `原题：${question.replace(/\s+/g, " ").trim().slice(0, 320)}`,
+    ...(answerText ? [`参考答案：${answerText}`] : []),
+  ].join("\n\n");
 }
 
 export function ChatPage() {
@@ -74,6 +102,7 @@ export function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
+  const [answerMode, setAnswerMode] = useState<ResearchMode>(() => readChatMode());
   const [researchOn, setResearchOn] = useState(() => {
     try {
       return localStorage.getItem("chat_research_web") !== "off";
@@ -162,6 +191,11 @@ export function ChatPage() {
     } catch {
       // Storage may be unavailable; keep the current page usable.
     }
+  }
+
+  function changeMode(next: ResearchMode) {
+    setAnswerMode(next);
+    saveChatMode(next);
   }
 
   function documentImported(document: Document) {
@@ -299,13 +333,16 @@ export function ChatPage() {
     }
   }
 
-  async function send() {
-    if (!current || !draft.trim() || sending || busy || messageLoading || messageError) return;
+  async function send(options: { content?: string; mode?: ResearchMode } = {}) {
+    const content = (options.content ?? draft).trim();
+    if (!current || !content || sending || busy || messageLoading || messageError) return;
     if (abortRef.current) return;
-    const content = draft.trim();
     const sessionId = current.id;
     const documentIds = scope;
-    const mode: WebSearchMode = researchOn && !localOnly ? "auto" : "off";
+    const webMode: WebSearchMode = researchOn && !localOnly ? "auto" : "off";
+    const selectedMode = options.mode ?? answerMode;
+    const usedMode = effectiveChatMode(selectedMode, documentIds.length);
+    const fromDraft = options.content === undefined;
     const createdAt = new Date().toISOString();
     const user: ChatMessage = {
       id: localId("user"),
@@ -324,10 +361,11 @@ export function ChatPage() {
       citations: [],
       web_citations: [],
       stages: [],
+      mode_used: usedMode,
       created_at: createdAt,
     };
     setSending(true);
-    setDraft("");
+    if (fromDraft) setDraft("");
     setLocalOnly(false);
     followRef.current = true;
     setFollowing(true);
@@ -339,7 +377,8 @@ export function ChatPage() {
       const result = await streamMessage(sessionId, {
         content,
         document_ids: documentIds,
-        web_search: mode,
+        web_search: webMode,
+        mode: selectedMode,
       }, {
         onStage(stage) {
           updateStream((currentView) => currentView ? {
@@ -415,9 +454,10 @@ export function ChatPage() {
           activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
         } : currentView);
         try {
-          const result = await api.send(sessionId, content, documentIds, mode === "auto" ? "fallback" : "off");
+          const result = await api.send(sessionId, content, documentIds, webMode === "auto" ? "fallback" : "off", selectedMode);
           const assistantMessage = normalizeMessage({
             ...result.assistant_message,
+            mode_used: result.assistant_message.mode_used ?? usedMode,
             web_search_used: result.web_search_used ?? result.assistant_message.web_search_used,
             web_search_skipped_reason: result.web_search_skipped_reason !== undefined
               ? result.web_search_skipped_reason
@@ -435,7 +475,7 @@ export function ChatPage() {
             return;
           }
           commitStream(null);
-          setDraft((old) => (old.trim() ? old : content));
+          if (fromDraft) setDraft((old) => (old.trim() ? old : content));
           toast(fallbackError);
           return;
         }
@@ -447,7 +487,7 @@ export function ChatPage() {
         finalizeStream(currentView, { error: detail });
       } else {
         commitStream(null);
-        setDraft((old) => (old.trim() ? old : content));
+        if (fromDraft) setDraft((old) => (old.trim() ? old : content));
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -455,11 +495,15 @@ export function ChatPage() {
       requestAnimationFrame(() => textarea.current?.focus());
     }
   }
+  function askVariant(question: string, answer: string) {
+    void send({ content: buildVariantPrompt(question, answer), mode: "tutor" });
+  }
+
   const locked = busy || sending || loading;
   const exhausted = usage.used >= usage.limit;
   return (
     <>
-      <PageHeader title="对话" description="研究助理会在资料不足时自动联网，并分开标注资料与网页来源" />
+      <PageHeader title="对话" description="自动 / 资料答疑 / 解题辅导三种模式；资料不足时自动联网，并分开标注资料与网页来源" />
       <div className="flex min-h-[650px] flex-col overflow-hidden rounded-panel border border-line bg-white md:flex-row">
         <aside className="w-full shrink-0 border-b border-line bg-white p-3 md:w-60 md:border-b-0 md:border-r">
           <Button variant="secondary" className="mb-4 w-full" disabled={locked} onClick={() => void create()}>
@@ -580,8 +624,15 @@ export function ChatPage() {
                       }
                     />
                   ) : (
-                    messages.map((message) => (
-                      <ChatMessageItem key={message.id} message={message} onImported={documentImported} />
+                    messages.map((message, index) => (
+                      <ChatMessageItem
+                        key={message.id}
+                        message={message}
+                        question={message.role === "assistant" ? previousUserContent(messages, index) : undefined}
+                        actionsDisabled={locked}
+                        onImported={documentImported}
+                        onAskVariant={askVariant}
+                      />
                     ))
                   )}
                   {stream && (
@@ -591,7 +642,10 @@ export function ChatPage() {
                         message={stream.assistant}
                         streaming
                         activeStage={stream.activeStage}
+                        question={stream.user.content}
+                        actionsDisabled={locked}
                         onImported={documentImported}
+                        onAskVariant={askVariant}
                       />
                     </>
                   )}
@@ -628,6 +682,14 @@ export function ChatPage() {
                     <span className="ml-auto shrink-0">研究助理</span>
                   </div>
                 )}
+                <div className="mb-3">
+                  <AnswerModeSelect
+                    value={answerMode}
+                    scopeCount={scope.length}
+                    onChange={changeMode}
+                    disabled={locked || messageLoading || messageError}
+                  />
+                </div>
                 <textarea
                   ref={textarea}
                   aria-label="输入问题"

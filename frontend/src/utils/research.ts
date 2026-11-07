@@ -1,5 +1,8 @@
+import type { ResearchMode } from "../api/types";
+
 export const DEFAULT_WEB_USAGE_LIMIT = 50;
 const STORAGE_KEY = "research_web_usage";
+const CHAT_MODE_KEY = "chat_answer_mode";
 
 export interface WebUsage {
   date: string;
@@ -57,4 +60,35 @@ export function saveWebUsage(used: number, limit?: number): WebUsage {
     // Keep the in-memory value even when persistence is unavailable.
   }
   return next;
+}
+
+export const CHAT_MODES: { value: ResearchMode; label: string; hint: string }[] = [
+  { value: "auto", label: "自动", hint: "有选中的资料时按资料答疑，否则按解题辅导" },
+  { value: "material", label: "资料答疑", hint: "只依据资料回答，并标注引用" },
+  { value: "tutor", label: "解题辅导", hint: "老师式分步解题，可用通用知识" },
+];
+
+/** 模式选择持久化；非法值或存储不可用时回到自动。 */
+export function readChatMode(): ResearchMode {
+  try {
+    const raw = localStorage.getItem(CHAT_MODE_KEY);
+    if (raw === "auto" || raw === "material" || raw === "tutor") return raw;
+  } catch {
+    // Storage may be unavailable; keep the default.
+  }
+  return "auto";
+}
+
+export function saveChatMode(mode: ResearchMode): void {
+  try {
+    localStorage.setItem(CHAT_MODE_KEY, mode);
+  } catch {
+    // Mode still applies for the current page.
+  }
+}
+
+/** 自动模式按是否选了资料决定实际回答方式，与后端判定保持一致。 */
+export function effectiveChatMode(mode: ResearchMode, documentCount: number): ResearchMode {
+  if (mode !== "auto") return mode;
+  return documentCount > 0 ? "material" : "tutor";
 }

@@ -1,3 +1,5 @@
+@import "/katex/katex.min.css";
+
 @font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/instrument-sans-400.woff2") format("woff2"); }
 @font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/instrument-sans-500.woff2") format("woff2"); }
 @font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/instrument-sans-600.woff2") format("woff2"); }
@@ -67,6 +69,30 @@
   .markdown table { @apply block max-w-full overflow-x-auto border-collapse; }
   .markdown td, .markdown th { @apply border border-line px-3 py-1; }
   .markdown blockquote { @apply border-l-2 border-control pl-3 text-muted; }
+  .markdown .katex { font-size: 1.02em; }
+  .markdown .katex-display {
+    max-width: 100%;
+    margin: 0.75rem 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.35rem 0 0.5rem;
+    scrollbar-width: thin;
+  }
+  /* 宽公式改为 inline-block，溢出只向右延伸，横向滚动可从最左侧开始，长公式不撑破气泡。 */
+  .markdown .katex-display > .katex { display: inline-block; text-align: initial; }
+  .markdown-tutor { font-size: 14px; line-height: 1.75; }
+  .markdown-tutor h1, .markdown-tutor h2, .markdown-tutor h3 {
+    margin: 1.25rem 0 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--rule);
+    font-size: 15px;
+    line-height: 1.5;
+    font-weight: 600;
+  }
+  .markdown-tutor > :first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .markdown-tutor p, .markdown-tutor ul, .markdown-tutor ol { margin: 0.5rem 0; }
+  .markdown-tutor ol { padding-left: 1.5rem; }
+  .markdown-tutor ol > li::marker { color: var(--accent); font-weight: 600; }
   .stagger-list > :nth-child(-n+6) { animation: fade-up 180ms var(--ease-out) both; animation-delay: 0ms; }
   .stagger-list > :nth-child(2) { animation-delay: 60ms; }
   .stagger-list > :nth-child(3) { animation-delay: 120ms; }

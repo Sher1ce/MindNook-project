@@ -1,6 +1,8 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 import type { Root } from "mdast";
 import type { Citation } from "../api/types";
 import { CitationList } from "./CitationList";
@@ -37,13 +39,42 @@ function citationPlugin() {
     walk(tree);
   };
 }
-export function MarkdownAnswer({ content, citations = [] }: { content: string; citations?: Citation[] }) {
+
+/**
+ * remark-math 只把独占多行的 $$…$$ 当作块公式；模型常输出单行 $$x$$。
+ * 这里把独占一行的单行公式展开成块公式（跳过代码围栏），保证 display 模式渲染。
+ */
+function normalizeDisplayMath(content: string): string {
+  let fence: string | null = null;
+  return content.split(/\r?\n/).map((line) => {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      if (!fence) fence = fenceMatch[1][0];
+      else if (fenceMatch[1][0] === fence) fence = null;
+      return line;
+    }
+    if (fence) return line;
+    const block = /^(\s*)\$\$(.+?)\$\$\s*$/.exec(line);
+    if (!block) return line;
+    return `${block[1]}$$\n${block[1]}${block[2].trim()}\n${block[1]}$$`;
+  }).join("\n");
+}
+export function MarkdownAnswer({
+  content,
+  citations = [],
+  variant = "default",
+}: {
+  content: string;
+  citations?: Citation[];
+  variant?: "default" | "tutor";
+}) {
   const [selected, setSelected] = useState<number | null>(null);
   return (
     <>
-      <div className="markdown">
+      <div className={`markdown ${variant === "tutor" ? "markdown-tutor" : ""}`}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, citationPlugin]}
+          remarkPlugins={[remarkGfm, remarkMath, citationPlugin]}
+          rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
           components={{
             a: ({ href, children }) =>
               href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (
@@ -57,7 +88,7 @@ export function MarkdownAnswer({ content, citations = [] }: { content: string; c
               ),
           }}
         >
-          {content}
+          {normalizeDisplayMath(content)}
         </ReactMarkdown>
       </div>
       <CitationList citations={citations} selected={selected} onSelect={setSelected} />

@@ -219,6 +219,8 @@ export interface ResearchMeta {
   usage_today?: number;
   usage_limit?: number;
   suggest_ingest?: SuggestIngest[];
+  /** 后端实际生效的回答模式；旧后端可能不返回。 */
+  mode_used?: ResearchMode;
 }
 export interface SendMessageInput {
   content: string;
@@ -230,6 +232,7 @@ export interface LegacySendMessageInput {
   content: string;
   document_ids: string[];
   web_search?: LegacyWebSearchMode;
+  mode?: ResearchMode;
 }
 export interface WebCitation {
   index: number;
@@ -256,6 +259,8 @@ export interface ChatMessage {
   usage_today?: number;
   usage_limit?: number;
   stream_error?: string;
+  /** 回答实际采用的模式（本地发送时记录，或由后端 meta 补全）。 */
+  mode_used?: ResearchMode;
   created_at: string;
 }
 export interface SendMessageResponse {

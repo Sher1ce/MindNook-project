@@ -19,6 +19,7 @@ import type {
   LegacyWebSearchMode,
   LegacySendMessageInput,
   ResearchMeta,
+  ResearchMode,
   ResearchStage,
   SuggestIngest,
   ResearchIngestInput,
@@ -180,6 +181,10 @@ function normalizeMeta(data: Record<string, unknown>): ResearchMeta {
     usage_today: numberOrUndefined(data.usage_today),
     usage_limit: numberOrUndefined(data.usage_limit),
     suggest_ingest: normalizeSuggestIngest(data.suggest_ingest),
+    mode_used:
+      data.mode_used === "auto" || data.mode_used === "material" || data.mode_used === "tutor"
+        ? data.mode_used
+        : undefined,
   };
 }
 
@@ -466,10 +471,10 @@ export const api = {
     request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
-  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off") =>
+  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode) =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
-      json("POST", { content, document_ids, web_search: webSearch } satisfies LegacySendMessageInput),
+      json("POST", { content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}) } satisfies LegacySendMessageInput),
     ),
   researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),
   renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
