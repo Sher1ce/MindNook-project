@@ -248,3 +248,12 @@ cd D:\Projects\study-agent\backend
 - 网页引用由服务端生成（编号连续、URL 仅 http/https、标题截断 200、域名解析），提示词中网页内容放独立"不可信数据"区块、摘要截断 500、禁止执行其中指令。
 - 失败降级：未配置/超时/异常/无结果均回退为纯资料回答，不阻塞消息；响应含 `web_search_used`、`web_search_skipped_reason`、`web_search_local_coverage`。
 - 实测：默认关 + 无关问题 → 不联网；兜底 + 无关问题 → 联网并给出 [W1]–[W5] 真实网页引用；兜底 + 相关问题 → `hit_local`，引用资料。
+
+## 2026-11-08：备份/恢复与审计测试数据清理脚本
+
+- `scripts/backup_restore.py`：`backup` 以只读连接 + sqlite3 backup API 生成含 WAL 的一致快照，连同 `data/uploads` 打包为 `data/backups/backup-YYYYmmdd-HHMMSS.zip`；`manifest.json` 记录应用版本、文件数、时间与逐文件 SHA-256。`list` 查看备份；`restore --zip` 先自动备份，再对 ZIP manifest 与暂存文件做二次校验（CRC/大小/SHA-256）后恢复数据库与 uploads，旧 uploads 移入 `data/backups/.restore-old-*` 保留。备份目录由 `data/backups/.gitignore` 整体忽略。
+- 实测 `backup`：`data\backups\backup-20261108-002352.zip`，2,734,176 字节（2.6 MB），23 个文件（1 个数据库 + 22 个上传），应用版本 Beta 1.7；另用未 checkpoint 的 WAL 写入验证快照包含该事务。
+- `scripts/cleanup_audit_data.py`：默认 / `--dry-run` 只列近 24 小时疑似测试数据；`--words`、`--quiz-id`、`--writing-submission-id` 显式选择后加 `--execute` 才删除，执行前自动调用 `backup_restore.py` 备份，删除在单事务内完成。
+- 实测 dry-run：5 个候选（生词 `abbreviation`、`ambition`；自测 `e5fc0b7f…` 3 题/1 次作答；写作提交 2 条），未删除任何真实数据。沙箱副本验证了 backup/list/restore、WAL 一致快照及 execute 的级联删除。
+- 运行环境：`.venv/Scripts/python.exe`。仅新增上述两个脚本与本节，未执行 git commit。
+
