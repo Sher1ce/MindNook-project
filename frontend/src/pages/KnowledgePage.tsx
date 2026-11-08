@@ -10,9 +10,12 @@ import { EmptyState } from "../components/EmptyState";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { subjectStyle } from "../utils/colors";
+import { useCartoonTheme } from "../hooks/useCartoonTheme";
+import { StarBurst } from "../components/illustrations";
 
 export function KnowledgePage() {
   const toast = useToast();
+  const cartoon = useCartoonTheme();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
   const [subject, setSubject] = useState("");
@@ -57,13 +60,13 @@ export function KnowledgePage() {
       <select aria-label="知识点排序" value={sort} onChange={(event) => setSort(event.target.value as KnowledgeSort)}><option value="mastery">掌握度</option><option value="importance">重要度</option><option value="recent">最近</option></select>
       {chapterError && <p role="alert" className="text-sm text-negative">{chapterError} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => setRetry((n) => n + 1)}>重试</button></p>}
     </div>
-    {loading ? <Skeleton /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !visiblePoints.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} action={<Link to="/library" className="text-accent underline">去资料库</Link>} /> : <div className="stagger-list grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    {loading ? <Skeleton /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !visiblePoints.length ? <EmptyState title={q || subject ? "没有匹配的知识点" : "还没有知识点，去资料详情页生成 AI 摘要吧"} icon={cartoon ? <StarBurst size={44} className="cartoon-twinkle" /> : undefined} action={<Link to="/library" className="text-accent underline">去资料库</Link>} /> : <div className="stagger-list grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {visiblePoints.map((point) => <button key={point.id} style={subjectStyle(point.subject_id)} onClick={() => select(point.id)} className="knowledge-card b-card b-card-hover active:scale-[0.98] disabled:active:scale-100 min-w-0 space-y-4 p-5 text-left transition-[border-color,transform] duration-150 focus-visible:outline-accent">
         <p className="flex items-center gap-2 text-[13px] text-muted"><span className="subject-dot" aria-hidden="true" />{point.subject_name ?? "未分类"}</p>
         <h2 className="break-words text-[15px] font-semibold leading-6 text-text">{point.name}</h2>{point.chapter_name && <p className="text-[13px] text-muted">{point.chapter_name}</p>}<p className="line-clamp-2 text-[13px] text-muted">{point.summary}</p>
         <ImportanceBlocks value={point.importance} />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <MasteryBar value={point.mastery} />
+          <MasteryBar value={point.mastery} decorated={cartoon} />
           <span className={`num text-[13px] ${point.wrong_count > 0 ? "text-negative" : "text-muted"}`}>错 {point.wrong_count} 次</span>
         </div>
         <span className="inline-flex items-center gap-1 text-[13px] font-medium text-accent">开始复习 <ArrowRight size={14} aria-hidden="true" /></span>

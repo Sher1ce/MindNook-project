@@ -81,6 +81,11 @@
   --subject-blue: #2e86de; --subject-purple: #7d5fb2; --subject-teal: #17a08a;
   --subject-ochre: #d98e04; --subject-rose: #d65a7a; --subject-slate: #5b7a99;
   --border-strong: #23262b; --ring-track: #e4ecd3; --star: #ffca3a;
+  /* 自绘 SVG 插画调色板：只在本皮肤下出现，粗描边 + 平涂。 */
+  --illus-outline: #23262b; --illus-paper: #ffffff;
+  --illus-green: #58cc02; --illus-yellow: #ffc800; --illus-orange: #ff9600;
+  --illus-red: #ff4b4b; --illus-blue: #1cb0f6; --illus-purple: #ce82ff;
+  --illus-cream: #fff5d6; --xp-ink: #3d2b00;
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --radius-panel: 28px; --radius-row: 16px;
 }
@@ -187,6 +192,11 @@
   .word-level-cet6 { --word-level-color: var(--subject-purple); }
   .word-practice-card { transition: transform 300ms var(--ease-out); }
   .word-practice-card[data-raised="true"] { transform: translateY(-4px); box-shadow: var(--shadow-float); }
+  /* 卡通游戏化：进度条圆角 + 高光、金色奖励徽章（仅 cartoon 渲染对应元素）。 */
+  .cartoon-progress { height: 10px; background: color-mix(in srgb, var(--subject-color, var(--accent)) 16%, white); }
+  .cartoon-progress > div { position: relative; background: var(--subject-color, var(--accent)); }
+  .cartoon-progress > div::after { content: ""; position: absolute; left: 6px; right: 6px; top: 2px; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, .48); }
+  .cartoon-medal { background: var(--star); color: var(--xp-ink); border: 2px solid var(--illus-outline); }
 }
 
 @layer utilities {
@@ -230,11 +240,30 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 .flip-face { grid-area: 1 / 1; backface-visibility: hidden; }
 .flip-back { transform: rotateY(180deg); }
 
+/* 卡通动效：徽章弹入 400ms、星星旋转闪烁、火箭 4s 漂浮。 */
+@keyframes cartoon-badge-pop {
+  0% { opacity: 0; transform: scale(.6); }
+  60% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes cartoon-float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes cartoon-star-twinkle {
+  0%, 100% { opacity: .68; transform: rotate(-5deg) scale(1); }
+  50% { opacity: 1; transform: rotate(7deg) scale(1.09); }
+}
+.cartoon-pop { animation: cartoon-badge-pop 400ms var(--ease-out) both; }
+.cartoon-float { animation: cartoon-float-soft 4s ease-in-out infinite; }
+.cartoon-twinkle { animation: cartoon-star-twinkle 3.2s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
   .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop { animation-name: fade-in; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
+  .cartoon-pop, .cartoon-float, .cartoon-twinkle { animation: none !important; }
   button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
   .flip-inner { transition: none; }
   .word-practice-card[data-raised="true"] { transform: none; }

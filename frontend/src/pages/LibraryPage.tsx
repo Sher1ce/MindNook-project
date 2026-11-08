@@ -10,6 +10,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { TodayTasksCard } from "../components/TodayTasksCard";
+import { WeekGoalCard } from "../components/WeekGoalCard";
 import { EquipmentGrid } from "../components/EquipmentGrid";
 import { StatTile } from "../components/StatTile";
 import { Badge } from "../components/Badge";
@@ -234,6 +235,7 @@ export function LibraryPage() {
         </Button>
       </>} />
       <TodayTasksCard />
+      <WeekGoalCard />
       <EquipmentGrid subjects={subjects} courses={courses} knowledgePoints={knowledgePoints} />
       {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
       <section aria-label="学习统计" aria-busy={!statsChecked} className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">

@@ -1,0 +1,6 @@
+export { RocketIllustration } from "./RocketIllustration";
+export { BookStackIllustration } from "./BookStackIllustration";
+export { StarBurst } from "./StarBurst";
+export { TrophyIllustration } from "./TrophyIllustration";
+export { FlameStreak } from "./FlameStreak";
+export type { IllustrationProps } from "./types";

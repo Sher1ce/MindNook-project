@@ -11,6 +11,8 @@ import { WordLevels } from "./WordLevels";
 import { WordPhonetics } from "./WordPhonetics";
 import { Star } from "lucide-react";
 import { addTodayXp } from "../utils/streak";
+import { useCartoonTheme } from "../hooks/useCartoonTheme";
+import { StarBurst, TrophyIllustration } from "./illustrations";
 
 type Review = "known" | "fuzzy" | "forgot";
 const EMPTY_EXAMPLES: WordExample[] = [];
@@ -29,6 +31,7 @@ const meaning = (item: TodayWord) => item.word.translation.join("；").trim();
 
 export function WordPractice({ onChanged, onExamples, word, onCompleted }: { onChanged: () => void; onExamples?: (word: string, examples: WordExample[]) => void; word?: string; onCompleted?: () => void }) {
   const toast = useToast();
+  const cartoon = useCartoonTheme();
   const [queue, setQueue] = useState<TodayWord[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -50,6 +53,8 @@ export function WordPractice({ onChanged, onExamples, word, onCompleted }: { onC
   const current = queue[index];
   const correct = current ? meaning(current) : "";
   const examples = examplesOf(current);
+  const earnedXp = (completed.new + completed.review) * 10;
+  const completionAction = onCompleted ? <Button onClick={onCompleted}>任务已更新，继续</Button> : <Button onClick={() => void load()}>再来一轮</Button>;
 
   const applyExamples = useCallback((wordKey: string, next: WordExample[]) => {
     setQueue((old) => old.map((item) => item.word.word === wordKey ? { ...item, word: { ...item.word, examples: next } } : item));
@@ -137,13 +142,35 @@ export function WordPractice({ onChanged, onExamples, word, onCompleted }: { onC
   return <section aria-label="今日单词任务">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div role="tablist" aria-label="练习模式" className="flex gap-2 border-b border-line">{([["flash", "闪卡"], ["quiz", "选择题"]] as const).map(([value, label]) => <button key={value} role="tab" aria-selected={mode === value} disabled={busy || answer !== null} onClick={() => { setMode(value); setFlipped(false); setError(""); }} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 border-b-2 px-4 py-2 text-sm disabled:opacity-50 ${mode === value ? "border-accent text-text" : "border-transparent text-muted"}`}>{label}</button>)}</div>
       {!loading && !loadError && queue.length > 0 && <p className="num text-sm text-muted" aria-live="polite">第 {Math.min(index + 1, queue.length)} / {queue.length} 张</p>}</div>
-    {loading ? <Skeleton rowClassName="h-24" /> : loadError ? <EmptyState title="今日任务加载失败" description={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : !current ? <EmptyState
-      title={word ? "此单词已完成或已移出生词本" : `今日完成！新词 ${completed.new} · 复习 ${completed.review}`}
-      description={queue.length ? "继续坚持，每天进步一点。" : "当前没有可学习的单词，可以先搜索并加入生词本。"}
-      action={onCompleted ? <Button onClick={onCompleted}>任务已更新，继续</Button> : <Button onClick={() => void load()}>再来一轮</Button>}
-    /> : <div className="mx-auto max-w-2xl space-y-6">
+    {loading ? <Skeleton rowClassName="h-24" /> : loadError ? <EmptyState title="今日任务加载失败" description={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : !current ? (
+      cartoon && queue.length > 0 ? <div className="b-card relative mx-auto max-w-2xl overflow-hidden px-6 py-10 text-center">
+        <StarBurst size={26} className="cartoon-twinkle absolute left-5 top-5" />
+        <StarBurst size={18} className="cartoon-twinkle absolute right-7 top-9" color="var(--illus-blue, #1cb0f6)" />
+        <StarBurst size={20} className="cartoon-twinkle absolute bottom-9 left-9" color="var(--illus-green, #58cc02)" />
+        <div className="flex justify-center"><TrophyIllustration size={128} className="cartoon-float" /></div>
+        <h2 className="mt-4 text-2xl font-semibold text-text">今日完成！</h2>
+        <p className="num mt-2 text-sm text-muted">新词 {completed.new} · 复习 {completed.review}</p>
+        <span className="cartoon-medal cartoon-pop mt-5 inline-flex items-center gap-2 rounded-full px-4 py-2 text-lg font-bold leading-none">
+          <StarBurst size={18} color="var(--xp-ink, #3d2b00)" outlined={false} />
+          +{earnedXp} XP
+        </span>
+        <p className="mt-4 text-[13px] text-muted">继续坚持，每天进步一点。</p>
+        <div className="mt-6">{completionAction}</div>
+      </div> : <EmptyState
+        title={word ? "此单词已完成或已移出生词本" : `今日完成！新词 ${completed.new} · 复习 ${completed.review}`}
+        description={queue.length ? "继续坚持，每天进步一点。" : "当前没有可学习的单词，可以先搜索并加入生词本。"}
+        action={completionAction}
+      />
+    ) : <div className="mx-auto max-w-2xl space-y-6">
       {mode === "flash" ? <>
-        <div className="flip-card">
+        <div className="flip-card relative">
+          {cartoon && (
+            <>
+              <StarBurst size={26} className="cartoon-twinkle pointer-events-none absolute -left-2 -top-3 z-10" />
+              <StarBurst size={16} className="cartoon-twinkle pointer-events-none absolute -right-1 top-16 z-10" color="var(--illus-blue, #1cb0f6)" />
+              <StarBurst size={20} className="cartoon-twinkle pointer-events-none absolute -bottom-3 right-10 z-10" color="var(--illus-green, #58cc02)" />
+            </>
+          )}
           <div className={`flip-inner ${flipped ? "flipped" : ""}`}>
             <div className="flip-face space-y-5 rounded-panel border-2 border-line bg-surface px-6 py-10 text-center">
               <div className="flex justify-center"><span className="rounded-control bg-ground px-3 py-1 text-[13px] text-muted">{current.mode === "new" ? "新词" : "复习"}</span></div>

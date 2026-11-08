@@ -10,12 +10,20 @@ import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 import { Star, ArrowRight } from "lucide-react";
 import { masteryTone, subjectStyle } from "../utils/colors";
+import { useCartoonTheme } from "../hooks/useCartoonTheme";
 
-export function MasteryBar({ value }: { value: number }) {
+export function MasteryBar({ value, decorated = false }: { value: number; decorated?: boolean }) {
   const mastery = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
   return <div className="flex items-center gap-3">
     <div className="relative h-[52px] w-[52px] shrink-0">
       <svg role="progressbar" aria-label="掌握度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(mastery)} viewBox="0 0 40 40" width="52" height="52">
+        {decorated && (
+          <circle
+            cx="20" cy="20" r="18.2" fill="none"
+            stroke="var(--subject-color, var(--muted))" strokeWidth="1.2"
+            strokeDasharray="2 2.8" opacity=".55"
+          />
+        )}
         <circle cx="20" cy="20" r="16" fill="none" stroke="var(--ring-track)" strokeWidth="3.5" />
         <circle cx="20" cy="20" r="16" fill="none" stroke={`var(--${masteryTone(mastery)})`} strokeWidth="3.5" strokeLinecap="round" pathLength="100" strokeDasharray={`${mastery} 100`} transform="rotate(-90 20 20)" className="animate-ring-fill" />
       </svg>
@@ -26,7 +34,30 @@ export function MasteryBar({ value }: { value: number }) {
 }
 
 export function ImportanceBlocks({ value }: { value: number }) {
+  const cartoon = useCartoonTheme();
   const importance = Number.isFinite(value) ? Math.max(0, Math.min(5, Math.round(value))) : 0;
+  if (cartoon) {
+    return <div className="flex items-center gap-2" role="img" aria-label={`重要度 ${importance} / 5`}>
+      <span className="text-[13px] text-muted">重要度</span>
+      <span
+        className="cartoon-pop inline-flex items-center gap-1.5 rounded-full px-2.5 py-1"
+        style={{ background: "color-mix(in srgb, var(--star, #ffca3a) 24%, white)" }}
+      >
+        <span className="flex items-center gap-0.5" aria-hidden="true">
+          {Array.from({ length: 5 }, (_, index) => (
+            <Star
+              key={index}
+              size={13}
+              strokeWidth={2.4}
+              style={{ color: index < importance ? "#a96b00" : "var(--control-border)" }}
+              fill={index < importance ? "currentColor" : "none"}
+            />
+          ))}
+        </span>
+        <span className="num text-[12px] font-bold" style={{ color: "var(--xp-ink, #3d2b00)" }}>{importance}/5</span>
+      </span>
+    </div>;
+  }
   return <div className="flex items-center gap-2" role="img" aria-label={`重要度 ${importance} / 5`}>
     <span className="text-[13px] text-muted">重要度 {importance} / 5</span>
     <span className="flex gap-0.5" aria-hidden="true">
@@ -43,6 +74,7 @@ export function KnowledgeChips({ points }: { points: { id: string; name: string 
 
 export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onClose: () => void; onReviewed?: () => Promise<void> }) {
   const toast = useToast();
+  const cartoon = useCartoonTheme();
   const [detail, setDetail] = useState<KpDetail | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -67,7 +99,7 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
       <p className="flex items-center gap-2 text-sm text-muted"><span className="subject-dot" aria-hidden="true" />{detail.subject_name || "未分类"}</p>
       <ImportanceBlocks value={detail.importance} />
       <p className="text-sm text-muted">{detail.summary}</p>
-      <MasteryBar value={detail.mastery} />
+      <MasteryBar value={detail.mastery} decorated={cartoon} />
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
       <section>
         <h3 className="mb-2 font-semibold">来源资料</h3>

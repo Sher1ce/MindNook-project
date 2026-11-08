@@ -6,9 +6,12 @@ import type { TodaySummary } from "../api/types";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 import { touchToday, readTodayXp, DAILY_XP_GOAL } from "../utils/streak";
+import { useCartoonTheme } from "../hooks/useCartoonTheme";
+import { FlameStreak, RocketIllustration, StarBurst } from "./illustrations";
 
 /** 今日任务的闯关式卡片：连续天数 + 今日 XP 进度环 + 剩余任务 + 鼓励语。 */
 export function TodayTasksCard() {
+  const cartoon = useCartoonTheme();
   const [data, setData] = useState<TodaySummary | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -36,9 +39,15 @@ export function TodayTasksCard() {
     <section aria-labelledby="today-tasks-title" className="b-card mb-6 overflow-hidden">
       <div className="flex flex-col gap-6 p-6 md:flex-row md:items-center md:gap-8">
         <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-surface text-accent" aria-hidden="true">
-            <Flame size={22} />
-          </span>
+          {cartoon ? (
+            <span className="shrink-0" aria-hidden="true">
+              <FlameStreak size={52} />
+            </span>
+          ) : (
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-surface text-accent" aria-hidden="true">
+              <Flame size={22} />
+            </span>
+          )}
           <div>
             <h2 id="today-tasks-title" className="text-lg font-semibold text-text">今日任务</h2>
             <p className="num mt-1 text-[13px] text-muted">连续学习 {progress.streak} 天 · 本周 {progress.weekDays} 天</p>
@@ -58,6 +67,12 @@ export function TodayTasksCard() {
               <span className="num text-[15px] font-semibold leading-none text-text">{xp}</span>
               <span className="mt-1 text-[13px] leading-none text-muted">/{DAILY_XP_GOAL} XP</span>
             </span>
+            {cartoon && (
+              <span className="cartoon-medal cartoon-pop absolute -right-3 -top-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold leading-none">
+                <StarBurst size={13} color="var(--xp-ink)" outlined={false} />
+                +{xp} XP
+              </span>
+            )}
           </div>
           <div className="min-w-0">
             <p className="text-sm text-muted">今日 XP 进度</p>
@@ -74,6 +89,11 @@ export function TodayTasksCard() {
             <Link to="/today" className="button-primary inline-flex min-h-11 items-center gap-1.5 rounded-control px-5 py-2 text-sm font-medium">
               开始闯关 <ArrowRight size={16} aria-hidden="true" />
             </Link>
+          )}
+          {cartoon && (
+            <span className="hidden shrink-0 xl:block" aria-hidden="true">
+              <RocketIllustration size={92} className="cartoon-float" />
+            </span>
           )}
         </div>
       </div>

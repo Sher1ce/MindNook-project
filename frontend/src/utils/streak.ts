@@ -87,3 +87,41 @@ export function addTodayXp(amount: number): number {
   writeRecord({ ...record, xp });
   return xp[today];
 }
+
+/** 本周目标：7 天里打卡 5 天即达标。 */
+export const WEEK_GOAL = 5;
+
+export interface WeekActivityDay {
+  /** yyyy-mm-dd */
+  iso: string;
+  /** 周一…周日 */
+  label: string;
+  active: boolean;
+  isToday: boolean;
+}
+
+export interface WeekActivity {
+  days: WeekActivityDay[];
+  /** 本周已打卡天数。 */
+  checked: number;
+  /** 是否已有任何打卡数据；无数据时前端展示占位样式。 */
+  hasData: boolean;
+  /** 是否达到 WEEK_GOAL。 */
+  reached: boolean;
+}
+
+/** 读取本周（周一至周日）的打卡圆点数据；无记录时返回全空的占位周。 */
+export function readWeekActivity(): WeekActivity {
+  const record = readRecord();
+  const dates = new Set(record.dates);
+  const today = todayISO();
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const monday = addDaysISO(today, -((weekday + 6) % 7));
+  const labels = ["一", "二", "三", "四", "五", "六", "日"];
+  const days = labels.map((label, index) => {
+    const iso = addDaysISO(monday, index);
+    return { iso, label, active: dates.has(iso), isToday: iso === today };
+  });
+  const checked = days.filter((day) => day.active).length;
+  return { days, checked, hasData: record.dates.length > 0, reached: checked >= WEEK_GOAL };
+}
