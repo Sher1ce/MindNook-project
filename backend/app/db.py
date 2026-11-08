@@ -56,6 +56,9 @@ def init_db() -> None:
         logging.getLogger(__name__).warning("学科档案迁移失败，请检查数据库", exc_info=True)
     # 每列独立迁移：部分失败不影响其他列，重复启动也可安全重试。
     for table, column, definition in (
+        ("documents", "warnings", "JSON NOT NULL DEFAULT '[]'"),
+        ("chunks", "section_id", "VARCHAR(40)"),
+        ("chunks", "source", "VARCHAR(30)"),
         ("review_items", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("knowledge_points", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("user_words", "version", "INTEGER NOT NULL DEFAULT 1"),
@@ -102,6 +105,8 @@ def init_db() -> None:
                         ))
                 if column == "chapter_id":
                     connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_chapter_id ON {table} (chapter_id)"))
+                if table == "chunks" and column == "section_id":
+                    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_chunks_section_id ON chunks (section_id)"))
         except SQLAlchemyError:
             logging.getLogger(__name__).warning(
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True

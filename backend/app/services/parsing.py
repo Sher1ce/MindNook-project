@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -20,6 +20,8 @@ class ParseError(Exception):
 class ParsedPage:
     text: str
     locator: str
+    warnings: list[str] = field(default_factory=list)
+    source: str | None = None
 
 
 # Symbol 字体编码表（Adobe Symbol Encoding）：
@@ -54,14 +56,14 @@ _SYMBOL = {
     0xE0: "◊", 0xE5: "∑", 0xE6: "⎛", 0xE7: "⎜", 0xE8: "⎝", 0xE9: "⎞", 0xEA: "⎟",
     0xEB: "⎠", 0xEC: "⎧", 0xED: "⎨", 0xEE: "⎩", 0xEF: "⎪",
 }
-_PUA_RE = re.compile(r"[\uF020-\uF0FF]")
+_PUA_RE = re.compile(r"[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
 
 
 def decode_symbol_pua(text: str) -> str:
-    """把 Symbol 字体的私有区码位还原成数学符号；未知码位替换为空格。"""
+    """Decode known Symbol glyphs and visibly preserve every unknown private glyph."""
     if not text:
         return text
-    return _PUA_RE.sub(lambda m: _SYMBOL.get(ord(m.group()) - 0xF000, " "), text)
+    return _PUA_RE.sub(lambda m: _SYMBOL.get(ord(m.group()) - 0xF000, f"⟦PUA:{ord(m.group()):04X}⟧"), text)
 
 
 def clean_text(text: str) -> str:
@@ -93,7 +95,8 @@ def parse_html(html: str) -> list[ParsedPage]:
 
 
 def parse_pdf(path: Path) -> list[ParsedPage]:
-    """pdfplumber（pdfminer.six 内核）抽取顺序比 pypdf 更接近原文版式。"""
+    from .pdf_layout import rebuild_lines
+    from .pdf_quality import inspect_page, recover_page
     pages: list[ParsedPage] = []
     try:
         limits.check_bytes(path.stat().st_size)
@@ -103,9 +106,13 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
                     raise ParseError("PDF 页数超过处理上限，请拆分后重试")
         with pdfplumber.open(str(path)) as pdf:
             for index, page in enumerate(pdf.pages, 1):
-                text = clean_text(page.extract_text() or "")
+                lines = rebuild_lines(page.chars, page.edges)
+                quality = inspect_page(page.chars, lines)
+                lines, warnings, source = recover_page(page, lines, quality)
+                text = clean_text('\n'.join(line['text'] for line in lines))
                 if text:
-                    pages.append(ParsedPage(text, f"p.{index}"))
+                    pages.append(ParsedPage(text, f"p.{index}",
+                                            [f"p.{index}：{warning}" for warning in warnings], source))
     except Exception as exc:  # 加密 / 损坏 / 不支持的 PDF
         raise ParseError(f"PDF 解析失败：{exc}") from exc
     return pages

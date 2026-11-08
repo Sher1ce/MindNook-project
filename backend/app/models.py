@@ -80,6 +80,7 @@ class Document(Identity, Owned, Created, Base):
     summary_status: Mapped[str] = mapped_column(String(20), default="none")
     char_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
@@ -115,6 +116,8 @@ class Chunk(Identity, Owned, Created, Base):
     heading: Mapped[str | None] = mapped_column(Text)
     locator: Mapped[str | None] = mapped_column(Text)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
+    section_id: Mapped[str | None] = mapped_column(String(40), index=True)
+    source: Mapped[str | None] = mapped_column(String(30))
 
 
 class ArchiveJob(Identity, Owned, Created, Base):

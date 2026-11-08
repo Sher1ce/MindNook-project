@@ -178,6 +178,17 @@ def reindex_document(document_id: str, db: Session = Depends(get_db)):
     return service.document_out(db, service.index_document(db, document))
 
 
+@router.post("/{document_id}/reparse", response_model=DocumentOut)
+def reparse_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    if document.status == "processing":
+        raise HTTPException(409, "文档正在处理中，请稍后重试")
+    document = service.index_document(db, document)
+    if document.error:
+        raise HTTPException(422, document.error + "；原有片段已保留")
+    return service.document_out(db, document)
+
+
 @router.post("/{document_id}/summarize", response_model=SummarizeOut)
 def summarize(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)

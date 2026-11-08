@@ -73,10 +73,15 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
     chapters = dict(session.execute(select(Chapter.id, Chapter.name).where(
         Chapter.id.in_({doc.chapter_id for doc in documents}), Chapter.user_id == documents[0].user_id,
     )).all())
+    states = {document.id: history_state(session, document)
+              if document.source_type == "archive" or document.id in comparison_notes else {}
+              for document in documents}
     return [DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
            if key not in {"chunk_count", "subject_name", "raw_available", "chapter_name", "classification", "stale", "warnings"}},
-        **(history_state(session, document) if document.source_type == "archive" or document.id in comparison_notes else {}),
+        **{**states[document.id],
+           "warnings": list(dict.fromkeys((document.warnings or []) +
+               states[document.id].get("warnings", [])))},
         chapter_name=chapters.get(document.chapter_id),
         raw_available=raw_path(document) is not None,
         subject_name=subjects.get(document.subject_id), chunk_count=counts.get(document.id, 0),
@@ -128,6 +133,7 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
                 id=new_id(), user_id=document.user_id, document_id=document.id,
                 ordinal=piece.ordinal, text=piece.text, heading=piece.heading, locator=piece.locator,
                 embedding=vectors[index] if vectors else None,
+                section_id=piece.section_id, source=piece.source,
             )
             session.add(chunk)
             session.execute(text(
@@ -136,6 +142,7 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
             ), {"text": chunk.text, "heading": chunk.heading, "locator": chunk.locator,
                 "chunk_id": chunk.id, "document_id": document.id})
         document.char_count = sum(len(page.text) for page in pages)
+        document.warnings = list(dict.fromkeys(warning for page in pages for warning in page.warnings))
         document.status = "ready"
         document.error = None
         document.updated_at = now()

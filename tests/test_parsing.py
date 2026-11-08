@@ -7,8 +7,8 @@ def test_symbol_pua_restored_to_math():
     assert decode_symbol_pua(raw) == "设A=(−∞,−6)∪(4,+∞)"
 
 
-def test_symbol_pua_unknown_becomes_space():
-    assert decode_symbol_pua("a\uf0f6b") == "a b"
+def test_symbol_pua_unknown_is_visible():
+    assert decode_symbol_pua("a\uf0f6b") == "a⟦PUA:F0F6⟧b"
 
 
 def test_clean_text_applies_symbol_decode():

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import Chunk, Document
 from . import embeddings
+from .sections import normalize_section
 
 MAX_VECTOR_CANDIDATES = 1024
 MAX_RETRIEVAL_K = 100
@@ -30,7 +31,7 @@ class Hit:
 
 
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
-             k: int = 8) -> list[Hit]:
+             k: int = 8, section_filter: str | None = None) -> list[Hit]:
     k = max(0, min(k, MAX_RETRIEVAL_K))
     if not k:
         return []
@@ -38,7 +39,19 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
     scope = [Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
     if document_ids:
         scope.append(Document.id.in_(document_ids))
+    if section_filter is not None:
+        section_filter = normalize_section(section_filter)
+        if section_filter is None:
+            return []
+        scope.append(Chunk.section_id == section_filter)
+    section = section_filter or normalize_section(query)
     base = select(Chunk, Document.title).join(Document).where(*scope)
+    section_rows = []
+    if section:
+        section_rows = list(session.execute(base.where(Chunk.section_id == section).order_by(
+            case((Document.source_type == 'archive', 1), else_=0),
+            case((Document.title.contains('答案') | Document.title.contains('解答'), 0), else_=1),
+            Chunk.ordinal, Chunk.id).limit(MAX_RETRIEVAL_K)))
     tokens = re.findall(r"[^\W_]+", query, flags=re.UNICODE)
     cleaned = " ".join(tokens)
     if not cleaned:
@@ -56,6 +69,9 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
             names.append(":" + name)
             params[name] = document_id
         filters += " AND d.id IN (" + ",".join(names) + ")"
+    if section_filter:
+        filters += " AND c.section_id=:section_id"
+        params['section_id'] = section_filter
     if len(cleaned) < 3:
         escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         params["query"] = f"%{escaped}%"
@@ -111,9 +127,11 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
     for ranking in rankings:
         for rank, identifier in enumerate(ranking, 1):
             fused[identifier] = fused.get(identifier, 0.0) + 1 / (60 + rank)
-    ordered = sorted(fused, key=fused.get, reverse=True)[:k]
+    # Section routing precedes FTS/vector scores, whose decimal tokens are noisy.
+    priority = [chunk.id for chunk, _ in section_rows]
+    ordered = list(dict.fromkeys(priority + sorted(fused, key=fused.get, reverse=True)))[:k]
     if not ordered:
         return []
-    rows = {chunk.id: Hit(chunk, title, fused[chunk.id])
+    rows = {chunk.id: Hit(chunk, title, fused.get(chunk.id, 0.05))
             for chunk, title in session.execute(base.where(Chunk.id.in_(ordered)))}
     return [rows[identifier] for identifier in ordered if identifier in rows]

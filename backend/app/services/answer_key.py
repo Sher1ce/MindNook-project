@@ -13,6 +13,7 @@ from ..config import get_settings
 from ..llm import LLMError, get_llm
 from ..models import AnswerCorrection, Document, new_id, now
 from .retrieval import retrieve
+from .sections import normalize_section
 
 
 def normalized_stem(stem: str) -> str:
@@ -70,14 +71,19 @@ def find_answer_key(db, question, document_ids=None):
         return None
     if document_ids == []:
         return None
-    section = re.search(r"(?:习题|练习|节)\s*(\d+\.\d+)", stem)
+    section = normalize_section(stem)
     number = re.search(r"第\s*(\d+)\s*题|^\s*(\d+)[.、．](?!\d)", stem)
     number = next((part for part in number.groups() if part), None) if number else None
     content_stem = re.sub(r"(?:习题|练习|节)\s*\d+\.\d+|第\s*\d+\s*题", "", stem)
     if number:
         content_stem = re.sub(r"^\s*\d+[.、．]", "", content_stem)
     features = _features(content_stem)
-    if not features:
+    routing_text = re.sub(r'(?:第[一二三四五六七八九十\d]+章)|(?:习题|练习|§)?\s*\d+\.\d+\s*节?|第\s*\d+\s*题', '', stem)
+    # "第(2)小题" is a sub-question locator, not content to match against answers.
+    routing_text = re.sub(r'第?\s*[（(]\s*\d+\s*[）)]\s*小题?', '', routing_text)
+    routing_text = re.sub(r'请|给出|出处|的|答案|是|什么|多少|怎么写|参考|解答|原文|[\s，。？?：:]', '', routing_text)
+    exact_route = bool(section and number and not routing_text)
+    if not features and not exact_route:
         return None
     best = None
     for hit in retrieve(db, stem, document_ids, k=30):
@@ -104,8 +110,8 @@ def find_answer_key(db, question, document_ids=None):
             if number and candidate_number != number:
                 continue
             previous_sections = [item for item in sections if item.start() <= start]
-            candidate_section = previous_sections[-1].group(1) if previous_sections else None
-            if section and candidate_section != section.group(1):
+            candidate_section = previous_sections[-1].group(1) if previous_sections else chunk.section_id
+            if section and candidate_section != section:
                 continue
             quote = chunk.text[start:end].strip()
             # Do not include the heading/answers of the following section.
@@ -114,7 +120,7 @@ def find_answer_key(db, question, document_ids=None):
                 quote = quote[:following.start()].strip()
             if not quote or re.fullmatch(r"\d+[.、．]\s*[（(]?略[)）]?[；;。]?", quote):
                 continue
-            similarity = len(features & _features(quote)) / len(features)
+            similarity = 1.0 if exact_route else len(features & _features(quote)) / max(1, len(features))
             if similarity < get_settings().answer_key_threshold:
                 continue
             if best is None or similarity > best["similarity"]:

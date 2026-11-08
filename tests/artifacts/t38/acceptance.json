@@ -1,0 +1,477 @@
+{
+  "timestamp": "20261108-164204",
+  "backup": "D:\\Projects\\study-agent\\data\\backups\\t38-before-20261108-164204.sqlite3",
+  "server": "in-process current API; port 8000 untouched",
+  "documents": [
+    {
+      "id": "3d0e3133-feaf-4d15-8eea-359cc00530c5",
+      "title": "高等数学_导数与微分",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 2,
+        "radical_count": 0,
+        "nonempty_lines": 33,
+        "short_line_ratio": 0.0,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 2,
+        "radical_count": 0,
+        "nonempty_lines": 33,
+        "short_line_ratio": 0.0,
+        "pua_placeholders": 0
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.2：解析质量警告：可能缺失数学符号 ∫ √，需图像核对",
+        "p.2：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF"
+      ],
+      "ocr_chunks": 0,
+      "sections": []
+    },
+    {
+      "id": "9ba0cfd5-7a50-4291-85ef-e1a43123313e",
+      "title": "高等数学练习册_第一章_2026",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 13,
+        "radical_count": 0,
+        "nonempty_lines": 435,
+        "short_line_ratio": 0.11724137931034483,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 15,
+        "radical_count": 31,
+        "nonempty_lines": 240,
+        "short_line_ratio": 0.058333333333333334,
+        "pua_placeholders": 26
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：OCR 兜底：补齐 3 个区域；数学公式仍需核对原 PDF",
+        "p.2：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.2：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.3：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.3：OCR 兜底：补齐 3 个区域；数学公式仍需核对原 PDF",
+        "p.5：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.5：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.6：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.6：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.7：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.7：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.8：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.8：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.9：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.9：解析质量警告：3 个未知 PUA 符号已保留可见占位",
+        "p.9：OCR 兜底：补齐 5 个区域；数学公式仍需核对原 PDF",
+        "p.10：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.10：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.11：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.11：OCR 兜底：补齐 3 个区域；数学公式仍需核对原 PDF",
+        "p.12：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.12：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.13：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.13：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.14：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.14：解析质量警告：3 个未知 PUA 符号已保留可见占位",
+        "p.14：OCR 兜底：补齐 12 个区域；数学公式仍需核对原 PDF",
+        "p.15：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.15：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.16：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.16：解析质量警告：7 个未知 PUA 符号已保留可见占位",
+        "p.16：OCR 兜底：补齐 9 个区域；数学公式仍需核对原 PDF",
+        "p.17：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.17：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.18：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.18：解析质量警告：5 个未知 PUA 符号已保留可见占位",
+        "p.18：OCR 兜底：补齐 4 个区域；数学公式仍需核对原 PDF",
+        "p.19：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.19：解析质量警告：4 个未知 PUA 符号已保留可见占位",
+        "p.19：OCR 兜底：补齐 2 个区域；数学公式仍需核对原 PDF",
+        "p.20：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.20：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF"
+      ],
+      "ocr_chunks": 13,
+      "sections": [
+        "1.1",
+        "1.10",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.9"
+      ]
+    },
+    {
+      "id": "4f0b625d-0122-4d91-bd62-cc07b2e8600e",
+      "title": "高等数学 学科归档",
+      "source_type": "archive",
+      "before": {
+        "chunks": 3,
+        "radical_count": 0,
+        "nonempty_lines": 66,
+        "short_line_ratio": 0.0,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 3,
+        "radical_count": 0,
+        "nonempty_lines": 66,
+        "short_line_ratio": 0.0,
+        "pua_placeholders": 0
+      },
+      "warnings": [
+        "stale：来源资料已变更或历史版本无法核验，旧归档摘要已失效，请重新归档。"
+      ],
+      "ocr_chunks": 0,
+      "sections": []
+    },
+    {
+      "id": "007f1144-d7f9-4971-b836-a95275fad234",
+      "title": "高等数学练习册_第二章_2026",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 8,
+        "radical_count": 0,
+        "nonempty_lines": 550,
+        "short_line_ratio": 0.4018181818181818,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 10,
+        "radical_count": 15,
+        "nonempty_lines": 186,
+        "short_line_ratio": 0.021505376344086023,
+        "pua_placeholders": 0
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.2：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.2：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.3：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.3：OCR 兜底：补齐 2 个区域；数学公式仍需核对原 PDF",
+        "p.4：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.4：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.5：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.5：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.6：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.6：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.7：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.7：OCR 兜底：补齐 2 个区域；数学公式仍需核对原 PDF",
+        "p.8：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.8：OCR 兜底：补齐 5 个区域；数学公式仍需核对原 PDF",
+        "p.9：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.9：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.10：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.10：OCR 兜底：补齐 2 个区域；数学公式仍需核对原 PDF",
+        "p.11：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.11：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF"
+      ],
+      "ocr_chunks": 10,
+      "sections": [
+        "2.1",
+        "2.2",
+        "2.3",
+        "2.4",
+        "2.5"
+      ]
+    },
+    {
+      "id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+      "title": "1.1节习题答案",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 4,
+        "radical_count": 0,
+        "nonempty_lines": 316,
+        "short_line_ratio": 0.5822784810126582,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 4,
+        "radical_count": 5,
+        "nonempty_lines": 53,
+        "short_line_ratio": 0.018867924528301886,
+        "pua_placeholders": 0
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：OCR 兜底：补齐 4 个区域；数学公式仍需核对原 PDF",
+        "p.2：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.2：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF"
+      ],
+      "ocr_chunks": 2,
+      "sections": [
+        "1.1",
+        "1.2",
+        "1.3"
+      ]
+    },
+    {
+      "id": "cf8979e9-57cd-41af-ad9e-56c2dff98943",
+      "title": "习题1.2答案",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 2,
+        "radical_count": 0,
+        "nonempty_lines": 179,
+        "short_line_ratio": 0.5865921787709497,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 3,
+        "radical_count": 1,
+        "nonempty_lines": 26,
+        "short_line_ratio": 0.0,
+        "pua_placeholders": 0
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF"
+      ],
+      "ocr_chunks": 3,
+      "sections": [
+        "1.2",
+        "1.3"
+      ]
+    },
+    {
+      "id": "5459b51e-26bf-439c-b348-f12261238ea8",
+      "title": "习题1.3-1.5答案",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 6,
+        "radical_count": 0,
+        "nonempty_lines": 429,
+        "short_line_ratio": 0.4662004662004662,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 7,
+        "radical_count": 3,
+        "nonempty_lines": 77,
+        "short_line_ratio": 0.025974025974025976,
+        "pua_placeholders": 8
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：OCR 兜底：补齐 1 个区域；数学公式仍需核对原 PDF",
+        "p.2：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.2：OCR 兜底：补齐 2 个区域；数学公式仍需核对原 PDF",
+        "p.3：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.3：解析质量警告：8 个未知 PUA 符号已保留可见占位",
+        "p.3：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF"
+      ],
+      "ocr_chunks": 5,
+      "sections": [
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7"
+      ]
+    },
+    {
+      "id": "78aa5f93-5340-43b4-adf7-deee40fbcf84",
+      "title": "习题1.6-1.8答案",
+      "source_type": "pdf",
+      "before": {
+        "chunks": 9,
+        "radical_count": 0,
+        "nonempty_lines": 570,
+        "short_line_ratio": 0.43859649122807015,
+        "pua_placeholders": 0
+      },
+      "after": {
+        "chunks": 8,
+        "radical_count": 17,
+        "nonempty_lines": 110,
+        "short_line_ratio": 0.02727272727272727,
+        "pua_placeholders": 2
+      },
+      "warnings": [
+        "p.1：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.1：解析质量警告：8 个未知 PUA 符号已保留可见占位",
+        "p.1：OCR 兜底：补齐 7 个区域；数学公式仍需核对原 PDF",
+        "p.1：解析质量警告：2 个未知 PUA 符号已保留可见占位",
+        "p.2：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.2：OCR 兜底：补齐 5 个区域；数学公式仍需核对原 PDF",
+        "p.3：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.3：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF",
+        "p.4：解析质量警告：可能缺失数学符号 √，需图像核对",
+        "p.4：解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF"
+      ],
+      "ocr_chunks": 4,
+      "sections": [
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.9"
+      ]
+    }
+  ],
+  "retrieval_before": [
+    {
+      "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+      "title": "1.1节习题答案",
+      "section_id": null,
+      "locator": "p.1#1"
+    },
+    {
+      "document_id": "9ba0cfd5-7a50-4291-85ef-e1a43123313e",
+      "title": "高等数学练习册_第一章_2026",
+      "section_id": null,
+      "locator": "p.1#1"
+    },
+    {
+      "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+      "title": "1.1节习题答案",
+      "section_id": null,
+      "locator": "p.1#3"
+    },
+    {
+      "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+      "title": "1.1节习题答案",
+      "section_id": null,
+      "locator": "p.2#4"
+    },
+    {
+      "document_id": "4f0b625d-0122-4d91-bd62-cc07b2e8600e",
+      "title": "高等数学 学科归档",
+      "section_id": null,
+      "locator": "归档正文#2"
+    }
+  ],
+  "retrieval_after": [
+    {
+      "document_id": "cf8979e9-57cd-41af-ad9e-56c2dff98943",
+      "title": "习题1.2答案",
+      "section_id": "1.3",
+      "locator": "p.1#3",
+      "text": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+    },
+    {
+      "document_id": "5459b51e-26bf-439c-b348-f12261238ea8",
+      "title": "习题1.3-1.5答案",
+      "section_id": "1.3",
+      "locator": "p.1#3",
+      "text": "习题1.3\n1.（1）证：函数在点x−√x没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+    },
+    {
+      "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+      "title": "1.1节习题答案",
+      "section_id": "1.3",
+      "locator": "p.2#4",
+      "text": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+    },
+    {
+      "document_id": "9ba0cfd5-7a50-4291-85ef-e1a43123313e",
+      "title": "高等数学练习册_第一章_2026",
+      "section_id": "1.3",
+      "locator": "p.6#5",
+      "text": "第三节 函数的极限 习题1.3\n1. 利用函数极限的定义证明：\n（1）lim_{→x1} (x−1)/(x2 −1)= (1)/(2)； （2） lim_{→+∞x} (sinx)/(√x) =0 .\n2. 当x→2时，y=x^{2} →4，问δ等于多少，使当 x−2 <δ时， y−4 <0.001？\n3. 求 f(x)= (x)/(x)，ϕ(x)= (x)/(x)，当x→0时的左、右极限，并说明"
+    },
+    {
+      "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+      "title": "1.1节习题答案",
+      "section_id": null,
+      "locator": "p.1#1",
+      "text": "第一章 函数与极限习题解答与提示"
+    }
+  ],
+  "answer_1_3": {
+    "found": true,
+    "document_id": "cf8979e9-57cd-41af-ad9e-56c2dff98943",
+    "document_title": "习题1.2答案",
+    "quote": "1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴lim_{x→1} (x−1)/(x2 −1)=(1)/(2).\n（2）证：函数 f(x)=(sinx)/(x), 有 f(x)−0 = (sinx)/(x) ≤ (1)/(x)",
+    "locator": "p.1#3",
+    "similarity": 1.0
+  },
+  "answer_1_5": {
+    "found": true,
+    "document_id": "5459b51e-26bf-439c-b348-f12261238ea8",
+    "document_title": "习题1.3-1.5答案",
+    "quote": "1.（1）2a，（2）(2)/(3)，（3）−2，（4）−1，（5）−(1)/(2)，（6）(1)/(3)，（7）(4)/(9)，（8）(1)/(2)；",
+    "locator": "p.2#5",
+    "similarity": 1.0
+  },
+  "checks": {
+    "all_short_line_ratios_below_15_percent": true,
+    "first_hit_is_section_1_3": true,
+    "answer_1_5_fraction_restored": true,
+    "roots_observable": true
+  },
+  "material_chat": {
+    "session_id": "f2b16bd5-f0e3-42c4-8ada-2c14d50d9d32",
+    "status": 200,
+    "response": {
+      "web_search_used": false,
+      "web_search_local_coverage": 0.25,
+      "web_search_query": null,
+      "web_search_skipped_reason": "off",
+      "user_message": {
+        "web_search_used": false,
+        "web_search_local_coverage": 0.0,
+        "web_search_query": null,
+        "web_search_skipped_reason": "off",
+        "id": "ceeac9a0-f618-4ecb-bd63-991541eb27c7",
+        "session_id": "f2b16bd5-f0e3-42c4-8ada-2c14d50d9d32",
+        "role": "user",
+        "content": "第一章 1.3 节第 1 题的答案是什么？请给出出处。",
+        "citations": [],
+        "web_citations": [],
+        "created_at": "2026-11-08T08:44:48.412014+00:00"
+      },
+      "assistant_message": {
+        "web_search_used": false,
+        "web_search_local_coverage": 0.25,
+        "web_search_query": null,
+        "web_search_skipped_reason": "off",
+        "id": "13b09729-9819-4242-a1db-63d19f7469ac",
+        "session_id": "f2b16bd5-f0e3-42c4-8ada-2c14d50d9d32",
+        "role": "assistant",
+        "content": "第一章 1.3 节第 1 题是证明两个函数极限，题目见 [4]；答案与证明过程见 [1][2][3]（三份资料内容一致）。\n\n**（1）证明 limₓ→₁ (x−1)/(x²−1) = 1/2**\n\n思路：先约去导致无定义的因子，再用 ε–δ 定义控制误差。\n\n- 函数在 x=1 处无定义，不妨设 |x−1|<1，则 x+1=(x−1)+2≥2−|x−1|≥1 [1][2][3]。\n- 于是 |f(x)−A| = |(x−1)/(x²−1) − 1/2| = (1/2)·|(x−1)/(x+1)| ≤ (1/2)|x−1| [1][2][3]。\n- 对任给 ε>0，要使 |f(x)−A|<ε，取 δ=min(1, 2ε)，则当 0<|x−1|<δ 时就有 |(x−1)/(x²−1) − 1/2|<ε [1][2][3]。\n- 故 limₓ→₁ (x−1)/(x²−1) = 1/2 [1][2][3]。\n\n**（2）证明 limₓ→+∞ (sin x)/√x = 0**\n\n思路：用 |sin x|≤1 把误差放大为只含 x 的界，再用“X”型定义。\n\n- 对 f(x)=(sin x)/√x，有 |f(x)−0| = |sin x|/√x ≤ 1/√x [1][2][3]。\n- 对任给 ε>0，要使 |f(x)−0|<ε，取 X=1/ε²，则当 x>X 时就有 |f(x)−0|<ε [2]。\n- 故 limₓ→+∞ (sin x)/√x = 0 [2]。\n\n出处：[4] 为原题，[1][2][3] 为对应解答（其中第（2）问的收尾步骤见 [2]）。",
+        "citations": [
+          {
+            "index": 4,
+            "document_id": "9ba0cfd5-7a50-4291-85ef-e1a43123313e",
+            "document_title": "高等数学练习册_第一章_2026",
+            "locator": "p.6#5",
+            "quote": "第三节 函数的极限 习题1.3\n1. 利用函数极限的定义证明：\n（1）lim_{→x1} (x−1)/(x2 −1)= (1)/(2)； （2） lim_{→+∞x} (sinx)/(√x) =0 .\n2. 当x→2时，y=x^{2} →4，问δ等于多少，使当 x−2 <δ时， y−4 <0.001？\n3. 求 f(x)= (x)/(x)，ϕ(x)= (x)/(x)，当x→0时的左、右极限，并说明"
+          },
+          {
+            "index": 1,
+            "document_id": "cf8979e9-57cd-41af-ad9e-56c2dff98943",
+            "document_title": "习题1.2答案",
+            "locator": "p.1#3",
+            "quote": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+          },
+          {
+            "index": 2,
+            "document_id": "5459b51e-26bf-439c-b348-f12261238ea8",
+            "document_title": "习题1.3-1.5答案",
+            "locator": "p.1#3",
+            "quote": "习题1.3\n1.（1）证：函数在点x−√x没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+          },
+          {
+            "index": 3,
+            "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+            "document_title": "1.1节习题答案",
+            "locator": "p.2#4",
+            "quote": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+          }
+        ],
+        "web_citations": [],
+        "created_at": "2026-11-08T08:44:48.413011+00:00"
+      },
+      "mode_used": "material"
+    }
+  }
+}

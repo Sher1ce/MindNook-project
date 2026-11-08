@@ -1,0 +1,58 @@
+{
+  "session_id": "b95d7137-cffa-4ea5-bfc5-ec030ea68c22",
+  "response": {
+    "web_search_used": false,
+    "web_search_local_coverage": 0.25,
+    "web_search_query": null,
+    "web_search_skipped_reason": "off",
+    "user_message": {
+      "web_search_used": false,
+      "web_search_local_coverage": 0.0,
+      "web_search_query": null,
+      "web_search_skipped_reason": "off",
+      "id": "d0008046-faba-49fe-a49c-ac570bbcd405",
+      "session_id": "b95d7137-cffa-4ea5-bfc5-ec030ea68c22",
+      "role": "user",
+      "content": "第一章 1.3 节第 1 题的答案是什么？请给出出处。",
+      "citations": [],
+      "web_citations": [],
+      "created_at": "2026-11-08T09:07:41.318900+00:00"
+    },
+    "assistant_message": {
+      "web_search_used": false,
+      "web_search_local_coverage": 0.25,
+      "web_search_query": null,
+      "web_search_skipped_reason": "off",
+      "id": "350f4ad8-cb29-4c59-8020-170422f44978",
+      "session_id": "b95d7137-cffa-4ea5-bfc5-ec030ea68c22",
+      "role": "assistant",
+      "content": "第一章 1.3 节第 1 题是两道用函数极限定义证明极限的题，资料中给出了证明过程，出处为 [1]（习题1.2答案 p.1#3，其中含“习题1.3”部分；[2][3] 中也有相同内容）。\n\n**（1）证明 lim(x→1) (x−1)/(x²−1) = 1/2**\n\n资料中的证明思路是：函数在 x=1 处没有定义，不妨设 |x−1|<1，则 x+1=(x−1)+2 ≥ 2−|x−1| ≥ 1，于是\n\n|f(x)−A| = |(x−1)/(x²−1) − 1/2| = (1/2)·|(x−1)/(x+1)| ≤ (1/2)|x−1|。\n\n对任给 ε>0，要使 |f(x)−A|<ε，取 δ=min(1, 2ε)，则当 0<|x−1|<δ 时，就有 |(x−1)/(x²−1) − 1/2| < ε，故极限为 1/2 [1]。\n\n**（2）证明 lim(x→+∞) (sin x)/√x = 0**\n\n资料中的证明思路是：|f(x)−0| = |sin x|/√x ≤ 1/√x；对任给 ε>0，要使 |f(x)−A|<ε，取 X=1/ε²，则当 x>X 时就有 |f(x)−0|<ε，故极限为 0 [2]。\n\n需要注意：资料 [1] 中第（2）问的片段只写到 |sin x/x| ≤ 1/|x| 处，完整的 X=1/ε² 取法见 [2]。",
+      "citations": [
+        {
+          "index": 1,
+          "document_id": "cf8979e9-57cd-41af-ad9e-56c2dff98943",
+          "document_title": "习题1.2答案",
+          "locator": "p.1#3",
+          "quote": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+        },
+        {
+          "index": 2,
+          "document_id": "5459b51e-26bf-439c-b348-f12261238ea8",
+          "document_title": "习题1.3-1.5答案",
+          "locator": "p.1#3",
+          "quote": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+        },
+        {
+          "index": 3,
+          "document_id": "c8163d33-89e3-4d39-8bdd-9dc7a581492f",
+          "document_title": "1.1节习题答案",
+          "locator": "p.2#4",
+          "quote": "习题1.3\n1.（1）证：函数在点x−1处没有定义,不妨设 x−1<1, x+1= (x−1)+2≥2− x−1≥1\nΘ f(x)−A = (x−1)/(x2 −1)−(1)/(2) =(1)/(2) (x−1)/(x+1) ≤(1)/(2) x−1\n对任给ε>0,要使 f(x)−A<ε,取δ=min(1,2ε),则当0< x−1<δ时,就有 (x−1)/(x2 −1)−(1)/(2) <ε\n∴l"
+        }
+      ],
+      "web_citations": [],
+      "created_at": "2026-11-08T09:07:41.318900+00:00"
+    },
+    "mode_used": "material"
+  }
+}
