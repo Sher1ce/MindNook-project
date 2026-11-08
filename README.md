@@ -1,6 +1,6 @@
 # 📚 AI-learner
 
-**Beta 1.8** · [Beta 1.8 开发日志](docs/AI-learner-Beta1.8-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
+**Beta 1.9** · [Beta 1.9 开发日志](docs/AI-learner-Beta1.9-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
 
 一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成可问答的知识库——能带出处回答、按资料出题、记录错题并按遗忘曲线安排复习。
 
@@ -23,6 +23,8 @@
 - **自动归类**：识图/录题/上传资料时自动判断学科、章节、知识点；判不准就弹窗问你。
 - **知识包**：内置四六级写作/翻译、高数公式、软工导论原创学习包，可预览、选学科安装（幂等）。
 - **对话联网**：默认关；开启后本地覆盖不足才联网，网页引用独立标 `[W1]`。
+- **课程生成**：一份资料 → 4-8 课时课程，逐课上课/练习/判分/进度。
+- **论文对比**：2-5 篇论文六字段对齐 + 综述 + 导出。
 - **研究助理**：自动判断联网、抓正文阅读、[W] 独立引用、推荐入库。
 - **解题辅导**：tutor 六段结构 + KaTeX 公式。
 - **今日任务**：到期错题/单词/薄弱知识点一屏下发。
@@ -95,6 +97,7 @@ docs/AI-learner-Beta1.5-开发日志.md   Beta 1.5 开发日志（学科归档�
 docs/AI-learner-Beta1.6-开发日志.md   Beta 1.6 开发日志（视觉系统与动效）
 docs/AI-learner-Beta1.7-开发日志.md   Beta 1.7 开发日志（前端重新设计 + 识图/联网/知识包）
 docs/AI-learner-Beta1.8-开发日志.md   Beta 1.8 开发日志（流式/研究助理/双模式/多色彩/档案/今日任务/论文分析）
+docs/AI-learner-Beta1.9-开发日志.md   Beta 1.9 开发日志（课程生成/归档增量/论文对比/视觉收尾）
 docs/tasks/        多智能体分工任务单（Codex 执行用）
 scripts/e2e_check.py  端到端验收脚本
 samples/           可直接导入的样例 PDF

@@ -30,7 +30,7 @@ export function SettingsPage() {
   }, [load]);
   return (
     <>
-      <PageHeader title="设置" description={`前端 Beta 1.8 · ${health ? `后端 ${health.version} · ` : ""}查看服务状态与本地配置指引`} actions={<>
+      <PageHeader title="设置" description={`前端 Beta 1.9 · ${health ? `后端 ${health.version} · ` : ""}查看服务状态与本地配置指引`} actions={<>
 <Button variant="secondary" busy={loading} onClick={() => void load()}>
           刷新状态
         </Button>
