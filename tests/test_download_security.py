@@ -158,3 +158,13 @@ def test_httpx_invalid_url_returns_chinese_422(client, network, monkeypatch):
     result = client.post("/api/documents/ingest-url", json={"url": "https://example.com"})
     assert result.status_code == 422
     assert "地址" in result.json()["detail"]
+
+
+def test_fake_ip_range_allowed_but_private_ranges_rejected():
+    from app.services.downloads import public_address
+    assert public_address("198.18.1.23") is True
+    assert public_address("198.19.1.23") is True
+    assert public_address("192.168.1.10") is False
+    assert public_address("10.0.0.1") is False
+    assert public_address("127.0.0.1") is False
+    assert public_address("169.254.1.1") is False

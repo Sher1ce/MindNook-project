@@ -11,12 +11,19 @@ from . import limits
 MAX_REDIRECTS = 10
 
 
+# RFC2544 基准测试保留段：本机代理（Clash/TUN fake-ip 模式）会把域名解析到
+# 198.18.0.0/15，这是代理的正常行为，不是内网地址；公网不可路由。
+_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+
+
 def public_address(value: str) -> bool:
     address = ipaddress.ip_address(value)
     if isinstance(address, ipaddress.IPv6Address):
         if address.is_site_local:
             return False
         address = address.ipv4_mapped or address
+    if address in _FAKE_IP_NET:
+        return True
     return address.is_global and not address.is_multicast and not address.is_reserved
 
 

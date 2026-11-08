@@ -80,6 +80,8 @@ export function Sidebar(props: NavigationProps) {
   const title = (() => {
     if (location.pathname === "/settings") return "设置";
     if (location.pathname === "/library") return "资料库";
+    if (location.pathname === "/papers/compare") return "论文对比";
+    if (location.pathname === "/papers") return "论文分析";
     const links = groups.flatMap((group) => [...group.links]);
     const match = links.find(([path]) => (path === "/"
       ? location.pathname === "/"
