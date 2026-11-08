@@ -1,0 +1,538 @@
+{
+  "browser": "Microsoft Edge headless",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "deviceScaleFactor": 1
+  },
+  "views": [
+    {
+      "direction": "a",
+      "screen": "library",
+      "file": "a-paper-studio.html",
+      "screenshot": "a-library.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "library",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "收入新资料",
+        "开始今日复习",
+        "全部资料",
+        "教材与讲义",
+        "单词本",
+        "学习笔记"
+      ],
+      "checks": [
+        {
+          "name": "three learning destinations link to real offline views",
+          "pass": true
+        },
+        {
+          "name": "search filters library to CET4",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "a",
+      "screen": "knowledge",
+      "file": "a-paper-studio.html",
+      "screenshot": "a-knowledge.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "knowledge",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "再想一想",
+        "理解了，下一张"
+      ],
+      "checks": [
+        {
+          "name": "next displays basic differentiation card",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "a",
+      "screen": "vocabulary",
+      "file": "a-paper-studio.html",
+      "screenshot": "a-vocabulary.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "vocabulary",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "返回资料库",
+        "",
+        "收起释义 · 再回想一次",
+        "忘记了1 分钟后",
+        "有点模糊10 分钟后",
+        "记住了1 天后",
+        "很熟悉4 天后"
+      ],
+      "checks": [
+        {
+          "name": "flip hides definitions and disables ratings",
+          "pass": true
+        },
+        {
+          "name": "space reveals answer",
+          "pass": true
+        },
+        {
+          "name": "rating advances to ambition and 8/20",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "b",
+      "screen": "library",
+      "file": "b-duolingo.html",
+      "screenshot": "b-library.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "library",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "添加资料",
+        "开始闯关"
+      ],
+      "checks": [
+        {
+          "name": "three learning destinations link to real offline views",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "b",
+      "screen": "knowledge",
+      "file": "b-duolingo.html",
+      "screenshot": "b-knowledge.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "knowledge",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "A. 1",
+        "B. 2",
+        "C. 0",
+        "再看一遍",
+        "学会啦，下一张"
+      ],
+      "checks": [
+        {
+          "name": "next displays basic differentiation card",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "b",
+      "screen": "vocabulary",
+      "file": "b-duolingo.html",
+      "screenshot": "b-vocabulary.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "vocabulary",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "返回资料库",
+        "",
+        "收起释义 · 考考自己",
+        "忘记了1 分钟后",
+        "有点模糊10 分钟后",
+        "记住了1 天后",
+        "很熟悉4 天后"
+      ],
+      "checks": [
+        {
+          "name": "flip hides definitions and disables ratings",
+          "pass": true
+        },
+        {
+          "name": "space reveals answer",
+          "pass": true
+        },
+        {
+          "name": "rating advances to ambition and 8/20",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "c",
+      "screen": "library",
+      "file": "c-linear.html",
+      "screenshot": "c-library.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "library",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "导入资料",
+        "全部",
+        "教材讲义",
+        "单词本",
+        "学习笔记"
+      ],
+      "checks": [
+        {
+          "name": "three learning destinations link to real offline views",
+          "pass": true
+        },
+        {
+          "name": "search filters library to CET4",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "c",
+      "screen": "knowledge",
+      "file": "c-linear.html",
+      "screenshot": "c-knowledge.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "knowledge",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "再复习",
+        "已掌握"
+      ],
+      "checks": [
+        {
+          "name": "next displays basic differentiation card",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "c",
+      "screen": "vocabulary",
+      "file": "c-linear.html",
+      "screenshot": "c-vocabulary.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "vocabulary",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "",
+        "收起释义",
+        "忘记了1 分钟后",
+        "有点模糊10 分钟后",
+        "记住了1 天后",
+        "很熟悉4 天后"
+      ],
+      "checks": [
+        {
+          "name": "flip hides definitions and disables ratings",
+          "pass": true
+        },
+        {
+          "name": "space reveals answer",
+          "pass": true
+        },
+        {
+          "name": "rating advances to ambition and 8/20",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "d",
+      "screen": "library",
+      "file": "d-homework.html",
+      "screenshot": "d-library.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "library",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "导入资料",
+        "搜索资料",
+        "高等数学",
+        "导数与微分",
+        "CET4 四级词汇",
+        "开始复习",
+        "开始背单词",
+        "全部资料",
+        "教材讲义",
+        "单词本",
+        "学习笔记"
+      ],
+      "checks": [
+        {
+          "name": "three learning destinations link to real offline views",
+          "pass": true
+        },
+        {
+          "name": "search filters library to CET4",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "d",
+      "screen": "knowledge",
+      "file": "d-homework.html",
+      "screenshot": "d-knowledge.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "knowledge",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "返回资料库",
+        "还没懂，再看一遍",
+        "我学会了，下一张"
+      ],
+      "checks": [
+        {
+          "name": "next displays basic differentiation card",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "direction": "d",
+      "screen": "vocabulary",
+      "file": "d-homework.html",
+      "screenshot": "d-vocabulary.png",
+      "pngSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "state": {
+        "screen": "vocabulary",
+        "word": "abandon",
+        "showingAnswer": true,
+        "complete": false
+      },
+      "screenSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentSize": {
+        "width": 1440,
+        "height": 900
+      },
+      "outOfBounds": [],
+      "clipped": [],
+      "externalResources": [],
+      "visibleButtons": [
+        "返回资料库",
+        "",
+        "收起中文释义，再回忆一次",
+        "忘记了1 分钟后",
+        "有点模糊10 分钟后",
+        "记住了1 天后",
+        "很熟悉4 天后"
+      ],
+      "checks": [
+        {
+          "name": "flip hides definitions and disables ratings",
+          "pass": true
+        },
+        {
+          "name": "space reveals answer",
+          "pass": true
+        },
+        {
+          "name": "rating advances to ambition and 8/20",
+          "pass": true
+        }
+      ]
+    }
+  ],
+  "errors": []
+}
