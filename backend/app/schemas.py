@@ -145,11 +145,38 @@ class Citation(Output):
     quote: str = Field(max_length=200)
 
 
+ContextString = Annotated[str, Field(strict=True, max_length=64)]
+
+
+class ChatContext(BaseModel):
+    """客户端只提供页面与记录引用，不接受上下文正文。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: Literal[
+        "library", "subjects", "knowledge", "courses", "lesson", "english", "cram",
+        "chat", "quiz", "ocr", "review", "cards", "today", "papers",
+    ] | None = None
+    subject_id: ContextString | None = None
+    knowledge_point_id: ContextString | None = None
+    question_id: ContextString | None = None
+    course_id: ContextString | None = None
+    lesson_id: ContextString | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_null_fields(cls, value):
+        if isinstance(value, dict) and any(item is None for item in value.values()):
+            raise ValueError("上下文字段必须为字符串")
+        return value
+
+
 class MessageIn(BaseModel):
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
     web_search: Literal["off", "fallback"] = "off"
     mode: Literal["auto", "material", "tutor"] = "auto"
+    context: ChatContext | None = None
 
 
 class StreamMessageIn(BaseModel):
@@ -159,6 +186,7 @@ class StreamMessageIn(BaseModel):
     document_ids: list[str] = Field(default_factory=list)
     web_search: Literal["auto", "off", "fallback"] = "auto"
     mode: Literal["auto", "material", "tutor"] = "auto"
+    context: ChatContext | None = None
 
 
 class ResearchIngestIn(BaseModel):

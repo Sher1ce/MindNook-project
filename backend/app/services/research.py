@@ -18,6 +18,7 @@ from ..llm import get_llm
 from ..models import ChatMessage, Document, WebUsage
 from . import prompts, websearch
 from .coverage import coverage, query_terms
+from .chat_context import prepend_context
 from .retrieval import retrieve
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,8 @@ class Plan:
     llm: object | None = None
     # 课程答疑等场景在本轮检索之外追加受控上下文（如当前课时）；为空时不改变聊天行为。
     extra_context: str = ""
+    page_context: str = ""
+    context_used: list[str] = field(default_factory=list)
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -243,7 +246,7 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
     if plan.sources:
         # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})
-    messages.append({"role": "user", "content": plan.question})
+    messages.append({"role": "user", "content": prepend_context(plan.question, plan.page_context)})
     return messages
 
 
@@ -442,6 +445,7 @@ def citations(plan: Plan, content: str) -> tuple[list[dict], list[dict]]:
 def meta(plan: Plan) -> dict:
     return {
         "mode_used": plan.mode,
+        "context_used": plan.context_used,
         "web_search_used": bool(plan.sources),
         "web_searches": plan.web_searches,
         "pages_read": plan.pages_read,

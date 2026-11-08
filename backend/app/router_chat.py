@@ -20,6 +20,7 @@ from .schemas import (
 )
 from .services import prompts, research, websearch
 from .services.coverage import coverage
+from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
 from .services.retrieval import retrieve
 from .services.profile import prompt_context
@@ -99,6 +100,7 @@ def list_messages(session_id: str, db: Session = Depends(get_db)):
 @router.post("/{session_id}/messages", response_model=ChatOut)
 def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
+    context_block, _ = resolve_context(db, body.context)
     llm = get_llm()
     # 显式传入空数组表示全库；省略该字段时继承会话范围。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
@@ -131,7 +133,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})
-    messages.append({"role": "user", "content": body.content})
+    messages.append({"role": "user", "content": prepend_context(body.content, context_block)})
     content = llm.chat(messages)
     available = {index: hit for index, hit in enumerate(hits, 1)}
     # 同时移除无效正文编号，使正文引用与返回的引用列表一致。
@@ -169,6 +171,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
 def stream_message(session_id: str, body: StreamMessageIn, request: Request, db: Session = Depends(get_db)):
     """研究助理流式回答：stage/delta/citations/meta/done/error 事件。"""
     session = owned(db, ChatSession, session_id)
+    context_block, context_used = resolve_context(db, body.context)
     # 显式传入空数组表示全库；省略该字段时继承会话范围（与非流式接口一致）。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
@@ -176,6 +179,7 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
         session_id=session_id, question=body.content, document_ids=identifiers,
         web_search=body.web_search,
         mode=research.resolve_mode(body.mode, identifiers),
+        page_context=context_block, context_used=context_used,
     )
 
     bind = db.get_bind()
