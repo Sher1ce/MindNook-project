@@ -1,13 +1,17 @@
 import csv
 import io
 import json
+import shutil
+import subprocess
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from pathlib import Path
 from threading import Barrier, BoundedSemaphore, Event
 
 import httpx
 import pytest
+from bs4 import BeautifulSoup
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import sessionmaker
@@ -403,10 +407,10 @@ def test_metric_context_controls_comparability(client, sources, db_session, monk
     contexts = []
     for index in range(2):
         context = {"metric": "accuracy", "dataset": f"dataset{index if different else 0}", "split": "test", "task": "classification",
-                   "unit": "%", "direction": "higher", "setting": "seed42"}
+                   "unit": "%", "direction": "higher", "setting": "seed42", "value": str(90 + index)}
         contexts.append(context)
         chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == sources[index]["document_id"]))
-        chunk.text += " " + " ".join(context.values()) + " accuracy 90%"
+        chunk.text += " " + "; ".join(f"{key}: {value}" for key, value in context.items()) + f"; accuracy {context['value']}%"
     db_session.commit()
 
     def with_metrics(self, messages, **kwargs):
@@ -414,9 +418,9 @@ def test_metric_context_controls_comparability(client, sources, db_session, monk
         if "字段抽取" in messages[0]["content"]:
             payload = json.loads(messages[1]["content"])
             context = contexts[payload["ref_no"] - 1]
-            result["fields"][3].update(text="accuracy 90% " + " ".join(context.values()), status="reported",
+            result["fields"][3].update(text=f"accuracy {context['value']}% " + " ".join(context.values()), status="reported",
                 metric_context=context, evidence=[{"ref_no": payload["ref_no"], "locator": payload["sources"][0]["locator"],
-                    "quote": " ".join(context.values()) + " accuracy 90%"}])
+                    "quote": "; ".join(f"{key}: {value}" for key, value in context.items()) + f"; accuracy {context['value']}%"}])
         return json.dumps(result)
 
     monkeypatch.setattr(FakeLLM, "chat", with_metrics)
@@ -766,8 +770,10 @@ def test_review_cannot_rank_incomplete_metrics(client, sources, db_session, monk
 
     monkeypatch.setattr(FakeLLM, "chat", ranking)
     response = post_compare(client, sources)
-    assert response.status_code == 502, response.text
-    assert_empty(db_session)
+    assert response.status_code == 201, response.text
+    claim = response.json()["review"]["differences"][0]
+    assert claim["verification"] == "pending" and claim["kind"] == "inferred"
+    assert "高于" not in claim["text"] and "更好" not in response.json()["review_md"]
 
 
 @pytest.mark.parametrize("bad_context", ["invented", "metric_name"])
@@ -829,3 +835,281 @@ def test_one_shared_repair_is_not_restarted_for_next_paper(client, sources, db_s
     response = post_compare(client, sources)
     assert response.status_code == 502 and len(calls) == 3
     assert_empty(db_session)
+
+
+@pytest.fixture
+def verified_metrics(sources, db_session, monkeypatch):
+    contexts = [{"metric": "accuracy", "dataset": "cells", "split": "test", "task": "classification",
+                 "unit": "%", "direction": "higher", "setting": "seed42", "value": str(90 + index)}
+                for index in range(2)]
+    quotes = []
+    for source, context in zip(sources, contexts):
+        quote = "; ".join(f"{key}: {value}" for key, value in context.items()) + f"; accuracy {context['value']}%"
+        quotes.append(quote)
+        db_session.scalar(select(Chunk).where(Chunk.document_id == source["document_id"])).text = quote
+    db_session.commit()
+    original = FakeLLM.chat
+
+    def grounded(self, messages, **kwargs):
+        result = json.loads(original(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"]:
+            payload = json.loads(messages[1]["content"])
+            index = payload["ref_no"] - 1
+            result["fields"][3].update(text=f"accuracy {contexts[index]['value']}%", status="reported",
+                metric_context=contexts[index], evidence=[{"ref_no": index + 1,
+                    "locator": payload["sources"][0]["locator"], "quote": quotes[index]}])
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", grounded)
+    return contexts, quotes, grounded
+
+
+@pytest.mark.parametrize("fault", ["shell", "absent_value", "no_context"])
+def test_metric_shell_and_unreported_values_cannot_publish(client, sources, db_session, monkeypatch, fault):
+    original = FakeLLM.chat
+
+    def forge(self, messages, **kwargs):
+        result = json.loads(original(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"]:
+            field = result["fields"][3]
+            field.update(text="accuracy 100%", status="reported", evidence=result["fields"][0]["evidence"])
+            if fault != "no_context":
+                field["metric_context"] = {key: "研究" for key in
+                    ("metric", "dataset", "split", "task", "unit", "direction", "setting")}
+                if fault == "absent_value":
+                    field["metric_context"].update(unit="%", direction="higher", value="100")
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", forge)
+    response = post_compare(client, sources)
+    assert response.status_code == 502, response.text
+    assert_empty(db_session)
+
+
+@pytest.mark.parametrize("fault", ["value", "unit", "direction", "dataset", "split", "task", "setting", "other_metric"])
+def test_metric_roles_and_measurement_must_match_evidence(client, sources, verified_metrics, db_session, monkeypatch, fault):
+    _, _, grounded = verified_metrics
+
+    def forge(self, messages, **kwargs):
+        result = json.loads(grounded(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"]:
+            field = result["fields"][3]
+            if fault == "other_metric":
+                field["metric_context"]["metric"] = "classification"
+                field["text"] = field["text"].replace("accuracy", "classification")
+            else:
+                field["metric_context"][fault] = {"value": "100", "unit": "研究", "direction": "研究"}.get(fault, "accuracy")
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", forge)
+    response = post_compare(client, sources)
+    assert response.status_code == 502, response.text
+    assert_empty(db_session)
+
+
+def test_legacy_metric_context_without_measurement_remains_unknown(client, sources, verified_metrics, monkeypatch):
+    _, _, grounded = verified_metrics
+
+    def legacy(self, messages, **kwargs):
+        result = json.loads(grounded(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"]:
+            result["fields"][3]["metric_context"].pop("value")
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", legacy)
+    response = post_compare(client, sources)
+    assert response.status_code == 201, response.text
+    assert all(cell["comparability"] == "unknown" for cell in response.json()["rows"][3]["cells"])
+
+
+@pytest.mark.parametrize("text_value", ["论文一准确率是论文二的两倍。", "P1 accuracy > P2 accuracy", "甲的效果遥遥领先乙", "A / B = 2"])
+@pytest.mark.parametrize("complete", [False, True])
+def test_free_comparisons_become_pending_evidence_without_publishing_claim(client, sources, verified_metrics,
+                                                                        db_session, monkeypatch, text_value, complete):
+    _, _, grounded = verified_metrics
+
+    def compare_claim(self, messages, **kwargs):
+        result = json.loads(grounded(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"] and not complete:
+            result["fields"][3]["metric_context"] = None
+        elif "多篇论文综述" in messages[0]["content"]:
+            result["differences"][0].update(text=text_value, kind="reported", verification="verified")
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", compare_claim)
+    response = post_compare(client, sources)
+    assert response.status_code == 201, response.text
+    result = response.json()
+    claim = result["review"]["differences"][0]
+    assert claim["verification"] == "pending" and claim["kind"] == "inferred" and claim["evidence"]
+    assert text_value not in result["review_md"] and "待人工核实" in claim["text"]
+    assert text_value not in json.dumps(db_session.get(PaperComparison, result["id"]).result, ensure_ascii=False)
+
+
+def test_single_ref_cannot_hide_cross_paper_claim_in_applicability(client, sources, monkeypatch):
+    original = FakeLLM.chat
+
+    def incomplete_refs(self, messages, **kwargs):
+        result = json.loads(original(self, messages, **kwargs))
+        if "多篇论文综述" in messages[0]["content"]:
+            claim = result["applicability"][0]
+            claim.update(text="论文一的准确率是论文二的两倍。", ref_nos=[1], evidence=claim["evidence"][:1])
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", incomplete_refs)
+    response = post_compare(client, sources)
+    assert response.status_code == 201, response.text
+    claim = response.json()["review"]["applicability"][0]
+    assert claim["verification"] == "pending" and "两倍" not in claim["text"]
+
+
+@pytest.mark.parametrize("mutation", ["rebuild", "text", "locator", "analysis", "legacy"])
+def test_history_marks_changed_evidence_stale_on_detail_export_and_note(client, sources, db_session, mutation):
+    result = post_compare(client, sources, save_as_note=False).json()
+    record = db_session.get(PaperComparison, result["id"])
+    chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == sources[0]["document_id"]))
+    if mutation == "rebuild":
+        db_session.delete(chunk)
+        db_session.add(Chunk(document_id=sources[0]["document_id"], ordinal=0, locator="p.9", text="新的正文" * 40))
+    elif mutation == "text":
+        chunk.text += "后续修订"
+    elif mutation == "locator":
+        chunk.locator = "p.9"
+    elif mutation == "analysis":
+        db_session.get(PaperAnalysis, sources[0]["analysis_id"]).result = {"methods": "更新分析"}
+    else:
+        snapshot = deepcopy(record.result)
+        snapshot["papers"][0].pop("source_fingerprint")
+        record.result = snapshot
+    db_session.commit()
+    original = deepcopy(record.result)
+    path = f"/api/papers/comparisons/{result['id']}"
+    current = client.get(path).json()
+    ref = current["papers"][0]
+    assert ref["source_available"] and ref["stale"]
+    assert ref["evidence_status"] == ("unverified" if mutation == "legacy" else "stale")
+    assert current["papers"][1]["evidence_status"] == "valid"
+    assert current["rows"] == result["rows"]
+    assert "重新归档" in " ".join(current["warnings"])
+    assert client.get("/api/papers/comparisons").json()["items"][0]["papers"][0]["stale"]
+    md = client.get(path + "/export").text
+    assert "stale" in md and "重新归档" in md
+    assert "证据状态" in client.get(path + "/export", params={"format": "csv"}).text
+    subject_id = client.post("/api/subjects", json={"name": "历史笔记"}).json()["id"]
+    saved = client.post(path + "/note", json={"subject_id": subject_id})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["stale"] and "重新归档" in " ".join(saved.json()["warnings"])
+    note = db_session.get(Document, saved.json()["note_document_id"])
+    content = (documents.STORAGE_ROOT / note.file_path).read_text(encoding="utf-8")
+    assert "stale" in content and "重新归档" in content
+    for suffix in ("", "/summary"):
+        state = client.get(f"/api/documents/{note.id}{suffix}").json()
+        assert state["stale"] and state["warnings"]
+    replay = client.post(path + "/note", json={"subject_id": subject_id})
+    assert replay.status_code == 200 and replay.json()["stale"]
+    db_session.refresh(record)
+    assert record.result == original
+
+
+@pytest.mark.parametrize("quote", ["甲" * 179 + "e\u0301" + "乙" * 80, "甲" * 179 + "👩‍🔬" + "乙" * 80, "证据" * 300])
+def test_synthesis_receives_complete_valid_long_evidence(client, sources, db_session, monkeypatch, quote):
+    for source in sources[:2]:
+        db_session.scalar(select(Chunk).where(Chunk.document_id == source["document_id"])).text = quote
+    db_session.commit()
+    original = FakeLLM.chat
+    seen = []
+
+    def copy_complete(self, messages, **kwargs):
+        result = json.loads(original(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"]:
+            for field in result["fields"]:
+                for item in field["evidence"]:
+                    item["quote"] = quote
+        else:
+            payload = json.loads(messages[1]["content"])
+            for field in payload["fields"]:
+                for item in field["evidence"]:
+                    assert item["quote"] == quote
+                    assert paper_compare._norm_quote(item["quote"]) in paper_compare._norm_quote(quote)
+                    seen.append(item)
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", copy_complete)
+    response = post_compare(client, sources)
+    assert response.status_code == 201, response.text
+    assert seen and all(item["quote"] == quote for item in response.json()["review"]["differences"][0]["evidence"])
+
+
+@pytest.mark.parametrize("encoded", ["&#91;P99&#93;", "&#x5b;p99&#x5d;", "＆＃９１；Ｐ９９＆＃９３；", "［ｐ９９］", "[p99]", "&#91;99&#93;", "&amp;#91;P99&amp;#93;"])
+@pytest.mark.parametrize("stage", ["extract", "review"])
+def test_encoded_inline_reference_is_rejected(client, sources, db_session, monkeypatch, encoded, stage):
+    original = FakeLLM.chat
+
+    def inject(self, messages, **kwargs):
+        result = json.loads(original(self, messages, **kwargs))
+        extraction = "字段抽取" in messages[0]["content"]
+        if extraction == (stage == "extract"):
+            target = result["fields"][0] if extraction else result["differences"][0]
+            target["text"] += encoded
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", inject)
+    response = post_compare(client, sources)
+    assert response.status_code == 502, response.text
+    assert_empty(db_session)
+
+
+def test_csv_preserves_inference_comparability_reason_and_evidence(client, sources, db_session):
+    result = post_compare(client, sources).json()
+    record = db_session.get(PaperComparison, result["id"])
+    value = deepcopy(record.result)
+    value["rows"][1]["cells"][0].update(text="推断可用于其他细胞任务", status="inferred", comparability="not_comparable",
+                                       reason='=风险原因,"换行\n后续')
+    record.result = value
+    db_session.commit()
+    response = client.get(f"/api/papers/comparisons/{result['id']}/export", params={"format": "csv"})
+    rows = {row[0]: row[1:] for row in csv.reader(io.StringIO(response.text))}
+    assert rows["方法"][0] == "推断可用于其他细胞任务"
+    assert rows["方法·状态"][0] == "inferred"
+    assert rows["方法·可比性"][0] == "not_comparable"
+    assert rows["方法·原因"][0] == "'" + value["rows"][1]["cells"][0]["reason"]
+    assert json.loads(rows["方法·证据"][0]) == value["rows"][1]["cells"][0]["evidence"]
+    assert rows["指标·状态"] == ["missing", "missing"]
+    assert rows["指标·可比性"] == ["unknown", "unknown"]
+    assert rows["指标·原因"] == [cell["reason"] for cell in value["rows"][3]["cells"]]
+
+
+def test_export_renders_free_text_as_text_in_target_markdown_parser(client, sources, monkeypatch):
+    original = FakeLLM.chat
+
+    def markup(self, messages, **kwargs):
+        result = json.loads(original(self, messages, **kwargs))
+        if "字段抽取" in messages[0]["content"]:
+            result["fields"][0]["text"] = '<img src=x onerror="alert(1)">\n# injected\n[fake](https://bad.example/)\n```html'
+        return json.dumps(result)
+
+    monkeypatch.setattr(FakeLLM, "chat", markup)
+    result = post_compare(client, sources).json()
+    markdown = client.get(f"/api/papers/comparisons/{result['id']}/export").text
+    script = r'''
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+const req = createRequire(process.cwd() + '/frontend/package.json');
+const React = req('react');
+const {renderToStaticMarkup} = req('react-dom/server');
+const {default: Markdown} = await import(pathToFileURL(req.resolve('react-markdown')));
+const {default: gfm} = await import(pathToFileURL(req.resolve('remark-gfm')));
+let input = '';
+process.stdin.setEncoding('utf8');
+for await (const part of process.stdin) input += part;
+process.stdout.write(renderToStaticMarkup(React.createElement(Markdown, {children: input, remarkPlugins: [gfm]})));
+'''
+    rendered = subprocess.run([shutil.which("node"), "--input-type=module", "-e", script], input=markdown,
+                              cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                              text=True, encoding="utf-8", timeout=30)
+    assert rendered.returncode == 0, rendered.stderr
+    soup = BeautifulSoup(rendered.stdout, "html.parser")
+    assert soup.find("img") is None
+    assert not soup.find("a", href="https://bad.example/")
+    assert len(soup.find_all("h1")) == 1 and "injected" not in soup.h1.get_text()
+    assert "[P1][P2]" in soup.get_text() and "[P99]" not in soup.get_text()

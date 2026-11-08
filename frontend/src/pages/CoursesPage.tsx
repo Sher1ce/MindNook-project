@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { acceptCourse, CourseRequestGate } from "../utils/courseRequests";
+import { clearCourseGeneration, pendingCourseGeneration } from "../utils/courseGeneration";
 import { useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { api } from "../api/client";
@@ -18,23 +20,55 @@ export function CoursesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [wizard, setWizard] = useState(false);
+  const [pending, setPending] = useState(pendingCourseGeneration);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const requests = useMemo(() => new CourseRequestGate(), []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (after?: string) => {
+    const request = requests.begin();
     setLoading(true);
     setError("");
     try {
-      setCourses(await api.courses());
+      const page = await api.coursePage(after, request.signal);
+      if (!request.current()) return;
+      setCourses(old => {
+        const previous = new Map(old.map(course => [course.id, course]));
+        const incoming = page.items.map(course => acceptCourse(previous.get(course.id) ?? null, course, course.id)!);
+        return after ? [...old, ...incoming.filter(course => !previous.has(course.id))] : incoming;
+      });
+      setCursor(page.next_cursor);
+      setTotal(page.total);
+      const saved = pendingCourseGeneration();
+      if (saved?.input.request_id) {
+        try {
+          await api.courseGeneration(saved.input.request_id, request.signal);
+          if (!request.current()) return;
+          clearCourseGeneration(saved.input.request_id);
+        } catch { /* Missing results stay recoverable with the original request. */ }
+      }
+      if (request.current()) setPending(pendingCourseGeneration());
     } catch (cause) {
+      if (!request.current()) return;
       toast(cause);
       setError(courseErrorMessage(cause, "课程服务暂时不可用，请稍后重试。"));
     } finally {
-      setLoading(false);
+      if (request.current()) setLoading(false);
     }
-  }, [toast]);
+  }, [toast, requests]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    const visible = () => { if (document.visibilityState === "visible") void load(); };
+    window.addEventListener("focus", visible);
+    document.addEventListener("visibilitychange", visible);
+    const timer = window.setInterval(() => { if (pendingCourseGeneration()) visible(); }, 10000);
+    return () => {
+      requests.cancel(); clearInterval(timer);
+      window.removeEventListener("focus", visible);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [load, requests]);
 
   return (
     <>
@@ -43,6 +77,11 @@ export function CoursesPage() {
         description="把资料串成一条学习路径，按课时推进并留下进度"
         actions={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
+
+      {pending && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted">有一项课程生成结果尚未确认，可恢复原请求。</p>
+        <Button variant="secondary" onClick={() => setWizard(true)}>恢复生成</Button>
+      </div>}
 
       {loading ? (
         <div role="status" aria-label="正在加载课程" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -81,9 +120,14 @@ export function CoursesPage() {
         </div>
       )}
 
+      {!loading && !error && cursor && <div className="mt-4 flex items-center gap-3">
+        <Button variant="secondary" onClick={() => void load(cursor)}>加载更多课程</Button>
+        <span className="text-sm text-muted">已显示 {courses.length} / {total} 门</span>
+      </div>}
+
       {wizard && (
         <CourseWizardModal
-          onClose={() => setWizard(false)}
+          onClose={() => { setWizard(false); void load(); }}
           onCreated={(course) => {
             setWizard(false);
             toast("课程已生成", "success");

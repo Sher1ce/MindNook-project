@@ -78,6 +78,7 @@ class MetricContext(BaseModel):
     unit: Text
     direction: Text
     setting: Text
+    value: Annotated[str, StringConstraints(pattern=r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$")] | None = None
 
 
 class CompareCell(BaseModel):
@@ -118,6 +119,7 @@ class CompareClaim(BaseModel):
     ref_nos: list[int] = Field(min_length=1, max_length=5)
     evidence: list[Evidence] = Field(min_length=1, max_length=10)
     kind: Literal["reported", "inferred"]
+    verification: Literal["pending", "verified"] = "pending"
 
 
 class CompareReview(BaseModel):
@@ -135,6 +137,8 @@ class PaperRef(BaseModel):
     source_available: bool
     warnings: list[str]
     analysis_snapshot: dict
+    stale: bool = False
+    evidence_status: Literal["valid", "stale", "unavailable", "unverified"] = "unverified"
 
 
 class CompareOut(BaseModel):
@@ -159,3 +163,5 @@ class ComparisonNoteOut(BaseModel):
     comparison_id: str
     note_document_id: str
     subject_id: str | None
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)

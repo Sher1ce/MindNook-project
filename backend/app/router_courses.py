@@ -4,7 +4,7 @@ import logging
 from contextlib import closing
 
 import anyio
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -15,7 +15,7 @@ from .router_quizzes import quiz_out
 from .schemas import (
     CourseCompleteIn, CourseDetail, CourseExerciseIn, CourseExerciseOut, CourseGenerateIn, CourseLessonOut,
     CourseLessonPatch, CourseLessonState, CourseOut, CoursePatch, CourseProgress, CourseTutorIn,
-    CourseTutorOut, OK,
+    CourseStateIn, CourseTutorOut, OK,
 )
 from .services import courses, prompts, research
 from .services.documents import owned
@@ -36,6 +36,21 @@ def generate_course(body: CourseGenerateIn, db: Session = Depends(get_db)):
 @router.get("", response_model=list[CourseOut])
 def list_courses(db: Session = Depends(get_db)):
     return courses.course_list(db)
+
+
+@router.get("/page")
+def list_course_page(limit: int = Query(default=50, ge=1, le=200),
+                     after: str | None = None, db: Session = Depends(get_db)):
+    return courses.course_page(db, limit, after)
+
+
+@router.get("/generation/{request_id}", response_model=CourseDetail)
+def generation_result(request_id: str, db: Session = Depends(get_db)):
+    from .config import get_settings
+    course = courses._existing_course(db, get_settings().default_user_id, request_id)
+    if course is None:
+        raise HTTPException(404, "生成结果尚未确认，可使用原请求重试")
+    return courses.course_detail(db, course)
 
 
 @router.get("/{course_id}", response_model=CourseDetail)
@@ -71,16 +86,19 @@ def generate_exercise(course_id: str, lesson_id: str, body: CourseExerciseIn | N
                       db: Session = Depends(get_db)):
     course = owned(db, Course, course_id)
     lesson = courses.lesson_for(db, course, lesson_id)
-    quiz = courses.generate_exercise(db, course, lesson, regenerate=body.regenerate if body else False)
+    quiz = courses.generate_exercise(db, course, lesson, regenerate=body.regenerate if body else False,
+                                     expected_quiz_id=body.expected_quiz_id if body else None)
     current = courses.progress(db, course)
     return CourseExerciseOut(lesson_id=lesson.id, quiz_id=quiz.id, quiz=quiz_out(db, quiz),
                              stable_version=current.stable_version, progress=current)
 
 
 @router.post("/{course_id}/lessons/{lesson_id}/start", response_model=CourseLessonState)
-def start_lesson(course_id: str, lesson_id: str, db: Session = Depends(get_db)):
+def start_lesson(course_id: str, lesson_id: str, body: CourseStateIn | None = None,
+                 db: Session = Depends(get_db)):
     course = owned(db, Course, course_id)
-    lesson, progress = courses.start_lesson(db, course, courses.lesson_for(db, course, lesson_id))
+    lesson, progress = courses.start_lesson(db, course, courses.lesson_for(db, course, lesson_id),
+                                           body.expected_version if body else None)
     return CourseLessonState(lesson=courses.lesson_out(lesson, progress), progress=progress,
                              stable_version=progress.stable_version)
 
@@ -92,6 +110,8 @@ def complete_lesson(course_id: str, lesson_id: str, body: CourseCompleteIn | Non
     lesson, progress = courses.complete_lesson(
         db, course, courses.lesson_for(db, course, lesson_id),
         body.score if body is not None else None,
+        self_completed=body.self_completed if body else False,
+        expected_version=body.expected_version if body else None,
     )
     return CourseLessonState(lesson=courses.lesson_out(lesson, progress), progress=progress,
                              stable_version=progress.stable_version)

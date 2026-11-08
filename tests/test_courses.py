@@ -205,7 +205,7 @@ def test_start_complete_and_progress(client, document):
     assert client.get("/api/courses").json()[0]["status"] == "active"
 
     completed = client.post(f"/api/courses/{course_id}/lessons/{lessons[0]['id']}/complete",
-                            json={"score": 92}).json()
+                            json={"self_completed": True}).json()
     assert completed["lesson"]["status"] == "completed"
     assert completed["progress"]["completed"] == 1
     assert completed["progress"]["total"] == len(lessons)
@@ -214,7 +214,7 @@ def test_start_complete_and_progress(client, document):
     assert client.get("/api/courses").json()[0]["completed_lessons"] == 1
 
     for lesson in lessons[1:]:
-        response = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/complete")
+        response = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/complete", json={"self_completed": True})
         assert response.status_code == 200, response.text
     progress = client.get(f"/api/courses/{course_id}/progress").json()
     assert progress["completed"] == progress["total"] == len(lessons)
@@ -228,6 +228,10 @@ def test_complete_low_score_marks_needs_review(client, document):
     data = generate_course(client, document)
     course_id = data["id"]
     lesson = data["lessons"][0]
+    quiz_id = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/exercise").json()["quiz_id"]
+    with db.SessionLocal() as session:
+        session.add(QuizAttempt(user_id="local", quiz_id=quiz_id, score=40))
+        session.commit()
     result = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/complete",
                          json={"score": 40}).json()
     assert result["lesson"]["status"] == "needs_review"
@@ -271,7 +275,7 @@ def test_exercise_generates_quiz_and_supports_grading(client, document):
     assert again.status_code == 200
     assert again.json()["quiz_id"] == quiz["id"]
     regenerated = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/exercise",
-                              json={"regenerate": True})
+                              json={"regenerate": True, "expected_quiz_id": quiz["id"]})
     assert regenerated.status_code == 200
     assert regenerated.json()["quiz_id"] != quiz["id"]
     assert client.get(f"/api/quizzes/{quiz['id']}").status_code == 200
@@ -574,7 +578,7 @@ def test_exercise_write_failure_is_atomic(client, document, monkeypatch, regener
         raise LLMError("Exercise write interrupted")
 
     monkeypatch.setattr(courses, "Question", broken)
-    result = client.post(path, json={"regenerate": regenerate})
+    result = client.post(path, json={"regenerate": regenerate, "expected_quiz_id": old})
     assert result.status_code == 502
     monkeypatch.setattr(courses, "Question", original)
     detail = client.get(f"/api/courses/{data['id']}").json()
@@ -608,12 +612,12 @@ def test_complete_filters_attempt_owner_and_old_quiz(client, document):
     data = generate_course(client, document)
     path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}"
     old = client.post(f"{path}/exercise").json()["quiz_id"]
-    new = client.post(f"{path}/exercise", json={"regenerate": True}).json()["quiz_id"]
+    new = client.post(f"{path}/exercise", json={"regenerate": True, "expected_quiz_id": old}).json()["quiz_id"]
     with db.SessionLocal() as session:
         session.add_all([QuizAttempt(user_id="local", quiz_id=old, score=0),
                          QuizAttempt(user_id="other", quiz_id=new, score=0)])
         session.commit()
-    assert client.post(f"{path}/complete", json={"score": 70}).json()["lesson"]["status"] == "completed"
+    assert client.post(f"{path}/complete", json={"score": 70}).status_code == 409
 
 
 @pytest.mark.parametrize("client_score", [None, 0, 100])
@@ -662,7 +666,7 @@ def test_stable_version_and_progress_snapshots(client, document):
                  client.patch(lesson_path, json={"title": "New lesson"}).json(),
                  client.post(f"{lesson_path}/exercise").json(),
                  client.post(f"{lesson_path}/start").json(),
-                 client.post(f"{lesson_path}/complete").json()]
+                 client.post(f"{lesson_path}/complete", json={"self_completed": True}).json()]
     for version, result in enumerate(responses, 2):
         assert result["stable_version"] == result["progress"]["stable_version"] == version
     reused = client.post(f"{lesson_path}/exercise").json()
@@ -705,12 +709,12 @@ def test_concurrent_complete_conflict_can_be_retried(client, document, monkeypat
 
     monkeypatch.setattr(courses, "course_lessons", synchronized)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda path: client.post(path), paths))
+        results = list(pool.map(lambda path: client.post(path, json={"self_completed": True}), paths))
     assert sorted(result.status_code for result in results) == [200, 409]
     monkeypatch.setattr(courses, "course_lessons", original)
     for path, result in zip(paths, results):
         if result.status_code == 409:
-            assert client.post(path).status_code == 200
+            assert client.post(path, json={"self_completed": True}).status_code == 200
     current = client.get(f"/api/courses/{data['id']}/progress").json()
     assert current["completed"] == (1 if same_lesson else 2)
     assert current["status"] == "active"
@@ -757,7 +761,7 @@ def test_exercise_reuse_skips_model_and_unavailable_sources(client, document, mo
 
     monkeypatch.setattr(courses, "generate_questions", unavailable)
     assert client.post(path, json={"regenerate": False}).json()["quiz_id"] == quiz_id
-    assert client.post(path, json={"regenerate": True}).status_code == 422
+    assert client.post(path, json={"regenerate": True, "expected_quiz_id": quiz_id}).status_code == 422
 
 
 def test_exercise_rejects_insufficient_questions(client, document, monkeypatch):
@@ -783,7 +787,7 @@ def test_regenerate_concurrent_requests_do_not_overwrite_winner(client, document
 
     monkeypatch.setattr(courses, "generate_questions", synchronized)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda _: client.post(path, json={"regenerate": True}), range(2)))
+        results = list(pool.map(lambda _: client.post(path, json={"regenerate": True, "expected_quiz_id": old}), range(2)))
     assert sorted(result.status_code for result in results) == [200, 409]
     winner = next(result.json()["quiz_id"] for result in results if result.status_code == 200)
     detail = client.get(f"/api/courses/{data['id']}").json()

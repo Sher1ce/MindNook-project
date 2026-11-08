@@ -82,6 +82,8 @@ export function normalizeLesson(raw: unknown, index = 0): CourseLesson | null {
   const title = optionalText(raw.title) ?? `第 ${order} 课`;
   return {
     id,
+    stable_version: finite(raw.stable_version) ?? undefined,
+    progress: normalizeProgress(raw.progress) as CourseProgress | null,
     course_id: optionalText(raw.course_id) ?? undefined,
     order_index: order,
     title,
@@ -99,6 +101,17 @@ function normalizeProgress(value: unknown): number | CourseProgress | null {
   if (!isRecord(value)) return null;
   const next = isRecord(value.next_lesson) ? value.next_lesson : null;
   const progress: CourseProgress = {
+    stable_version: finite(value.stable_version) ?? undefined,
+    course_id: optionalText(value.course_id) ?? undefined,
+    status: value.status === undefined ? undefined : normalizeCourseStatus(value.status),
+    in_progress: finite(value.in_progress) ?? undefined,
+    not_started: finite(value.not_started) ?? undefined,
+    needs_review: finite(value.needs_review) ?? undefined,
+    next_lesson: next ? {
+      id: text(next.id), title: text(next.title),
+      order_index: finite(next.order_index) ?? undefined,
+      status: normalizeLessonStatus(next.status),
+    } : null,
     completed: finite(value.completed) ?? finite(value.completed_lessons) ?? undefined,
     total: finite(value.total) ?? finite(value.total_lessons) ?? finite(value.lesson_count) ?? undefined,
     percent: finite(value.percent) ?? finite(value.progress) ?? undefined,
@@ -146,6 +159,7 @@ export function normalizeCourse(raw: unknown): Course | null {
   return {
     id,
     title: optionalText(source.title) ?? "未命名课程",
+    stable_version: finite(source.stable_version) ?? undefined,
     description: optionalText(source.description),
     subject_id: optionalText(source.subject_id) ?? (subject ? optionalText(subject.id) : null),
     subject_name: optionalText(source.subject_name) ?? (subject ? optionalText(subject.name) : null),
@@ -231,6 +245,7 @@ export function normalizeLessonState(value: unknown): CourseLessonState {
   const progress = normalizeProgress(value.progress);
   return {
     lesson: normalizeLesson(value.lesson),
+    stable_version: finite(value.stable_version) ?? undefined,
     progress: progress && typeof progress === "object" ? progress : null,
   };
 }

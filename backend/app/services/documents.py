@@ -5,7 +5,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from ..config import ROOT_DIR, get_settings
-from ..models import ArchiveJob, Chapter, Chunk, Document, Subject, new_id, now
+from ..models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Subject, new_id, now
 from ..schemas import DocumentOut
 from . import embeddings
 from .limits import check_bytes
@@ -33,13 +33,40 @@ def document_out(session: Session, document: Document) -> DocumentOut:
     return documents_out(session, [document])[0]
 
 
+def history_state(session, document):
+    if document.source_type == "text":
+        comparison = session.scalar(select(PaperComparison).where(
+            PaperComparison.note_document_id == document.id, PaperComparison.user_id == document.user_id))
+        if comparison:
+            from .paper_compare import comparison_out
+            result = comparison_out(session, comparison)
+            return {"stale": any(ref["stale"] for ref in result["papers"]),
+                    "warnings": [warning for warning in result["warnings"] if "stale：" in warning]}
+    if document.source_type != "archive":
+        return {}
+    from .archive import STALE_WARNING, is_stale
+    job = session.scalar(select(ArchiveJob).where(
+        ArchiveJob.document_id == document.id, ArchiveJob.user_id == document.user_id,
+        ArchiveJob.status == "ready"))
+    stale = job is None or is_stale(session, job)
+    return {"stale": stale, "warnings": [STALE_WARNING] if stale else []}
+
+
 def documents_out(session: Session, documents) -> list[DocumentOut]:
     if not documents:
         return []
     identifiers = [document.id for document in documents]
-    counts = dict(session.execute(select(Chunk.document_id, func.count()).where(
-        Chunk.document_id.in_(identifiers), Chunk.user_id == documents[0].user_id,
-    ).group_by(Chunk.document_id)).all())
+    # Identify saved comparison notes in the existing chunk-count query so regular
+    # document lists retain their fixed query count, including notes without chunks.
+    chunk_counts = session.execute(select(
+        Document.id, func.count(Chunk.id.distinct()), func.max(PaperComparison.id),
+    ).outerjoin(Chunk, (Chunk.document_id == Document.id) & (Chunk.user_id == Document.user_id))
+        .outerjoin(PaperComparison, (PaperComparison.note_document_id == Document.id)
+                   & (PaperComparison.user_id == Document.user_id))
+        .where(Document.id.in_(identifiers), Document.user_id == documents[0].user_id)
+        .group_by(Document.id)).all()
+    counts = {identifier: count for identifier, count, _ in chunk_counts}
+    comparison_notes = {identifier for identifier, _, comparison_id in chunk_counts if comparison_id}
     subjects = dict(session.execute(select(Subject.id, Subject.name).where(
         Subject.id.in_({doc.subject_id for doc in documents}), Subject.user_id == documents[0].user_id,
     )).all())
@@ -48,7 +75,8 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
     )).all())
     return [DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
-           if key not in {"chunk_count", "subject_name", "raw_available", "chapter_name", "classification"}},
+           if key not in {"chunk_count", "subject_name", "raw_available", "chapter_name", "classification", "stale", "warnings"}},
+        **(history_state(session, document) if document.source_type == "archive" or document.id in comparison_notes else {}),
         chapter_name=chapters.get(document.chapter_id),
         raw_available=raw_path(document) is not None,
         subject_name=subjects.get(document.subject_id), chunk_count=counts.get(document.id, 0),

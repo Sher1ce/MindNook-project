@@ -188,10 +188,11 @@ def summarize(document_id: str, db: Session = Depends(get_db)):
                         elapsed_ms=round((perf_counter() - started) * 1000))
 
 
-@router.get("/{document_id}/summary", response_model=DocumentSummaryOut)
+@router.get("/{document_id}/summary", response_model=DocumentSummaryOut, response_model_exclude_unset=True)
 def get_summary(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
     return DocumentSummaryOut(summary=document.summary or None, status=document.summary_status,
+                              **service.history_state(db, document),
                               knowledge_points=[point_out(db, kp) for kp in points_for_document(db, document)])
 
 

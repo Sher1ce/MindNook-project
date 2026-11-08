@@ -3,6 +3,7 @@ import { Check, Search } from "lucide-react";
 import { api } from "../api/client";
 import type { Course, Document } from "../api/types";
 import { courseErrorMessage, durationOptions, type CourseDuration } from "../utils/courses";
+import { clearCourseGeneration, pendingCourseGeneration, saveCourseGeneration } from "../utils/courseGeneration";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
@@ -20,18 +21,19 @@ export function CourseWizardModal({
   onCreated: (course: Course) => void;
 }) {
   const toast = useToast();
+  const [pending, setPending] = useState(pendingCourseGeneration);
   const [step, setStep] = useState(0);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [documentState, setDocumentState] = useState<"loading" | "ready" | "failed">("loading");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [goal, setGoal] = useState("");
-  const [hours, setHours] = useState<CourseDuration>(8);
-  const [phase, setPhase] = useState<"form" | "generating" | "failed">("form");
+  const [selected, setSelected] = useState<string[]>(pending?.input.document_ids ?? []);
+  const [goal, setGoal] = useState(pending?.input.goal ?? "");
+  const [hours, setHours] = useState<CourseDuration>((pending?.input.duration_hours as CourseDuration) ?? 8);
+  const [phase, setPhase] = useState<"form" | "generating" | "failed">(pending ? "failed" : "form");
   const [error, setError] = useState("");
   const [hint, setHint] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
-  const requestIdRef = useRef(crypto.randomUUID());
+  const requestIdRef = useRef(pending?.input.request_id ?? crypto.randomUUID());
 
   const loadDocuments = useCallback(async () => {
     setDocumentState("loading");
@@ -86,14 +88,17 @@ export function CourseWizardModal({
     abortRef.current = controller;
     try {
       const subjects = [...new Set(documents.filter((document) => selected.includes(document.id)).map((document) => document.subject_id))];
-      const course = await api.generateCourse({
+      const input = pending?.input ?? {
         request_id: requestIdRef.current,
         document_ids: selected,
         ...(subjects.length === 1 && subjects[0] ? { subject_id: subjects[0] } : {}),
         ...(goal.trim() ? { goal: goal.trim() } : {}),
         duration_hours: hours,
-      }, controller.signal);
+      };
+      if (!pending) setPending(saveCourseGeneration(input));
+      const course = await api.generateCourse(input, controller.signal);
       if (controller.signal.aborted) return;
+      clearCourseGeneration(input.request_id);
       onCreated(course);
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -148,12 +153,15 @@ export function CourseWizardModal({
         </div>
       ) : phase === "failed" ? (
         <div role="alert">
-          <p className="text-sm font-medium text-negative">课程生成失败</p>
+          <p className="text-sm font-medium text-negative">生成结果尚未确认</p>
           <p className="mt-1 break-words text-sm text-muted">{error || "请稍后重试。"}</p>
-          <p className="mt-2 text-[13px] text-muted">课程尚未保存，重试不会产生重复课程。</p>
+          <p className="mt-2 text-[13px] text-muted">上次请求可能已保存。恢复时沿用原请求，不会重复创建同一课程。</p>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Button onClick={() => void startGenerate()}>重试</Button>
-            <Button variant="secondary" onClick={() => { requestIdRef.current = crypto.randomUUID(); setPhase("form"); }}>返回修改</Button>
+            <Button onClick={() => void startGenerate()}>恢复 / 重试原请求</Button>
+            <Button variant="secondary" onClick={() => {
+              clearCourseGeneration(requestIdRef.current);
+              requestIdRef.current = crypto.randomUUID(); setPending(null); setPhase("form");
+            }}>另建新课程（可能重复）</Button>
           </div>
         </div>
       ) : (

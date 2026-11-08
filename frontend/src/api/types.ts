@@ -615,6 +615,8 @@ export type CourseStatus = "draft" | "active" | "completed";
 export type LessonStatus = "not_started" | "in_progress" | "completed" | "needs_review";
 
 export interface CourseLesson {
+  stable_version?: number;
+  progress?: CourseProgress | null;
   id: string;
   course_id?: string;
   order_index: number;
@@ -629,6 +631,7 @@ export interface CourseLesson {
 
 /** GET /courses/{id}/progress 的返回，字段可能缺席。 */
 export interface CourseProgress {
+  stable_version?: number;
   course_id?: string;
   total?: number;
   completed?: number;
@@ -646,6 +649,7 @@ export interface CourseProgress {
 }
 
 export interface Course {
+  stable_version?: number;
   id: string;
   title: string;
   description: string | null;
@@ -693,6 +697,7 @@ export interface CourseTutorReply {
 
 /** start / complete 接口返回的课时状态与最新进度。 */
 export interface CourseLessonState {
+  stable_version?: number;
   lesson: CourseLesson | null;
   progress: CourseProgress | null;
 }

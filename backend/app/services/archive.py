@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from hashlib import sha256
 from threading import Event, Thread
-from time import perf_counter
+from time import monotonic, perf_counter
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,7 +22,7 @@ from ..models import (
     KnowledgePointQuestion, Question, ReviewItem, Subject, new_id, now,
 )
 from ..schemas import ArchiveJobOut, Nonempty
-from . import prompts
+from . import papers, prompts
 from .chunking import chunk_pages
 from .documents import clear_chunks
 from .knowledge import mastery_of
@@ -31,6 +31,7 @@ from .parsing import ParsedPage
 CONFLICT = "该学科已有归档任务在进行中"
 LEASE_SECONDS = 120
 HEARTBEAT_SECONDS = 20
+JOB_TIMEOUT_SECONDS = 600
 SNAPSHOT_VERSION = 1
 HASH_VERSION = "archive-input-v1"
 SUMMARY_VERSION = "archive-summary-v1"
@@ -38,13 +39,19 @@ BATCH_CHARS = 8000
 BATCH_CHUNKS = 8
 
 
+def _expire_jobs(db, *conditions):
+    # Test expiry in the UPDATE itself so a renewed lease cannot be reclaimed.
+    return db.execute(update(ArchiveJob).where(
+        ArchiveJob.status == "running",
+        or_(ArchiveJob.lease_expires_at.is_(None), ArchiveJob.lease_expires_at <= now()),
+        *conditions,
+    ).values(status="failed", stage="任务中断", error="归档任务租约已过期，请重新归档",
+             lease_token=None, lease_expires_at=None, input_snapshot=None, updated_at=now()))
+
+
 def recover_jobs():
     with database.SessionLocal() as db:
-        db.execute(update(ArchiveJob).where(
-            ArchiveJob.status == "running",
-            or_(ArchiveJob.lease_expires_at.is_(None), ArchiveJob.lease_expires_at <= now()),
-        ).values(status="failed", stage="任务中断", error="归档任务租约已过期，请重新归档",
-                 lease_token=None, lease_expires_at=None, input_snapshot=None, updated_at=now()))
+        _expire_jobs(db)
         queued = list(db.scalars(select(ArchiveJob.id).where(ArchiveJob.status == "queued")))
         db.commit()
         return queued
@@ -140,6 +147,7 @@ def create_job(db, user_id, subject_id, max_batches=40, *, incremental=True) -> 
     if db.get_bind().dialect.name == "sqlite":
         db.execute(text("BEGIN IMMEDIATE"))
     subject = _subject(db, user_id, subject_id)
+    _expire_jobs(db, ArchiveJob.user_id == user_id, ArchiveJob.subject_id == subject_id)
     if db.scalar(select(ArchiveJob.id).where(
         ArchiveJob.user_id == user_id, ArchiveJob.subject_id == subject_id,
         ArchiveJob.status.in_(("queued", "running")),
@@ -219,9 +227,16 @@ def create_job(db, user_id, subject_id, max_batches=40, *, incremental=True) -> 
 
 
 def job_out(db, job):
+    if job.status == "running":
+        _expire_jobs(db, ArchiveJob.id == job.id)
+        db.commit()
+        db.refresh(job)
+    stale = is_stale(db, job)
     return ArchiveJobOut(
-        **{key: getattr(job, key) for key in ArchiveJobOut.model_fields if key != "subject_name"},
+        **{key: getattr(job, key) for key in ArchiveJobOut.model_fields
+           if key not in {"subject_name", "stale", "warnings"}},
         subject_name=_subject(db, job.user_id, job.subject_id).name,
+        stale=stale, warnings=[STALE_WARNING] if stale else [],
     )
 
 
@@ -383,6 +398,8 @@ def _context(db, job, documents):
 
 
 def _checkpoint(db, job_id, progress, stage, result):
+    if monotonic() >= db.info.get("archive_deadline", float("inf")):
+        raise HTTPException(504, "归档处理超时，请重新归档")
     timestamp = now()
     changed = db.execute(update(ArchiveJob).where(
         *_lease_owner(job_id, db.info["archive_lease_token"]),
@@ -394,14 +411,17 @@ def _checkpoint(db, job_id, progress, stage, result):
     db.commit()
 
 
-def _call(llm, prompt, payload, schema, *, retry=False):
+def _call(llm, prompt, payload, schema, *, retry=False, deadline):
     for attempt in range(2 if retry else 1):
         try:
-            content = llm.chat([
+            content = papers.bounded_call(lambda: llm.chat([
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-            ], json_mode=True, max_tokens=4000)
+            ], json_mode=True, max_tokens=4000), deadline - monotonic())
             return schema.model_validate_json(content).model_dump()
+        except HTTPException as exc:
+            detail = {503: "归档模型执行资源繁忙，请稍后重新归档", 504: "归档处理超时，请重新归档"}
+            raise HTTPException(exc.status_code, detail.get(exc.status_code, exc.detail)) from exc
         except Exception:
             if not retry or attempt == 1:
                 raise
@@ -531,7 +551,8 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
                 _checkpoint(db, job.id, progress, "② 分段摘要", result)
                 if llm is None:
                     llm = get_llm()
-                points = _call(llm, prompts.ARCHIVE_BATCH, batch, _BatchSummary, retry=True)
+                points = _call(llm, prompts.ARCHIVE_BATCH, batch, _BatchSummary, retry=True,
+                               deadline=db.info["archive_deadline"])
                 saved = {"document_id": identifier, **points}
                 batches.append(saved)
                 result["batches"].append(saved)
@@ -539,7 +560,8 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
             _checkpoint(db, job.id, progress, "③ 文档归纳", result)
             summary = _call(llm, prompts.ARCHIVE_DOC,
                             {"document_id": identifier, "title": source["title"],
-                             "batches": [batch["points"] for batch in batches]}, _DocumentSummary)
+                             "batches": [batch["points"] for batch in batches]}, _DocumentSummary,
+                            deadline=db.info["archive_deadline"])
             summary.update(document_id=identifier, title=source["title"],
                            content_hash=manifest[identifier]["content_hash"], complete=True)
             completed[identifier] = (deepcopy(summary), deepcopy(batches))
@@ -553,13 +575,14 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
         "subject_name": frozen["subject_name"], "documents": result["document_summaries"],
         "chapters": result["chapters"],
         "knowledge_points": result["knowledge_points"], "stats": result["stats"], "truncated": False,
-    }, _SubjectSummary))
+    }, _SubjectSummary, deadline=db.info["archive_deadline"]))
 
 
 def _run_job(job_id: str, token: str) -> None:
     started = perf_counter()
     with database.SessionLocal() as db:
         db.info["archive_lease_token"] = token
+        db.info["archive_deadline"] = monotonic() + JOB_TIMEOUT_SECONDS
         try:
             # Atomic claim also makes an accidental second invocation harmless.
             claimed = db.execute(update(ArchiveJob).where(
@@ -585,7 +608,7 @@ def _run_job(job_id: str, token: str) -> None:
             completed = {}
             try:
                 _summarize(db, job, frozen, result, completed, reuse=job.mode == "incremental")
-            except (_JobDeleted, _BatchLimit):
+            except (_JobDeleted, _BatchLimit, HTTPException):
                 raise
             except Exception:
                 if job.mode != "incremental":
@@ -599,6 +622,8 @@ def _run_job(job_id: str, token: str) -> None:
             result["markdown"] = markdown
             result["snapshot_checksum"] = _digest(result)
             document = _write_document(db, job, subject_name, result, markdown)
+            if monotonic() >= db.info["archive_deadline"]:
+                raise HTTPException(504, "归档处理超时，请重新归档")
             changed = db.execute(update(ArchiveJob).where(
                 *_lease_owner(job_id, token),
             ).values(status="ready", progress=100, stage="归档完成", document_id=document.id,
@@ -610,15 +635,41 @@ def _run_job(job_id: str, token: str) -> None:
             db.commit()
         except _JobDeleted:
             db.rollback()
+            _expire_jobs(db, ArchiveJob.id == job_id, ArchiveJob.lease_token == token)
+            db.commit()
         except Exception as exc:
             db.rollback()
             db.execute(update(ArchiveJob).where(
                 *_lease_owner(job_id, token),
-            ).values(status="failed", stage="归档失败", error=(str(exc) or type(exc).__name__)[:500],
+            ).values(status="failed", stage="归档失败",
+                     error=(str(exc.detail) if isinstance(exc, HTTPException) else str(exc) or type(exc).__name__)[:500],
                      input_snapshot=None,
                      elapsed_ms=round((perf_counter() - started) * 1000), updated_at=now(),
                      lease_token=None, lease_expires_at=None))
+            _expire_jobs(db, ArchiveJob.id == job_id, ArchiveJob.lease_token == token)
             db.commit()
+
+
+STALE_WARNING = "stale：来源资料已变更或历史版本无法核验，旧归档摘要已失效，请重新归档。"
+
+
+def is_stale(db, job):
+    if job.status != "ready":
+        return False
+    manifest = _historical_manifest(job.result)
+    if not isinstance(job.result, dict) or "source_manifest" not in job.result:
+        return True
+    sources = db.scalars(_sources(job.user_id, job.subject_id)).all()
+    if set(manifest) != {source.id for source in sources}:
+        return True
+    for source in sources:
+        chunks = [{"ordinal": ordinal, "text": _normalize(content)} for ordinal, content in db.execute(
+            select(Chunk.ordinal, Chunk.text).where(Chunk.document_id == source.id, Chunk.user_id == job.user_id)
+            .order_by(Chunk.ordinal, Chunk.id))]
+        digest = _digest({"hash_version": HASH_VERSION, "title": _normalize(source.title), "chunks": chunks})
+        if manifest[source.id].get("content_hash") != digest:
+            return True
+    return False
 
 
 def markdown_of(db, job):
@@ -626,7 +677,8 @@ def markdown_of(db, job):
         raise HTTPException(409, "归档尚未完成")
     if not job.result or not job.result.get("markdown"):
         raise HTTPException(404, "归档正文不存在")
-    return job.result["markdown"]
+    warning = f"> {STALE_WARNING}\n\n" if is_stale(db, job) else ""
+    return warning + job.result["markdown"]
 
 
 def delete_job(db, job):

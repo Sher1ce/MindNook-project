@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, CircleAlert } from "lucide-react";
 import { api, ApiError } from "../api/client";
@@ -14,6 +14,8 @@ import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { useToast } from "../components/Toast";
 import { courseErrorMessage, formatMinutes, nextCourseLesson } from "../utils/courses";
+
+import { acceptCourse, applyLessonState, CourseRequestGate } from "../utils/courseRequests";
 
 export function LessonPage() {
   const { courseId = "", lessonId = "" } = useParams<{ courseId: string; lessonId: string }>();
@@ -31,103 +33,112 @@ export function LessonPage() {
   const [completing, setCompleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    setNotFound(false);
-    setQuiz(null);
-    setResult(null);
-    setExerciseError("");
+  const requests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
+
+  const load = useCallback(async (initial = true) => {
+    const request = requests.begin();
+    if (initial) {
+      setLoading(true); setError(""); setNotFound(false);
+      setQuiz(null); setResult(null); setExerciseError("");
+    }
     try {
-      const data = await api.course(courseId);
-      setCourse(data);
-      const quizId = data.lessons?.find((item) => item.id === lessonId)?.quiz_id;
+      const data = await api.course(courseId, request.signal);
+      if (!request.current() || !requests.acceptVersion(data.stable_version)) return;
+      setCourse(old => acceptCourse(old, data, courseId));
+      const quizId = data.lessons?.find(item => item.id === lessonId)?.quiz_id;
       if (quizId) {
         try {
-          const saved = await api.quiz(quizId);
-          setQuiz(saved);
-          setResult(saved.last_attempt);
+          const saved = await api.quiz(quizId, request.signal);
+          if (!request.current()) return;
+          setQuiz(saved); setResult(saved.last_attempt);
         } catch (cause) {
-          setExerciseError(courseErrorMessage(cause, "已有练习加载失败，请重试。"));
+          if (request.current()) setExerciseError(courseErrorMessage(cause, "已有练习加载失败，请重试。"));
         }
+      } else if (request.current()) {
+        setQuiz(null); setResult(null);
       }
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
+      if (!request.current()) return;
+      if (initial) {
+        if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
+        setError(courseErrorMessage(cause, "课时加载失败，请稍后重试。"));
+      }
       toast(cause);
-      setError(courseErrorMessage(cause, "课时加载失败，请稍后重试。"));
     } finally {
-      setLoading(false);
+      if (request.current()) setLoading(false);
     }
-  }, [courseId, lessonId, toast]);
+  }, [courseId, lessonId, toast, requests]);
 
   useEffect(() => {
+    setStarting(false); setExerciseBusy(false); setCompleting(false); setSubmitting(false);
     void load();
-  }, [load]);
-
-  const refresh = useCallback(async () => {
-    try {
-      setCourse(await api.course(courseId));
-    } catch (cause) {
-      toast(cause);
-    }
-  }, [courseId, toast]);
+    return () => requests.cancel();
+  }, [load, requests]);
 
   async function startLesson() {
+    const request = requests.begin();
     setStarting(true);
     try {
-      const state = await api.startLesson(courseId, lessonId);
-      setCourse((old) => (old ? {
-        ...old,
-        lessons: old.lessons?.map((item) => (item.id === lessonId
-          ? state.lesson ?? { ...item, status: "in_progress" }
-          : item)),
-      } : old));
+      const state = await api.startLesson(courseId, lessonId, course?.stable_version);
+      if (!request.current()) return;
+      requests.acceptVersion(state.stable_version);
+      setCourse(old => applyLessonState(old, state, courseId));
       toast("已开始本节课", "success");
-      await refresh();
-    } catch (cause) {
-      toast(cause);
-    } finally {
       setStarting(false);
+      await load(false);
+    } catch (cause) {
+      if (request.current()) toast(cause);
+    } finally {
+      if (request.current()) setStarting(false);
     }
   }
 
   async function generateExercise() {
-    setExerciseBusy(true);
-    setExerciseError("");
+    const request = requests.begin();
+    setExerciseBusy(true); setExerciseError("");
+    const key = `study-agent:exercise:${courseId}:${lessonId}`;
     try {
-      const data = await api.lessonExercise(courseId, lessonId, !!quiz);
-      setQuiz(data);
-      setResult(data.last_attempt);
-      setCourse((old) => (old ? {
-        ...old,
-        lessons: old.lessons?.map((item) => (item.id === lessonId ? { ...item, quiz_id: data.id } : item)),
-      } : old));
-      await refresh();
-    } catch (cause) {
-      toast(cause);
-      setExerciseError(courseErrorMessage(cause, "练习生成失败，请稍后重试。"));
-    } finally {
+      const expected = sessionStorage.getItem(key) ?? quiz?.id;
+      if (expected) sessionStorage.setItem(key, expected);
+      const data = await api.lessonExercise(courseId, lessonId, !!expected, expected);
+      if (!request.current()) return;
+      sessionStorage.removeItem(key);
+      setQuiz(data); setResult(data.last_attempt);
       setExerciseBusy(false);
+      await load(false);
+    } catch (cause) {
+      if (!request.current()) return;
+      if (cause instanceof ApiError && cause.status === 409) {
+        // A lost successful response is recovered by reading the current binding.
+        sessionStorage.removeItem(key);
+        setExerciseBusy(false);
+        toast("练习状态已更新，正在恢复当前练习。");
+        await load(false);
+      } else {
+        toast(cause);
+        setExerciseError(courseErrorMessage(cause, "练习生成结果尚未确认，请重试恢复。"));
+      }
+    } finally {
+      if (request.current()) setExerciseBusy(false);
     }
   }
 
-  async function markComplete() {
+  async function markComplete(selfCompleted = false) {
+    const request = requests.begin();
     setCompleting(true);
     try {
-      const state = await api.completeLesson(courseId, lessonId, result?.score);
-      setCourse((old) => (old ? {
-        ...old,
-        lessons: old.lessons?.map((item) => (item.id === lessonId
-          ? state.lesson ?? { ...item, status: "completed" }
-          : item)),
-      } : old));
+      const state = await api.completeLesson(courseId, lessonId, result?.score, selfCompleted, course?.stable_version);
+      if (!request.current()) return;
+      requests.acceptVersion(state.stable_version);
+      setCourse(old => applyLessonState(old, state, courseId));
       if (state.lesson?.status === "needs_review") toast("得分低于 60，本节课已标记为需复习。");
-      else toast("已标记本节课完成", "success");
-      await refresh();
-    } catch (cause) {
-      toast(cause);
-    } finally {
+      else toast(selfCompleted && !result ? "已自主完成（自评）" : "已标记本节课完成", "success");
       setCompleting(false);
+      await load(false);
+    } catch (cause) {
+      if (request.current()) toast(cause);
+    } finally {
+      if (request.current()) setCompleting(false);
     }
   }
 
@@ -170,7 +181,7 @@ export function LessonPage() {
     );
   }
 
-  if (!course) return null;
+  if (!course || course.id !== courseId) return null;
 
   const lessons = course.lessons ?? [];
   const lesson = lessons.find((item) => item.id === lessonId) ?? null;
@@ -314,6 +325,9 @@ export function LessonPage() {
                   <Button busy={starting} onClick={() => void startLesson()}>开始本节课</Button>
                 ) : (
                   <>
+                    {!completed && lesson.quiz_id && !result && (
+                      <Button variant="secondary" disabled={exerciseBusy || submitting || completing} onClick={() => void markComplete(true)}>自主完成（自评）</Button>
+                    )}
                     {!completed && (
                       <Button variant="secondary" busy={exerciseBusy} disabled={submitting || completing} onClick={() => void generateExercise()}>
                         {quiz ? "重新生成练习" : "生成练习"}
@@ -325,8 +339,8 @@ export function LessonPage() {
                     {completed ? (
                       <Button onClick={() => navigate(nextHref)}>{next ? "下一课" : "返回课程"}</Button>
                     ) : (
-                      <Button busy={completing} disabled={exerciseBusy || submitting || (!!quiz && !result)} variant={result ? "primary" : "secondary"} onClick={() => void markComplete()}>
-                        标记完成
+                      <Button busy={completing} disabled={exerciseBusy || submitting || (!!lesson.quiz_id && !result)} variant={result ? "primary" : "secondary"} onClick={() => void markComplete(!lesson.quiz_id)}>
+                        {result ? "按练习成绩完成" : "自主完成（自评）"}
                       </Button>
                     )}
                   </>
@@ -337,7 +351,7 @@ export function LessonPage() {
         </div>
 
         <aside className="min-w-0">
-          <CourseTutorPanel courseId={courseId} lessonId={lesson.id} lessonTitle={lesson.title} />
+          <CourseTutorPanel key={`${courseId}:${lesson.id}`} courseId={courseId} lessonId={lesson.id} lessonTitle={lesson.title} />
         </aside>
       </div>
     </>

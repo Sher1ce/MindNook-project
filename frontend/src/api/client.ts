@@ -61,7 +61,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   let response: Response;
   try {
     response = await fetch(`/api${path}`, init);
-  } catch {
+  } catch (cause) {
+    if (init.signal?.aborted || (cause instanceof Error && cause.name === "AbortError")) throw cause;
     throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
   }
   let data: unknown;
@@ -403,13 +404,26 @@ async function consumeEventStream(
 // ---- 课程生成（S2） ----
 const coursePath = (courseId: string) => `/courses/${id(courseId)}`;
 
-export async function listCourses(): Promise<Course[]> {
-  return normalizeCourseList(await request<unknown>("/courses"));
+export async function listCourses(signal?: AbortSignal): Promise<Course[]> {
+  return normalizeCourseList(await request<unknown>("/courses", { signal }));
 }
 
-export async function getCourse(courseId: string): Promise<Course> {
-  const course = normalizeCourse(await request<unknown>(coursePath(courseId)));
+export async function listCoursePage(after?: string, signal?: AbortSignal) {
+  const raw = await request<{ items: unknown[]; total: number; has_more: boolean; next_cursor: string | null }>(
+    `/courses/page?limit=50${after ? `&after=${id(after)}` : ""}`, { signal });
+  return { ...raw, items: normalizeCourseList(raw.items) };
+}
+
+export async function getCourse(courseId: string, signal?: AbortSignal): Promise<Course> {
+  const course = normalizeCourse(await request<unknown>(coursePath(courseId), { signal }));
   if (!course) throw new ApiError("课程数据异常：缺少课程编号，请稍后重试。", 200);
+  if (course.id !== courseId) throw new ApiError("课程数据与当前地址不匹配，请刷新后重试。", 200);
+  return course;
+}
+
+export async function getCourseGeneration(requestId: string, signal?: AbortSignal): Promise<Course> {
+  const course = normalizeCourse(await request<unknown>(`/courses/generation/${id(requestId)}`, { signal }));
+  if (!course) throw new ApiError("生成结果数据异常，请使用原请求重试。", 200);
   return course;
 }
 
@@ -420,25 +434,25 @@ export async function generateCourse(input: CourseGenerateInput, signal?: AbortS
   return course;
 }
 
-export async function startCourseLesson(courseId: string, lessonId: string): Promise<CourseLessonState> {
+export async function startCourseLesson(courseId: string, lessonId: string, expectedVersion?: number): Promise<CourseLessonState> {
   return normalizeLessonState(
-    await request<unknown>(`${coursePath(courseId)}/lessons/${id(lessonId)}/start`, json("POST")),
+    await request<unknown>(`${coursePath(courseId)}/lessons/${id(lessonId)}/start`, json("POST", { expected_version: expectedVersion })),
   );
 }
 
-export async function completeCourseLesson(courseId: string, lessonId: string, score?: number): Promise<CourseLessonState> {
+export async function completeCourseLesson(courseId: string, lessonId: string, score?: number, selfCompleted = false, expectedVersion?: number): Promise<CourseLessonState> {
   return normalizeLessonState(
     await request<unknown>(
       `${coursePath(courseId)}/lessons/${id(lessonId)}/complete`,
-      json("POST", score === undefined || !Number.isFinite(score) ? {} : { score }),
+      json("POST", { score, self_completed: selfCompleted, expected_version: expectedVersion }),
     ),
   );
 }
 
 /** 生成随堂练习：返回可直接作答的 Quiz；若后端只回 quiz_id，则再取一次题目。 */
-export async function generateCourseExercise(courseId: string, lessonId: string, regenerate = false): Promise<Quiz> {
+export async function generateCourseExercise(courseId: string, lessonId: string, regenerate = false, expectedQuizId?: string): Promise<Quiz> {
   const exercise = normalizeExercise(
-    await request<unknown>(`${coursePath(courseId)}/lessons/${id(lessonId)}/exercise`, json("POST", { regenerate })),
+    await request<unknown>(`${coursePath(courseId)}/lessons/${id(lessonId)}/exercise`, json("POST", { regenerate, expected_quiz_id: expectedQuizId })),
   );
   if (!exercise) throw new ApiError("练习生成失败：服务未返回题目，请稍后重试。", 200);
   let quiz = exercise.quiz;
@@ -563,7 +577,7 @@ function parseTutorStreamText(raw: string): CourseTutorReply {
  * 非流式回退：同一路径带 stream=false 再请求一次。
  * 兼容服务端返回 JSON（CourseTutorOut）或仍返回 SSE 两种情况。
  */
-export async function courseTutor(courseId: string, body: CourseTutorInput): Promise<CourseTutorReply> {
+export async function courseTutor(courseId: string, body: CourseTutorInput, signal?: AbortSignal): Promise<CourseTutorReply> {
   if (typeof fetch !== "function") throw new ApiError("当前浏览器不支持该功能，请更换浏览器。", 0);
   let response: Response;
   try {
@@ -571,8 +585,10 @@ export async function courseTutor(courseId: string, body: CourseTutorInput): Pro
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream, application/json" },
       body: JSON.stringify({ ...body, stream: false }),
+      signal,
     });
-  } catch {
+  } catch (cause) {
+    if (signal?.aborted || (cause instanceof Error && cause.name === "AbortError")) throw cause;
     throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
   }
   if (!response.ok) {
@@ -702,6 +718,8 @@ export const api = {
   createMistake: (body: MistakeInput) => request<MistakeResult>("/mistakes", json("POST", body)),
   getCramToday: (limit?: number) => request<CramToday>(`/cram/today${limit === undefined ? "" : `?limit=${limit}`}`),
   courses: listCourses,
+  coursePage: listCoursePage,
+  courseGeneration: getCourseGeneration,
   course: getCourse,
   generateCourse,
   startLesson: startCourseLesson,
@@ -757,7 +775,7 @@ export const api = {
   generateQuiz: (document_ids: string[], count: number, types: QuestionType[], difficulty: "easy" | "medium" | "hard") =>
     request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })),
   quizzes: () => request<QuizSummary[]>("/quizzes"),
-  quiz: (key: string) => request<Quiz>(`/quizzes/${id(key)}`),
+  quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }),
   submitQuiz: (key: string, answers: { question_id: string; answer: string }[]) =>
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers })),
   deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),

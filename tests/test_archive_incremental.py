@@ -49,6 +49,46 @@ def stats(job):
     return job["changed"], job["unchanged"], job["removed"]
 
 
+@pytest.mark.parametrize("mutation", ["text", "title", "delete", "add", "move", "unready", "legacy"])
+def test_old_archive_summary_reports_stale_on_all_reads(client, subject, baseline, db_session, mutation):
+    (identifier, _, _), job, _ = baseline
+    original = saved_result(job["id"])
+    assert client.get(f"/api/archive/jobs/{job['id']}").json()["stale"] is False
+    source = db_session.get(Document, identifier)
+    if mutation == "text":
+        db_session.scalar(select(Chunk).where(Chunk.document_id == identifier)).text += "更新正文"
+    elif mutation == "title":
+        source.title += "修订"
+    elif mutation == "delete":
+        client.delete(f"/api/documents/{identifier}")
+    elif mutation == "add":
+        add_source(db_session, subject, "新增资料")
+    elif mutation == "move":
+        source.subject_id = None
+    elif mutation == "unready":
+        source.status = "failed"
+    else:
+        record = db_session.get(ArchiveJob, job["id"])
+        value = deepcopy(record.result)
+        value.pop("source_manifest")
+        record.result = value
+        original = deepcopy(value)
+    db_session.commit()
+    path = f"/api/archive/jobs/{job['id']}"
+    detail = client.get(path).json()
+    assert detail["status"] == "ready" and detail["stale"] is True
+    assert "重新归档" in " ".join(detail["warnings"])
+    for listing in (client.get("/api/archive/jobs").json()["items"],
+                    client.get(f"/api/subjects/{subject['id']}/archives").json()):
+        assert next(item for item in listing if item["id"] == job["id"])["stale"] is True
+    for suffix in ("", "/summary"):
+        response = client.get(f"/api/documents/{job['document_id']}{suffix}").json()
+        assert response["stale"] and "重新归档" in " ".join(response["warnings"])
+    exported = client.get(path + "/markdown").text
+    assert "stale" in exported and "重新归档" in exported and exported.endswith(original["markdown"])
+    assert saved_result(job["id"]) == original
+
+
 def doc_calls(llm):
     return Counter(payload["document_id"] for prompt, payload in llm.calls
                    if prompt == prompts.ARCHIVE_DOC)
@@ -128,7 +168,8 @@ def test_removal_sync_retains_history(client, subject, baseline, db_session, rem
     assert c not in json.dumps(result, ensure_ascii=False)
     assert "B（已归档）" in result["markdown"] and "C（" not in result["markdown"]
     assert saved_result(first["id"]) == original
-    assert client.get(f"/api/archive/jobs/{first['id']}/markdown").text == original["markdown"]
+    historical = client.get(f"/api/archive/jobs/{first['id']}/markdown").text
+    assert historical.endswith(original["markdown"]) and "stale" in historical and "重新归档" in historical
 
 
 def test_delete_all_empty_version_and_noop(client, subject, baseline, db_session, monkeypatch):
@@ -241,7 +282,8 @@ def test_invalid_cache_falls_back_and_preserves_removed_stats(client, subject, b
     _, job = request_archive(client, subject)
     assert job["status"] == "ready" and job["mode"] == "full" and job["fallback_reason"] == "cache_invalid"
     assert stats(job) == (2, 0, 1) and doc_calls(llm) == Counter([a, b])
-    assert client.get(f"/api/archive/jobs/{first['id']}/markdown").text == value["markdown"]
+    historical = client.get(f"/api/archive/jobs/{first['id']}/markdown").text
+    assert historical.endswith(value["markdown"]) and "stale" in historical
 
 
 @pytest.mark.parametrize("failure", ["batch", "doc", "subject", "initialize"])

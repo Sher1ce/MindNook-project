@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { acceptCourse, CourseRequestGate } from "../utils/courseRequests";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ChevronRight, Target } from "lucide-react";
 import { api, ApiError } from "../api/client";
@@ -24,25 +25,30 @@ export function CourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
+  const requests = useMemo(() => new CourseRequestGate(), [courseId]);
 
   const load = useCallback(async () => {
+    const request = requests.begin();
     setLoading(true);
     setError("");
     setNotFound(false);
     try {
-      setCourse(await api.course(courseId));
+      const data = await api.course(courseId, request.signal);
+      if (request.current() && requests.acceptVersion(data.stable_version)) setCourse(old => acceptCourse(old, data, courseId));
     } catch (cause) {
+      if (!request.current()) return;
       if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
       toast(cause);
       setError(courseErrorMessage(cause, "课程加载失败，请稍后重试。"));
     } finally {
-      setLoading(false);
+      if (request.current()) setLoading(false);
     }
-  }, [courseId, toast]);
+  }, [courseId, toast, requests]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => requests.cancel();
+  }, [load, requests]);
 
   if (loading) {
     return (
@@ -79,7 +85,7 @@ export function CourseDetailPage() {
     );
   }
 
-  if (!course) return null;
+  if (!course || course.id !== courseId) return null;
 
   const lessons = course.lessons ?? [];
   const total = courseLessonCount(course);

@@ -40,14 +40,19 @@ export function CourseTutorPanel({
   const [open, setOpen] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const lastStatus = messages[messages.length - 1]?.status;
+  const followRef = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
     const node = listRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [messages.length, lastStatus]);
+    if (!node || !followRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (followRef.current) node.scrollTop = node.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [messages]);
 
   function patchMessage(id: string, updater: (message: TutorMessage) => TutorMessage) {
     setMessages((old) => old.map((message) => (message.id === id ? updater(message) : message)));
@@ -69,6 +74,8 @@ export function CourseTutorPanel({
     if (!question || abortRef.current) return;
     if (raw === undefined) setDraft("");
     const id = `tutor-${Date.now()}`;
+    followRef.current = true;
+    setShowLatest(false);
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
@@ -77,12 +84,15 @@ export function CourseTutorPanel({
     try {
       const result = await streamCourseTutor(courseId, { lesson_id: lessonId, question }, {
         onStage(stage) {
+          if (controller.signal.aborted) return;
           patchMessage(id, (message) => ({ ...message, stage: stageText(stage) }));
         },
         onDelta(text) {
+          if (controller.signal.aborted) return;
           patchMessage(id, (message) => ({ ...message, answer: message.answer + text }));
         },
         onCitations(data) {
+          if (controller.signal.aborted) return;
           if (data.citations) patchMessage(id, (message) => ({ ...message, citations: data.citations ?? message.citations }));
         },
       }, controller.signal);
@@ -108,7 +118,7 @@ export function CourseTutorPanel({
       if (cause instanceof StreamUnsupportedError) {
         patchMessage(id, (message) => ({ ...message, fallback: true }));
         try {
-          const reply = await courseTutor(courseId, { lesson_id: lessonId, question });
+          const reply = await courseTutor(courseId, { lesson_id: lessonId, question }, controller.signal);
           if (controller.signal.aborted) return;
           patchMessage(id, (message) => ({
             ...message,
@@ -170,7 +180,12 @@ export function CourseTutorPanel({
 
       <div id="course-tutor-body" className={open ? "mt-4" : "mt-4 hidden lg:block"}>
         {messages.length ? (
-          <div ref={listRef} className="max-h-[52vh] space-y-4 overflow-y-auto overscroll-contain pr-1">
+          <div ref={listRef} onScroll={(event) => {
+            const node = event.currentTarget;
+            const nearBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+            followRef.current = nearBottom;
+            setShowLatest(!nearBottom);
+          }} className="max-h-[52vh] space-y-4 overflow-y-auto overscroll-contain pr-1">
             {messages.map((message) => (
               <div key={message.id} className="space-y-2">
                 <p className="ml-auto w-fit max-w-[92%] break-words rounded-panel bg-surface px-3 py-2 text-sm text-text">
@@ -224,6 +239,12 @@ export function CourseTutorPanel({
           </div>
         )}
 
+        {showLatest && <Button variant="secondary" className="mt-2" onClick={() => {
+          followRef.current = true; setShowLatest(false);
+          const node = listRef.current;
+          if (node) node.scrollTop = node.scrollHeight;
+        }}>回到最新</Button>}
+
         <form
           className="mt-4"
           onSubmit={(event) => {
@@ -240,7 +261,7 @@ export function CourseTutorPanel({
             disabled={sending}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 void ask();
               }
@@ -249,7 +270,7 @@ export function CourseTutorPanel({
             className="w-full"
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[13px] text-muted">Enter 发送 · Shift+Enter 换行</span>
+            <span className="text-[13px] text-muted">Enter 换行 · Ctrl/Cmd+Enter 提问</span>
             {sending
               ? <Button variant="secondary" onClick={stop}>停止</Button>
               : <Button type="submit" disabled={!draft.trim()}>提问</Button>}

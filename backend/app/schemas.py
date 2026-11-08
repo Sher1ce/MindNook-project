@@ -27,6 +27,8 @@ class DocumentOut(Output):
     chapter_id: str | None = None
     chapter_name: str | None = None
     classification: dict | None = None
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)
     id: str
     subject_id: str | None
     subject_name: str | None
@@ -75,6 +77,8 @@ class ArchiveJobOut(Output):
     unchanged: int | None = None
     removed: int | None = None
     fallback_reason: str | None = None
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ArchiveJobPage(Output):
@@ -334,12 +338,24 @@ class CourseLessonPatch(BaseModel):
     content_md: str | None = None
 
 
-class CourseCompleteIn(BaseModel):
+class CourseStateIn(BaseModel):
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class CourseCompleteIn(CourseStateIn):
     score: float | None = Field(default=None, ge=0, le=100)
+    self_completed: bool = False
 
 
 class CourseExerciseIn(BaseModel):
     regenerate: bool = False
+    expected_quiz_id: Nonempty | None = None
+
+    @model_validator(mode="after")
+    def require_original_quiz(self):
+        if self.regenerate and self.expected_quiz_id is None:
+            raise ValueError("重新生成练习需要 expected_quiz_id")
+        return self
 
 
 class CourseTutorIn(BaseModel):
@@ -360,8 +376,8 @@ class CourseOutline(BaseModel):
 
 
 class GeneratedCourseLesson(BaseModel):
-    order_index: int = 0
-    title: str = ""
+    order_index: int = Field(ge=1)
+    title: Nonempty
     objectives: list[Nonempty] = Field(default_factory=list, min_length=1)
     content_md: Nonempty
 
@@ -654,6 +670,8 @@ class DocumentSummaryOut(Output):
     summary: str | None
     status: Literal["none", "ready", "failed"]
     knowledge_points: list[KnowledgePointOut]
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class SummarizeOut(Output):
