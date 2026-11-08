@@ -566,6 +566,49 @@ export interface PaperChecks {
   quiz: Quiz | null;
 }
 
+export type CompareFieldKey = "research_question" | "methods" | "data" | "metrics" | "conclusions" | "limitations";
+export interface PaperEvidence {
+  ref_no: number;
+  locator: string;
+  quote: string;
+}
+export interface CompareCell {
+  ref_no: number;
+  text: string;
+  status: "reported" | "missing" | "inferred";
+  comparability: "comparable" | "not_comparable" | "unknown";
+  reason: string | null;
+  evidence: PaperEvidence[];
+  metric_context: Record<"metric" | "dataset" | "split" | "task" | "unit" | "direction" | "setting", string> | null;
+}
+export interface CompareClaim {
+  text: string;
+  ref_nos: number[];
+  evidence: PaperEvidence[];
+  kind: "reported" | "inferred";
+}
+export interface PaperComparison {
+  id: string;
+  title: string;
+  subject_id: string | null;
+  created_at: string;
+  papers: {
+    ref_no: number;
+    analysis_id: string;
+    document_id: string | null;
+    title: string;
+    source_url: string;
+    source_available: boolean;
+    warnings: string[];
+    analysis_snapshot: Record<string, unknown>;
+  }[];
+  rows: { key: CompareFieldKey; label: string; cells: CompareCell[] }[];
+  review: { differences: CompareClaim[]; consensus: CompareClaim[]; applicability: CompareClaim[] };
+  review_md: string;
+  warnings: string[];
+  note_document_id: string | null;
+}
+
 // ---- 课程生成（S2） ----
 // 后端契约见 docs/tasks/T32_course_generation.md；字段按契约定义，缺失时前端兜底。
 export type CourseStatus = "draft" | "active" | "completed";

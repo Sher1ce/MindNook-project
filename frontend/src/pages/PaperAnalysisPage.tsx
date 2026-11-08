@@ -7,6 +7,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { paperNote, paperSections, paperSourceLink } from "../utils/papers";
+import { PaperCompareActions } from "../components/PaperComparePicker";
 
 export function PaperAnalysisPage() {
   const [params] = useSearchParams();
@@ -85,7 +86,7 @@ function PaperAnalysisResult() {
   }
   return <>
     <PageHeader title="论文分析" description={paper?.title ?? "从研究问题到实验依据，逐项读懂论文"}
-      actions={<Link to="/library" className="text-sm underline underline-offset-4">返回资料库</Link>} />
+      actions={<><PaperCompareActions paper={paper} /><Link to="/library" className="text-sm underline underline-offset-4">返回资料库</Link></>} />
     {loading ? <div role="status" aria-live="polite"><p className="mb-4">正在解析论文并生成解读，可能需要约一分钟…</p><Skeleton rows={4} /></div>
       : error ? <div role="alert" className="space-y-4"><p className="text-negative">{error}</p>
         {(analysisId || documentId || sourceUrl) && <Button onClick={() => setRetry(n => n + 1)}>重试分析</Button>}</div>

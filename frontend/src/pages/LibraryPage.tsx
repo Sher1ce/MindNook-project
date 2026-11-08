@@ -23,6 +23,7 @@ import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useInitialEntrance } from "../hooks/useInitialEntrance";
 import { subjectStyle } from "../utils/colors";
+import { PaperCompareActions } from "../components/PaperComparePicker";
 const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
@@ -215,6 +216,7 @@ export function LibraryPage() {
   return (
     <>
       <PageHeader title="资料库" description="收集资料，构建你的学习知识库" actions={<>
+        <PaperCompareActions />
         <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
         <Button variant="secondary" onClick={() => setMode("web")}>
           <Globe size={16} />

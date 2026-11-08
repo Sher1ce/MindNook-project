@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PaperAnalysisPage } from "./pages/PaperAnalysisPage";
+import { PaperComparePage } from "./pages/PaperComparePage";
 import { TodayPage } from "./pages/TodayPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
 import { ChatPage } from "./pages/ChatPage";
@@ -25,6 +26,7 @@ export function App() {
         <Route index element={<LibraryPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="papers" element={<PaperAnalysisPage />} />
+        <Route path="papers/compare" element={<PaperComparePage />} />
         <Route path="today" element={<TodayPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
