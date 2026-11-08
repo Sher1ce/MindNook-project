@@ -1,4 +1,36 @@
 
+## 2026-11-08：T39 今日名言（后端 + 语料库）
+
+### 数据模型与迁移
+
+- 仅改动 `backend/`、`tests/` 与本文件；未改动 `frontend/`，未重启 8000 端口服务，未执行 git commit。
+- 新增表 `daily_quotes`：`id`、`text`（长文本）、`author`、`source`、`category`（inspiration/reflection）、`tags`（JSON，可空）、`active`（默认 true）、`created_at`。`text` 建唯一索引，`category` 建普通索引。
+- 新增表 `quote_favorites`：`user_id + quote_id` 复合主键、`created_at`，`quote_id` 外键 `ON DELETE CASCADE`。
+- 新增表 `quote_preferences`：`user_id` 主键、`quote_categories`（默认 all）、`quote_enabled`（默认 true）、`updated_at`。偏好单独存放，避免改动既有 `profiles` 契约。
+- 三张新表由启动时 `Base.metadata.create_all` 幂等建立，`text` 唯一约束防止并发或重复灌入；`db.init_db` 在用户初始化后调用 `seed_quotes`，以单条 `INSERT ... ON CONFLICT(text) DO NOTHING` 批量补齐缺失文本，重复启动不重复插入、不覆盖已有收藏。
+
+### 语料库
+
+- `backend/app/data/quotes_seed.py` 内置 120 条，`inspiration` 65 条、`reflection` 55 条，均为可直接核实的公有领域来源：周易、论语、道德经、庄子、孟子、荀子、礼记、左传、屈原、唐诗宋词、古文观止篇目，以及 1936 年前去世的鲁迅、李大钊、梁启超、谭嗣同、严复、王国维等。
+- 全部条目包含原文、作者、来源（书名/篇名，如《论语·学而》）和类别；原文最长 25 字，满足 1–2 句且 ≤40 字；同一原文不跨类别重复。未收录网络流传但出处存疑的句子，运行时不抓取网络。
+- 语料 ID 由原文 SHA-256 派生（`dq-` + 20 位十六进制），不同数据库重建后候选顺序与今日结果保持一致；去重仍以 `text` 为准。
+
+### 接口契约
+
+- `GET /api/quotes/today?category=inspiration|reflection|all`：按 `(user_id, 北京时间自然日, 类别)` 的 SHA-256 取模确定性挑选，返回 `{date, quote, favorite}`。同一天同一用户同一类别稳定，跨天换索引；`category` 省略时使用偏好中的 `quote_categories`，显式参数覆盖偏好。偏好关闭时返回 `quote:null`、`favorite:false`，不报错。非法类别 422。
+- `GET /api/quotes/{id}`：返回名言详情并附带 `favorite`；不存在或已停用返回 404。
+- `POST /api/quotes/{id}/favorite`、`DELETE /api/quotes/{id}/favorite`：幂等收藏/取消，返回 `{quote_id, favorite}`；不存在或已停用 404。
+- `GET /api/quotes/favorites`：按收藏时间倒序返回当前用户的有效收藏数组，停用名言自动隐藏。
+- `GET/PUT /api/quotes/preferences`：读取不写库，未保存时返回默认 `{quote_categories:"all",quote_enabled:true}`；PUT 支持部分更新（仅 `quote_categories`、`quote_enabled`），未知字段与非法值 422。
+- 今日挑选与收藏均按 `default_user_id` 隔离；`all` 类别使用全部有效语料，不先抽类别。
+
+### 验证
+
+- 新增 `tests/test_quotes.py` 共 14 项：语料两类条数与字段合法性、重复 `init_db` 幂等、同日稳定、跨日变化、类别过滤与非法参数、偏好默认/部分更新/关闭、收藏/重复收藏/取消/列表、详情、未知 ID 404、用户隔离（收藏与偏好）、停用名言隐藏、空候选池。
+- 从仓库根执行 `.venv/Scripts/python.exe -m pytest tests/test_quotes.py -q --tb=short`，14 passed。
+- 从仓库根执行 `.venv/Scripts/python.exe -m pytest -q --tb=short`，**1398 passed**，1 warning（原有 Starlette TestClient AnyIO 弃用别名），274.59 秒，包含原有 1384 项与新增 14 项。`git diff --check` 通过。
+- 未验收：真实 8000 端口服务的端到端请求、前端展示与收藏交互（本轮明确不改前端）；语料出处已逐条人工核对常用版本，但未做版本校勘。
+
 ## 2026-11-08：T35 单词例句与音标（后端）
 
 ### 实现范围

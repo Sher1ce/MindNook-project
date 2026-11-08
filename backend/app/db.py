@@ -141,6 +141,9 @@ def init_db() -> None:
         if session.get(User, user_id) is None:
             session.add(User(id=user_id))
             session.commit()
+        # 语料按 text 去重，重复启动只补齐缺失条目。
+        from .services.quotes import seed_quotes
+        seed_quotes(session)
 
 
 def get_db():

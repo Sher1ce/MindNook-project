@@ -418,3 +418,37 @@ class CourseLesson(Identity, Owned, Created, Base):
     status: Mapped[str] = mapped_column(String(20), default="not_started")
     quiz_id: Mapped[str | None] = mapped_column(ForeignKey("quizzes.id", ondelete="SET NULL"))
     estimated_minutes: Mapped[int] = mapped_column(Integer, default=30)
+
+
+class DailyQuote(Identity, Created, Base):
+    """今日名言语料；只收录可核实的公有领域来源，按 text 去重。"""
+
+    __tablename__ = "daily_quotes"
+    __table_args__ = (UniqueConstraint("text", name="uq_daily_quotes_text"),)
+    text: Mapped[str] = mapped_column(Text)
+    author: Mapped[str] = mapped_column(String(100))
+    source: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(20), index=True)
+    tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class QuoteFavorite(Base):
+    """用户收藏；user_id + quote_id 复合主键，删除名言时级联清理。"""
+
+    __tablename__ = "quote_favorites"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    quote_id: Mapped[str] = mapped_column(
+        ForeignKey("daily_quotes.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class QuotePreference(Base):
+    """今日名言偏好；未保存时读取默认值，不产生写入。"""
+
+    __tablename__ = "quote_preferences"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    quote_categories: Mapped[str] = mapped_column(String(20), default="all", server_default="all")
+    quote_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
