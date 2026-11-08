@@ -7,12 +7,13 @@ import json
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..llm import get_llm
-from ..models import Course, CourseLesson, Question, Quiz, Subject, now
+from ..models import Chunk, Course, CourseLesson, Document, Question, Quiz, QuizAttempt, Subject, now
 from ..schemas import (
     CourseDetail, CourseGenerateIn, CourseLessonOut, CourseOut, CourseProgress,
     CourseOutline, GeneratedCourseLessons, NextLesson,
@@ -27,6 +28,47 @@ EXERCISE_COUNT = 4
 EXERCISE_TYPES = ("single_choice", "true_false")
 COURSE_LIMIT = 200
 STATUSES = ("completed", "in_progress", "not_started", "needs_review")
+
+
+def _write_transaction(db: Session) -> None:
+    """SQLite 在复核之前占用写锁，复核与落库之间不允许归档/删除插入。"""
+    db.commit()
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _detach_hits(db: Session, hits) -> None:
+    # Session 默认 commit 会使 ORM 过期，提示词读取过期片段会重新开启事务。
+    for chunk in {hit.chunk for hit in hits}:
+        db.expunge(chunk)
+
+
+def _validate_sources(db: Session, document_ids, hits, user_id) -> None:
+    documents = set(db.scalars(select(Document.id).where(
+        Document.id.in_(document_ids), Document.user_id == user_id,
+        Document.status == "ready",
+    )))
+    expected = {(hit.chunk.id, hit.chunk.document_id, hit.chunk.text,
+                 hit.chunk.heading, hit.chunk.locator) for hit in hits}
+    actual = set(db.execute(select(
+        Chunk.id, Chunk.document_id, Chunk.text, Chunk.heading, Chunk.locator,
+    ).where(Chunk.id.in_([hit.chunk.id for hit in hits]), Chunk.user_id == user_id)))
+    if documents != set(document_ids) or actual != expected:
+        raise HTTPException(409, "课程资料在生成期间发生变化，请重新生成")
+
+
+def _existing_course(db: Session, user_id: str, request_id: str | None) -> Course | None:
+    if request_id is None:
+        return None
+    return db.scalar(select(Course).where(
+        Course.user_id == user_id, Course.request_id == request_id,
+    ).execution_options(populate_existing=True))
+
+
+def _touch(course: Course) -> None:
+    # 连续请求可能落在同一个系统时钟刻度，显式修订号保证课时写入也参与乐观锁。
+    course.updated_at = now()
+    course.stable_version += 1
 
 
 def lesson_count_for(duration_hours: int) -> int:
@@ -65,12 +107,15 @@ def _generate(llm, prompt: str, payload: dict, hits, model, message: str):
 
 def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     """资料 + 目标 → 课程与全部课时；失败不落库。"""
+    user_id = get_settings().default_user_id
+    existing = _existing_course(db, user_id, body.request_id)
+    if existing is not None:
+        return existing
     document_ids = list(dict.fromkeys(body.document_ids))
     if not document_ids:
         raise HTTPException(422, "请先选择至少一份资料再生成课程")
     validate_documents(db, document_ids)
     validate_subject(db, body.subject_id)
-    user_id = get_settings().default_user_id
     subject_name = None
     if body.subject_id:
         subject_name = db.scalar(select(Subject.name).where(
@@ -84,6 +129,7 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     if not hits:
         raise HTTPException(422, "所选资料没有可用正文，请先导入能解析的文档")
     # 结束只读事务，模型调用期间不持有数据库连接/锁。
+    _detach_hits(db, hits)
     db.commit()
 
     llm = get_llm()
@@ -111,11 +157,19 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     if not title:
         raise HTTPException(422, "课程内容不足，请重试")
     course = Course(
+        request_id=body.request_id,
         user_id=user_id, title=title, description=outline.description.strip(),
         subject_id=body.subject_id, source_document_ids=document_ids,
         goal=goal or None, total_lessons=len(outline.lessons), status="draft",
     )
     try:
+        _write_transaction(db)
+        existing = _existing_course(db, user_id, body.request_id)
+        if existing is not None:
+            db.commit()
+            return existing
+        _validate_sources(db, document_ids, hits, user_id)
+        validate_subject(db, body.subject_id)
         db.add(course)
         db.flush()
         for index, (planned, item) in enumerate(zip(outline.lessons, items), 1):
@@ -132,6 +186,12 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
                 estimated_minutes=minutes,
             ))
         db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = _existing_course(db, user_id, body.request_id)
+        if existing is not None:
+            return existing
+        raise
     except Exception:
         db.rollback()
         raise
@@ -178,6 +238,7 @@ def compute_progress(course: Course, lessons: list[CourseLesson]) -> CourseProgr
     counts = {status: sum(1 for item in lessons if item.status == status) for status in STATUSES}
     following = next_lesson(lessons)
     return CourseProgress(
+        stable_version=course.stable_version,
         course_id=course.id, total=total, percent=round(counts["completed"] / total * 100, 1)
         if total else 0.0, status=course_status(lessons),
         next_lesson=NextLesson(
@@ -191,6 +252,7 @@ def compute_progress(course: Course, lessons: list[CourseLesson]) -> CourseProgr
 def _course_out(course: Course, lessons: list[CourseLesson], subject_name: str | None) -> CourseOut:
     completed = sum(1 for item in lessons if item.status == "completed")
     return CourseOut(
+        stable_version=course.stable_version, progress=compute_progress(course, lessons),
         id=course.id, title=course.title, description=course.description,
         subject_id=course.subject_id, subject_name=subject_name,
         source_document_ids=list(course.source_document_ids or []), goal=course.goal,
@@ -211,10 +273,17 @@ def course_out(db: Session, course: Course, lessons: list[CourseLesson] | None =
 
 def course_detail(db: Session, course: Course) -> CourseDetail:
     lessons = course_lessons(db, course)
+    current = compute_progress(course, lessons)
     return CourseDetail(
         **course_out(db, course, lessons).model_dump(),
-        lessons=[CourseLessonOut.model_validate(item) for item in lessons],
+        lessons=[lesson_out(item, current) for item in lessons],
     )
+
+
+def lesson_out(lesson: CourseLesson, current: CourseProgress) -> CourseLessonOut:
+    return CourseLessonOut.model_validate(lesson).model_copy(update={
+        "stable_version": current.stable_version, "progress": current,
+    })
 
 
 def course_list(db: Session) -> list[CourseOut]:
@@ -247,7 +316,7 @@ def update_course(db: Session, course: Course, body) -> CourseOut:
         course.description = body.description.strip()
     if body.goal is not None:
         course.goal = body.goal.strip() or None
-    course.updated_at = now()
+    _touch(course)
     db.commit()
     db.refresh(course)
     return course_out(db, course)
@@ -263,29 +332,41 @@ def update_lesson(db: Session, course: Course, lesson: CourseLesson, body) -> Co
         lesson.objectives = [value.strip() for value in body.objectives if value.strip()]
     if body.content_md is not None:
         lesson.content_md = body.content_md
-    course.updated_at = now()
+    _touch(course)
     db.commit()
     db.refresh(lesson)
-    return CourseLessonOut.model_validate(lesson)
+    return lesson_out(lesson, progress(db, course))
 
 
 def start_lesson(db: Session, course: Course, lesson: CourseLesson) -> tuple[CourseLesson, CourseProgress]:
     lessons = course_lessons(db, course)
-    lesson.status = "in_progress"
+    if lesson.status != "needs_review":
+        lesson.status = "in_progress"
     course.status = course_status(lessons)
-    course.updated_at = now()
+    _touch(course)
     db.commit()
     db.refresh(lesson)
     return lesson, compute_progress(course, lessons)
 
 
 def complete_lesson(db: Session, course: Course, lesson: CourseLesson,
-                    score: float | None) -> tuple[CourseLesson, CourseProgress]:
+                    score: float | None, *, mastered: bool = False) -> tuple[CourseLesson, CourseProgress]:
     """低分（<60）标记需复习；再次完成且达标后转为已完成并计入进度。"""
     lessons = course_lessons(db, course)
-    lesson.status = "needs_review" if score is not None and score < 60 else "completed"
+    attempt = db.scalar(select(QuizAttempt).join(Quiz).where(
+        QuizAttempt.quiz_id == lesson.quiz_id, QuizAttempt.user_id == course.user_id,
+        Quiz.user_id == course.user_id,
+    ).order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()).limit(1))
+    if attempt is not None:
+        score = attempt.score
+    if mastered:
+        lesson.status = "completed"
+    elif lesson.status == "needs_review" and (attempt is None or score < 60):
+        lesson.status = "needs_review"
+    else:
+        lesson.status = "needs_review" if score is not None and score < 60 else "completed"
     course.status = course_status(lessons)
-    course.updated_at = now()
+    _touch(course)
     db.commit()
     db.refresh(lesson)
     return lesson, compute_progress(course, lessons)
@@ -295,8 +376,14 @@ def progress(db: Session, course: Course) -> CourseProgress:
     return compute_progress(course, course_lessons(db, course))
 
 
-def generate_exercise(db: Session, course: Course, lesson: CourseLesson) -> Quiz:
+def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
+                      regenerate: bool = False) -> Quiz:
     """复用 quiz 服务出 4 题并保存 quiz_id；失败不留下半套题目。"""
+    if lesson.quiz_id and not regenerate:
+        return _lesson_quiz(db, course, lesson)
+    course_id, lesson_id, user_id = course.id, lesson.id, course.user_id
+    version = course.stable_version
+    title = f"{course.title} · {lesson.title} 练习"
     document_ids = [value for value in (course.source_document_ids or []) if isinstance(value, str)]
     query = " ".join([lesson.title] + [str(item) for item in (lesson.objectives or [])])
     hits = retrieve(db, query, document_ids, k=8) if document_ids else []
@@ -306,10 +393,32 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson) -> Quiz
         raise HTTPException(422, "课程资料不可用，无法生成练习，请先重新导入资料")
     payload = {"document_ids": document_ids, "count": EXERCISE_COUNT,
                "types": list(EXERCISE_TYPES), "difficulty": "medium"}
+    _detach_hits(db, hits)
     db.commit()
     generated = generate_questions(payload, hits)
+    if not 3 <= len(generated) <= 5:
+        raise HTTPException(502, "练习题目数量不足，请重新生成")
     try:
-        quiz = Quiz(user_id=course.user_id, title=f"{course.title} · {lesson.title} 练习",
+        _write_transaction(db)
+        course = db.scalar(select(Course).where(
+            Course.id == course_id, Course.user_id == user_id,
+        ).execution_options(populate_existing=True).with_for_update())
+        if course is None:
+            raise HTTPException(404, "未找到指定记录")
+        lesson = db.scalar(select(CourseLesson).where(
+            CourseLesson.id == lesson_id, CourseLesson.course_id == course_id,
+            CourseLesson.user_id == user_id,
+        ).execution_options(populate_existing=True))
+        if lesson is None:
+            raise HTTPException(404, "未找到指定记录")
+        if lesson.quiz_id and not regenerate:
+            quiz = _lesson_quiz(db, course, lesson)
+            db.commit()
+            return quiz
+        if course.stable_version != version:
+            raise HTTPException(409, "课程在生成期间发生变化，请重试")
+        _validate_sources(db, document_ids, hits, user_id)
+        quiz = Quiz(user_id=user_id, title=title,
                     document_ids=document_ids)
         db.add(quiz)
         db.flush()
@@ -317,12 +426,19 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson) -> Quiz
             db.add(Question(user_id=course.user_id, quiz_id=quiz.id, ordinal=ordinal,
                             **item.model_dump()))
         lesson.quiz_id = quiz.id
-        course.updated_at = now()
+        _touch(course)
         db.commit()
     except Exception:
         db.rollback()
         raise
     db.refresh(quiz)
+    return quiz
+
+
+def _lesson_quiz(db: Session, course: Course, lesson: CourseLesson) -> Quiz:
+    quiz = db.scalar(select(Quiz).where(Quiz.id == lesson.quiz_id, Quiz.user_id == course.user_id))
+    if quiz is None:
+        raise HTTPException(404, "未找到课时练习")
     return quiz
 
 

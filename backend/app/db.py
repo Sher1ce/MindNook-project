@@ -74,6 +74,8 @@ def init_db() -> None:
         ("chat_messages", "web_search_local_coverage", "FLOAT NOT NULL DEFAULT 0"),
         ("chat_messages", "web_search_query", "TEXT"),
         ("chat_messages", "web_search_skipped_reason", "VARCHAR(30) DEFAULT 'off'"),
+        ("courses", "request_id", "VARCHAR(200)"),
+        ("courses", "stable_version", "INTEGER NOT NULL DEFAULT 1"),
     ):
         try:
             with engine.begin() as connection:
@@ -104,6 +106,10 @@ def init_db() -> None:
     # S2 课程表由 create_all 建立；索引显式补齐，重复启动安全。
     try:
         with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_courses_user_request "
+                "ON courses (user_id, request_id)"
+            ))
             connection.execute(text(
                 "CREATE INDEX IF NOT EXISTS ix_courses_subject_id ON courses (subject_id)"
             ))

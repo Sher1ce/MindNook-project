@@ -13,7 +13,7 @@ from .llm import LLMError
 from .models import Course
 from .router_quizzes import quiz_out
 from .schemas import (
-    CourseCompleteIn, CourseDetail, CourseExerciseOut, CourseGenerateIn, CourseLessonOut,
+    CourseCompleteIn, CourseDetail, CourseExerciseIn, CourseExerciseOut, CourseGenerateIn, CourseLessonOut,
     CourseLessonPatch, CourseLessonState, CourseOut, CoursePatch, CourseProgress, CourseTutorIn,
     CourseTutorOut, OK,
 )
@@ -67,18 +67,22 @@ def patch_lesson(course_id: str, lesson_id: str, body: CourseLessonPatch,
 
 
 @router.post("/{course_id}/lessons/{lesson_id}/exercise", response_model=CourseExerciseOut)
-def generate_exercise(course_id: str, lesson_id: str, db: Session = Depends(get_db)):
+def generate_exercise(course_id: str, lesson_id: str, body: CourseExerciseIn | None = None,
+                      db: Session = Depends(get_db)):
     course = owned(db, Course, course_id)
     lesson = courses.lesson_for(db, course, lesson_id)
-    quiz = courses.generate_exercise(db, course, lesson)
-    return CourseExerciseOut(lesson_id=lesson.id, quiz_id=quiz.id, quiz=quiz_out(db, quiz))
+    quiz = courses.generate_exercise(db, course, lesson, regenerate=body.regenerate if body else False)
+    current = courses.progress(db, course)
+    return CourseExerciseOut(lesson_id=lesson.id, quiz_id=quiz.id, quiz=quiz_out(db, quiz),
+                             stable_version=current.stable_version, progress=current)
 
 
 @router.post("/{course_id}/lessons/{lesson_id}/start", response_model=CourseLessonState)
 def start_lesson(course_id: str, lesson_id: str, db: Session = Depends(get_db)):
     course = owned(db, Course, course_id)
     lesson, progress = courses.start_lesson(db, course, courses.lesson_for(db, course, lesson_id))
-    return CourseLessonState(lesson=CourseLessonOut.model_validate(lesson), progress=progress)
+    return CourseLessonState(lesson=courses.lesson_out(lesson, progress), progress=progress,
+                             stable_version=progress.stable_version)
 
 
 @router.post("/{course_id}/lessons/{lesson_id}/complete", response_model=CourseLessonState)
@@ -89,7 +93,18 @@ def complete_lesson(course_id: str, lesson_id: str, body: CourseCompleteIn | Non
         db, course, courses.lesson_for(db, course, lesson_id),
         body.score if body is not None else None,
     )
-    return CourseLessonState(lesson=CourseLessonOut.model_validate(lesson), progress=progress)
+    return CourseLessonState(lesson=courses.lesson_out(lesson, progress), progress=progress,
+                             stable_version=progress.stable_version)
+
+
+@router.post("/{course_id}/lessons/{lesson_id}/master", response_model=CourseLessonState)
+def master_lesson(course_id: str, lesson_id: str, db: Session = Depends(get_db)):
+    course = owned(db, Course, course_id)
+    lesson, progress = courses.complete_lesson(
+        db, course, courses.lesson_for(db, course, lesson_id), None, mastered=True,
+    )
+    return CourseLessonState(lesson=courses.lesson_out(lesson, progress), progress=progress,
+                             stable_version=progress.stable_version)
 
 
 @router.post("/{course_id}/tutor")
@@ -102,6 +117,8 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
     """
     course = owned(db, Course, course_id)
     lesson = courses.lesson_for(db, course, body.lesson_id)
+    lesson_id = lesson.id
+    current = courses.progress(db, course)
     plan = research.Plan(
         session_id=None,
         question=body.question,
@@ -110,26 +127,31 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
         mode="tutor",
         extra_context=prompts.course_tutor_context(course, lesson),
     )
+    db.commit()
     if not body.stream:
         # 非流式回退：同样走 tutor 编排与引用校验，一次性返回完整回答。
         with closing(research.run(db, plan)) as stages:
             for _ in stages:
                 pass
+        courses._detach_hits(db, plan.hits)
+        db.commit()
         with closing(research.stream_answer(plan)) as answer:
             content = "".join(answer)
         if not content.strip():
             raise LLMError("模型返回了空内容，请重试")
         citations, web_citations = research.citations(plan, content)
-        return CourseTutorOut(lesson_id=lesson.id, answer=content, citations=citations,
+        return CourseTutorOut(stable_version=current.stable_version, progress=current,
+                              lesson_id=lesson_id, answer=content, citations=citations,
                               web_citations=web_citations)
     bind = db.get_bind()
-    lesson_id = lesson.id
 
     def generate(stream_db):
         try:
             with closing(research.run(stream_db, plan)) as stages:
                 for stage in stages:
                     yield _sse("stage", stage)
+            courses._detach_hits(stream_db, plan.hits)
+            stream_db.commit()
             parts = []
             with closing(research.stream_answer(plan)) as answer:
                 for delta in answer:
@@ -140,8 +162,10 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
                 raise LLMError("模型返回了空内容，请重试")
             citations, web_citations = research.citations(plan, content)
             yield _sse("citations", {"citations": citations, "web_citations": web_citations})
-            yield _sse("meta", research.meta(plan))
-            yield _sse("done", {"lesson_id": lesson_id})
+            yield _sse("meta", {**research.meta(plan), "stable_version": current.stable_version,
+                                "progress": current.model_dump(mode="json")})
+            yield _sse("done", {"lesson_id": lesson_id, "stable_version": current.stable_version,
+                                "progress": current.model_dump(mode="json")})
         except Exception as exc:
             stream_db.rollback()
             logger.exception("课程答疑流式回答失败")
@@ -151,7 +175,8 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
     def events():
         # FastAPI 依赖在响应开始前退出，流必须持有自己的数据库会话。
         with Session(bind, expire_on_commit=False) as stream_db:
-            yield from generate(stream_db)
+            with closing(generate(stream_db)) as output:
+                yield from output
 
     async def connected_events():
         iterator = events()

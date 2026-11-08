@@ -167,7 +167,7 @@ class WebSearchStatus(Output):
     web_search_used: bool = False
     web_search_local_coverage: float = Field(default=0.0, ge=0, le=1)
     web_search_query: str | None = None
-    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results"] | None = "off"
+    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results", "fetch_failed", "budget_exceeded"] | None = "off"
 
 
 class MessageOut(WebSearchStatus):
@@ -301,6 +301,7 @@ LessonStatus = Literal["not_started", "in_progress", "completed", "needs_review"
 
 
 class CourseGenerateIn(BaseModel):
+    request_id: Nonempty | None = Field(default=None, max_length=200)
     document_ids: list[str] = Field(default_factory=list)
     subject_id: str | None = None
     goal: str | None = Field(default=None, max_length=500)
@@ -321,6 +322,10 @@ class CourseLessonPatch(BaseModel):
 
 class CourseCompleteIn(BaseModel):
     score: float | None = Field(default=None, ge=0, le=100)
+
+
+class CourseExerciseIn(BaseModel):
+    regenerate: bool = False
 
 
 class CourseTutorIn(BaseModel):
@@ -352,6 +357,8 @@ class GeneratedCourseLessons(BaseModel):
 
 
 class CourseLessonOut(Output):
+    stable_version: int = 1
+    progress: "CourseProgress | None" = None
     id: str
     course_id: str
     order_index: int
@@ -365,6 +372,8 @@ class CourseLessonOut(Output):
 
 
 class CourseOut(Output):
+    stable_version: int
+    progress: "CourseProgress"
     id: str
     title: str
     description: str
@@ -392,6 +401,7 @@ class NextLesson(Output):
 
 
 class CourseProgress(Output):
+    stable_version: int
     course_id: str
     total: int
     completed: int
@@ -404,17 +414,22 @@ class CourseProgress(Output):
 
 
 class CourseExerciseOut(Output):
+    stable_version: int
+    progress: CourseProgress
     lesson_id: str
     quiz_id: str
     quiz: QuizOut
 
 
 class CourseLessonState(Output):
+    stable_version: int
     lesson: CourseLessonOut
     progress: CourseProgress
 
 
 class CourseTutorOut(Output):
+    stable_version: int
+    progress: CourseProgress
     lesson_id: str
     answer: str
     citations: list[Citation]

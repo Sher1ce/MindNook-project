@@ -342,6 +342,10 @@ class Course(Identity, Owned, Created, Base):
     """S2 课程：来源资料 + 学习目标 → 可编辑的课时大纲。"""
 
     __tablename__ = "courses"
+    __table_args__ = (Index("uq_courses_user_request", "user_id", "request_id", unique=True),)
+    request_id: Mapped[str | None] = mapped_column(String(200))
+    stable_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": stable_version}
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text, default="")
     subject_id: Mapped[str | None] = mapped_column(
