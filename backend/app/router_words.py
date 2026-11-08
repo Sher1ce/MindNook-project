@@ -1,14 +1,14 @@
-﻿from typing import Annotated, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
 from .models import UserWord, WordReview, now
-from .schemas import UserWordOut, WordReviewOut
+from .schemas import UserWordOut, WordDetailOut, WordReviewOut
 from .services import wordbook as service, websearch
 
 router = APIRouter(tags=["单词本"])
@@ -23,6 +23,11 @@ class ReviewIn(BaseModel):
     result: Literal["known", "fuzzy", "forgot"]
 
 
+class ExamplesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    regenerate: bool = False
+
+
 def user_id():
     return get_settings().default_user_id
 
@@ -30,7 +35,10 @@ def user_id():
 @router.get("/words/search")
 def search(q: str = "", limit: int = Query(20, ge=1, le=500), db: Session = Depends(get_db)):
     owned = set(db.scalars(select(UserWord.word).where(UserWord.user_id == user_id())))
-    result = dict(local=[service.entry_out(e["word"], e["word"] in owned) for e in service.search(q, limit)], source="dictionary")
+    entries = service.search(q, limit)
+    examples = service.resolve_examples_batch(db, user_id(), [e["word"] for e in entries])
+    result = dict(local=[service.entry_out(e["word"], e["word"] in owned, examples.get(e["word"]))
+                         for e in entries], source="dictionary")
     if not service.wordlist_available():
         result["message"] = "本地词库暂不可用，请检查词库文件"
     return result
@@ -39,15 +47,23 @@ def search(q: str = "", limit: int = Query(20, ge=1, le=500), db: Session = Depe
 @router.post("/words/lookup")
 def lookup(body: WordIn, db: Session = Depends(get_db)):
     if service.lookup(body.word):
-        return dict(local=service.entry_out(body.word, service.get(db, user_id(), body.word) is not None), web=[])
+        return dict(local=service.detail_out(db, user_id(), body.word), web=[])
     return dict(local=None, web=websearch.search_web(f"{body.word} 英文单词 中文释义"))
 
 
-@router.get("/words/{word}")
+@router.get("/words/{word}", response_model=WordDetailOut)
 def detail(word: str, db: Session = Depends(get_db)):
-    if not service.lookup(word):
-        raise HTTPException(404, "本地词库没有该词" if service.wordlist_available() else "本地词库暂不可用，请检查词库文件")
-    return service.entry_out(word.strip().lower(), service.get(db, user_id(), word) is not None)
+    return service.detail_out(db, user_id(), word)
+
+
+@router.post("/words/{word}/examples")
+def examples(word: str, body: ExamplesIn, db: Session = Depends(get_db)):
+    normalized = service.normalize_word(word)
+    items, cached, message = service.generate_examples(db, user_id(), normalized, body.regenerate)
+    result = dict(word=normalized, examples=items, cached=cached)
+    if message:
+        result["message"] = message
+    return result
 
 
 @router.get("/wordbook", response_model=list[UserWordOut])

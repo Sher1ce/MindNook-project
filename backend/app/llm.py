@@ -214,6 +214,24 @@ class FakeLLM:
                     "answer": answer, "explanation": "依据资料 [1]。",
                 })
             return json.dumps(questions, ensure_ascii=False)
+        if "任务：单词例句" in task:
+            try:
+                word = json.loads(messages[1]["content"]).get("word", "")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                word = ""
+            base = word or "word"
+            return json.dumps({"examples": [
+                {"en": f"We practiced how to use \"{base}\" in a short English sentence.",
+                 "zh": f"我们练习了如何在简短英文句中使用“{base}”。"},
+                {"en": f"The teacher gave us a clear example with the word \"{base}\".",
+                 "zh": f"老师用“{base}”这个单词给我们举了一个清楚的例子。"},
+            ]}, ensure_ascii=False)
+        if "任务：单词音标" in task:
+            try:
+                word = json.loads(messages[1]["content"]).get("word", "")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                word = ""
+            return json.dumps({"phonetic_uk": f"uk-{word}", "phonetic_us": f"us-{word}"}, ensure_ascii=False)
         if "任务：解题辅导" in task:
             return (
                 "## 审题\n求函数 $f(x)=x^2$ 在 $x=1$ 处的导数。\n\n"

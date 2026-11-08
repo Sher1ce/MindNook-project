@@ -326,6 +326,19 @@ class UserWord(Identity, Owned, Created, Base):
     wrong_count: Mapped[int] = mapped_column(Integer, default=0)
     mastery: Mapped[float] = mapped_column(Float, default=50.0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    phonetic_uk: Mapped[str] = mapped_column(String(200), default="")
+    phonetic_us: Mapped[str] = mapped_column(String(200), default="")
+    examples: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class WordExampleCache(Base):
+    """按用户、单词缓存的 LLM 例句；不因生成自动加入生词本。"""
+
+    __tablename__ = "word_example_cache"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    word: Mapped[str] = mapped_column(String(100), primary_key=True)
+    examples: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
 class WordReview(Identity, Owned, Created, Base):

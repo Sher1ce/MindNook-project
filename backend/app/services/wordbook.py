@@ -1,4 +1,4 @@
-﻿"""Offline ECDICT lookup and deterministic word spaced repetition."""
+"""Offline ECDICT lookup and deterministic word spaced repetition."""
 import json
 from datetime import timedelta
 from difflib import get_close_matches
@@ -10,8 +10,10 @@ from sqlalchemy import select, or_
 from sqlalchemy.exc import IntegrityError
 
 from .. import config
-from ..models import UserWord, WordReview, now
+from ..llm import LLMError, LLMNotConfigured, get_llm
+from ..models import UserWord, WordExampleCache, WordReview, now
 from ..schemas import UserWordOut
+from . import prompts
 from .concurrency import atomic_update
 
 WORDLIST_PATH = config.ROOT_DIR / "backend" / "data" / "cet_words.json"
@@ -67,9 +69,98 @@ def get(db, user_id, word):
     return db.scalar(select(UserWord).where(UserWord.user_id == user_id, UserWord.word == word.strip().lower()))
 
 
-def entry_out(word, in_wordbook=False):
-    return {**(lookup(word) or dict(word=word, phonetic="", pos="", translation=[], definition=[], levels=[])),
-            "in_wordbook": in_wordbook}
+def normalize_word(word):
+    """规范化词键；空白或超长词键返回 422。"""
+    value = (word or "").strip().lower()
+    if not value:
+        raise HTTPException(422, "单词不能为空")
+    if len(value) > 100:
+        raise HTTPException(422, "单词长度不能超过 100 个字符")
+    return value
+
+
+def _entry_defaults(word):
+    return dict(word=word, phonetic="", phonetic_uk="", phonetic_us="", pos="",
+                translation=[], definition=[], levels=[], examples=[])
+
+
+def _normalize_examples(items):
+    """校验并规范例句：去首尾空白、限长、按英文去重，最多 2 条。"""
+    if not isinstance(items, list):
+        return []
+    result, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        en = str(item.get("en", "") or "").strip()
+        zh = str(item.get("zh", "") or "").strip()
+        if not en or not zh:
+            continue
+        key = "".join(en.casefold().split())
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append({"en": en[:300], "zh": zh[:300]})
+        if len(result) == 2:
+            break
+    return result
+
+
+def entry_out(word, in_wordbook=False, examples=None):
+    entry = lookup(word)
+    base = {**_entry_defaults(word), **(entry or {})}
+    base["examples"] = examples if examples is not None else (
+        _normalize_examples(entry.get("examples", [])) if entry else [])
+    base["in_wordbook"] = in_wordbook
+    return base
+
+
+def resolve_examples(db, user_id, word):
+    """例句优先级：本地原创例句 → 缓存 → 生词本快照 → 空数组。"""
+    entry = lookup(word)
+    local = _normalize_examples(entry.get("examples", [])) if entry else []
+    if local:
+        return local
+    row = db.scalar(select(WordExampleCache).where(
+        WordExampleCache.user_id == user_id, WordExampleCache.word == word))
+    cached = _normalize_examples(row.examples) if row is not None else []
+    if cached:
+        return cached
+    item = get(db, user_id, word)
+    return _normalize_examples(item.examples) if item is not None else []
+
+
+def resolve_examples_batch(db, user_id, words):
+    """批量解析例句，避免搜索/列表逐词查库。"""
+    words = list(words)
+    if not words:
+        return {}
+    result = {}
+    for word in words:
+        entry = lookup(word)
+        local = _normalize_examples(entry.get("examples", [])) if entry else []
+        if local:
+            result[word] = local
+    remaining = [word for word in words if word not in result]
+    if remaining:
+        cache_rows = db.scalars(select(WordExampleCache).where(
+            WordExampleCache.user_id == user_id, WordExampleCache.word.in_(remaining))).all()
+        cache_map = {row.word: _normalize_examples(row.examples) for row in cache_rows}
+        items = db.scalars(select(UserWord).where(
+            UserWord.user_id == user_id, UserWord.word.in_(remaining))).all()
+        item_map = {item.word: _normalize_examples(item.examples) for item in items}
+        for word in remaining:
+            result[word] = cache_map.get(word) or item_map.get(word) or []
+    return result
+
+
+def detail_out(db, user_id, word):
+    word = normalize_word(word)
+    entry = lookup(word)
+    item = get(db, user_id, word)
+    if entry is None and item is None:
+        raise HTTPException(404, "本地词库没有该词" if wordlist_available() else "本地词库暂不可用，请检查词库文件")
+    return entry_out(word, item is not None, resolve_examples(db, user_id, word))
 
 
 def user_out(item):
@@ -77,14 +168,45 @@ def user_out(item):
     return UserWordOut(**{k: getattr(item, k) for k in (
         "word", "status", "interval_days", "ease", "due_at", "review_count",
         "correct_count", "wrong_count", "mastery")}, phonetic=entry["phonetic"],
-        translation=entry["translation"], added_at=item.created_at)
+        phonetic_uk=item.phonetic_uk or "", phonetic_us=item.phonetic_us or "",
+        examples=_normalize_examples(item.examples), translation=entry["translation"],
+        added_at=item.created_at)
+
+
+def phonetics_for(word):
+    """词条创建时尽量填充英美音标：本地词库优先，LLM 兜底，缺失留空且不阻断。"""
+    entry = lookup(word)
+    if entry:
+        uk = str(entry.get("phonetic_uk", "") or "").strip()
+        us = str(entry.get("phonetic_us", "") or "").strip()
+        if uk or us:
+            return dict(phonetic_uk=uk[:200], phonetic_us=us[:200])
+    try:
+        payload = dict(word=word, pos=(entry or {}).get("pos", ""),
+                       translation=(entry or {}).get("translation", []))
+        raw = json.loads(get_llm().chat([
+            {"role": "system", "content": prompts.WORD_PHONETICS},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ], json_mode=True, max_tokens=200))
+        return dict(phonetic_uk=str(raw.get("phonetic_uk", "") or "").strip()[:200],
+                    phonetic_us=str(raw.get("phonetic_us", "") or "").strip()[:200])
+    except (LLMNotConfigured, LLMError, ValueError, TypeError, KeyError):
+        return dict(phonetic_uk="", phonetic_us="")
+
+
+def _copy_cached_examples(db, user_id, word, item):
+    row = db.scalar(select(WordExampleCache).where(
+        WordExampleCache.user_id == user_id, WordExampleCache.word == word))
+    if row is not None:
+        item.examples = _normalize_examples(row.examples)
 
 
 def add(db, user_id, word):
     word = word.strip().lower()
     item = get(db, user_id, word)
     if item is None:
-        item = UserWord(user_id=user_id, word=word, due_at=now())
+        item = UserWord(user_id=user_id, word=word, due_at=now(), **phonetics_for(word))
+        _copy_cached_examples(db, user_id, word, item)
         db.add(item)
         try:
             db.commit()
@@ -96,6 +218,86 @@ def add(db, user_id, word):
     return item
 
 
+def save_examples(db, user_id, word, examples):
+    """写入例句缓存并同步生词本快照，不改变复习状态。"""
+    examples = _normalize_examples(examples)
+    row = db.scalar(select(WordExampleCache).where(
+        WordExampleCache.user_id == user_id, WordExampleCache.word == word))
+    if row is None:
+        db.add(WordExampleCache(user_id=user_id, word=word, examples=examples, updated_at=now()))
+    else:
+        row.examples = examples
+        row.updated_at = now()
+    item = get(db, user_id, word)
+    if item is not None:
+        item.examples = examples
+    db.commit()
+
+
+def _parse_examples(content):
+    """严格解析 LLM 例句：恰好 2 条、必填、限长、英文去重。"""
+    data = json.loads(content)
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        items = data.get("examples")
+        if not isinstance(items, list):
+            for key in ("items", "data", "result"):
+                if isinstance(data.get(key), list):
+                    items = data[key]
+                    break
+            else:
+                items = None
+    else:
+        items = None
+    if not isinstance(items, list):
+        raise ValueError("生成内容不是例句数组")
+    result, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        en = str(item.get("en", "") or "").strip()
+        zh = str(item.get("zh", "") or "").strip()
+        if not en or not zh:
+            raise ValueError("例句或翻译为空")
+        if len(en) > 300 or len(zh) > 300:
+            raise ValueError("例句或翻译超长")
+        key = "".join(en.casefold().split())
+        if key in seen:
+            raise ValueError("英文例句重复")
+        seen.add(key)
+        result.append({"en": en, "zh": zh})
+    if len(result) != 2:
+        raise ValueError("必须恰好生成 2 条例句")
+    return result
+
+
+def generate_examples(db, user_id, word, regenerate=False):
+    """生成或复用例句；返回 (examples, cached, message)。"""
+    word = normalize_word(word)
+    entry = lookup(word)
+    item = get(db, user_id, word)
+    if entry is None and item is None:
+        raise HTTPException(404, "本地词库没有该词" if wordlist_available() else "本地词库暂不可用，请检查词库文件")
+    if not regenerate:
+        cached = resolve_examples(db, user_id, word)
+        if cached:
+            return cached, True, None
+    try:
+        payload = dict(word=word, pos=(entry or {}).get("pos", ""),
+                       translation=(entry or {}).get("translation", []),
+                       definition=(entry or {}).get("definition", []))
+        content = get_llm().chat([
+            {"role": "system", "content": prompts.WORD_EXAMPLES},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ], json_mode=True, max_tokens=1000)
+        examples = _parse_examples(content)
+    except (LLMNotConfigured, LLMError, ValueError, TypeError):
+        return [], False, "例句暂不可用，请稍后重试"
+    save_examples(db, user_id, word, examples)
+    return examples, False, None
+
+
 def review(db, user_id, word, result):
     if result not in {"known", "fuzzy", "forgot"}:
         raise HTTPException(422, "复习结果必须为 known、fuzzy 或 forgot")
@@ -103,7 +305,9 @@ def review(db, user_id, word, result):
     if item is None:
         if lookup(word) is None:
             raise HTTPException(404, "生词本中没有该词")
-        item = UserWord(user_id=user_id, word=word.strip().lower(), due_at=now())
+        item = UserWord(user_id=user_id, word=word.strip().lower(), due_at=now(),
+                        **phonetics_for(word.strip().lower()))
+        _copy_cached_examples(db, user_id, word.strip().lower(), item)
         db.add(item)
         # 初始化模型默认值，新增词条与首次复习一并提交。
         try:
@@ -146,9 +350,9 @@ def today(db, user_id, new_limit=10, review_limit=20):
     owned = set(db.scalars(select(UserWord.word).where(UserWord.user_id == user_id)))
     due = db.scalars(select(UserWord).where(UserWord.user_id == user_id, due_condition(now()))
                      .order_by(UserWord.due_at, UserWord.word).limit(review_limit)).all()
-    result = [dict(word=entry_out(w.word, True), user_word=user_out(w), mode="review") for w in due]
+    result = [dict(word=detail_out(db, user_id, w.word), user_word=user_out(w), mode="review") for w in due]
     entries = sorted((e for w, e in load_words().items() if w not in owned), key=frequency)[:new_limit]
-    return result + [dict(word=entry_out(e["word"]), user_word=None, mode="new") for e in entries]
+    return result + [dict(word=detail_out(db, user_id, e["word"]), user_word=None, mode="new") for e in entries]
 
 
 def stats(db, user_id):

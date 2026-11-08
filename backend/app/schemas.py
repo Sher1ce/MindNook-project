@@ -751,9 +751,30 @@ class MistakeOut(Output):
     review_item: MistakeReview
 
 
+class Example(Output):
+    en: str = Field(min_length=1, max_length=300)
+    zh: str = Field(min_length=1, max_length=300)
+
+
+class WordDetailOut(Output):
+    word: str
+    phonetic: str = ""
+    phonetic_uk: str = ""
+    phonetic_us: str = ""
+    pos: str = ""
+    translation: list[str] = Field(default_factory=list)
+    definition: list[str] = Field(default_factory=list)
+    levels: list[str] = Field(default_factory=list)
+    in_wordbook: bool = False
+    examples: list[Example] = Field(default_factory=list)
+
+
 class UserWordOut(Output):
     word: str
     phonetic: str
+    phonetic_uk: str = ""
+    phonetic_us: str = ""
+    examples: list[Example] = Field(default_factory=list)
     translation: list[str]
     status: Literal["new", "learning", "mastered"]
     interval_days: float

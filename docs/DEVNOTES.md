@@ -1,4 +1,30 @@
 
+## 2026-11-08：T35 单词例句与音标（后端）
+
+### 实现范围
+
+- 仅改动 `backend/`、`tests/` 与本文件；未改动 `frontend/`，未重启 8000 端口服务，未执行 git commit。
+- `UserWord`（表 `user_words`）新增 `phonetic_uk`、`phonetic_us`（`String(200)`，默认空串）与 `examples`（JSON，默认空数组）。
+- 新增表 `word_example_cache`（复合主键 `user_id + word`，`examples JSON`、`updated_at`），缓存未加入生词本的查词例句，按用户隔离，不因生成自动入本。
+- 启动迁移沿用 `db.init_db` 幂等 ALTER：为 `user_words` 补 `phonetic_uk`、`phonetic_us`、`examples`；`word_example_cache` 由 `create_all` 幂等建表，旧记录回填空值，不丢复习数据。
+
+### 接口契约
+
+- `GET /api/words/{id}`：返回 `WordDetailOut`（word/phonetic/phonetic_uk/phonetic_us/pos/translation/definition/levels/in_wordbook/examples），缺失音标为空串、例句为空数组；只读，绝不调用 LLM。
+- `POST /api/words/{id}/examples`：请求体仅 `{}` 或 `{"regenerate":true}`（未知字段 422）。无缓存时按 `WORD_EXAMPLES` 提示词生成恰好 2 条原创双语句（校验 JSON/长度/去重），写入缓存并同步生词本快照，返回 `{word, examples, cached:false}`；已存在直接返回 `cached:true`（幂等，不重复调模型）；`regenerate=true` 才重新生成。LLM 不可用/超时/无效输出降级为 200 `{examples:[], cached:false, message:"例句暂不可用，请稍后重试"}`。未知词 404，空白/超长词键 422。
+- `GET /api/words/search`、`POST /api/words/lookup`、`GET /api/wordbook`、`GET /api/wordbook/today` 同步返回三个新字段；例句优先级统一为本地词库 → 缓存 → 生词本快照 → 空数组，列表/搜索批量解析缓存避免逐词查库。
+
+### 音标与提示词
+
+- 词条创建（加入生词本或首次复习自动入本）时尽量填充英美音标：本地词库优先，缺失时 LLM 兜底（`WORD_PHONETICS`），失败留空、不阻断；缺失时前端显示「暂无音标」。旧通用 `phonetic` 保持原值输出，不拆分填入新字段。
+- `services/prompts.py` 新增 `WORD_EXAMPLES`（原创、CET-4 难度、含中文释义、禁引词典/歌词/台词/网页）与 `WORD_PHONETICS`；`FakeLLM` 增加对应离线分支。
+
+### 验证
+
+- 新增 `tests/test_word_examples.py` 共 11 项：字段存在、LLM 音标填充与本地优先、生成/缓存/幂等、regenerate、未知词 404、未知字段 422、LLM 未配置降级、无效 JSON 降级、重复/短输出降级、用户隔离。
+- 从 `backend` 目录执行 `../.venv/Scripts/python -m pytest -q --tb=short`，**1382 passed**，1 warning（原有 Starlette TestClient AnyIO 弃用别名），209.48 秒。`git diff --check` 通过。
+- 未验收：真实模型例句原创性抽查、浏览器端 Web Speech 发音与离线实机（属前端/客户端范围，本任务不做）。
+
 ## 2026-11-03：T01 后端实现交付
 
 ### 已实现清单
