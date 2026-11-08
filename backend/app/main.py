@@ -73,7 +73,7 @@ class SPAFiles(StaticFiles):
 
 
 def create_app(dist_dir=None) -> FastAPI:
-    application = FastAPI(title="AI-learner", version="Beta 1.9", lifespan=lifespan)
+    application = FastAPI(title="AI-learner", version="Beta 1.10", lifespan=lifespan)
     application.add_middleware(UploadBudgetMiddleware)
     application.add_middleware(
         CORSMiddleware,
