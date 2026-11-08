@@ -9,6 +9,7 @@ import { PaperCompareActions } from "../components/PaperComparePicker";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { paperSourceLink } from "../utils/papers";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 const fields: [CompareFieldKey, string][] = [
   ["research_question", "研究问题"], ["methods", "方法"], ["data", "数据"],
@@ -34,6 +35,7 @@ function PaperCompareResult() {
   const [retry, setRetry] = useState(0);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [subjectId, setSubjectId] = useState("");
+  useQuickAskRegister(subjectId ? { subject_id: subjectId, label: "当前论文对比" } : null);
   const [subjectStatus, setSubjectStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [subjectRetry, setSubjectRetry] = useState(0);
   const [busy, setBusy] = useState<"save" | "md" | "csv" | null>(null);

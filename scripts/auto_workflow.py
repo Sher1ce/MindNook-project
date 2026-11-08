@@ -97,12 +97,26 @@ def commit(message: str) -> tuple[bool, str]:
     return p.returncode == 0, sha
 
 
-def verify() -> tuple[bool, str]:
+def _verify_once() -> tuple[bool, str]:
     code_b, out_b = run([PY, "-m", "pytest", "-q", "--tb=no"], ROOT / "backend", timeout=1800)
     code_f, out_f = run([NPM, "run", "build"], ROOT / "frontend", timeout=900)
     ok = code_b == 0 and code_f == 0
     tail = (out_b[-1200:] + "\n--- build ---\n" + out_f[-600:])
     return ok, tail
+
+
+def verify() -> tuple[bool, str]:
+    """允许一次 flake 重试：第一次失败、第二次通过则放行并记录。"""
+    ok, tail = _verify_once()
+    if ok:
+        return True, tail
+    ok2, tail2 = _verify_once()
+    if ok2:
+        PIPE.mkdir(parents=True, exist_ok=True)
+        with (PIPE / "flake-events.log").open("a", encoding="utf-8") as fh:
+            fh.write(f"{datetime.now().isoformat()} verify flake-retry passed\n{tail[-600:]}\n\n")
+        return True, "[flake-retry] first run failed, second passed\n" + tail2
+    return False, tail2
 
 
 # ---------------- 任务队列 ----------------

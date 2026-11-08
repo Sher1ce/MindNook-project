@@ -7,16 +7,17 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useLocation } from "react-router-dom";
-import type { ChatContext } from "../../api/types";
-import {
-  currentReviewQuestion,
-  reviewQueueVersion,
-  subscribeReviewQueue,
-} from "../../utils/quickAskReview";
+import type { ChatContext, ChatContextPage } from "../../api/types";
+
+export const QUICK_ASK_TITLE = "快捷提问";
+const PAGE_LABELS: Record<ChatContextPage, string> = {
+  library: "资料库", subjects: "学科档案", knowledge: "知识点", courses: "课程",
+  lesson: "当前课时", english: "英语学习", cram: "考试救急", chat: "学习对话",
+  quiz: "自测", ocr: "拍照识别", review: "错题复习", cards: "记忆卡片", today: "今日学习", papers: "论文",
+};
 
 /**
  * 「问 AI」的上下文登记表。
@@ -25,8 +26,8 @@ import {
  * 优先级最高的一份上下文。展示字段不进入请求体。
  */
 export interface QuickAskRegistration extends Omit<ChatContext, "page"> {
-  /** 允许缺省：最终 page 始终来自当前路由。 */
-  page?: string;
+  /** 缺省时使用当前路由的页面标识。 */
+  page?: ChatContextPage;
   /** 展示用名称，例如知识点名、资料标题。 */
   label?: string;
   /** 展示用掌握度（0-100）。 */
@@ -40,6 +41,7 @@ export interface QuickAskState extends ChatContext {
 }
 
 interface RegistryEntry {
+  route: string;
   value: QuickAskRegistration;
   priority: number;
   order: number;
@@ -71,7 +73,9 @@ export function pageContextFromPath(pathname: string): ChatContext {
   if (first === "courses" && parts[1] && parts[2] === "lessons" && parts[3]) {
     return { page: "lesson", course_id: parts[1], lesson_id: parts[3] };
   }
-  return { page: first };
+  if (first === "courses" && parts[1]) return { page: "courses", course_id: parts[1] };
+  if (first === "words") return { page: "english" };
+  return { page: Object.hasOwn(PAGE_LABELS, first) ? first as ChatContextPage : "library" };
 }
 
 const CONTEXT_KEYS = [
@@ -85,17 +89,12 @@ const CONTEXT_KEYS = [
 ] as const;
 
 export function QuickAskProvider({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, key: route } = useLocation();
   const base = useMemo(() => pageContextFromPath(pathname), [pathname]);
   const [open, setOpen] = useState(false);
   const registry = useRef(new Map<string, RegistryEntry>());
   const order = useRef(0);
   const [revision, setRevision] = useState(0);
-  const openRef = useRef(open);
-
-  useEffect(() => {
-    openRef.current = open;
-  }, [open]);
 
   const register = useCallback((id: string, value: QuickAskRegistration | null, priority = 1) => {
     const current = registry.current.get(id);
@@ -105,43 +104,23 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
       setRevision((value) => value + 1);
       return;
     }
-    if (current && current.priority === priority && JSON.stringify(current.value) === JSON.stringify(value)) return;
+    if (current && current.route === route && current.priority === priority && JSON.stringify(current.value) === JSON.stringify(value)) return;
     registry.current.set(id, {
+      route,
       value,
       priority,
       order: current?.order ?? ++order.current,
     });
     setRevision((value) => value + 1);
-  }, []);
-
-  // 复习页当前题由 api 层的复用列表登记，不修改 ReviewPage。
-  const reviewVersion = useSyncExternalStore(subscribeReviewQueue, reviewQueueVersion, reviewQueueVersion);
-  const review = useMemo<QuickAskRegistration | null>(() => {
-    if (pathname !== "/review") return null;
-    const question = currentReviewQuestion();
-    if (!question) return null;
-    const stem = question.stem.replace(/\s+/g, " ").trim();
-    const label = stem ? `错题「${stem.length > 18 ? `${stem.slice(0, 18)}…` : stem}」` : "当前错题";
-    return {
-      question_id: question.question_id,
-      ...(question.subject_id ? { subject_id: question.subject_id } : {}),
-      label,
-    };
-  }, [pathname, reviewVersion]);
+  }, [route]);
 
   const context = useMemo<QuickAskState>(() => {
-    let winner: QuickAskRegistration | null = review;
-    let bestPriority = review ? 1 : -1;
-    let bestOrder = 0;
-    registry.current.forEach((entry) => {
-      if (entry.priority > bestPriority || (entry.priority === bestPriority && entry.order > bestOrder)) {
-        winner = entry.value;
-        bestPriority = entry.priority;
-        bestOrder = entry.order;
-      }
-    });
     const merged: QuickAskState = { ...base };
-    if (winner) {
+    const entries = [...registry.current.values()]
+      .filter((entry) => entry.route === route)
+      .sort((a, b) => a.priority - b.priority || a.order - b.order);
+    for (const { value: winner } of entries) {
+      if (winner.page) merged.page = winner.page;
       for (const key of CONTEXT_KEYS) {
         const value = winner[key];
         if (value !== undefined && value !== "") {
@@ -151,7 +130,7 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
     }
     return merged;
     // revision 让 Map 的变更参与 memo。
-  }, [base, review, revision]);
+  }, [base, route, revision]);
 
   const toggle = useCallback(() => setOpen((value) => !value), []);
 
@@ -164,13 +143,9 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
         if (!event.repeat) setOpen((value) => !value);
         return;
       }
-      if (event.key === "Escape" && openRef.current) {
-        // 不阻止默认行为：其他原生 dialog 仍可处理自己的取消。
-        setOpen(false);
-      }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
   // 审计/截图用的打开入口：?ask=open 或 ?ask=1。
@@ -194,10 +169,17 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
   return <QuickAskContext.Provider value={value}>{children}</QuickAskContext.Provider>;
 }
 
+/** 无 Provider 时的安全默认值：便于静态渲染、测试与渐进接入，不抛错。 */
+const FALLBACK_STORE: QuickAskStore = {
+  context: { page: "chat" },
+  open: false,
+  setOpen: () => undefined,
+  toggle: () => undefined,
+  register: () => () => undefined,
+};
+
 export function useQuickAsk(): QuickAskStore {
-  const store = useContext(QuickAskContext);
-  if (!store) throw new Error("useQuickAsk 必须在 QuickAskProvider 内使用");
-  return store;
+  return useContext(QuickAskContext) ?? FALLBACK_STORE;
 }
 
 /**
@@ -245,7 +227,7 @@ export function contextDisplayText(context: QuickAskState): string {
         ? "当前错题"
         : context.course_id || context.lesson_id
           ? "当前课程"
-          : "当前学科");
+          : context.subject_id ? "当前学科" : PAGE_LABELS[context.page]);
   const mastery = typeof context.mastery === "number" && Number.isFinite(context.mastery)
     ? ` · 掌握度 ${Math.round(context.mastery)}%`
     : "";

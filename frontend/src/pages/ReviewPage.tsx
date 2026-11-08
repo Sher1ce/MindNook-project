@@ -12,6 +12,7 @@ import { useToast } from "../components/Toast";
 import { MistakeModal } from "../components/MistakeModal";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { KnowledgeChips } from "../components/KnowledgeDetails";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onCompleted?: () => void } = {}) {
   const [params, setParams] = useSearchParams();
@@ -65,6 +66,11 @@ export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onComplet
     return () => { loadVersion.current += 1; };
   }, [load]);
   const item = items[0];
+  useQuickAskRegister(!loading && !failed && !ended && item ? {
+    question_id: item.question_id,
+    subject_id: item.subject_id ?? undefined,
+    label: "当前错题",
+  } : subjectId ? { subject_id: subjectId } : null);
   const due = stats?.due_today ?? 0;
   const reviewed = stats?.reviewed_today ?? 0;
   const total = reviewed + due;

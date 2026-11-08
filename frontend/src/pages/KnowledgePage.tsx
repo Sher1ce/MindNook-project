@@ -12,6 +12,7 @@ import { useToast } from "../components/Toast";
 import { subjectStyle } from "../utils/colors";
 import { useCartoonTheme } from "../hooks/useCartoonTheme";
 import { StarBurst } from "../components/illustrations";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function KnowledgePage() {
   const toast = useToast();
@@ -29,6 +30,7 @@ export function KnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  useQuickAskRegister(subject ? { subject_id: subject, label: subjects.find((item) => item.id === subject)?.name } : null);
   useEffect(() => {
     let active = true;
     api.listSubjects().then((data) => { if (active) setSubjects(data); }).catch((error: unknown) => { if (active) toast(error); });

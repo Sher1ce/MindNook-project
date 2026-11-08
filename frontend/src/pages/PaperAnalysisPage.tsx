@@ -9,6 +9,7 @@ import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { paperNote, paperSections, paperSourceLink } from "../utils/papers";
 import { PaperCompareActions } from "../components/PaperComparePicker";
 import { EmptyState } from "../components/EmptyState";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function PaperAnalysisPage() {
   const [params] = useSearchParams();
@@ -30,6 +31,7 @@ function PaperAnalysisResult() {
   const [subjectError, setSubjectError] = useState("");
   const [subjectRetry, setSubjectRetry] = useState(0);
   const [subjectId, setSubjectId] = useState("");
+  useQuickAskRegister(subjectId ? { subject_id: subjectId, label: paper?.title } : null);
   const [checks, setChecks] = useState<PaperChecks | null>(null);
   const [count, setCount] = useState(4);
   const [busy, setBusy] = useState<"questions" | "quiz" | "note" | null>(null);

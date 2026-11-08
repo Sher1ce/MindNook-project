@@ -441,3 +441,20 @@ aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stro
 /* 内容区（Markdown/助教）标题保持正文无衬线，避免衬线合成粗体失真 */
 .markdown h1, .markdown h2, .markdown h3,
 .markdown-tutor h1, .markdown-tutor h2, .markdown-tutor h3 { font-family: var(--font-sans); }
+
+/* 快捷提问在窄屏内换行，长链接、表格与公式只在消息内部滚动。 */
+.quick-ask-dialog {
+  top: var(--quick-ask-top, 0px);
+  height: var(--quick-ask-height, 100dvh);
+}
+.quick-ask-dialog::backdrop { background: color-mix(in srgb, var(--text) 30%, transparent); }
+.quick-ask-surface { overflow-wrap: anywhere; }
+.quick-ask-surface .markdown { min-width: 0; }
+.quick-ask-surface .markdown pre,
+.quick-ask-surface .markdown table,
+.quick-ask-surface .katex-display { max-width: 100%; overflow-x: auto; }
+.quick-ask-surface textarea { scroll-margin-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .quick-ask-surface { transition: none !important; transform: none !important; }
+  .quick-ask-surface .animate-spin { animation: none !important; }
+}

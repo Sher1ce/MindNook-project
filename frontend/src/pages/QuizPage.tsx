@@ -12,6 +12,7 @@ import { AnswerComparison } from "../components/AnswerComparison";
 import { MathText } from "../components/MathText";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 const typeLabels: { value: QuestionType; label: string }[] = [
   { value: "single_choice", label: "单选" },
   { value: "true_false", label: "判断" },
@@ -34,6 +35,14 @@ export function QuizPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [historyError, setHistoryError] = useState(false);
+  const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
+  const currentQuestion = quiz?.questions.find((question) => question.id === focusedQuestion)
+    ?? quiz?.questions.find((question) => !answers[question.id]?.trim()) ?? quiz?.questions[0];
+  useQuickAskRegister(currentQuestion ? {
+    question_id: currentQuestion.id,
+    subject_id: currentQuestion.subject_id ?? undefined,
+    label: `自测第 ${currentQuestion.ordinal} 题`,
+  } : null);
   const loadHistory = useCallback(async () => {
     setLoading(true);
     try {
@@ -208,7 +217,7 @@ export function QuizPage() {
             {quiz.questions.map((q) => {
               const item = result?.results.find((r) => r.question_id === q.id);
               return (
-                <Card key={q.id}>
+                <Card key={q.id} onFocusCapture={() => setFocusedQuestion(q.id)} onClick={() => setFocusedQuestion(q.id)}>
                   <div className="mb-4 flex justify-between gap-2">
                     <h2 className="num min-w-0 break-words font-medium">
                       {q.ordinal}. <MathText content={q.stem} />

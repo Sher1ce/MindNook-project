@@ -9,6 +9,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { WordPractice } from "../components/WordPractice";
 import { ReviewPage } from "./ReviewPage";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 type Task = TodayTask & { kind: "review" | "word" | "knowledge" };
 const unchanged = () => {};
@@ -36,6 +37,7 @@ export function TodayPage() {
     return () => { active = false; };
   }, [revision]);
   const task = tasks[index];
+  useQuickAskRegister(task?.kind === "knowledge" ? { knowledge_point_id: task.id, label: task.title } : null);
   function advance() {
     setIndex((value) => value + 1);
     setDetailsOpen(true);

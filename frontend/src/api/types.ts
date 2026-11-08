@@ -227,8 +227,10 @@ export interface ResearchMeta {
  * 「问 AI」随消息提交的页面上下文。只携带 id 与页面标识，不携带正文；
  * 具体校验与去重由后端负责，前端不做假设。
  */
+export type ChatContextPage = "library" | "subjects" | "knowledge" | "courses" | "lesson"
+  | "english" | "cram" | "chat" | "quiz" | "ocr" | "review" | "cards" | "today" | "papers";
 export interface ChatContext {
-  page: string;
+  page: ChatContextPage;
   subject_id?: string;
   knowledge_point_id?: string;
   question_id?: string;

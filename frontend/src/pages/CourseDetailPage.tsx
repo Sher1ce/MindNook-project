@@ -13,6 +13,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { subjectStyle } from "../utils/colors";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import {
   courseCompletedCount, courseErrorMessage, courseLessonCount, coursePercent, formatMinutes, nextCourseLesson,
 } from "../utils/courses";
@@ -26,6 +27,7 @@ export function CourseDetailPage() {
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
   const requests = useMemo(() => new CourseRequestGate(), [courseId]);
+  useQuickAskRegister({ course_id: courseId, ...(course?.id === courseId ? { label: course.title, subject_id: course.subject_id ?? undefined } : {}) });
 
   const load = useCallback(async () => {
     const request = requests.begin();

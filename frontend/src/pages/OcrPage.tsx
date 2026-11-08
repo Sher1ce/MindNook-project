@@ -13,6 +13,7 @@ import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { Spinner } from "../components/Spinner";
 import { useToast } from "../components/Toast";
 import { imageAccept, imageFileError } from "../utils/imageFiles";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function OcrPage() {
   const toast = useToast();
@@ -40,6 +41,8 @@ export function OcrPage() {
   const [answer, setAnswer] = useState<ChatMessage | null>(null);
   const [askedQuestion, setAskedQuestion] = useState("");
   const locked = busy !== null;
+  const contextSubject = classifiedDocument?.subject_id || questionSubjectId || subjectId;
+  useQuickAskRegister(contextSubject ? { subject_id: contextSubject, label: subjects.find((item) => item.id === contextSubject)?.name } : null);
 
   useEffect(() => {
     alive.current = true;

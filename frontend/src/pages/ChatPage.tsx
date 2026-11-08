@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/PageHeader";
+import { QUICK_ASK_TITLE } from "../components/quickAsk/QuickAskContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronDown, Plus, Save, Send, Trash2 } from "lucide-react";
 import { api, ApiError, streamMessage, StreamUnsupportedError } from "../api/client";
@@ -237,7 +238,7 @@ export function ChatPage() {
     setLoading(true);
     setInitError(false);
     try {
-      const data = await api.sessions();
+      const data = (await api.sessions()).filter((session) => session.title !== QUICK_ASK_TITLE);
       const list = data.length ? data : [await api.createSession()];
       setSessions(list);
       await choose(list[0]);

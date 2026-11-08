@@ -5,11 +5,11 @@ import type { ChatMessage, ChatSession } from "../../api/types";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Button } from "../Button";
 import { Spinner } from "../Spinner";
-import { useToast } from "../Toast";
+import { useToast, useToastHost } from "../Toast";
 import {
   contextDisplayText,
-  contextHasTarget,
   contextPayload,
+  QUICK_ASK_TITLE,
   useQuickAsk,
 } from "./QuickAskContext";
 
@@ -36,6 +36,11 @@ function reducedMotion(): boolean {
   return typeof window !== "undefined"
     && typeof window.matchMedia === "function"
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function errorText(error: unknown, fallback: string): string {
+  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /[\u3400-\u9fff]/.test(detail) ? detail : fallback;
 }
 
 function MessageBubble({ message, streaming = false }: { message: ChatMessage; streaming?: boolean }) {
@@ -69,6 +74,7 @@ function MessageBubble({ message, streaming = false }: { message: ChatMessage; s
 export function QuickAskPanel() {
   const { open, setOpen, context } = useQuickAsk();
   const toast = useToast();
+  const setToastHost = useToastHost();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -76,6 +82,8 @@ export function QuickAskPanel() {
   const abortRef = useRef<AbortController | null>(null);
   const streamRef = useRef<StreamView | null>(null);
   const frameRef = useRef<number | null>(null);
+  const initializingRef = useRef(false);
+  const followingRef = useRef(true);
   const [visible, setVisible] = useState(false);
   const [session, setSession] = useState<ChatSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -89,7 +97,7 @@ export function QuickAskPanel() {
 
   const payload = contextPayload(context);
   const contextKey = JSON.stringify(payload);
-  const contextVisible = contextHasTarget(context) && dismissedKey !== contextKey;
+  const contextVisible = dismissedKey !== contextKey;
   const contextText = contextDisplayText(context);
 
   /** 打开/关闭原生 dialog：关闭时先让 200ms 位移动画走完。 */
@@ -98,6 +106,7 @@ export function QuickAskPanel() {
     if (!dialog) return;
     if (open) {
       if (!dialog.open) dialog.showModal();
+      setToastHost(dialog);
       const frame = requestAnimationFrame(() => setVisible(true));
       const overflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
@@ -112,8 +121,36 @@ export function QuickAskPanel() {
     }
     if (!dialog.open) return;
     setVisible(false);
-    const timer = window.setTimeout(() => dialog.close(), reducedMotion() ? 0 : 200);
+    const timer = window.setTimeout(() => {
+      dialog.close();
+      setToastHost(null);
+    }, reducedMotion() ? 0 : 200);
     return () => window.clearTimeout(timer);
+  }, [open, setToastHost]);
+
+  // 软键盘可能只缩小可视视口，让移动端输入区跟随其可用高度。
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const viewport = window.visualViewport;
+    if (!open || !dialog || !viewport) return;
+    const resize = () => {
+      if (window.innerWidth < 768) {
+        dialog.style.setProperty("--quick-ask-height", `${viewport.height}px`);
+        dialog.style.setProperty("--quick-ask-top", `${viewport.offsetTop}px`);
+      } else {
+        dialog.style.removeProperty("--quick-ask-height");
+        dialog.style.removeProperty("--quick-ask-top");
+      }
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+      dialog.style.removeProperty("--quick-ask-height");
+      dialog.style.removeProperty("--quick-ask-top");
+    };
   }, [open]);
 
   useEffect(() => () => {
@@ -123,20 +160,23 @@ export function QuickAskPanel() {
   }, []);
 
   const initialize = useCallback(async () => {
+    if (initializingRef.current) return;
+    initializingRef.current = true;
     setLoadingSession(true);
     setInitError("");
     try {
       const sessions = await api.sessions();
-      const quickSession = sessions.find((item) => item.title === "快捷提问")
-        ?? await api.createSession([], "快捷提问");
-      setSession(quickSession);
+      const quickSession = sessions.find((item) => item.title === QUICK_ASK_TITLE)
+        ?? await api.createSession([], QUICK_ASK_TITLE);
       const history = await api.messages(quickSession.id);
       setMessages(history.filter(Boolean).map(normalizeMessage));
+      setSession(quickSession);
     } catch (error) {
-      const message = error instanceof Error && error.message ? error.message : "快捷会话准备失败，请重试。";
+      const message = errorText(error, "快捷会话准备失败，请重试。");
       setInitError(message);
-      toast(error);
+      toast(message);
     } finally {
+      initializingRef.current = false;
       setLoadingSession(false);
     }
   }, [toast]);
@@ -149,8 +189,12 @@ export function QuickAskPanel() {
   useEffect(() => {
     if (!open) return;
     const element = scrollRef.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (element && followingRef.current) element.scrollTop = element.scrollHeight;
   }, [messages, streaming, open]);
+
+  useEffect(() => {
+    if (open && session && !loadingSession) inputRef.current?.focus({ preventScroll: true });
+  }, [open, session, loadingSession]);
 
   useEffect(() => {
     const element = inputRef.current;
@@ -186,8 +230,8 @@ export function QuickAskPanel() {
   }, []);
 
   function failSend(text: string, error: unknown) {
-    const message = error instanceof Error && error.message ? error.message : "发送失败，请稍后重试。";
-    toast(error);
+    const message = errorText(error, "回答生成失败，请稍后重试。");
+    toast(message);
     if (streamRef.current?.assistant.content.trim()) {
       finishStream("回答中断，已保留已生成内容。");
     } else {
@@ -200,7 +244,8 @@ export function QuickAskPanel() {
 
   async function send() {
     const text = draft.trim();
-    if (!text || !session || sending) return;
+    if (!text || !session || sending || abortRef.current) return;
+    followingRef.current = true;
     const outgoing = dismissedKey === contextKey ? undefined : payload;
     const createdAt = new Date().toISOString();
     const user: ChatMessage = {
@@ -269,7 +314,11 @@ export function QuickAskPanel() {
       if (!result.done) {
         finishStream("流式连接中断，已保留已生成内容。");
         setSendError("流式连接中断，回答可能不完整。");
+        toast("流式连接中断，已保留已生成内容，请重试。");
         return;
+      }
+      if (result.message_id && streamRef.current) {
+        streamRef.current = { ...streamRef.current, assistant: { ...streamRef.current.assistant, id: result.message_id } };
       }
       finishStream();
     } catch (error) {
@@ -292,16 +341,17 @@ export function QuickAskPanel() {
           assistant: { ...current.assistant },
         }));
         try {
-          const result = await api.send(session.id, text, [], "fallback", "auto", outgoing);
+          const result = await api.send(session.id, text, [], "fallback", "auto", outgoing, controller.signal);
           const active = streamRef.current;
           if (!active || controller.signal.aborted) return;
-          setMessages((old) => [
-            ...old,
-            normalizeMessage(result.user_message),
-            normalizeMessage(result.assistant_message),
-          ]);
-          streamRef.current = null;
-          setStreaming(null);
+          const answer = normalizeMessage(result.assistant_message);
+          if (!answer.content.trim()) throw new ApiError("回答生成失败：服务未返回内容，请重试。", 200);
+          streamRef.current = {
+            ...active,
+            user: normalizeMessage(result.user_message),
+            assistant: answer,
+          };
+          finishStream();
           return;
         } catch (fallbackError) {
           if (controller.signal.aborted) {
@@ -346,14 +396,16 @@ export function QuickAskPanel() {
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-text backdrop:bg-black/30"
+      className="quick-ask-dialog fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-text"
     >
-      <div className="flex h-full w-full justify-end">
+      <div className="flex h-full w-full justify-end" onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}>
         <section
           aria-label="问 AI"
-          className={`flex h-full w-full max-w-[420px] flex-col border-l border-line bg-ground shadow-float transition-transform duration-200 ease-out motion-reduce:transition-none ${visible ? "translate-x-0" : "translate-x-full"}`}
+          className={`quick-ask-surface flex h-full w-full min-w-0 flex-col bg-ground shadow-float transition-transform duration-200 ease-out motion-reduce:transition-none md:max-w-[420px] md:border-l md:border-line ${visible ? "translate-x-0" : "translate-x-full"}`}
         >
-          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
+          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
             <div className="min-w-0">
               <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold">
                 <Sparkles size={17} aria-hidden="true" className="shrink-0 text-accent" />
@@ -366,7 +418,7 @@ export function QuickAskPanel() {
               type="button"
               aria-label="关闭问 AI 面板"
               onClick={close}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:text-text"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:text-text"
             >
               <X size={20} aria-hidden="true" />
             </button>
@@ -374,7 +426,7 @@ export function QuickAskPanel() {
 
           {contextVisible && (
             <div className="shrink-0 border-b border-line px-4 py-2">
-              <div className="flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] text-muted">
+              <div className="flex min-w-0 items-center gap-2 rounded-row bg-surface pl-3 pr-1 text-sm text-muted">
                 <span className="min-w-0 flex-1 truncate" title={`上下文：${contextText}`}>
                   上下文：{contextText}
                 </span>
@@ -382,7 +434,7 @@ export function QuickAskPanel() {
                   type="button"
                   aria-label="关闭当前上下文（本次不发送）"
                   onClick={() => setDismissedKey(contextKey)}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-active hover:text-text"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:bg-active hover:text-text"
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -390,7 +442,10 @@ export function QuickAskPanel() {
             </div>
           )}
 
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+          <div ref={scrollRef} role="log" aria-label="快捷提问消息" aria-live="polite" aria-relevant="additions" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" onScroll={(event) => {
+            const element = event.currentTarget;
+            followingRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+          }}>
             {loadingSession ? (
               <p role="status" className="flex items-center gap-2 py-6 text-sm text-muted">
                 <Spinner />
@@ -440,10 +495,10 @@ export function QuickAskPanel() {
                 ref={inputRef}
                 aria-label="问 AI 输入框"
                 rows={1}
-                className="min-h-11 max-h-32 w-full min-w-0 resize-none"
+                className="min-h-11 max-h-32 w-full min-w-0 resize-none !text-base"
                 value={draft}
                 disabled={!session || loadingSession || Boolean(initError)}
-                placeholder="问点什么…（Enter 发送，Shift+Enter 换行）"
+                placeholder="输入你的问题…"
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

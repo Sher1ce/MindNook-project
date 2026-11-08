@@ -13,6 +13,7 @@ import { Skeleton } from "../components/Skeleton";
 import { SubjectModal } from "../components/SubjectModal";
 import { useToast } from "../components/Toast";
 import { subjectStyle } from "../utils/colors";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function SubjectsPage() {
   const toast = useToast();
@@ -25,6 +26,8 @@ export function SubjectsPage() {
   const [archiveCounts, setArchiveCounts] = useState<Record<string, number>>({});
   const [history, setHistory] = useState<Subject | null>(null);
   const [archiveJob, setArchiveJob] = useState<ArchiveJob | null>(null);
+  const selectedSubject = (editor !== "new" && editor) || history || subjects.find((subject) => subject.id === menu);
+  useQuickAskRegister(selectedSubject ? { subject_id: selectedSubject.id, label: selectedSubject.name } : null);
   const historyChanged = useCallback((jobs: ArchiveJob[]) => {
     if (history) setArchiveCounts((old) => ({ ...old, [history.id]: jobs.length }));
   }, [history]);

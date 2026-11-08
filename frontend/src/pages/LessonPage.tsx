@@ -39,7 +39,7 @@ export function LessonPage() {
   // 课程上课页：course_id / lesson_id 由路由上下文提供，这里补展示标题。
   const quickAskLesson = course?.lessons?.find((item) => item.id === lessonId) ?? null;
   useQuickAskRegister(
-    course && quickAskLesson ? { label: `课程「${course.title}」· ${quickAskLesson.title}` } : null,
+    course && quickAskLesson ? { subject_id: course.subject_id ?? undefined, label: `课程「${course.title}」· ${quickAskLesson.title}` } : null,
     1,
   );
 
