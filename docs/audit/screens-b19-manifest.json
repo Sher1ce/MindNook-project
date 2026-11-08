@@ -1,0 +1,213 @@
+{
+  "count": 26,
+  "screenshots": [
+    {
+      "file": "chat-1440.png",
+      "dimensions": [
+        1440,
+        1095
+      ],
+      "sha256": "4f4a3a70744bcd19a80c55b2f691d43ae867679cf8a2e6bad6e53961b324017f"
+    },
+    {
+      "file": "chat-390.png",
+      "dimensions": [
+        390,
+        844
+      ],
+      "sha256": "cd0181089ac5e1e4103fe26924ac987dc8ec351cc34a792e2b68c5ec00e7c67c"
+    },
+    {
+      "file": "compare-picker-1440.png",
+      "dimensions": [
+        1440,
+        900
+      ],
+      "sha256": "2d62ff9aa16fe232cdca12cf71e4cf350330f9213dfe8b29061c672d5ddb1b24"
+    },
+    {
+      "file": "compare-picker-390.png",
+      "dimensions": [
+        390,
+        844
+      ],
+      "sha256": "71d03b44946e960b49c2635cc7a0ffe7457dadaf62a0cc925425bdc00dc55ce7"
+    },
+    {
+      "file": "courses-1440.png",
+      "dimensions": [
+        1440,
+        900
+      ],
+      "sha256": "8d37676f03a5e7d5a0e98daf645c94ffd8061c8049f6583d33673f7153ba5174"
+    },
+    {
+      "file": "courses-390.png",
+      "dimensions": [
+        390,
+        844
+      ],
+      "sha256": "304c35799986b7f8bd0e37cc001f69d1ee9fb8a44ff65f62d09fea779406262e"
+    },
+    {
+      "file": "cram-1440.png",
+      "dimensions": [
+        1440,
+        1602
+      ],
+      "sha256": "57cb3eccaeb8bbb5104ca87df0fc803122c7375bb539ca405eeb76aab849e310"
+    },
+    {
+      "file": "cram-390.png",
+      "dimensions": [
+        390,
+        2842
+      ],
+      "sha256": "dcc1f6a8898be2201df715bded9fcb4c771a27691b7dab3cc0b5f51f7aa53c60"
+    },
+    {
+      "file": "english-words-1440.png",
+      "dimensions": [
+        1440,
+        981
+      ],
+      "sha256": "5b9214df4c4e6e89d55b816296278d4de4d817b6037fd1a6c2b4c44bb07c7c02"
+    },
+    {
+      "file": "english-words-390.png",
+      "dimensions": [
+        390,
+        1089
+      ],
+      "sha256": "916c746c407127993c9bbf2c4965494132df7f9f35b27743c700f81a3d7eac4c"
+    },
+    {
+      "file": "english-writing-1440.png",
+      "dimensions": [
+        1440,
+        2142
+      ],
+      "sha256": "fdc02f5453c34ebc422926c79f9179299613758c3528feb78b7446e211591b04"
+    },
+    {
+      "file": "english-writing-390.png",
+      "dimensions": [
+        390,
+        2709
+      ],
+      "sha256": "b071e1d7f86544876b39596082236d049618cf8837147a0597f26afe212f4dc9"
+    },
+    {
+      "file": "knowledge-1440.png",
+      "dimensions": [
+        1440,
+        1938
+      ],
+      "sha256": "dbd46350807bdfe2a57b50cddc81fbacb9e7f7062e8fb927d36120167b91bf7d"
+    },
+    {
+      "file": "knowledge-390.png",
+      "dimensions": [
+        390,
+        5460
+      ],
+      "sha256": "bb004f1e3440be8ac0041d99a4e08b5063950bd76f93cf1ae74caa94bdf4a691"
+    },
+    {
+      "file": "library-1440.png",
+      "dimensions": [
+        1440,
+        1587
+      ],
+      "sha256": "fc190a785c33a9b2873f7b0bfd6659a97975199ed446f6ca383e056807690920"
+    },
+    {
+      "file": "library-390.png",
+      "dimensions": [
+        390,
+        3591
+      ],
+      "sha256": "9ced64889f13dda64f77ef781c7506f416abee92de77ddcbdcc2874355fc284e"
+    },
+    {
+      "file": "papers-1440.png",
+      "dimensions": [
+        1440,
+        900
+      ],
+      "sha256": "f634f237dd12139a24c12668f2e06354054b73b070df76c98966d1060de55eb9"
+    },
+    {
+      "file": "papers-390.png",
+      "dimensions": [
+        390,
+        844
+      ],
+      "sha256": "b4400c1c227070ef54a6b160892d2170adb9e0a4076ec2928201ac6be36366de"
+    },
+    {
+      "file": "papers-compare-1440.png",
+      "dimensions": [
+        1440,
+        900
+      ],
+      "sha256": "11ec18d20f16b2408ed6cc79125b2d86ccacb8cdb3dcec5c7a0c80b6569038f0"
+    },
+    {
+      "file": "papers-compare-390.png",
+      "dimensions": [
+        390,
+        844
+      ],
+      "sha256": "abdd5b2e14b3c3e6c6a844573b3d5438e40526308eeb92f462f79d921d158cc1"
+    },
+    {
+      "file": "quiz-1440.png",
+      "dimensions": [
+        1440,
+        1052
+      ],
+      "sha256": "9896bd39ec2c588a2510ae87147f92cd4d4f3bb9c9d3de934d785714320cb698"
+    },
+    {
+      "file": "quiz-390.png",
+      "dimensions": [
+        390,
+        1164
+      ],
+      "sha256": "0c1b1e8efa828265d84d06974f613be87cc4204d7a54aa35962a678fa2012868"
+    },
+    {
+      "file": "settings-1440.png",
+      "dimensions": [
+        1440,
+        1434
+      ],
+      "sha256": "ed7f264509d2c9735b9b3be9d951ec49f6122bcc8e7c7596139102c41b411172"
+    },
+    {
+      "file": "settings-390.png",
+      "dimensions": [
+        390,
+        1862
+      ],
+      "sha256": "db50ab1e80a100355cd790536eb79b74760335d642afc4faacbddc9a308742c3"
+    },
+    {
+      "file": "subjects-1440.png",
+      "dimensions": [
+        1440,
+        900
+      ],
+      "sha256": "96b20243a21e9e91cf3e405afde8961a4916c55cd3f7dd5923e5811ef04e7c8a"
+    },
+    {
+      "file": "subjects-390.png",
+      "dimensions": [
+        390,
+        1348
+      ],
+      "sha256": "de0c17babfcdd7a3576aff4c7738dcf64428077b5c56a8f358603065f0266e38"
+    }
+  ]
+}

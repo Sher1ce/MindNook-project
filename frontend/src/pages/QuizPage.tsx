@@ -260,14 +260,14 @@ export function QuizPage() {
         <div className="stagger-list space-y-2">
           {history.map((item) => (
             <Card key={item.id} className="flex items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium">{item.title}</p>
                 <p className="num mt-1 text-[13px] text-muted">
                   {new Date(item.created_at).toLocaleString("zh-CN")} · {item.question_count} 题 ·{" "}
                   {item.last_score === null ? "未提交" : `${item.last_score} 分`}
                 </p>
               </div>
-              <Button variant="secondary" disabled={busy} onClick={() => void open(item.id)}>
+              <Button variant="secondary" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => void open(item.id)}>
                 查看
               </Button>
             </Card>

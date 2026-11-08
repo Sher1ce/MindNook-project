@@ -359,7 +359,7 @@ export function LibraryPage() {
           action={<Button onClick={() => fileRef.current?.click()}>上传资料</Button>}
         />
       ) : (
-        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visibleDocuments(documents).map((doc) => (
             <Card key={doc.id} {...entrance(doc.id)} interactive className={`flex min-w-0 flex-col ${entrance(doc.id).className ?? ""}`}>
               <div className="mb-3 flex items-start justify-between gap-2">
@@ -398,7 +398,7 @@ export function LibraryPage() {
                 ))}
               </div>
               <p className="num mb-4 text-[13px] text-muted">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
-              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+              <div className="mt-auto flex flex-wrap gap-2 border-t border-line pt-3">
                 {["pdf", "arxiv", "url", "html"].includes(doc.source_type) && (
                   <Link to={`/papers?document_id=${encodeURIComponent(doc.id)}`}
                     className="inline-flex items-center rounded-control px-2 py-1 text-sm hover:bg-surface focus-visible:outline focus-visible:outline-2">论文分析</Link>
