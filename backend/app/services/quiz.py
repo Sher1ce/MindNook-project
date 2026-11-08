@@ -12,6 +12,7 @@ from ..models import ReviewItem, new_id, now
 from ..schemas import GeneratedCard, GeneratedQuestion
 from . import prompts
 
+SUBJECTIVE_TYPES = {"short_answer", "calculation"}
 
 def parse_items(content: str) -> list:
     """模型开启 json_object 后会把数组包一层对象，这里两种形态都接受。"""
@@ -100,16 +101,18 @@ def normalize(answer: str) -> str:
     return "".join(answer.casefold().split())
 
 
-def grade_question(question, answer: str) -> Grade:
-    if question.type != "short_answer":
+def grade_question(question, answer: str, reference_answer: str | None = None) -> Grade:
+    if question.type not in SUBJECTIVE_TYPES:
         correct = normalize(answer) == normalize(question.answer)
         return Grade(correct, float(correct), question.explanation)
     if not answer.strip():
         return Grade(False, 0, "未填写答案")
-    payload = {"stem": question.stem, "reference": question.answer,
-               "source_quote": question.source_quote, "answer": answer}
+    payload = {"stem": question.stem,
+               "reference": question.answer if reference_answer is None else reference_answer,
+               "source_quote": question.source_quote if reference_answer is None else None,
+               "answer": answer}
     content = get_llm().chat([
-        {"role": "system", "content": prompts.GRADE},
+        {"role": "system", "content": prompts.GRADE + "\nsource_quote 为空时不得在反馈中引用编号。"},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ], json_mode=True)
     try:

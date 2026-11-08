@@ -219,6 +219,16 @@ class QuizAttempt(Identity, Owned, Base):
     submitted_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class AnswerCorrection(Identity, Owned, Created, Base):
+    __tablename__ = "answer_corrections"
+    __table_args__ = (UniqueConstraint("user_id", "question_hash"),)
+    question_hash: Mapped[str] = mapped_column(String(64))
+    question_text: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), default="user")
+
+
 class ReviewItem(Identity, Owned, Created, Base):
     __tablename__ = "review_items"
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")

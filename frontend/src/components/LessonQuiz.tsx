@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import type { Quiz, QuizResult } from "../api/types";
+import { AnswerComparison } from "./AnswerComparison";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -30,10 +31,10 @@ export function LessonQuiz({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const results = result?.results ?? [];
+  const allPending = results.length > 0 && results.every(item => item.grading_status === "pending");
   const answered = quiz.questions.filter((question) => answers[question.id]?.trim()).length;
   const total = quiz.questions.length;
   const allAnswered = total > 0 && answered === total;
-  const rich = (text: string) => (text.includes("$") ? <MathText content={text} /> : text);
 
   async function submit() {
     if (busy || !allAnswered || result) return;
@@ -65,18 +66,19 @@ export function LessonQuiz({
             <p className="mt-1 text-[13px] text-muted">共 {total} 题 · 提交后自动判分</p>
           </div>
           {result
-            ? <Badge tone={result.score < 60 ? "negative" : "positive"}>{result.score} 分</Badge>
+            ? <Badge tone={allPending ? "warning" : result.score < 60 ? "negative" : "positive"}>{allPending ? "待人工判分" : `${result.score} 分`}</Badge>
             : <span className="num text-[13px] text-muted">已作答 {answered} / {total}</span>}
         </div>
 
         {result ? (
           <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-row bg-surface px-4 py-3">
             <p className="num text-2xl font-normal text-text">
-              {result.score}<span className="ml-1 text-sm text-muted">分</span>
+              {allPending ? "待人工判分" : <>{result.score}<span className="ml-1 text-sm text-muted">分</span></>}
             </p>
             <p className="num text-sm text-muted">
               {result.correct_count === null ? "已提交，仅保留总分" : `答对 ${result.correct_count} / ${result.total} 题`}
             </p>
+            {result.results.some(item => item.grading_status === "pending") && <p className="text-sm text-muted">部分题目待人工判分，未计入总分</p>}
           </div>
         ) : (
           <ProgressBar className="mt-3" value={total > 0 ? (answered / total) * 100 : 0} label="答题进度" size="sm" />
@@ -85,9 +87,6 @@ export function LessonQuiz({
         <div className="mt-4 space-y-3">
           {quiz.questions.map((question) => {
             const item = results.find((entry) => entry.question_id === question.id);
-            const answerText = (answer: string) => question.type === "true_false"
-              ? answer === "true" ? "正确" : answer === "false" ? "错误" : answer
-              : answer;
             return (
               <div key={question.id} className="rounded-row border border-line p-4">
                 <div className="mb-3 flex items-start justify-between gap-3">
@@ -95,7 +94,7 @@ export function LessonQuiz({
                     <span className="num">{question.ordinal}. </span>
                     <MathText content={question.stem} />
                   </h3>
-                  {item && <Badge tone={item.correct ? "positive" : "negative"}>{item.correct ? "正确" : "错误"}</Badge>}
+                  {item && <span className="shrink-0"><Badge tone={item.grading_status === "pending" ? "warning" : item.correct ? "positive" : "negative"}>{item.grading_status === "pending" ? "待人工" : item.correct ? "正确" : "错误"}</Badge></span>}
                 </div>
                 <QuestionInput
                   type={question.type}
@@ -105,27 +104,7 @@ export function LessonQuiz({
                   disabled={busy || !!result}
                 />
                 {item && (
-                  <dl className="mt-3 space-y-1.5 border-t border-line pt-3 text-[13px]">
-                    <div className="flex flex-wrap gap-x-2">
-                      <dt className="text-muted">你的答案</dt>
-                      <dd className={`min-w-0 break-words ${item.correct ? "text-positive" : "text-negative"}`}>{rich(answerText(item.my_answer || "未作答"))}</dd>
-                    </div>
-                    <div className="flex flex-wrap gap-x-2">
-                      <dt className="text-muted">正确答案</dt>
-                      <dd className="min-w-0 break-words text-positive">{rich(answerText(item.correct_answer))}</dd>
-                    </div>
-                    {item.explanation && (
-                      <div>
-                        <dt className="text-muted">解析</dt>
-                        <dd className="mt-1 whitespace-pre-wrap break-words leading-6">{rich(item.explanation)}</dd>
-                      </div>
-                    )}
-                    {item.source_quote && (
-                      <blockquote className="border-l-2 border-control pl-3 text-muted">
-                        来源片段：{item.source_quote}
-                      </blockquote>
-                    )}
-                  </dl>
+                  <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${question.id}`} quizId={quiz.id} item={item} canCorrect={question.type === "short_answer" || question.type === "calculation"} />
                 )}
               </div>
             );
@@ -144,7 +123,7 @@ export function LessonQuiz({
           ) : (
             <>
               <Button variant="secondary" busy={regenerateBusy} onClick={onRegenerate}>再练一套</Button>
-              <span className="text-[13px] text-muted">{result.score < 60 ? "得分低于 60，建议再练一套。" : "判分完成，可以继续标记完成。"}</span>
+              <span className="text-[13px] text-muted">{results.some(item => item.grading_status === "pending") ? "部分题目仍待人工核对。" : result.score < 60 ? "得分低于 60，建议再练一套。" : "判分完成，可以继续标记完成。"}</span>
             </>
           )}
         </div>

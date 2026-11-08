@@ -13,6 +13,7 @@ from .knowledge import link_question, point_out, touch, upsert_points
 from .summarize import ExtractedPoint, generate_object
 from .classify import classify, classification_out
 from .chapters import validate_chapter, chapter_name
+from .answer_key import save_correction
 
 
 class GeneratedMistake(BaseModel):
@@ -73,6 +74,8 @@ def create_mistake(db, payload) -> dict:
     )
     db.add(question)
     db.flush()
+    if (payload.get("correct_answer") or "").strip():
+        save_correction(db, question, payload["correct_answer"], "手动录入的用户确认答案")
     points = upsert_points(db, user_id, payload.get("subject_id"), document_id,
                            [item.model_dump() for item in result.knowledge_points])
     if classification and classification["auto"]:

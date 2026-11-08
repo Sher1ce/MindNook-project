@@ -69,7 +69,7 @@ async function quizHistory() {
   assert.deepEqual(state[7], attempt.answers);
   assert.equal(state[8], attempt);
   const html = render(QuizPage);
-  for (const text of ["本次自测得分", "my saved answer", "reference answer", "saved explanation", "saved source quote", "本题得分：50"]) {
+  for (const text of ["本次自测得分", "答案对照", "my saved answer", "reference answer", "saved explanation", "saved source quote", "本题得分 50"]) {
     assert.ok(html.includes(text), text);
   }
   assert.ok(html.includes("disabled"));

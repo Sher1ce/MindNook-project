@@ -14,7 +14,7 @@ export function QuestionInput({
   disabled?: boolean;
 }) {
   const name = useId();
-  return type === "short_answer" ? (
+  return type === "short_answer" || type === "calculation" ? (
     <textarea
       aria-label="你的答案"
       className="min-h-24 w-full"

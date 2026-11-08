@@ -17,7 +17,7 @@ from app.models import (
     Chunk, Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion,
     Question, Quiz, QuizAttempt, ReviewItem, now,
 )
-from app.services import knowledge
+from app.services import answer_key, knowledge
 from app.services.knowledge import link_document, link_question, mastery_of, touch
 
 
@@ -378,6 +378,11 @@ def test_quiz_later_grading_failure_rolls_back_earlier_mastery_updates(client, q
     second.type = "short_answer"
     db_session.commit()
     monkeypatch.setattr(FakeLLM, "chat", lambda *args, **kwargs: "{}")
+    # T36 resolves references before grading. Keep that stage successful so the
+    # malformed grading response still tests rollback of the entire submission.
+    monkeypatch.setattr(answer_key, "generate_answer", lambda *args: dict(
+        answer="可靠的独立参考答案", steps=["推导", "验算"], confidence="high", warnings=[],
+    ))
     response = client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": [
         {"question_id": question["id"], "answer": "错误"} for question in quiz["questions"]
     ]})

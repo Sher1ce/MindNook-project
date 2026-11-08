@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     port: int = 8000
     database_url: str = "sqlite:///./data/study.db"
     default_user_id: str = "local"
+    answer_key_threshold: float = Field(default=0.55, ge=0, le=1)
 
     def resolved_database_url(self) -> str:
         url = make_url(self.database_url)

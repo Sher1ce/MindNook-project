@@ -8,12 +8,15 @@ import { Card } from "../components/Card";
 import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
+import { AnswerComparison } from "../components/AnswerComparison";
+import { MathText } from "../components/MathText";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 const typeLabels: { value: QuestionType; label: string }[] = [
   { value: "single_choice", label: "单选" },
   { value: "true_false", label: "判断" },
   { value: "short_answer", label: "简答" },
+  { value: "calculation", label: "计算" },
 ];
 export function QuizPage() {
   const toast = useToast();
@@ -183,12 +186,12 @@ export function QuizPage() {
             <Card className="mb-5 text-center">
               <p className="text-sm text-muted">本次自测得分</p>
               <p className="num my-3 text-[32px] font-normal text-text">
-                {result.score}
-                <span className="ml-2 text-lg">分</span>
+                {result.results.length > 0 && result.results.every(item => item.grading_status === "pending") ? "待人工判分" : <>{result.score}<span className="ml-2 text-lg">分</span></>}
               </p>
               <p className="num text-sm text-muted">
                 {result.correct_count === null ? "该历史记录仅保留总分，未保存作答明细与解析" : `答对 ${result.correct_count} / ${result.total} 题`}
               </p>
+              {result.results.some(item => item.grading_status === "pending") && <p className="mt-2 text-sm text-muted">另有 {result.results.filter(item => item.grading_status === "pending").length} 题待人工判分，未计入总分</p>}
             </Card>
           ) : (
             <div className="mb-5">
@@ -207,11 +210,11 @@ export function QuizPage() {
               return (
                 <Card key={q.id}>
                   <div className="mb-4 flex justify-between gap-2">
-                    <h2 className="num font-medium">
-                      {q.ordinal}. {q.stem}
+                    <h2 className="num min-w-0 break-words font-medium">
+                      {q.ordinal}. <MathText content={q.stem} />
                     </h2>
-                    <span className={`h-fit shrink-0 rounded-row px-2 py-1 text-[13px] ${item?.correct ? "badge-positive" : item ? "badge-negative" : ""}`}>
-                      {item ? (item.correct ? "✓ 正确" : "✕ 错误") : ""}
+                    <span className={`h-fit shrink-0 rounded-row px-2 py-1 text-[13px] ${item?.grading_status === "pending" ? "badge-warning" : item?.correct ? "badge-positive" : item ? "badge-negative" : ""}`}>
+                      {item ? (item.grading_status === "pending" ? "待人工" : item.correct ? "✓ 正确" : "✕ 错误") : ""}
                     </span>
                   </div>
                   <QuestionInput
@@ -222,15 +225,7 @@ export function QuizPage() {
                     disabled={busy || !!result}
                   />
                   {item && (
-                    <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
-                      <p className={item.correct ? "text-positive" : "text-negative"}>你的答案：{item.my_answer || "未作答"}</p>
-                      <p className="num">本题得分：{item.score} 分（满分 100）</p>
-                      <p className="font-medium text-positive">正确答案：{item.correct_answer}</p>
-                      <p className="whitespace-pre-wrap">解析：{item.explanation}</p>
-                      <blockquote className="border-l-2 border-control pl-3 text-muted">
-                        来源片段：{item.source_quote || "未提供"}
-                      </blockquote>
-                    </div>
+                    <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${q.id}`} quizId={quiz.id} item={item} canCorrect={q.type === "short_answer" || q.type === "calculation"} />
                   )}
                 </Card>
               );

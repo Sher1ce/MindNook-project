@@ -21,7 +21,7 @@ from ..schemas import (
 from . import prompts
 from .documents import validate_documents, validate_subject
 from .quiz import generate_questions
-from .retrieval import retrieve
+from .retrieval import Hit, retrieve
 
 LESSON_MIN, LESSON_MAX = 4, 8
 EXERCISE_COUNT = 4
@@ -424,6 +424,20 @@ def progress(db: Session, course: Course) -> CourseProgress:
     return compute_progress(course, course_lessons(db, course))
 
 
+def _exercise_sources(lesson: CourseLesson, hits: list[Hit]) -> list[Hit]:
+    """讲义作为本次生成的额外来源，不写入或冒充资料库中的原文片段。"""
+    sources = list(hits)
+    if lesson.content_md and lesson.content_md.strip():
+        # 题目出处外键仍关联课程资料；标题/定位明确标注这是课时讲义。
+        # 此临时 Chunk 不加入 Session，资料变更复核只使用真实检索 hits。
+        sources.append(Hit(
+            chunk=Chunk(document_id=hits[0].chunk.document_id, text=lesson.content_md,
+                        locator=f"第 {lesson.order_index} 课时讲义：{lesson.title}"),
+            document_title=f"课时讲义 · {lesson.title}",
+        ))
+    return sources
+
+
 def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
                       regenerate: bool = False, expected_quiz_id: str | None = None) -> Quiz:
     """复用 quiz 服务出 4 题并保存 quiz_id；失败不留下半套题目。"""
@@ -448,10 +462,11 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
                "lesson_objectives": list(lesson.objectives or []),
                "lesson_content_md": lesson.content_md,
                "retrieval_fallback": retrieval_fallback,
-               "scope_instruction": "仅考查本课教学内容与目标，检索片段用于出处依据"}
+               "scope_instruction": "仅考查本课教学内容与目标，允许引用 sources 中的检索片段或本课讲义"}
+    generation_sources = _exercise_sources(lesson, hits)
     _detach_hits(db, hits)
     db.commit()
-    generated = generate_questions(payload, hits)
+    generated = generate_questions(payload, generation_sources)
     if not 3 <= len(generated) <= 5:
         raise HTTPException(502, "练习题目数量不足，请重新生成")
     try:

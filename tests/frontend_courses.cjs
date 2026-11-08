@@ -31,7 +31,7 @@ const core = await bundle('export * from "./utils/courses"; export * from "./uti
 let params = { courseId: 'A', lessonId: 'lA' };
 const notifications = [];
 const notify = (...args) => notifications.push(args);
-const mock = { api: {}, stream: null, tutor: null };
+const mock = { api: {}, stream: null, tutor: null, documentRawUrl: core.documentRawUrl };
 global.__courseTest = mock;
 global.__courseParams = () => params;
 const ui = await bundle(`
@@ -44,6 +44,7 @@ const ui = await bundle(`
 `, [{ name: 'test-boundaries', setup(build) {
   build.onLoad({ filter: /api[/\\]client\.ts$/ }, () => ({ loader: 'js', contents: `
     export const api = global.__courseTest.api;
+    export const documentRawUrl = (...args) => global.__courseTest.documentRawUrl(...args);
     export class ApiError extends Error { constructor(detail, status) { super(detail); this.status = status; } }
     export class StreamUnsupportedError extends Error {}
     export const streamCourseTutor = (...args) => global.__courseTest.stream(...args);

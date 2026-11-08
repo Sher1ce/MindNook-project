@@ -280,7 +280,7 @@ export interface ResearchIngestResult extends Partial<Document> {
   classification?: Classification | null;
   already_exists?: boolean;
 }
-export type QuestionType = "single_choice" | "true_false" | "short_answer";
+export type QuestionType = "single_choice" | "true_false" | "short_answer" | "calculation";
 export interface Option {
   key: string;
   text: string;
@@ -318,12 +318,22 @@ export interface QuizResult {
   score: number;
   correct_count: number | null;
   total: number;
+  attempt_id?: string;
+  graded_count?: number;
+  pending_count?: number;
   results: {
     question_id: string;
     correct: boolean;
     your_answer: string;
     my_answer: string;
-    score: number;
+    score: number | null;
+    grading_status?: "graded" | "pending";
+    reference_answer?: string;
+    answer_source?: "official" | "ai" | "none" | "user" | "builtin";
+    reference_citations?: Citation[];
+    reference_steps?: string[];
+    reference_confidence?: "high" | "medium" | "low";
+    reference_warnings?: string[];
     correct_answer: string;
     explanation: string;
     source_quote: string | null;
@@ -472,18 +482,30 @@ export interface TodaySummary {
   completed: boolean;
 }
 
+/** 例句由后端按需生成；source 缺失时也能正常展示。 */
+export interface WordExample {
+  en: string;
+  zh: string;
+  source?: "dictionary" | "llm";
+}
 export interface WordEntry {
   word: string;
   phonetic: string;
+  phonetic_uk?: string;
+  phonetic_us?: string;
   pos: string;
   translation: string[];
   definition: string[];
   levels: string[];
   in_wordbook: boolean;
+  examples?: WordExample[];
 }
 export interface UserWord {
   word: string;
   phonetic: string;
+  phonetic_uk?: string;
+  phonetic_us?: string;
+  examples?: WordExample[];
   translation: string[];
   status: "new" | "learning" | "mastered";
   interval_days: number;
@@ -518,6 +540,11 @@ export interface WordReviewResult {
   ease: number;
   status: UserWord["status"];
   mastery: number;
+}
+export interface WordExamplesResult {
+  word: string;
+  examples: WordExample[];
+  cached: boolean;
 }
 export interface LearnerProfile {
   goal: "期末" | "四六级" | "考研";

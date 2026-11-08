@@ -75,6 +75,10 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "任务：独立生成参考答案" in task:
+            return json.dumps({"answer": "测试参考答案", "steps": ["（测试模式）依据题干推导。"],
+                               "verification": "（测试模式）独立核验题目条件。", "confidence": "medium",
+                               "warnings": ["测试模式参考答案"]}, ensure_ascii=False)
         if "任务：论文对比字段抽取" in task:
             payload = json.loads(messages[1]["content"])
             source = payload["sources"][0]
@@ -201,7 +205,8 @@ class FakeLLM:
             types = payload["types"]
             for index in range(payload["count"]):
                 kind = types[index % len(types)]
-                answer = {"single_choice": "A", "true_false": "true", "short_answer": "测试参考答案"}[kind]
+                answer = {"single_choice": "A", "true_false": "true", "short_answer": "测试参考答案",
+                          "calculation": "测试参考答案"}[kind]
                 options = [{"key": "A", "text": "正确选项"}, {"key": "B", "text": "错误选项"}]
                 questions.append({
                     **common, "type": kind, "stem": f"根据资料回答第 {index + 1} 题？",

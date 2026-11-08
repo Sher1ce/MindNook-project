@@ -6,7 +6,7 @@ import type {
   ArchiveJob,
   Chapter, Classification, ClassificationSelection, Question,
   WritingTask, WritingType, WritingLevel, WritingReport, WritingSubmission, WritingStats,
-  WordEntry, UserWord, WordbookStats, TodayWord, WordLookupResult, WordReviewResult,
+  WordEntry, UserWord, WordbookStats, TodayWord, WordLookupResult, WordReviewResult, WordExamplesResult,
   KnowledgePoint, KpDetail, CramToday, DocumentSummary, MistakeInput, MistakeResult,
   Health,
   OcrPreview,
@@ -46,6 +46,7 @@ import type {
   CourseTutorReply,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
+import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
 import { registerSubjectColors } from "../utils/colors";
 export class ApiError extends Error {
   constructor(
@@ -689,21 +690,43 @@ export const api = {
   listWritingSubmissions: (limit = 20, taskId?: string) => request<WritingSubmission[]>(`/writing/submissions?${new URLSearchParams({ limit: String(limit), ...(taskId ? { task_id: taskId } : {}) })}`),
   getWritingSubmission: (key: string) => request<WritingReport>(`/writing/submissions/${id(key)}`),
   writingStats: () => request<WritingStats>("/writing/stats"),
-  searchWords: (q: string, limit = 20) => request<{ local: WordEntry[]; source: string }>(`/words/search?${new URLSearchParams({ q, limit: String(limit) })}`),
-  getWord: (word: string) => request<WordEntry>(`/words/${id(word)}`),
-  lookupWord: (word: string) => request<WordLookupResult>("/words/lookup", json("POST", { word })),
-  listWordbook: (params: { status?: UserWord["status"]; due?: boolean; word?: string } = {}) => {
+  searchWords: async (q: string, limit = 20) => {
+    const data = await request<{ local: WordEntry[]; source: string }>(`/words/search?${new URLSearchParams({ q, limit: String(limit) })}`);
+    return { ...data, local: Array.isArray(data.local) ? data.local.map(normalizeWordEntry) : [] };
+  },
+  getWord: async (word: string) => normalizeWordEntry(await request<WordEntry>(`/words/${id(word)}`)),
+  lookupWord: async (word: string) => {
+    const data = await request<WordLookupResult>("/words/lookup", json("POST", { word }));
+    return { ...data, local: data.local ? normalizeWordEntry(data.local) : null, web: Array.isArray(data.web) ? data.web : [] };
+  },
+  listWordbook: async (params: { status?: UserWord["status"]; due?: boolean; word?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.word) query.set("word", params.word);
     if (params.status) query.set("status", params.status);
     if (params.due !== undefined) query.set("due", String(params.due));
-    return request<UserWord[]>(`/wordbook?${query}`);
+    const data = await request<UserWord[]>(`/wordbook?${query}`);
+    return Array.isArray(data) ? data.map(normalizeUserWord) : [];
   },
-  addWordbook: (word: string) => request<UserWord>("/wordbook", json("POST", { word })),
+  addWordbook: async (word: string) => normalizeUserWord(await request<UserWord>("/wordbook", json("POST", { word }))),
   removeWordbook: (word: string) => remove(`/wordbook/${id(word)}`),
   reviewWord: (word: string, result: "known" | "fuzzy" | "forgot") => request<WordReviewResult>(`/wordbook/${id(word)}/review`, json("POST", { result })),
   wordbookStats: () => request<WordbookStats>("/wordbook/stats"),
-  wordbookToday: (newLimit = 10, reviewLimit = 20) => request<TodayWord[]>(`/wordbook/today?${new URLSearchParams({ new: String(newLimit), review: String(reviewLimit) })}`),
+  wordbookToday: async (newLimit = 10, reviewLimit = 20) => {
+    const data = await request<TodayWord[]>(`/wordbook/today?${new URLSearchParams({ new: String(newLimit), review: String(reviewLimit) })}`);
+    return (Array.isArray(data) ? data : []).map((item) => ({
+      ...item,
+      word: normalizeWordEntry(item.word),
+      user_word: item.user_word ? normalizeUserWord(item.user_word) : null,
+    }));
+  },
+  generateWordExamples: async (word: string) => {
+    const data = await request<{ word?: unknown; examples?: unknown; cached?: unknown }>(`/words/${id(word)}/examples`, json("POST", {}));
+    return {
+      word: typeof data.word === "string" && data.word.trim() ? data.word : word,
+      examples: normalizeWordExamples(data.examples),
+      cached: data.cached === true,
+    } satisfies WordExamplesResult;
+  },
   listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });
@@ -778,6 +801,10 @@ export const api = {
   quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }),
   submitQuiz: (key: string, answers: { question_id: string; answer: string }[]) =>
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers })),
+  quizAttemptAnswers: (key: string, attemptId: string) =>
+    request<{ quiz_id: string; attempt_id: string; results: QuizResult["results"]; snapshot_available: boolean }>(`/quizzes/${id(key)}/attempts/${id(attemptId)}/answers`),
+  correctQuizAnswer: (key: string, questionId: string, answer: string, reason?: string) =>
+    request<Partial<QuizResult["results"][number]>>(`/quizzes/${id(key)}/questions/${id(questionId)}/answer-correction`, json("POST", { answer, reason })),
   deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),
   reviewItems: (due = true, limit = 50, itemId?: string) => request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ...(itemId ? { item_id: itemId } : {}) })}`),
   reviewStats: () => request<ReviewStats>("/review/stats"),

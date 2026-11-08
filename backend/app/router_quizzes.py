@@ -5,19 +5,22 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import Question, Quiz, QuizAttempt
-from .schemas import GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut
+from .schemas import AnswerCorrectionIn, AnswerReference, GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut
 from .services.documents import owned, validate_documents
-from .services.quiz import generate_questions, grade_question, record_wrongs
+from .services.quiz import SUBJECTIVE_TYPES, generate_questions, grade_question, record_wrongs
 from .services.knowledge import question_refs, record_quiz_errors
 from .services.retrieval import retrieve
 from .services.chapters import chapter_name
 from .services import idempotency
+from .services.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
 
 
 def questions_for(db: Session, quiz_id: str):
-    return db.scalars(select(Question).where(Question.quiz_id == quiz_id).order_by(Question.ordinal)).all()
+    return db.scalars(select(Question).where(
+        Question.quiz_id == quiz_id, Question.user_id == get_settings().default_user_id,
+    ).order_by(Question.ordinal)).all()
 
 
 def quiz_out(db: Session, quiz: Quiz):
@@ -97,35 +100,94 @@ def get_quiz(quiz_id: str, db: Session = Depends(get_db)):
 
 @router.post("/{quiz_id}/submit", response_model=SubmitOut)
 def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
-    owned(db, Quiz, quiz_id)
+    quiz = owned(db, Quiz, quiz_id)
     questions = questions_for(db, quiz_id)
     answers = {answer.question_id: answer.answer for answer in body.answers}
     if len(answers) != len(body.answers) or not set(answers).issubset({q.id for q in questions}):
         raise HTTPException(422, "答案包含重复题目或不属于本测验的题目")
+    document_ids = answer_document_scope(db, quiz.document_ids)
     db.commit()  # Release the read transaction before grading/model calls.
     results, credits, wrong = [], [], []
     for question in questions:
         answer = answers.get(question.id, "")
-        grade = grade_question(question, answer)
+        if question.type in SUBJECTIVE_TYPES:
+            reference = reference_fields(resolve_answer(db, question, document_ids, body.allow_ai))
+            db.commit()
+        else:
+            reference = AnswerReference(reference_answer=question.answer, answer_source="builtin",
+                                        reference_confidence="high").model_dump()
+        if reference["answer_source"] == "none":
+            results.append(GradeResult(
+                question_id=question.id, correct=False, your_answer=answer, my_answer=answer,
+                score=None, grading_status="pending", correct_answer="",
+                explanation="；".join(reference["reference_warnings"]),
+                source_quote=question.source_quote, **reference,
+            ))
+            continue
+        grade = (grade_question(question, answer, reference["reference_answer"])
+                 if question.type in SUBJECTIVE_TYPES else grade_question(question, answer))
         if not grade.correct:
             wrong.append(question)
         credits.append(grade.credit)
         results.append(GradeResult(
             question_id=question.id, correct=grade.correct, your_answer=answer,
             my_answer=answer, score=round(grade.credit * 100, 2),
-            correct_answer=question.answer, explanation=grade.explanation,
-            source_quote=question.source_quote,
+            correct_answer=reference["reference_answer"],
+            explanation="\n".join([grade.explanation] + reference["reference_warnings"]),
+            source_quote=question.source_quote, **reference,
         ))
-    score = round(sum(credits) / len(questions) * 100, 2) if questions else 0
+    score = round(sum(credits) / len(credits) * 100, 2) if credits else 0
     owned(db, Quiz, quiz_id)
     record_wrongs(db, wrong)
     record_quiz_errors(db, wrong, get_settings().default_user_id)
-    db.add(QuizAttempt(quiz_id=quiz_id, score=score,
-                       answers={question.id: answers.get(question.id, "") for question in questions},
-                       results=[item.model_dump(mode="json") for item in results]))
+    attempt = QuizAttempt(quiz_id=quiz_id, score=score,
+                          answers={question.id: answers.get(question.id, "") for question in questions},
+                          results=[item.model_dump(mode="json") for item in results])
+    db.add(attempt)
     db.commit()
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
-                     total=len(questions), results=results)
+                     total=len(questions), results=results, attempt_id=attempt.id,
+                     graded_count=len(credits), pending_count=len(questions) - len(credits))
+
+
+@router.get("/{quiz_id}/attempts/{attempt_id}/answers")
+def attempt_answers(quiz_id: str, attempt_id: str, db: Session = Depends(get_db)):
+    owned(db, Quiz, quiz_id)
+    attempt = owned(db, QuizAttempt, attempt_id)
+    if attempt.quiz_id != quiz_id:
+        raise HTTPException(404, "未找到指定记录")
+    # Older attempts cannot prove where their built-in answers came from.
+    results = []
+    for item in attempt.results or []:
+        result = GradeResult.model_validate(item).model_dump(mode="json")
+        if "answer_source" not in item:
+            result.update(reference_warnings=["历史记录未保存判分依据，需人工核对"])
+        results.append(result)
+    if attempt.results is None:
+        for question in questions_for(db, quiz_id):
+            answer = (attempt.answers or {}).get(question.id, "")
+            results.append(GradeResult(
+                question_id=question.id, correct=False, your_answer=answer, my_answer=answer,
+                score=None, grading_status="pending", correct_answer="", source_quote=None,
+                explanation="历史记录未保存判分依据，需人工核对",
+                reference_warnings=["历史记录未保存判分依据，需人工核对"],
+            ).model_dump(mode="json"))
+    return dict(quiz_id=quiz_id, attempt_id=attempt_id, results=results,
+                snapshot_available=attempt.results is not None)
+
+
+@router.post("/{quiz_id}/questions/{qid}/answer-correction", response_model=AnswerReference)
+def correct_answer(quiz_id: str, qid: str, body: AnswerCorrectionIn, db: Session = Depends(get_db)):
+    owned(db, Quiz, quiz_id)
+    question = owned(db, Question, qid)
+    if question.quiz_id != quiz_id:
+        raise HTTPException(404, "未找到指定题目")
+    if question.type not in SUBJECTIVE_TYPES:
+        raise HTTPException(422, "仅简答和计算题支持参考答案纠正")
+    save_correction(db, question, body.answer, body.reason)
+    db.commit()
+    return AnswerReference(reference_answer=body.answer, answer_source="user",
+                           reference_confidence="high", reference_warnings=["已采用你的纠正"])
 
 
 @router.delete("/{quiz_id}", response_model=OK)
