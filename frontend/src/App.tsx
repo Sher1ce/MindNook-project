@@ -6,6 +6,9 @@ import { TodayPage } from "./pages/TodayPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
 import { ChatPage } from "./pages/ChatPage";
 import { QuizPage } from "./pages/QuizPage";
+import { CoursesPage } from "./pages/CoursesPage";
+import { CourseDetailPage } from "./pages/CourseDetailPage";
+import { LessonPage } from "./pages/LessonPage";
 import { OcrPage } from "./pages/OcrPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
@@ -25,6 +28,9 @@ export function App() {
         <Route path="today" element={<TodayPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
+        <Route path="courses" element={<CoursesPage />} />
+        <Route path="courses/:courseId" element={<CourseDetailPage />} />
+        <Route path="courses/:courseId/lessons/:lessonId" element={<LessonPage />} />
         <Route path="english" element={<EnglishPage />} />
         <Route path="words" element={<Navigate to="/english?tab=words" replace />} />
         <Route path="cram" element={<CramPage />} />

@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ArrowRight, ChevronRight, Target } from "lucide-react";
+import { api, ApiError } from "../api/client";
+import type { Course } from "../api/types";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { CourseStatusBadge, LessonStatusBadge } from "../components/CourseStatusBadge";
+import { EmptyState } from "../components/EmptyState";
+import { PageHeader } from "../components/PageHeader";
+import { ProgressBar } from "../components/ProgressBar";
+import { Skeleton } from "../components/Skeleton";
+import { useToast } from "../components/Toast";
+import { subjectStyle } from "../utils/colors";
+import {
+  courseCompletedCount, courseErrorMessage, courseLessonCount, coursePercent, formatMinutes, nextCourseLesson,
+} from "../utils/courses";
+
+export function CourseDetailPage() {
+  const { courseId = "" } = useParams<{ courseId: string }>();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [course, setCourse] = useState<Course | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setNotFound(false);
+    try {
+      setCourse(await api.course(courseId));
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
+      toast(cause);
+      setError(courseErrorMessage(cause, "课程加载失败，请稍后重试。"));
+    } finally {
+      setLoading(false);
+    }
+  }, [courseId, toast]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (loading) {
+    return (
+      <>
+        <div role="status" aria-label="正在加载课程" className="mb-6 space-y-3">
+          <span className="sr-only">正在加载课程</span>
+          <div aria-hidden="true" className="h-7 w-56 max-w-full animate-pulse rounded bg-surface" />
+          <div aria-hidden="true" className="h-4 w-80 max-w-full animate-pulse rounded bg-surface" />
+        </div>
+        <Skeleton rows={4} rowClassName="h-24" label="正在加载课时" />
+      </>
+    );
+  }
+
+  if (error) {
+    return (
+      <>
+        <Link to="/courses" className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-[13px] text-muted md:min-h-0">
+          <ArrowLeft size={14} aria-hidden="true" />全部课程
+        </Link>
+        <EmptyState
+          title={notFound ? "课程不存在或已被删除" : "课程加载失败"}
+          description={notFound ? undefined : error}
+          action={(
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
+                返回课程列表
+              </Link>
+              {!notFound && <Button variant="secondary" onClick={() => void load()}>重试</Button>}
+            </div>
+          )}
+        />
+      </>
+    );
+  }
+
+  if (!course) return null;
+
+  const lessons = course.lessons ?? [];
+  const total = courseLessonCount(course);
+  const completed = courseCompletedCount(course);
+  const percent = coursePercent(course);
+  const remaining = Math.max(0, total - completed);
+  const next = nextCourseLesson(course);
+  const lessonHref = (lessonId: string) => `/courses/${course.id}/lessons/${lessonId}`;
+
+  return (
+    <>
+      <PageHeader
+        title={course.title}
+        description={`${course.subject_name ?? "未分学科"} · 共 ${total} 课时`}
+        actions={(
+          <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
+            全部课程
+          </Link>
+        )}
+      />
+
+      <Card className="mb-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <span className="subject-dot" style={subjectStyle(course.subject_id)} aria-hidden="true" />
+                <span className="truncate">{course.subject_name ?? "未分学科"}</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <CourseStatusBadge status={course.status} />
+              {course.source_document_ids.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="num">来自 {course.source_document_ids.length} 份资料</span>
+                </>
+              )}
+            </div>
+            <p className="mt-4 flex items-baseline gap-2">
+              <span className="num text-[32px] font-normal leading-none text-text">{percent}%</span>
+              <span className="text-sm text-muted">总进度</span>
+            </p>
+            <ProgressBar className="mt-3 max-w-xl" value={percent} label="课程总进度" />
+            <p className="num mt-2 text-[13px] text-muted">
+              {completed} / {total} 课时已完成{remaining > 0 ? ` · 还剩 ${remaining} 课时` : ""}
+            </p>
+            {course.goal && (
+              <p className="mt-4 flex max-w-2xl items-start gap-2 rounded-row bg-surface px-3 py-2 text-sm leading-6 text-muted">
+                <Target size={14} className="mt-1 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words"><span className="text-text">学习目标：</span>{course.goal}</span>
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {next
+              ? <Button onClick={() => navigate(lessonHref(next.id))}>继续学习<ArrowRight size={16} aria-hidden="true" /></Button>
+              : total > 0 && completed >= total
+                ? <span className="badge-positive inline-flex items-center rounded-control px-3 py-2 text-[13px]">全部课时已完成</span>
+                : null}
+          </div>
+        </div>
+      </Card>
+
+      <section aria-labelledby="course-lessons-title">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 id="course-lessons-title" className="text-[15px] font-semibold text-text">课时</h2>
+          <span className="num text-[13px] text-muted">{lessons.length || total} 节</span>
+        </div>
+        {lessons.length ? (
+          <Card className="overflow-hidden !p-0">
+            <ol className="divide-y divide-line">
+              {lessons.map((lesson, index) => {
+                const minutes = formatMinutes(lesson.estimated_minutes);
+                return (
+                  <li key={lesson.id}>
+                    <Link
+                      to={lessonHref(lesson.id)}
+                      className="group flex items-center gap-3 px-4 py-4 transition-colors duration-150 ease-out hover:bg-surface sm:gap-4 sm:px-5"
+                    >
+                      <span className="num w-6 shrink-0 text-[13px] text-muted" aria-hidden="true">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-medium text-text">{lesson.title}</span>
+                        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+                          {minutes && <span className="num">约 {minutes}</span>}
+                          {lesson.objectives.length > 0 && <span className="num">{lesson.objectives.length} 个目标</span>}
+                          {lesson.quiz_id && <span>含练习</span>}
+                        </span>
+                      </span>
+                      <LessonStatusBadge status={lesson.status} />
+                      <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ol>
+          </Card>
+        ) : (
+          <EmptyState
+            title="课程还没有课时"
+            description="生成时可能没有返回课时内容，可以返回课程列表重新生成。"
+            action={(
+              <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
+                返回课程列表
+              </Link>
+            )}
+          />
+        )}
+      </section>
+    </>
+  );
+}

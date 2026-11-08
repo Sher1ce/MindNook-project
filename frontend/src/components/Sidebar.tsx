@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, BookOpenCheck, BookMarked, Siren, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings, Menu, X } from "lucide-react";
+import { Library, GraduationCap, BookOpenCheck, BookOpen, BookMarked, Siren, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings, Menu, X } from "lucide-react";
 import type { Health } from "../api/types";
 
 const groups = [
   { label: "学习", links: [
     ["/", "资料库", Library], ["/subjects", "学科", GraduationCap],
-    ["/knowledge", "知识点", BookOpenCheck], ["/english", "英语学习", BookMarked],
+    ["/knowledge", "知识点", BookOpenCheck], ["/courses", "课程", BookOpen],
+    ["/english", "英语学习", BookMarked],
   ] },
   { label: "训练", links: [
     ["/chat", "对话", MessagesSquare], ["/quiz", "自测", ClipboardList],
@@ -76,9 +77,15 @@ export function Sidebar(props: NavigationProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  const title = location.pathname === "/settings" ? "设置"
-    : location.pathname === "/library" ? "资料库"
-    : groups.flatMap(group => [...group.links]).find(([path]) => path === location.pathname)?.[1] ?? "AI-learner";
+  const title = (() => {
+    if (location.pathname === "/settings") return "设置";
+    if (location.pathname === "/library") return "资料库";
+    const links = groups.flatMap((group) => [...group.links]);
+    const match = links.find(([path]) => (path === "/"
+      ? location.pathname === "/"
+      : location.pathname === path || location.pathname.startsWith(`${path}/`)));
+    return match?.[1] ?? "AI-learner";
+  })();
 
   useEffect(() => { setOpen(false); }, [location.key]);
   useEffect(() => {

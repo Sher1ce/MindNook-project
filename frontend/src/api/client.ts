@@ -38,7 +38,14 @@ import type {
   Card,
   WebResult,
   ArxivResult,
+  Course,
+  CourseGenerateInput,
+  CourseLessonState,
+  CourseProgress,
+  CourseTutorInput,
+  CourseTutorReply,
 } from "./types";
+import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 export class ApiError extends Error {
   constructor(
     public detail: string,
@@ -246,6 +253,18 @@ export async function streamMessage(
     throw new StreamUnsupportedError();
   }
 
+  return consumeEventStream(response, handlers, signal);
+}
+
+/** 课程 tutor 与对话共用同一套 SSE 事件解析。 */
+async function consumeEventStream(
+  response: Response,
+  handlers: ChatStreamHandlers,
+  signal?: AbortSignal,
+  options: { requireMessageId?: boolean; allowEofWithContent?: boolean } = {},
+): Promise<ChatStreamResult> {
+  const requireMessageId = options.requireMessageId ?? true;
+  if (!response.body) throw new StreamUnsupportedError();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const result: ChatStreamResult = {
@@ -304,7 +323,7 @@ export async function streamMessage(
         break;
       }
       case "done": {
-        if (typeof data.message_id !== "string" || !data.message_id.trim()) {
+        if (requireMessageId && (typeof data.message_id !== "string" || !data.message_id.trim())) {
           throw new ApiError("服务响应异常：缺少完整回答的消息编号。", 200);
         }
         result.done = true;
@@ -368,6 +387,8 @@ export async function streamMessage(
     }
     // EOF 中未以空行结束的事件不完整，不能把半截 done 当作成功。
     if (!result.done) {
+      // 课程 tutor 兼容后端直接收流（未发 done）但已输出正文的情况。
+      if (options.allowEofWithContent && result.content.trim()) return result;
       throw new ApiError("流式连接中断，回答可能不完整，请重试。", 200);
     }
   } finally {
@@ -377,6 +398,205 @@ export async function streamMessage(
   }
   return result;
 }
+
+// ---- 课程生成（S2） ----
+const coursePath = (courseId: string) => `/courses/${id(courseId)}`;
+
+export async function listCourses(): Promise<Course[]> {
+  return normalizeCourseList(await request<unknown>("/courses"));
+}
+
+export async function getCourse(courseId: string): Promise<Course> {
+  const course = normalizeCourse(await request<unknown>(coursePath(courseId)));
+  if (!course) throw new ApiError("课程数据异常：缺少课程编号，请稍后重试。", 200);
+  return course;
+}
+
+/** 大纲与课时内容由 LLM 生成，可能耗时 1–2 分钟；调用方可传 signal 取消等待。 */
+export async function generateCourse(input: CourseGenerateInput, signal?: AbortSignal): Promise<Course> {
+  const course = normalizeCourse(await request<unknown>("/courses/generate", { ...json("POST", input), signal }));
+  if (!course) throw new ApiError("课程生成失败：服务未返回课程信息，请稍后重试。", 200);
+  return course;
+}
+
+export async function startCourseLesson(courseId: string, lessonId: string): Promise<CourseLessonState> {
+  return normalizeLessonState(
+    await request<unknown>(`${coursePath(courseId)}/lessons/${id(lessonId)}/start`, json("POST")),
+  );
+}
+
+export async function completeCourseLesson(courseId: string, lessonId: string, score?: number): Promise<CourseLessonState> {
+  return normalizeLessonState(
+    await request<unknown>(
+      `${coursePath(courseId)}/lessons/${id(lessonId)}/complete`,
+      json("POST", score === undefined || !Number.isFinite(score) ? {} : { score }),
+    ),
+  );
+}
+
+/** 生成随堂练习：返回可直接作答的 Quiz；若后端只回 quiz_id，则再取一次题目。 */
+export async function generateCourseExercise(courseId: string, lessonId: string, regenerate = false): Promise<Quiz> {
+  const exercise = normalizeExercise(
+    await request<unknown>(`${coursePath(courseId)}/lessons/${id(lessonId)}/exercise`, json("POST", { regenerate })),
+  );
+  if (!exercise) throw new ApiError("练习生成失败：服务未返回题目，请稍后重试。", 200);
+  let quiz = exercise.quiz;
+  if (!quiz && exercise.quiz_id) quiz = await request<Quiz>(`/quizzes/${id(exercise.quiz_id)}`);
+  if (!quiz || !quiz.questions.length) throw new ApiError("练习生成失败：服务未返回题目，请稍后重试。", 200);
+  if (!quiz.id) throw new ApiError("练习已生成，但缺少试卷编号，无法提交判分，请重新生成。", 200);
+  return quiz;
+}
+
+export async function getCourseProgress(courseId: string): Promise<CourseProgress> {
+  return request<CourseProgress>(`${coursePath(courseId)}/progress`);
+}
+
+/**
+ * 以本节课为范围向 AI 提问，复用对话的 SSE 协议。
+ * 服务不支持流式（404/405/501、非 SSE、环境不支持）时抛 StreamUnsupportedError，调用方回退非流式。
+ */
+export async function streamCourseTutor(
+  courseId: string,
+  body: CourseTutorInput,
+  handlers: ChatStreamHandlers = {},
+  signal?: AbortSignal,
+): Promise<ChatStreamResult> {
+  if (typeof fetch !== "function" || typeof ReadableStream === "undefined" || typeof TextDecoder === "undefined") {
+    throw new StreamUnsupportedError();
+  }
+  let response: Response;
+  try {
+    response = await fetch(`/api${coursePath(courseId)}/tutor`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+    throw new ApiError("无法连接后端，请检查服务是否已启动。", 0, { cause: error });
+  }
+  if ([404, 405, 501].includes(response.status)) {
+    void response.body?.cancel().catch(() => {});
+    throw new StreamUnsupportedError();
+  }
+  if (!response.ok) {
+    let detail = `请求失败（${response.status}）`;
+    try {
+      const data: unknown = await response.json();
+      if (data && typeof data === "object" && "detail" in data && typeof data.detail === "string") detail = data.detail;
+    } catch {
+      // 错误体不是 JSON 时保留状态码文案。
+    }
+    throw new ApiError(detail, response.status);
+  }
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!response.body || !contentType.includes("text/event-stream")) {
+    void response.body?.cancel().catch(() => {});
+    throw new StreamUnsupportedError();
+  }
+  return consumeEventStream(response, handlers, signal, { requireMessageId: false, allowEofWithContent: true });
+}
+
+function extractTutorReply(payload: Record<string, unknown>): CourseTutorReply {
+  const pick = (value: unknown): string => (typeof value === "string" ? value : "");
+  const nested = payload.message && typeof payload.message === "object" && !Array.isArray(payload.message)
+    ? payload.message as Record<string, unknown>
+    : null;
+  const answer = pick(payload.answer) || pick(payload.content) || (nested ? pick(nested.content) : "");
+  if (!answer.trim()) throw new ApiError("AI 暂时没有给出回答，请稍后重试。", 200);
+  return {
+    answer,
+    citations: Array.isArray(payload.citations) ? normalizeCitations(payload.citations) : [],
+  };
+}
+
+/** 服务端即使忽略 stream=false 仍返回 SSE 时，按整段文本取出完整回答。 */
+function parseTutorStreamText(raw: string): CourseTutorReply {
+  let content = "";
+  let citations: Citation[] = [];
+  let errorDetail = "";
+  let event = "message";
+  let dataLines: string[] = [];
+  const dispatch = () => {
+    if (dataLines.length) {
+      const text = dataLines.join("\n").trim();
+      let data: Record<string, unknown> = {};
+      if (text) {
+        try {
+          const parsed: unknown = JSON.parse(text);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed as Record<string, unknown>;
+        } catch {
+          // 非法数据行忽略，不影响已解析内容。
+        }
+      }
+      if (event === "delta" && typeof data.text === "string") content += data.text;
+      else if (event === "citations" && Array.isArray(data.citations)) citations = normalizeCitations(data.citations);
+      else if (event === "error") {
+        errorDetail = typeof data.detail === "string" && data.detail.trim() ? data.detail : "课程答疑失败，请稍后重试。";
+      } else if (event === "message" && typeof data.answer === "string") content += data.answer;
+    }
+    event = "message";
+    dataLines = [];
+  };
+  for (const line of raw.split(/\r?\n/)) {
+    if (line === "") {
+      dispatch();
+      continue;
+    }
+    if (line.startsWith(":")) continue;
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "event") event = value;
+    else if (field === "data") dataLines.push(value);
+  }
+  dispatch();
+  if (errorDetail) throw new ApiError(errorDetail, 200);
+  if (!content.trim()) throw new ApiError("AI 暂时没有给出回答，请稍后重试。", 200);
+  return { answer: content, citations };
+}
+
+/**
+ * 非流式回退：同一路径带 stream=false 再请求一次。
+ * 兼容服务端返回 JSON（CourseTutorOut）或仍返回 SSE 两种情况。
+ */
+export async function courseTutor(courseId: string, body: CourseTutorInput): Promise<CourseTutorReply> {
+  if (typeof fetch !== "function") throw new ApiError("当前浏览器不支持该功能，请更换浏览器。", 0);
+  let response: Response;
+  try {
+    response = await fetch(`/api${coursePath(courseId)}/tutor`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream, application/json" },
+      body: JSON.stringify({ ...body, stream: false }),
+    });
+  } catch {
+    throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
+  }
+  if (!response.ok) {
+    let detail = `请求失败（${response.status}）`;
+    try {
+      const data: unknown = await response.json();
+      if (data && typeof data === "object" && "detail" in data && typeof data.detail === "string") detail = data.detail;
+    } catch {
+      // 错误体不是 JSON 时保留状态码文案。
+    }
+    throw new ApiError(detail, response.status);
+  }
+  const text = await response.text();
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (contentType.includes("text/event-stream")) return parseTutorStreamText(text);
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>;
+  } catch {
+    throw new ApiError("服务响应异常：无法解析回答内容，请稍后重试。", response.status);
+  }
+  return extractTutorReply(payload);
+}
+
 type WritingTaskInput = Pick<WritingTask, "type" | "level" | "prompt"> & Partial<Pick<WritingTask, "direction">>;
 type WritingInput = { content: string; image_document_id?: string | null } & ({ task_id: string } | WritingTaskInput);
 async function writingRequest<T>(path: string, body: unknown, timeout: number): Promise<T> {
@@ -476,6 +696,14 @@ export const api = {
   summarizeDocument: (key: string) => request<{ document_id: string; summary: string; knowledge_points: KnowledgePoint[]; elapsed_ms: number }>(`/documents/${id(key)}/summarize`, json("POST")),
   createMistake: (body: MistakeInput) => request<MistakeResult>("/mistakes", json("POST", body)),
   getCramToday: (limit?: number) => request<CramToday>(`/cram/today${limit === undefined ? "" : `?limit=${limit}`}`),
+  courses: listCourses,
+  course: getCourse,
+  generateCourse,
+  startLesson: startCourseLesson,
+  completeLesson: completeCourseLesson,
+  lessonExercise: generateCourseExercise,
+  courseProgress: getCourseProgress,
+  courseTutor,
   listSubjects: () => request<Subject[]>("/subjects"),
   createSubject: (body: SubjectInput) => request<Subject>("/subjects", json("POST", body)),
   updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),

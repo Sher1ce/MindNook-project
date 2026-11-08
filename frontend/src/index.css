@@ -144,6 +144,13 @@
 .mobile-navigation::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 
+/* 课程生成等长任务的不确定进度：只用 accent token，无阴影；在轨道内往返，任何时刻都可见。 */
+.progress-indeterminate > span { animation: progress-indeterminate 1.2s var(--ease-inout) infinite alternate; }
+@keyframes progress-indeterminate {
+  from { transform: translateX(0); }
+  to { transform: translateX(200%); }
+}
+
 @media (max-width: 767px) {
   button, a, [role="button"] { touch-action: manipulation; }
   button { min-height: 44px; }
@@ -167,4 +174,5 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
   .flip-inner { transition: none; }
   .word-practice-card[data-raised="true"] { transform: none; }
+  .progress-indeterminate > span { animation: none; width: 100%; }
 }
