@@ -8,16 +8,19 @@ import { Modal } from "./Modal";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
-import type { CSSProperties } from "react";
+import { Star, ArrowRight } from "lucide-react";
 import { masteryTone, subjectStyle } from "../utils/colors";
 
 export function MasteryBar({ value }: { value: number }) {
   const mastery = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
   return <div className="flex items-center gap-3">
-    <svg role="progressbar" aria-label="掌握度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mastery} viewBox="0 0 40 40" width="40" height="40" className="shrink-0">
-      <circle cx="20" cy="20" r="16" fill="none" stroke="var(--border)" strokeWidth="3" />
-      <circle cx="20" cy="20" r="16" fill="none" stroke={`var(--${masteryTone(mastery)})`} strokeWidth="3" pathLength="100" strokeDasharray={`${mastery} 100`} transform="rotate(-90 20 20)" />
-    </svg>
+    <div className="relative h-[52px] w-[52px] shrink-0">
+      <svg role="progressbar" aria-label="掌握度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(mastery)} viewBox="0 0 40 40" width="52" height="52">
+        <circle cx="20" cy="20" r="16" fill="none" stroke="var(--ring-track)" strokeWidth="3.5" />
+        <circle cx="20" cy="20" r="16" fill="none" stroke={`var(--${masteryTone(mastery)})`} strokeWidth="3.5" strokeLinecap="round" pathLength="100" strokeDasharray={`${mastery} 100`} transform="rotate(-90 20 20)" className="animate-ring-fill" />
+      </svg>
+      <span className="num absolute inset-0 flex items-center justify-center text-[13px] font-semibold text-text">{Math.round(mastery)}</span>
+    </div>
     <p className="num text-sm text-muted">掌握度 <span className="font-medium text-text">{mastery.toFixed(1)}%</span></p>
   </div>;
 }
@@ -25,8 +28,12 @@ export function MasteryBar({ value }: { value: number }) {
 export function ImportanceBlocks({ value }: { value: number }) {
   const importance = Number.isFinite(value) ? Math.max(0, Math.min(5, Math.round(value))) : 0;
   return <div className="flex items-center gap-2" role="img" aria-label={`重要度 ${importance} / 5`}>
-    <span aria-hidden="true" className="text-xs text-muted">重要度 {importance} / 5</span>
-    <span className="flex gap-1">{Array.from({ length: 5 }, (_, index) => <span key={index} aria-hidden="true" style={{ "--importance-strength": `${40 + index * 15}%` } as CSSProperties} className={`h-2 w-2 rounded-sm ${index < importance ? "importance-block" : "bg-rule"}`} />)}</span>
+    <span className="text-[13px] text-muted">重要度 {importance} / 5</span>
+    <span className="flex gap-0.5" aria-hidden="true">
+      {Array.from({ length: 5 }, (_, index) => (
+        <Star key={index} size={14} className={index < importance ? "text-warning" : "text-control"} fill={index < importance ? "currentColor" : "none"} />
+      ))}
+    </span>
   </div>;
 }
 
@@ -67,7 +74,7 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
         {detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-accent underline" to={`/library?subject=${encodeURIComponent(detail.subject_id ?? "none")}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-muted">暂无来源资料</p>}
       </section>
       <section><h3 className="mb-2 font-semibold">关联错题</h3>{detail.questions.length ? <ul className="space-y-3">{detail.questions.map((question) => <li key={question.id} className="rounded-lg bg-canvas p-3"><p className="whitespace-pre-wrap break-words text-sm">{question.stem}</p><p className="num mt-1 text-[13px] text-negative">错 {question.wrong_count} 次</p></li>)}</ul> : <p className="text-sm text-muted">暂无关联错题</p>}</section>
-      {onReviewed ? <div className="space-y-3"><Button busy={saving} onClick={() => void reviewed()}>已复习，继续</Button>{saveError && <p role="alert" className="text-sm text-negative">{saveError}</p>}</div> : <Link to="/review" className="inline-block rounded-control bg-accent px-4 py-2 text-sm text-white">去复习</Link>}
+      {onReviewed ? <div className="space-y-3"><Button busy={saving} className="w-full min-h-12 text-[15px] font-semibold" onClick={() => void reviewed()}>学会啦，下一张 <ArrowRight size={16} aria-hidden="true" /></Button>{saveError && <p role="alert" className="text-sm text-negative">{saveError}</p>}</div> : <Link to="/review" className="button-primary inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-control px-4 text-[15px] font-semibold">去复习 <ArrowRight size={16} aria-hidden="true" /></Link>}
     </div>}
   </Modal>;
 }

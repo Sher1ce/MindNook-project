@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, BookOpenCheck, BookOpen, BookMarked, Siren, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings, Menu, X } from "lucide-react";
+import { Library, GraduationCap, BookOpenCheck, BookOpen, BookMarked, Siren, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings, Menu, X, Target } from "lucide-react";
 import type { Health } from "../api/types";
 
 const groups = [
-  { label: "学习", links: [
+  { label: "学习装备", links: [
     ["/", "资料库", Library], ["/subjects", "学科", GraduationCap],
-    ["/knowledge", "知识点", BookOpenCheck], ["/courses", "课程", BookOpen],
-    ["/english", "英语学习", BookMarked],
+    ["/courses", "课程", BookOpen], ["/knowledge", "知识点", BookOpenCheck],
+    ["/english", "英语学习", BookMarked], ["/today", "今日任务", Target],
+    ["/review", "错题本", RotateCcw],
   ] },
-  { label: "训练", links: [
+  { label: "训练场", links: [
     ["/chat", "对话", MessagesSquare], ["/quiz", "自测", ClipboardList],
-    ["/ocr", "识图", ScanText], ["/review", "错题本", RotateCcw],
-    ["/cram", "考试救急", Siren], ["/cards", "卡片", Layers],
+    ["/ocr", "识图", ScanText], ["/cram", "考试救急", Siren], ["/cards", "卡片", Layers],
   ] },
 ] as const;
 
@@ -22,7 +22,7 @@ function Navigation({ health, checked, mobile = false, onNavigate, closeButton }
   const { pathname } = useLocation();
   const version = health?.version ?? "Beta 1.9";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
-  const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row px-3 text-sm transition-[background-color,border-color] duration-150 `;
+  const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";
 
   return (
@@ -35,7 +35,7 @@ function Navigation({ health, checked, mobile = false, onNavigate, closeButton }
         </svg>
         <div className={mobile ? "min-w-0" : "hidden min-w-0 lg:block"}>
           <p className="text-base font-medium text-text">AI-learner</p>
-          <p className="num mt-0.5 text-[13px] text-muted">{version}</p>
+          <p className="mt-0.5 text-[13px] text-muted">每天学会一点点</p>
         </div>
       </NavLink>
       {closeButton}

@@ -1,37 +1,93 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Flame, Trophy, ArrowRight } from "lucide-react";
 import { api } from "../api/client";
 import type { TodaySummary } from "../api/types";
 import { Button } from "./Button";
-import { Card } from "./Card";
 import { Skeleton } from "./Skeleton";
+import { touchToday, readTodayXp, DAILY_XP_GOAL } from "../utils/streak";
 
+/** 今日任务的闯关式卡片：连续天数 + 今日 XP 进度环 + 剩余任务 + 鼓励语。 */
 export function TodayTasksCard() {
   const [data, setData] = useState<TodaySummary | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [progress, setProgress] = useState({ streak: 1, weekDays: 1 });
+  const [xp, setXp] = useState(0);
   useEffect(() => {
+    setProgress(touchToday());
+    setXp(readTodayXp());
     let active = true;
     setError("");
     void api.today().then((summary) => { if (active) setData(summary); })
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "请稍后重试"); });
     return () => { active = false; };
   }, [revision]);
-  return <Card className="mb-6">
-    <section aria-labelledby="today-tasks-title">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 id="today-tasks-title" className="text-lg font-semibold">今日任务</h2>
-        {data && data.total > 0 && <Link to="/today" className="button-primary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm font-medium">开始</Link>}
+
+  const pct = Math.min(100, Math.round((xp / DAILY_XP_GOAL) * 100));
+  const remaining = data ? data.total : 0;
+  const encouragement = data
+    ? data.total === 0
+      ? (data.completed ? "今日任务已全部完成，你太棒了！" : "今天没有到期任务，按自己的节奏学一点。")
+      : `还剩 ${data.total} 项小任务，冲一冲今天的 XP 目标！`
+    : "加载今日任务中…";
+
+  return (
+    <section aria-labelledby="today-tasks-title" className="b-card mb-6 overflow-hidden">
+      <div className="flex flex-col gap-6 p-6 md:flex-row md:items-center md:gap-8">
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-surface text-accent" aria-hidden="true">
+            <Flame size={22} />
+          </span>
+          <div>
+            <h2 id="today-tasks-title" className="text-lg font-semibold text-text">今日任务</h2>
+            <p className="num mt-1 text-[13px] text-muted">连续学习 {progress.streak} 天 · 本周 {progress.weekDays} 天</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="relative h-20 w-20 shrink-0" role="img" aria-label={`今日 XP ${xp} / ${DAILY_XP_GOAL}`}>
+            <svg viewBox="0 0 40 40" width="80" height="80" className="-rotate-90">
+              <circle cx="20" cy="20" r="16" fill="none" stroke="var(--ring-track)" strokeWidth="4.5" />
+              <circle
+                cx="20" cy="20" r="16" fill="none" stroke="var(--accent)" strokeWidth="4.5" strokeLinecap="round"
+                pathLength="100" strokeDasharray={`${pct} 100`} className="animate-ring-fill"
+              />
+            </svg>
+            <span className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className="num text-[15px] font-semibold leading-none text-text">{xp}</span>
+              <span className="mt-1 text-[13px] leading-none text-muted">/{DAILY_XP_GOAL} XP</span>
+            </span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm text-muted">今日 XP 进度</p>
+            <p className="mt-1 break-words text-[15px] font-medium text-text">{encouragement}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 md:ml-auto">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-sm text-muted"><Trophy size={16} aria-hidden="true" />剩余任务</p>
+            <p className="num mt-1 text-[26px] font-semibold leading-none text-text">{remaining}</p>
+          </div>
+          {data && data.total > 0 && (
+            <Link to="/today" className="button-primary inline-flex min-h-11 items-center gap-1.5 rounded-control px-5 py-2 text-sm font-medium">
+              开始闯关 <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          )}
+        </div>
       </div>
-      {error ? <div role="alert" className="mt-4 flex flex-wrap items-center gap-3"><p className="text-sm">今日任务加载失败，{error}</p><Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>重试</Button></div>
-        : !data ? <div role="status" aria-label="正在加载今日任务" className="mt-4"><Skeleton rows={1} /></div>
-        : <div aria-live="polite" className="mt-4 space-y-3">
-          <p className="text-base">{data.total > 0 ? `共 ${data.total} 项，预计 ${data.estimated_minutes} 分钟` : data.completed ? "今日任务已全部完成" : "今天没有到期任务"}</p>
-          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            {([["错题复习", data.reviews], ["单词练习", data.words], ["薄弱知识点", data.knowledge_points]] as const).map(([label, category]) => <div key={label} className="flex gap-2"><dt className="text-muted">{label}</dt><dd className="num font-medium">{category.count}</dd></div>)}
-          </dl>
-          {data.total === 0 && <p className="text-sm text-muted">{data.completed ? "今天辛苦了，明天继续。" : "可以按自己的节奏学习，或添加想复习的内容。"}</p>}
-        </div>}
+
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-t border-line px-6 py-4">
+          <p className="text-sm text-negative">今日任务加载失败，{error}</p>
+          <Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>重试</Button>
+        </div>
+      ) : !data ? (
+        <div role="status" aria-label="正在加载今日任务" className="border-t border-line px-6 py-4">
+          <Skeleton rows={1} />
+        </div>
+      ) : null}
     </section>
-  </Card>;
+  );
 }

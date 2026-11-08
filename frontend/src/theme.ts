@@ -1,7 +1,7 @@
 // 皮肤切换系统：主题注册表 + 应用/初始化逻辑。
 // 实际 token 由 index.css 的 :root[data-theme=...] 覆盖；此处仅维护元数据与切换入口。
 
-export type ThemeId = "paper" | "sunny" | "night" | "mist";
+export type ThemeId = "paper" | "sunny" | "night" | "mist" | "cartoon";
 
 export interface ThemeSwatch {
   /** 预览卡片底色（画布） */
@@ -65,6 +65,15 @@ export const THEMES: readonly Theme[] = [
     radius: "面板 16 / 行 8",
     displayFont: "衬线（Instrument Serif）",
     swatch: { canvas: "#eef1f3", ground: "#fbfcfd", accent: "#2e6e72", text: "#1c2a30", sidebar: "#fbfcfd" },
+  },
+  {
+    id: "cartoon",
+    name: "卡通",
+    description: "明艳多色 · 粗描边 · 大圆角",
+    darkSidebar: false,
+    radius: "面板 28 / 行 16",
+    displayFont: "无衬线（Instrument Sans）",
+    swatch: { canvas: "#f3f8ea", ground: "#ffffff", accent: "#2c8429", text: "#1f241b", sidebar: "#ffffff" },
   },
 ];
 

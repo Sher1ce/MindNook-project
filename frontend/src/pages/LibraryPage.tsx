@@ -5,11 +5,12 @@ import { Link, useSearchParams } from "react-router-dom";
 import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats } from "../api/types";
+import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { TodayTasksCard } from "../components/TodayTasksCard";
+import { EquipmentGrid } from "../components/EquipmentGrid";
 import { StatTile } from "../components/StatTile";
 import { Badge } from "../components/Badge";
 import { Skeleton } from "../components/Skeleton";
@@ -67,6 +68,8 @@ export function LibraryPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [wordbookStats, setWordbookStats] = useState<WordbookStats | null>(null);
   const [knowledgeCount, setKnowledgeCount] = useState<number | null>(null);
+  const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [statsChecked, setStatsChecked] = useState(false);
   // Refresh global totals after uploads, imports and deletions as well as on entry.
   useEffect(() => {
@@ -75,11 +78,18 @@ export function LibraryPage() {
       if (!live) return;
       setStats(overview.status === "fulfilled" ? overview.value : null);
       setWordbookStats(words.status === "fulfilled" ? words.value : null);
-      setKnowledgeCount(points.status === "fulfilled" && Array.isArray(points.value) ? points.value.length : null);
+      const pointList = points.status === "fulfilled" && Array.isArray(points.value) ? points.value : [];
+      setKnowledgeCount(pointList.length);
+      setKnowledgePoints(pointList);
       setStatsChecked(true);
     });
     return () => { live = false; };
   }, [documents]);
+  useEffect(() => {
+    let live = true;
+    api.courses().then((data) => { if (live) setCourses(data); }).catch(() => { if (live) setCourses([]); });
+    return () => { live = false; };
+  }, []);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const entrance = useInitialEntrance(visibleDocuments(documents).map(doc => doc.id), !loading);
@@ -224,6 +234,7 @@ export function LibraryPage() {
         </Button>
       </>} />
       <TodayTasksCard />
+      <EquipmentGrid subjects={subjects} courses={courses} knowledgePoints={knowledgePoints} />
       {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
       <section aria-label="学习统计" aria-busy={!statsChecked} className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {[

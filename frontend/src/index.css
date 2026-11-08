@@ -29,6 +29,7 @@
   --sidebar-active: var(--active); --sidebar-active-text: var(--text);
   --sidebar-accent: var(--accent);
   --sidebar-width: 240px; --gap: 16px; --pad: 20px;
+  --border-strong: var(--border); --ring-track: var(--border); --star: #f5b400;
   --fs-title: 24px; --fs-greeting: 44px; --fs-section: 15px; --fs-kpi: 32px; --fs-body: 15px; --fs-small: 13px;
   --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1);
 }
@@ -68,6 +69,20 @@
   --active: #e7eef0;
   --status-positive: #2f7d4f; --status-negative: #ab4a4a; --status-warning: #8a6a24;
   --radius-panel: 16px; --radius-row: 8px;
+}
+
+/* 卡通：明艳多色（饱和绿/黄/蓝）+ 浅亮底 + 大圆角 + 粗描边 + 无衬线标题 */
+:root[data-theme="cartoon"] {
+  --ground: #ffffff; --canvas: #f3f8ea; --surface: #f8fbf2;
+  --border: #d9e4c6; --rule: #e9f0db; --control-border: #c3d3a9;
+  --text: #1f241b; --muted: #5a6650; --accent: #2c8429; --accent-ink: #ffffff;
+  --active: #e2f2d3;
+  --status-positive: #2b7a34; --status-negative: #c0392b; --status-warning: #9a6a10;
+  --subject-blue: #2e86de; --subject-purple: #7d5fb2; --subject-teal: #17a08a;
+  --subject-ochre: #d98e04; --subject-rose: #d65a7a; --subject-slate: #5b7a99;
+  --border-strong: #23262b; --ring-track: #e4ecd3; --star: #ffca3a;
+  --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  --radius-panel: 28px; --radius-row: 16px;
 }
 
 @layer base {
@@ -154,10 +169,14 @@
   .button-danger { @apply border border-control bg-ground text-text; }
   .button-ghost { @apply text-muted; }
   .nav-link { @apply text-muted; }
-  .nav-link[aria-current="page"], .filter-pill[aria-pressed="true"] { @apply border-transparent bg-active font-medium text-text; }
+  .nav-link[aria-current="page"] { @apply border-transparent bg-accent font-semibold text-accent-ink; border-radius: 999px; }
+  .filter-pill[aria-pressed="true"] { @apply border-transparent bg-active font-medium text-text; }
   .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, white); }
   .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, white); }
   .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, white); }
+  /* Duolingo 激励型（B）：粗描边 + 主色胶囊 + 闯关卡片。换肤时只变 token，不改布局。 */
+  .b-card { border: 2px solid var(--border-strong); border-radius: var(--radius-panel); background: var(--ground); }
+  .b-card-hover:hover { border-color: var(--accent); }
   .subject-dot { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--subject-color, var(--muted)); }
   .knowledge-card { position: relative; overflow: hidden; }
   .knowledge-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--subject-color, var(--muted)); }
@@ -205,16 +224,16 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 /* Heading first, then at most six tiles/cards at 60ms intervals. */
 .stagger-enter { animation: fade-up 180ms var(--ease-out) both; animation-delay: var(--enter-delay, 180ms); }
 
-.flip-card { perspective: 1000px; }
-.flip-inner { transform-style: preserve-3d; transition: transform .5s var(--ease-inout); }
+.flip-card { perspective: 1200px; }
+.flip-inner { position: relative; display: grid; transform-style: preserve-3d; transition: transform .5s var(--ease-inout); }
 .flip-inner.flipped { transform: rotateY(180deg); }
-.flip-face { backface-visibility: hidden; }
+.flip-face { grid-area: 1 / 1; backface-visibility: hidden; }
 .flip-back { transform: rotateY(180deg); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
-  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter { animation-name: fade-in; }
+  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop { animation-name: fade-in; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
   button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
   .flip-inner { transition: none; }
@@ -228,7 +247,7 @@ aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { background: var(--sidebar-active); color: var(--sidebar-text); }
-aside[aria-label="应用侧栏"] .nav-link[aria-current="page"] { background: var(--sidebar-active); color: var(--sidebar-active-text); }
+aside[aria-label="应用侧栏"] .nav-link[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
 aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stroke: var(--sidebar-accent); }
 
 /* 内容区（Markdown/助教）标题保持正文无衬线，避免衬线合成粗体失真 */
