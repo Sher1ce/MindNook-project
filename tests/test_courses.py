@@ -18,24 +18,29 @@ from app.models import Chunk, Course, CourseLesson, Document, Quiz, QuizAttempt,
 from app.schemas import CourseGenerateIn, CourseTutorIn
 from app.services import courses, research
 
-TUTOR_ANSWER = """## 审题
-本题要求解释本课核心公式的适用条件。
+TUTOR_ANSWER = """## 考查要点
+本题主要考查本课核心公式的适用条件，需要掌握公式成立的前提。
+知识点归类：本课核心概念、公式适用条件
 
-## 思路
-先回顾定义，再代入条件。
+## 解题思路
+1. 回顾公式定义。
+2. 代入题目条件。
+3. 检查适用前提并得出结论。
 
-## 分步解答
-1. 写出公式 $a^2+b^2=c^2$。
-2. 对照本课目标检查适用条件。
+## 关键点
+公式只在满足前提时成立。
+
+## 步骤1：写出公式
+核心公式为 $a^2+b^2=c^2$。[通用]
+
+## 步骤2：对照条件
+按本课目标检查适用条件是否满足。[通用]
 
 ## 答案
 公式在直角三角形中成立。[通用]
 
 ## 易错点
 忽略适用条件。
-
-## 涉及知识点
-- 本课核心概念
 """
 
 

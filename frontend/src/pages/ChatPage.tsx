@@ -89,7 +89,7 @@ function tutorAnswerExcerpt(content: string): string {
 function buildVariantPrompt(question: string, answer: string): string {
   const answerText = tutorAnswerExcerpt(answer);
   return [
-    "请基于下面的原题与参考答案，生成 1 道同类型变式题：保留考点，改变数字或情境，并按审题、思路、分步解答、答案、易错点、涉及知识点六段给出完整解答。",
+    "请基于下面的原题与参考答案，再出 1 道同类型练习题：保留考点，改变数字或情境，并按「考查要点、解题思路、关键点、步骤N、答案、易错点」的结构给出完整解答，步骤标题用「## 步骤N：动作」连续编号，公式用 KaTeX。",
     `原题：${question.replace(/\s+/g, " ").trim().slice(0, 320)}`,
     ...(answerText ? [`参考答案：${answerText}`] : []),
   ].join("\n\n");

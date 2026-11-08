@@ -14,16 +14,22 @@ export interface TutorKnowledgePoint {
   detail: string;
 }
 
-const TUTOR_HEADINGS = ["审题", "思路", "分步解答", "答案", "易错点", "涉及知识点"];
+/**
+ * tutor 回答按作业帮式结构输出（考查要点/解题思路/关键点/步骤N/答案/易错点）；
+ * 历史消息可能仍是旧六段结构且不带 mode_used，因此两套标题都用于兜底识别。
+ */
+const TUTOR_HEADINGS = ["考查要点", "解题思路", "关键点", "答案", "易错点"];
+const LEGACY_TUTOR_HEADINGS = ["审题", "思路", "分步解答", "涉及知识点"];
+const TUTOR_STEP_HEADING = /^#{1,4}[ \t]*步骤\s*\d+[ \t]*[：:]/m;
 
-/** tutor 回答按六个固定段落输出；历史消息未必带 mode_used，用标题兜底判断。 */
 export function isTutorAnswer(content: string, modeUsed?: ResearchMode): boolean {
   if (modeUsed === "tutor") return true;
   if (!content) return false;
-  const hits = TUTOR_HEADINGS.filter((heading) =>
+  const headings = Array.from(new Set([...TUTOR_HEADINGS, ...LEGACY_TUTOR_HEADINGS]));
+  const hits = headings.filter((heading) =>
     new RegExp(`^#{1,4}[ \\t]*${heading}[ \\t]*$`, "m").test(content),
   ).length;
-  return hits >= 3;
+  return hits >= 3 || (hits >= 2 && TUTOR_STEP_HEADING.test(content));
 }
 
 function clean(value: string): string {
@@ -36,14 +42,31 @@ function clean(value: string): string {
     .trim();
 }
 
-/** 从「## 涉及知识点」段落提取名称与补充说明，兼容列表与顿号分隔。 */
+/**
+ * 从「## 考查要点」的“知识点归类：”行提取标签；旧结构回退到「## 涉及知识点」，
+ * 兼容列表与顿号分隔。
+ */
 export function parseTutorKnowledgePoints(content: string): TutorKnowledgePoint[] {
-  const heading = /^#{1,4}[ \t]*涉及知识点[^\n]*$/m.exec(content);
-  if (!heading) return [];
-  let section = content.slice(heading.index + heading[0].length);
-  const nextHeading = /^#{1,4}[ \t]+\S/m.exec(section);
-  if (nextHeading) section = section.slice(0, nextHeading.index);
-  section = section.replace(/^\s*涉及知识点[:：]\s*/, "");
+  let section = "";
+  for (const name of ["考查要点", "涉及知识点"]) {
+    const heading = new RegExp(`^#{1,4}[ \\t]*${name}[^\\n]*$`, "m").exec(content);
+    if (!heading) continue;
+    section = content.slice(heading.index + heading[0].length);
+    const nextHeading = /^#{1,4}[ \t]+\S/m.exec(section);
+    if (nextHeading) section = section.slice(0, nextHeading.index);
+    section = section.replace(new RegExp(`^\\s*${name}[:：]\\s*`), "");
+    if (section.trim()) break;
+  }
+  if (!section.trim()) return [];
+  const labeled = /知识点归类[：:]\s*([^\n]*)/.exec(section);
+  if (labeled) {
+    section = labeled[1].replace(/[）)\]】。\s]+$/, "");
+  } else {
+    const bullets = section
+      .split(/\r?\n/)
+      .filter((line) => /^\s*(?:[-*+]|\d+[.)、])\s+/.test(line));
+    if (bullets.length) section = bullets.join("\n");
+  }
   const raw: string[] = [];
   for (const line of section.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -179,11 +202,11 @@ export function TutorActions({
           variant="secondary"
           className="!h-8 !px-3 text-[13px]"
           disabled={disabled || !hasQuestion}
-          title={hasQuestion ? undefined : "未找到对应的题干，无法生成变式题"}
+          title={hasQuestion ? undefined : "未找到对应的题干，无法再练一题"}
           onClick={() => setVariantOpen(true)}
         >
           <Shuffle size={14} aria-hidden="true" />
-          来一道变式题
+          再练一题
         </Button>
       </div>
 
@@ -346,9 +369,9 @@ function MistakeDialog({ question, answer, onClose }: { question: string; answer
 
 function VariantDialog({ question, onClose, onConfirm }: { question: string; onClose: () => void; onConfirm: () => void }) {
   return (
-    <Modal title="来一道变式题" onClose={onClose}>
+    <Modal title="再练一题" onClose={onClose}>
       <div className="space-y-4">
-        <p className="text-sm">将基于这道题的题面与上一轮解答，生成 1 道同类型变式题，并作为新消息继续当前对话。</p>
+        <p className="text-sm">将基于这道题的题面与上一轮解答，再出 1 道同类型练习题，并作为新消息继续当前对话。</p>
         <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-row bg-canvas p-3 text-[13px] leading-6 text-muted">
           {question}
         </p>
@@ -356,7 +379,7 @@ function VariantDialog({ question, onClose, onConfirm }: { question: string; onC
           <Button variant="secondary" onClick={onClose}>取消</Button>
           <Button onClick={onConfirm}>
             <Shuffle size={15} aria-hidden="true" />
-            生成变式题
+            生成新题
           </Button>
         </div>
       </div>

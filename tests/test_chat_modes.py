@@ -8,27 +8,34 @@ from app.config import get_settings
 from app.services import prompts, research, websearch
 
 TUTOR_HEADINGS = (
-    "## 审题", "## 思路", "## 分步解答", "## 答案", "## 易错点", "## 涉及知识点",
+    "## 考查要点", "## 解题思路", "## 关键点", "## 步骤1", "## 答案", "## 易错点",
 )
-TUTOR_ANSWER = """## 审题
-求函数 $f(x)=x^2$ 在 $x=1$ 处的导数。
+TUTOR_ANSWER = """## 考查要点
+本题主要考查导数的定义与幂函数求导，需要掌握先求导函数再代入的算法。
+知识点归类：导数定义、幂函数求导
 
-## 思路
-利用幂函数的求导公式，再代入 $x=1$。
+## 解题思路
+1. 明确函数表达式与所求点。
+2. 求出导函数。
+3. 代入求出导数值。
 
-## 分步解答
-1. 由 $f'(x)=2x$。
-2. 代入 $x=1$，得 $f'(1)=2$。
+## 关键点
+先求导函数，再代入 $x=1$。
+
+## 步骤1：确定函数表达式
+已知 $f(x)=x^2$，所求为 $f'(1)$。[通用]
+
+## 步骤2：求导函数
+由幂函数求导公式得 $f'(x)=2x$。[通用]
+
+## 步骤3：代入求值
+$f'(1)=2\\times 1=2$。[通用]
 
 ## 答案
 $f'(1)=2$。[通用]
 
 ## 易错点
 求导时不要漏掉系数 2。
-
-## 涉及知识点
-- 导数定义
-- 幂函数求导
 """
 MATERIAL_ANSWER = "应力集中是局部应力增大的现象[1]。"
 
@@ -217,8 +224,8 @@ def test_tutor_mode_still_researches_web(client, document, stream_path, stream_l
     monkeypatch.setattr(websearch, "fetch_page", fetch)
     monkeypatch.setattr(research, "rewrite_queries", lambda question, llm=None: ["求导方法"])
 
-    answer = TUTOR_ANSWER.replace("利用幂函数的求导公式，再代入 $x=1$。",
-                                  "网页给出了求导方法[W1]，再代入 $x=1$。[通用]")
+    answer = TUTOR_ANSWER.replace("3. 代入求出导数值。",
+                                  "网页给出了求导方法[W1]，再代入求值。[通用]")
     stub = stream_llm(answer)
     events = parse_events(client.post(stream_path, json={
         "content": "资料外的求导题", "document_ids": [document["id"]], "mode": "tutor",
@@ -303,3 +310,40 @@ def test_material_prompt_never_uses_tutor_structure_or_refusal_conflict():
     assert "[W1]" in prompts.TUTOR_SYSTEM
     positions = [prompts.TUTOR_SYSTEM.index(heading) for heading in TUTOR_HEADINGS]
     assert positions == sorted(positions)
+
+
+# ---------- 作业帮式讲解结构 ----------
+
+def test_tutor_prompt_requires_zuoyebang_structure():
+    system = prompts.TUTOR_SYSTEM
+    ordered = (
+        "## 考查要点", "## 解题思路", "## 关键点", "## 步骤1",
+        "## 步骤2", "## 答案", "## 易错点",
+    )
+    for heading in ordered:
+        assert heading in system
+    positions = [system.index(heading) for heading in ordered]
+    assert positions == sorted(positions)
+    # 步骤标题格式与连续编号、公式与知识点归类要求都写进提示词。
+    assert "## 步骤N" in system
+    assert "连续" in system
+    assert "知识点归类" in system
+    assert "KaTeX" in system and "$...$" in system and "$$...$$" in system
+    assert "[1][2]" in system and "[通用]" in system and "[W1]" in system
+    assert "不得编造" in system
+    assert "不可信内容" in system
+
+
+def test_tutor_answer_carries_full_structure(client, stream_path, stream_llm):
+    stub = stream_llm(TUTOR_ANSWER)
+    events = parse_events(client.post(stream_path, json={
+        "content": "求 x^2 在 x=1 处的导数", "web_search": "off",
+    }))
+    answer = deltas(events)
+    for heading in ("## 考查要点", "## 解题思路", "## 关键点", "## 步骤1", "## 答案"):
+        assert heading in answer
+    assert "知识点归类" in answer
+    assert "## 步骤2" in answer and "## 步骤3" in answer
+    assert "\\times" in answer
+    system = stub.calls[0][0]["content"]
+    assert system.startswith(prompts.TUTOR_SYSTEM)
