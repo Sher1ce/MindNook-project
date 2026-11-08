@@ -2,7 +2,7 @@ import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package, Folder, BookOpen } from "lucide-react";
+import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats } from "../api/types";
@@ -27,6 +27,8 @@ const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal
 export function LibraryPage() {
   const toast = useToast();
   const [showPacks, setShowPacks] = useState(false);
+  const subjectFilters = useRef<HTMLDivElement>(null);
+  const [moreSubjects, setMoreSubjects] = useState(false);
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const tag = params.get("tag") ?? "";
@@ -42,6 +44,18 @@ export function LibraryPage() {
   const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
   const visibleDocuments = (docs: Document[]) => docs.filter((doc) => !chapterId || doc.chapter_id === chapterId);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  function updateSubjectScroll() {
+    const strip = subjectFilters.current;
+    setMoreSubjects(!!strip && strip.scrollWidth - strip.scrollLeft - strip.clientWidth > 2);
+  }
+  useEffect(() => {
+    const strip = subjectFilters.current;
+    if (!strip) return;
+    const observer = new ResizeObserver(updateSubjectScroll);
+    observer.observe(strip);
+    updateSubjectScroll();
+    return () => observer.disconnect();
+  }, [subjects]);
   const [subjectsFailed, setSubjectsFailed] = useState(false);
   const [creatingSubject, setCreatingSubject] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
@@ -228,11 +242,14 @@ export function LibraryPage() {
           <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
         </div>
       ) : null}
-        <div className="scrollbar-none mb-6 flex items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
+        <div className="mb-6 flex min-w-0 items-center gap-2">
+        <div ref={subjectFilters} onScroll={updateSubjectScroll} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId} onClick={() => filter("subject", "")}>全部资料</Button>
           {subjects.map((subject) => <Button key={subject.id} variant="secondary" style={subjectStyle(subject.id)} className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="subject-dot" />{subject.name}（{subject.document_count}）</Button>)}
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={subjectId === "none"} onClick={() => filter("subject", "none")}>未分类</Button>
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
+        </div>
+        {moreSubjects && <Button variant="secondary" className="mb-2 h-11 w-11 shrink-0 !px-0" aria-label="向右查看更多学科" onClick={() => subjectFilters.current?.scrollBy({ left: 240, behavior: "smooth" })}><ChevronRight size={18} /></Button>}
         </div>
       {uploadSubjectId && <div className="mb-5 flex flex-wrap gap-2" aria-label="按章节筛选">
         <Button variant="secondary" aria-pressed={!chapterId} className="filter-pill" onClick={() => filter("chapter", "")}>全部章节</Button>
@@ -300,7 +317,7 @@ export function LibraryPage() {
         </div>)}
       </section>}
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-48 flex-1">
+        <label className="relative min-w-0 basis-full lg:basis-0 lg:flex-1">
           <Search size={16} className="absolute left-3 top-3 text-muted" />
           <input
             aria-label="搜索资料"
@@ -317,11 +334,17 @@ export function LibraryPage() {
           ))}
         </select>
         {(["text", "url", "arxiv"] as const).map((m, i) => (
-          <Button key={m} variant="secondary" disabled={busy} onClick={() => setMode(m)}>
+          <Button key={m} variant="secondary" className="hidden whitespace-nowrap md:inline-flex md:px-3" disabled={busy} onClick={() => setMode(m)}>
             <Plus size={14} />
             {["粘贴文本", "网页链接", "arXiv 检索"][i]}
           </Button>
         ))}
+        <details className="relative md:hidden" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
+          <summary className="button-secondary flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control px-4 text-sm font-medium"><Plus size={14} />导入</summary>
+          <div className="absolute right-0 top-full z-30 mt-1 w-40 rounded-lg bg-white p-1 shadow-float">
+            {(["text", "url", "arxiv"] as const).map((importMode, index) => <button key={importMode} type="button" disabled={busy} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-surface disabled:opacity-50" onClick={(event) => { setMode(importMode); const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; }}>{["粘贴文本", "网页链接", "arXiv 检索"][index]}</button>)}
+          </div>
+        </details>
       </div>
       {loading ? (
         <Skeleton rowClassName="h-48" label="加载资料中…" />

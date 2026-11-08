@@ -190,7 +190,7 @@ export function OcrPage() {
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-6">
         <Card>
-          <h2 className="mb-4 text-lg font-semibold">① 选图</h2>
+          <h2 className="mb-4 text-lg font-semibold">选图</h2>
           <input ref={fileInput} aria-label="选择图片" type="file" accept={imageAccept} disabled={locked} className="hidden" onChange={(event) => {
             selectFile(event.target.files?.[0]);
             event.target.value = "";
@@ -216,7 +216,7 @@ export function OcrPage() {
         </Card>
 
         <Card>
-          <h2 className="mb-4 text-lg font-semibold">② 识别</h2>
+          <h2 className="mb-4 text-lg font-semibold">识别</h2>
           {!file ? <EmptyState title="等待识别图片" description="选择图片后自动开始本地识别" action={<Button variant="secondary" onClick={() => fileInput.current?.click()}>选择图片</Button>} /> : <>
             <div aria-live="polite">
               {recognizing && <p role="status" className="mb-3 text-sm text-muted"><Spinner /> 本地识别中…</p>}
@@ -247,7 +247,7 @@ export function OcrPage() {
         </Card>
 
         <Card>
-          <h2 className="mb-4 text-lg font-semibold">③ 使用</h2>
+          <h2 className="mb-4 text-lg font-semibold">使用</h2>
           {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
           <div className="grid gap-6 lg:grid-cols-2">
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("save"); }}>

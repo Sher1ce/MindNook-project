@@ -109,10 +109,10 @@ export function CardsPage() {
           </form>
         </div>
       </Card>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <label className="text-sm">
-          筛选资料{" "}
-          <select value={filter} disabled={busy} className="ml-2 max-w-xs" onChange={(e) => setFilter(e.target.value)}>
+      <div className="mb-4 space-y-3">
+        <label className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="shrink-0">筛选资料</span>
+          <select value={filter} disabled={busy} className="min-w-0 flex-1 sm:max-w-xs" onChange={(e) => setFilter(e.target.value)}>
             <option value="">全部资料</option>
             {documents.map((d) => (
               <option key={d.id} value={d.id}>
@@ -121,7 +121,7 @@ export function CardsPage() {
             ))}
           </select>
         </label>
-        <span className="text-sm text-muted">点击卡片翻面</span>
+        <p className="text-sm text-muted">点击卡片翻面</p>
       </div>
       {loading ? (
         <Skeleton rowClassName="h-64" />
@@ -162,13 +162,13 @@ export function CardsPage() {
                   className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 block w-full text-left"
                   onClick={() => setFlipped((old) => (back ? old.filter((key) => key !== card.id) : [...old, card.id]))}
                 >
-                  <div className={`flip-inner relative grid min-h-64 ${back ? "flipped" : ""}`}>
+                  <div className={`flip-inner relative grid min-h-[280px] ${back ? "flipped" : ""}`}>
                     <div
                       aria-hidden={back}
-                      className="flip-face col-start-1 row-start-1 flex flex-col rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control "
+                      className={`flip-face col-start-1 row-start-1 flex flex-col rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control ${back ? "absolute inset-0 overflow-hidden" : ""}`}
                     >
                       <p className="mb-4 text-[13px] text-muted">问题</p>
-                      <p className="flex-1 whitespace-pre-wrap break-words font-medium">{card.front}</p>
+                      <p className="flex flex-1 items-center justify-center whitespace-pre-wrap break-words text-center font-medium">{card.front}</p>
                       <span className="mt-5 flex items-center gap-1 text-[13px] text-muted">
                         <RotateCw size={13} />
                         点击查看答案
@@ -176,7 +176,7 @@ export function CardsPage() {
                     </div>
                     <div
                       aria-hidden={!back}
-                      className="flip-face flip-back col-start-1 row-start-1 rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control "
+                      className={`flip-face flip-back col-start-1 row-start-1 rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control ${back ? "" : "absolute inset-0 overflow-hidden"}`}
                     >
                       <p className="mb-4 text-[13px] text-muted">答案</p>
                       <p className="whitespace-pre-wrap break-words text-sm leading-7">{card.back}</p>

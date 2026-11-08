@@ -15,7 +15,7 @@ export function Skeleton({
     <div role="status" aria-label={label} className={clsx("space-y-3", className)}>
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} aria-hidden="true" className={clsx("animate-pulse rounded-lg bg-surface ", rowClassName)} />
+        <div key={index} aria-hidden="true" className={clsx("animate-pulse rounded-lg bg-control", rowClassName)} />
       ))}
     </div>
   );

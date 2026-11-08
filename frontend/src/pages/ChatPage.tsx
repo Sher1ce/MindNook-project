@@ -1,6 +1,6 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, Plus, Save, Send, Trash2 } from "lucide-react";
+import { ArrowDown, ChevronDown, Plus, Save, Send, Trash2 } from "lucide-react";
 import { api, ApiError, streamMessage, StreamUnsupportedError } from "../api/client";
 import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, ResearchStage, WebSearchMode } from "../api/types";
 import { Button } from "../components/Button";
@@ -122,6 +122,8 @@ export function ChatPage() {
   const [initError, setInitError] = useState(false);
   const [stream, setStream] = useState<StreamView | null>(null);
   const [following, setFollowing] = useState(true);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const streamRef = useRef<StreamView | null>(null);
   const frameRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -209,6 +211,7 @@ export function ChatPage() {
       commitStream(null);
       const sequence = ++switching.current;
       setCurrent(session);
+      setSessionsOpen(false);
       setTitle(session.title);
       setScope(session.document_ids);
       setMessages([]);
@@ -502,10 +505,16 @@ export function ChatPage() {
   const locked = busy || sending || loading;
   const exhausted = usage.used >= usage.limit;
   return (
-    <>
+    <div className="chat-page flex h-[calc(100dvh-96px)] min-h-0 flex-col md:h-auto">
       <PageHeader title="对话" description="自动 / 资料答疑 / 解题辅导三种模式；资料不足时自动联网，并分开标注资料与网页来源" />
-      <div className="flex min-h-[650px] flex-col overflow-hidden rounded-panel border border-line bg-white md:flex-row">
-        <aside className="w-full shrink-0 border-b border-line bg-white p-3 md:w-60 md:border-b-0 md:border-r">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-white md:min-h-[650px] md:flex-row">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line p-2 md:hidden">
+          <Button variant="secondary" className="min-w-0 flex-1" aria-expanded={sessionsOpen} aria-controls="chat-sessions" onClick={() => setSessionsOpen(!sessionsOpen)}>
+            <span className="truncate">{current?.title ?? "会话列表"}</span><ChevronDown size={16} className="shrink-0" />
+          </Button>
+          <Button variant="secondary" disabled={locked} onClick={() => void create()}><Plus size={16} />新建</Button>
+        </div>
+        <aside id="chat-sessions" className={`${sessionsOpen || initError ? "block" : "hidden"} absolute inset-x-0 top-16 z-10 max-h-[60%] w-full overflow-y-auto border-b border-line bg-white p-3 md:static md:block md:max-h-none md:w-60 md:shrink-0 md:border-b-0 md:border-r`}>
           <Button variant="secondary" className="mb-4 w-full" disabled={locked} onClick={() => void create()}>
             <Plus size={16} />
             新建会话
@@ -541,10 +550,12 @@ export function ChatPage() {
             </div>
           )}
         </aside>
-        <section className="flex min-w-0 flex-1 flex-col">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           {current && (
             <>
-              <div className="space-y-3 border-b border-line p-4">
+              <details open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)} className="shrink-0 border-b border-line p-3 md:p-4">
+                <summary className="cursor-pointer text-sm text-muted">会话设置</summary>
+                <div className="max-h-[25dvh] space-y-3 overflow-y-auto pt-3 md:max-h-none">
                 <div className="flex gap-2">
                   <input
                     aria-label="会话标题"
@@ -594,14 +605,15 @@ export function ChatPage() {
                     {researchOn ? "资料不足时自动检索网页，并标注网页来源" : "仅使用资料库回答，不联网"}
                   </p>
                 </div>
-              </div>
+                </div>
+              </details>
               <div className="relative flex min-h-0 flex-1 flex-col">
                 <div
                   ref={scrollRef}
                   onScroll={handleScroll}
                   tabIndex={0}
                   aria-label="对话消息"
-                  className="max-h-[60vh] min-h-64 flex-1 space-y-5 overflow-y-auto p-5"
+                  className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 md:max-h-[60vh] md:min-h-64 md:p-5"
                 >
                   {messageLoading ? (
                     <Skeleton rowClassName="h-24" />
@@ -664,7 +676,7 @@ export function ChatPage() {
                   </div>
                 )}
               </div>
-              <div className="border-t border-line p-4">
+              <div className="shrink-0 border-t border-line bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))] md:p-4">
                 {stream && (
                   <div
                     role="status"
@@ -740,6 +752,6 @@ export function ChatPage() {
           )}
         </section>
       </div>
-    </>
+    </div>
   );
 }

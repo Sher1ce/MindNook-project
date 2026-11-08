@@ -83,7 +83,7 @@ export function SubjectsPage() {
       ) : !subjects.length ? (
         <EmptyState title="创建你的第一门学科" description="把课程资料放在一起，学习更有条理" action={<Button variant="secondary" onClick={() => setEditor("new")}><Plus size={16} />新建学科</Button>} />
       ) : (
-        <div className="stagger-list grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="stagger-list grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-4">
           {subjects.map((subject) => (
             <Card key={subject.id} interactive className="relative flex min-w-0 flex-col">
               <Link to={`/library?subject=${encodeURIComponent(subject.id)}`} className="flex flex-1 flex-col rounded-lg">

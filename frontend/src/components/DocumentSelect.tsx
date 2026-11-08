@@ -54,7 +54,7 @@ export function DocumentSelect({
   return (
     <div
       ref={rootRef}
-      className="relative text-sm text-muted"
+      className="relative w-full max-w-[480px] text-sm text-muted"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}

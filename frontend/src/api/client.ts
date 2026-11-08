@@ -46,6 +46,7 @@ import type {
   CourseTutorReply,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
+import { registerSubjectColors } from "../utils/colors";
 export class ApiError extends Error {
   constructor(
     public detail: string,
@@ -704,7 +705,11 @@ export const api = {
   lessonExercise: generateCourseExercise,
   courseProgress: getCourseProgress,
   courseTutor,
-  listSubjects: () => request<Subject[]>("/subjects"),
+  listSubjects: async () => {
+    const subjects = await request<Subject[]>("/subjects");
+    registerSubjectColors(subjects);
+    return subjects;
+  },
   createSubject: (body: SubjectInput) => request<Subject>("/subjects", json("POST", body)),
   updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),
   deleteSubject: (key: string) => remove(`/subjects/${id(key)}`),

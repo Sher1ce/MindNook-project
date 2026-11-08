@@ -2,13 +2,35 @@ import type { CSSProperties } from "react";
 
 export const subjectColors = ["blue", "purple", "teal", "ochre", "rose", "slate"] as const;
 
-// Hash the persistent subject ID so sorting, filtering and reloads keep its color.
-// Modulo reuses the same six tokens for any number of subjects.
+const paletteStorageKey = "study-agent.subject-palette.v1";
+function readSubjectIds(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(paletteStorageKey) ?? "[]");
+    return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0))] : [];
+  } catch {
+    return [];
+  }
+}
+const subjectIds = readSubjectIds();
+
+// Append to a persistent index so filtering, renaming and deletion keep existing colors.
+// The first six subjects use distinct tokens before the palette repeats.
+export function registerSubjectColors(subjects: { id: string; created_at: string }[]): void {
+  const ordered = [...subjects].sort((left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id));
+  for (const subject of ordered) {
+    if (!subjectIds.includes(subject.id)) subjectIds.push(subject.id);
+  }
+  try {
+    localStorage.setItem(paletteStorageKey, JSON.stringify(subjectIds));
+  } catch {
+    // The in-memory index still keeps colors stable when storage is unavailable.
+  }
+}
+
 export function subjectColor(subjectId: string | null | undefined): string {
   if (!subjectId) return "var(--muted)";
-  let hash = 0;
-  for (const character of subjectId) hash = (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0;
-  return `var(--subject-${subjectColors[hash % subjectColors.length]})`;
+  if (!subjectIds.includes(subjectId)) registerSubjectColors([{ id: subjectId, created_at: "" }]);
+  return `var(--subject-${subjectColors[subjectIds.indexOf(subjectId) % subjectColors.length]})`;
 }
 
 export function subjectStyle(subjectId: string | null | undefined): CSSProperties {

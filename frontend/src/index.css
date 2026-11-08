@@ -154,7 +154,7 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 @media (max-width: 767px) {
   button, a, [role="button"] { touch-action: manipulation; }
   button { min-height: 44px; }
-  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { min-height: 44px; font-size: 16px; }
 }
 
 /* Heading first, then at most six tiles/cards at 60ms intervals. */
