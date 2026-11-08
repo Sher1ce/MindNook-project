@@ -163,7 +163,7 @@ def test_duplicate_active_job(client, subject, material, monkeypatch, state):
 def test_archives_excluded_from_next_run(client, subject, material, monkeypatch, db_session):
     first = start(client, subject)
     llm = record(monkeypatch)
-    second = start(client, subject)
+    second = start(client, subject, {"incremental": False})
     assert second["status"] == "ready" and second["doc_count"] == 1
     assert second["chunk_count"] == material["chunk_count"]
     batches = [payload for prompt, payload in llm.calls if prompt == prompts.ARCHIVE_BATCH]
@@ -171,7 +171,8 @@ def test_archives_excluded_from_next_run(client, subject, material, monkeypatch,
     assert second["document_id"] != first["document_id"]
     db_session.get(Document, material["id"]).status = "failed"
     db_session.commit()
-    assert client.post(f"/api/subjects/{subject['id']}/archive").status_code == 400
+    empty = start(client, subject)
+    assert empty["status"] == "ready" and empty["removed"] == 1 and empty["doc_count"] == 0
 
 
 @pytest.mark.parametrize("lengths,expected_sizes", [
@@ -193,7 +194,7 @@ def test_batch_limits_and_ordinal_order(client, subject, material, db_session, m
     assert llm.calls[-1][0] == prompts.ARCHIVE_SUBJECT
 
 
-def test_truncation_and_per_document_reduction(client, subject, material, db_session, monkeypatch):
+def test_batch_overflow_fails_and_per_document_reduction(client, subject, material, db_session, monkeypatch):
     source_chunks(db_session, material, [100] * 9)
     # Give source order explicit timestamps so a coarse system clock cannot change truncation order.
     db_session.get(Document, material["id"]).created_at = now() - timedelta(days=1)
@@ -203,12 +204,12 @@ def test_truncation_and_per_document_reduction(client, subject, material, db_ses
     }).json()
     llm = record(monkeypatch)
     job = start(client, subject, {"max_batches": 1})
-    assert job["status"] == "ready" and job["doc_count"] == 2 and job["chunk_count"] == 10
-    assert "仅归档前 1 批" in download(client, job).text
-    assert "第二章（未纳入摘要）" in download(client, job).text
+    assert job["status"] == "failed" and job["doc_count"] == 2 and job["chunk_count"] == 10
+    assert "提高 max_batches" in job["error"]
+    assert job["document_id"] is None
     saved = db_session.get(ArchiveJob, job["id"])
-    assert saved.result["truncated"] is True
-    assert len(llm.calls) == 3
+    assert saved.result["truncated"] is False
+    assert len(llm.calls) == 0
     llm.calls.clear()
     second = start(client, subject)
     assert second["status"] == "ready"

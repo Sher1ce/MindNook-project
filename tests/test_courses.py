@@ -1,13 +1,22 @@
 """T32 S2 课程生成：大纲/课时、CRUD、练习判分、进度、级联、隔离与 tutor 上下文。"""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
 
-from sqlalchemy import select
+import anyio
+import pytest
+from sqlalchemy import event, func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
-from app import db
+from app import db, router_courses
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
-from app.models import Course, CourseLesson
-from app.services import research
+from app.models import Chunk, Course, CourseLesson, Document, Quiz, QuizAttempt, now
+from app.schemas import CourseGenerateIn, CourseTutorIn
+from app.services import courses, research
 
 TUTOR_ANSWER = """## 审题
 本题要求解释本课核心公式的适用条件。
@@ -227,8 +236,10 @@ def test_complete_low_score_marks_needs_review(client, document):
     assert result["progress"]["percent"] == 0
     # 下一课建议先回到需复习的课时。
     assert result["progress"]["next_lesson"]["id"] == lesson["id"]
-    passed = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/complete",
-                         json={"score": 85}).json()
+    still_review = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/complete",
+                               json={"score": 85}).json()
+    assert still_review["lesson"]["status"] == "needs_review"
+    passed = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/master").json()
     assert passed["lesson"]["status"] == "completed"
     assert passed["progress"]["needs_review"] == 0
     assert passed["progress"]["percent"] == round(100 / len(data["lessons"]), 1)
@@ -258,7 +269,11 @@ def test_exercise_generates_quiz_and_supports_grading(client, document):
 
     again = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/exercise")
     assert again.status_code == 200
-    assert again.json()["quiz_id"] != quiz["id"]
+    assert again.json()["quiz_id"] == quiz["id"]
+    regenerated = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/exercise",
+                              json={"regenerate": True})
+    assert regenerated.status_code == 200
+    assert regenerated.json()["quiz_id"] != quiz["id"]
     assert client.get(f"/api/quizzes/{quiz['id']}").status_code == 200
 
 
@@ -277,6 +292,7 @@ def test_delete_course_cascades_lessons_and_keeps_quiz(client, document):
             CourseLesson.course_id == course_id)).all() == []
     # quiz 与知识点不属于课程，级联删除不应波及。
     assert client.get(f"/api/quizzes/{quiz_id}").status_code == 200
+    assert client.get(f"/api/documents/{document['id']}").status_code == 200
     assert client.get("/api/courses").json() == []
 
 
@@ -310,6 +326,10 @@ def test_lesson_from_other_course_is_rejected(client, document):
     assert client.post(f"{path}/start").status_code == 404
     assert client.post(f"{path}/exercise").status_code == 404
     assert client.post(f"{path}/complete", json={}).status_code == 404
+    assert client.post(f"{path}/master").status_code == 404
+    assert client.post(f"/api/courses/{first['id']}/tutor", json={
+        "lesson_id": foreign_lesson, "question": "test",
+    }).status_code == 404
 
 
 class RecordingTutorLLM:
@@ -387,3 +407,534 @@ def test_tutor_unknown_lesson_and_llm_failure(client, document, monkeypatch):
     ))
     assert events[0][0] == "error"
     assert events[0][1]["detail"] == "模型服务调用失败，请稍后重试"
+
+
+def test_generate_request_id_returns_current_owned_course(client, document, monkeypatch):
+    first = generate_course(client, document, request_id="retry-1")
+    client.patch(f"/api/courses/{first['id']}", json={"title": "Edited"})
+
+    def unexpected():
+        pytest.fail("A replay must not call the model")
+
+    monkeypatch.setattr(courses, "get_llm", unexpected)
+    replay = client.post("/api/courses/generate", json={
+        "request_id": "retry-1", "document_ids": ["removed-source"],
+    })
+    assert replay.status_code == 200
+    assert replay.json()["id"] == first["id"]
+    assert replay.json()["title"] == "Edited"
+    assert replay.json()["stable_version"] > first["stable_version"]
+    monkeypatch.setattr(get_settings(), "default_user_id", "other")
+    assert client.post("/api/courses/generate", json={
+        "request_id": "retry-1", "document_ids": [document["id"]],
+    }).status_code == 404
+
+
+def test_generate_concurrent_request_id(client, document, monkeypatch):
+    barrier = Barrier(2)
+    original = FakeLLM.chat
+
+    def synchronized(self, messages, **kwargs):
+        if messages[0]["content"] == courses.prompts.COURSE_OUTLINE:
+            barrier.wait(timeout=10)
+        return original(self, messages, **kwargs)
+
+    monkeypatch.setattr(FakeLLM, "chat", synchronized)
+    payload = {"document_ids": [document["id"]], "request_id": "concurrent"}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post("/api/courses/generate", json=payload), range(2)))
+    assert [result.status_code for result in results] == [200, 200]
+    assert results[0].json()["id"] == results[1].json()["id"]
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Course)) == 1
+        assert session.scalar(select(func.count()).select_from(CourseLesson)) == 6
+
+
+def test_request_id_unique_per_user_and_optional(client, document):
+    first = generate_course(client, document, request_id="key")
+    generate_course(client, document)
+    generate_course(client, document)
+    with db.SessionLocal() as session:
+        session.add(Course(user_id="other", request_id="key", title="Other"))
+        session.commit()
+        session.add(Course(user_id="local", request_id="key", title="Duplicate"))
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+    assert client.get(f"/api/courses/{first['id']}").status_code == 200
+
+
+def test_failed_generate_request_can_be_retried(client, document, monkeypatch):
+    original = FakeLLM.chat
+    monkeypatch.setattr(FakeLLM, "chat", lambda *args, **kwargs: "{}")
+    payload = {"document_ids": [document["id"]], "request_id": "retry-failed"}
+    assert client.post("/api/courses/generate", json=payload).status_code == 502
+    monkeypatch.setattr(FakeLLM, "chat", original)
+    assert client.post("/api/courses/generate", json=payload).status_code == 200
+    assert len(client.get("/api/courses").json()) == 1
+
+
+def test_generation_models_run_without_transaction(client, document, monkeypatch):
+    # 使用 SQLAlchemy 默认 expire_on_commit=True，捕获提交后隐式重开事务的回归。
+    with Session(db.engine) as session:
+        original = FakeLLM.chat
+        calls = []
+
+        def checked(self, messages, **kwargs):
+            assert not session.in_transaction()
+            calls.append(messages[0]["content"])
+            return original(self, messages, **kwargs)
+
+        monkeypatch.setattr(FakeLLM, "chat", checked)
+        course = courses.generate_course(session, CourseGenerateIn(document_ids=[document["id"]]))
+        lesson = courses.course_lessons(session, course)[0]
+        quiz = courses.generate_exercise(session, course, lesson)
+        assert quiz.id
+        assert len(calls) == 3
+
+
+@pytest.mark.parametrize("operation", ["course", "exercise"])
+@pytest.mark.parametrize("change", ["chunk", "document"])
+def test_generation_rechecks_archived_or_deleted_sources(client, document, monkeypatch, operation, change):
+    data = generate_course(client, document) if operation == "exercise" else None
+    original = FakeLLM.chat
+    changed = False
+
+    def changing(self, messages, **kwargs):
+        nonlocal changed
+        if not changed:
+            changed = True
+            with db.SessionLocal() as session:
+                if change == "chunk":
+                    chunk = session.scalar(select(Chunk).where(Chunk.document_id == document["id"]))
+                    chunk.text = "Reindexed archive content"
+                else:
+                    session.delete(session.get(Document, document["id"]))
+                session.commit()
+        return original(self, messages, **kwargs)
+
+    monkeypatch.setattr(FakeLLM, "chat", changing)
+    if operation == "course":
+        response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
+    else:
+        response = client.post(f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}/exercise")
+    assert response.status_code == 409, response.text
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Course)) == (1 if data else 0)
+        assert session.scalar(select(func.count()).select_from(Quiz)) == 0
+
+
+def test_concurrent_exercises_reuse_winner(client, document, monkeypatch):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}/exercise"
+    barrier = Barrier(2)
+    original = courses.generate_questions
+
+    def synchronized(*args):
+        barrier.wait(timeout=10)
+        return original(*args)
+
+    monkeypatch.setattr(courses, "generate_questions", synchronized)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(path), range(2)))
+    assert [result.status_code for result in results] == [200, 200]
+    assert results[0].json()["quiz_id"] == results[1].json()["quiz_id"]
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Quiz)) == 1
+
+
+@pytest.mark.parametrize("change", ["delete", "edit"])
+def test_exercise_rechecks_course_after_model(client, document, monkeypatch, change):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}"
+    original = courses.generate_questions
+
+    def changing(*args):
+        if change == "delete":
+            assert client.delete(path).status_code == 200
+        else:
+            assert client.patch(path, json={"title": "Changed"}).status_code == 200
+        return original(*args)
+
+    monkeypatch.setattr(courses, "generate_questions", changing)
+    result = client.post(f"{path}/lessons/{data['lessons'][0]['id']}/exercise")
+    assert result.status_code == (404 if change == "delete" else 409)
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Quiz)) == 0
+
+
+@pytest.mark.parametrize("regenerate", [False, True])
+def test_exercise_write_failure_is_atomic(client, document, monkeypatch, regenerate):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}/exercise"
+    old = client.post(path).json()["quiz_id"] if regenerate else None
+    original = courses.Question
+
+    def broken(**kwargs):
+        raise LLMError("Exercise write interrupted")
+
+    monkeypatch.setattr(courses, "Question", broken)
+    result = client.post(path, json={"regenerate": regenerate})
+    assert result.status_code == 502
+    monkeypatch.setattr(courses, "Question", original)
+    detail = client.get(f"/api/courses/{data['id']}").json()
+    assert detail["lessons"][0]["quiz_id"] == old
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Quiz)) == int(regenerate)
+
+
+def test_complete_uses_latest_server_grade_and_review_exit(client, document):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}"
+    quiz = client.post(f"{path}/exercise").json()["quiz"]
+    assert client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": []}).json()["score"] == 0
+    failed = client.post(f"{path}/complete", json={"score": 100}).json()
+    assert failed["lesson"]["status"] == "needs_review"
+    assert failed["progress"]["percent"] == 0
+    assert client.post(f"{path}/start").json()["lesson"]["status"] == "needs_review"
+    assert client.post(f"{path}/complete").json()["lesson"]["status"] == "needs_review"
+    answers = [{"question_id": item["id"], "answer": "A" if item["type"] == "single_choice" else "true"}
+               for item in quiz["questions"]]
+    assert client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": answers}).json()["score"] == 100
+    passed = client.post(f"{path}/complete", json={"score": 0}).json()
+    assert passed["lesson"]["status"] == "completed"
+    assert passed["progress"]["completed"] == 1
+    assert client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": []}).status_code == 200
+    assert client.post(f"{path}/complete", json={"score": 100}).json()["lesson"]["status"] == "needs_review"
+    assert client.post(f"{path}/master").json()["lesson"]["status"] == "completed"
+
+
+def test_complete_filters_attempt_owner_and_old_quiz(client, document):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}"
+    old = client.post(f"{path}/exercise").json()["quiz_id"]
+    new = client.post(f"{path}/exercise", json={"regenerate": True}).json()["quiz_id"]
+    with db.SessionLocal() as session:
+        session.add_all([QuizAttempt(user_id="local", quiz_id=old, score=0),
+                         QuizAttempt(user_id="other", quiz_id=new, score=0)])
+        session.commit()
+    assert client.post(f"{path}/complete", json={"score": 70}).json()["lesson"]["status"] == "completed"
+
+
+@pytest.mark.parametrize("client_score", [None, 0, 100])
+def test_server_pass_threshold_is_sixty(client, document, client_score):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}"
+    quiz_id = client.post(f"{path}/exercise").json()["quiz_id"]
+    with db.SessionLocal() as session:
+        session.add_all([
+            QuizAttempt(user_id="local", quiz_id=quiz_id, score=0, submitted_at=now() - timedelta(days=1)),
+            QuizAttempt(user_id="local", quiz_id=quiz_id, score=60),
+        ])
+        session.commit()
+    body = {} if client_score is None else {"score": client_score}
+    assert client.post(f"{path}/complete", json=body).json()["lesson"]["status"] == "completed"
+
+
+def test_foreign_lesson_and_quiz_links_are_rejected(client, document):
+    data = generate_course(client, document)
+    lesson_id = data["lessons"][0]["id"]
+    path = f"/api/courses/{data['id']}/lessons/{lesson_id}"
+    with db.SessionLocal() as session:
+        quiz = Quiz(user_id="other", title="Foreign")
+        session.add(quiz)
+        session.flush()
+        session.get(CourseLesson, lesson_id).quiz_id = quiz.id
+        session.commit()
+    assert client.post(f"{path}/exercise").status_code == 404
+    with db.SessionLocal() as session:
+        session.get(CourseLesson, lesson_id).user_id = "other"
+        session.commit()
+    for action in ("exercise", "start", "complete", "master"):
+        assert client.post(f"{path}/{action}").status_code == 404
+    assert client.patch(path, json={"title": "Forbidden"}).status_code == 404
+    assert client.post(f"/api/courses/{data['id']}/tutor", json={
+        "lesson_id": lesson_id, "question": "Forbidden",
+    }).status_code == 404
+
+
+def test_stable_version_and_progress_snapshots(client, document):
+    data = generate_course(client, document)
+    assert data["stable_version"] == data["progress"]["stable_version"] == 1
+    path = f"/api/courses/{data['id']}"
+    lesson_path = f"{path}/lessons/{data['lessons'][0]['id']}"
+    responses = [client.patch(path, json={"goal": "New goal"}).json(),
+                 client.patch(lesson_path, json={"title": "New lesson"}).json(),
+                 client.post(f"{lesson_path}/exercise").json(),
+                 client.post(f"{lesson_path}/start").json(),
+                 client.post(f"{lesson_path}/complete").json()]
+    for version, result in enumerate(responses, 2):
+        assert result["stable_version"] == result["progress"]["stable_version"] == version
+    reused = client.post(f"{lesson_path}/exercise").json()
+    assert reused["stable_version"] == responses[-1]["stable_version"]
+    for result in (client.get(path).json(), client.get("/api/courses").json()[0]):
+        assert result["progress"]["completed"] == 1
+        assert result["stable_version"] == 6
+
+
+def test_stale_course_write_rolls_back_lesson(client, document):
+    data = generate_course(client, document)
+    with db.SessionLocal() as first, db.SessionLocal() as second:
+        a = first.get(Course, data["id"])
+        b = second.get(Course, data["id"])
+        lesson = second.get(CourseLesson, data["lessons"][0]["id"])
+        a.title = "Winner"
+        first.commit()
+        b.title = "Stale"
+        lesson.status = "completed"
+        with pytest.raises(StaleDataError):
+            second.commit()
+        second.rollback()
+    detail = client.get(f"/api/courses/{data['id']}").json()
+    assert detail["title"] == "Winner"
+    assert detail["lessons"][0]["status"] == "not_started"
+
+
+@pytest.mark.parametrize("same_lesson", [False, True])
+def test_concurrent_complete_conflict_can_be_retried(client, document, monkeypatch, same_lesson):
+    data = generate_course(client, document)
+    paths = [f"/api/courses/{data['id']}/lessons/{data['lessons'][index]['id']}/complete"
+             for index in (0, 0 if same_lesson else 1)]
+    original = courses.course_lessons
+    barrier = Barrier(2)
+
+    def synchronized(*args):
+        lessons = original(*args)
+        barrier.wait(timeout=10)
+        return lessons
+
+    monkeypatch.setattr(courses, "course_lessons", synchronized)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda path: client.post(path), paths))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    monkeypatch.setattr(courses, "course_lessons", original)
+    for path, result in zip(paths, results):
+        if result.status_code == 409:
+            assert client.post(path).status_code == 200
+    current = client.get(f"/api/courses/{data['id']}/progress").json()
+    assert current["completed"] == (1 if same_lesson else 2)
+    assert current["status"] == "active"
+
+
+def test_course_revision_advances_with_frozen_clock(client, document, monkeypatch):
+    data = generate_course(client, document)
+    with db.SessionLocal() as session:
+        timestamp = session.get(Course, data["id"]).updated_at
+    monkeypatch.setattr(courses, "now", lambda: timestamp)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}"
+    for version in (2, 3):
+        result = client.patch(path, json={"title": f"Revision {version}"}).json()
+        assert result["stable_version"] == version
+
+
+def test_legacy_course_migration_is_repeatable(client, document):
+    data = generate_course(client, document)
+    # 去掉新列以复现升级前的已提交 T32 数据库。
+    with db.engine.begin() as connection:
+        connection.execute(text("DROP INDEX uq_courses_user_request"))
+        connection.execute(text("ALTER TABLE courses DROP COLUMN request_id"))
+        connection.execute(text("ALTER TABLE courses DROP COLUMN stable_version"))
+    db.init_db()
+    db.init_db()
+    upgraded = client.get(f"/api/courses/{data['id']}")
+    assert upgraded.status_code == 200
+    assert upgraded.json()["stable_version"] == 1
+    assert len(upgraded.json()["lessons"]) == len(data["lessons"])
+    first = generate_course(client, document, request_id="after-migration")
+    assert generate_course(client, document, request_id="after-migration")["id"] == first["id"]
+
+
+def test_exercise_reuse_skips_model_and_unavailable_sources(client, document, monkeypatch):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}/exercise"
+    quiz_id = client.post(path).json()["quiz_id"]
+    with db.SessionLocal() as session:
+        session.delete(session.get(Document, document["id"]))
+        session.commit()
+
+    def unavailable(*args):
+        pytest.fail("Reusing an existing exercise must not call the model")
+
+    monkeypatch.setattr(courses, "generate_questions", unavailable)
+    assert client.post(path, json={"regenerate": False}).json()["quiz_id"] == quiz_id
+    assert client.post(path, json={"regenerate": True}).status_code == 422
+
+
+def test_exercise_rejects_insufficient_questions(client, document, monkeypatch):
+    data = generate_course(client, document)
+    original = courses.generate_questions
+    monkeypatch.setattr(courses, "generate_questions", lambda *args: original(*args)[:1])
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}/exercise"
+    assert client.post(path).status_code == 502
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Quiz)) == 0
+
+
+def test_regenerate_concurrent_requests_do_not_overwrite_winner(client, document, monkeypatch):
+    data = generate_course(client, document)
+    path = f"/api/courses/{data['id']}/lessons/{data['lessons'][0]['id']}/exercise"
+    old = client.post(path).json()["quiz_id"]
+    barrier = Barrier(2)
+    original = courses.generate_questions
+
+    def synchronized(*args):
+        barrier.wait(timeout=10)
+        return original(*args)
+
+    monkeypatch.setattr(courses, "generate_questions", synchronized)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(path, json={"regenerate": True}), range(2)))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    winner = next(result.json()["quiz_id"] for result in results if result.status_code == 200)
+    detail = client.get(f"/api/courses/{data['id']}").json()
+    assert detail["lessons"][0]["quiz_id"] == winner
+    assert client.get(f"/api/quizzes/{old}").status_code == 200
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Quiz)) == 2
+
+
+@pytest.mark.parametrize("failure", ["llm", "unexpected", "empty"])
+def test_tutor_stream_failure_closes_model_and_session(client, document, monkeypatch, failure):
+    data = generate_course(client, document)
+    closed = []
+    sessions = []
+
+    class TrackingSession(Session):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            sessions.append(self)
+
+        def close(self):
+            super().close()
+            closed.append("session")
+
+    class FailingLLM:
+        def chat_stream(self, *args, **kwargs):
+            try:
+                assert not sessions[0].in_transaction()
+                if failure == "empty":
+                    return
+                yield "Partial answer"
+                if failure == "llm":
+                    raise LLMError("Model interrupted")
+                raise RuntimeError("Internal secret")
+            finally:
+                closed.append("model")
+
+    monkeypatch.setattr(router_courses, "Session", TrackingSession)
+    monkeypatch.setattr(research, "get_llm", FailingLLM)
+    events = parse_events(client.post(f"/api/courses/{data['id']}/tutor", json={
+        "lesson_id": data["lessons"][0]["id"], "question": "Explain",
+    }))
+    assert events[-1][0] == "error"
+    assert not any(name == "done" for name, _ in events)
+    assert "Internal secret" not in json.dumps(events)
+    assert closed == ["model", "session"]
+    assert not sessions[0].in_transaction()
+
+
+@pytest.mark.parametrize("ending", ["disconnect", "cancel", "close"])
+def test_tutor_interruption_closes_nested_generators(client, document, monkeypatch, ending):
+    data = generate_course(client, document)
+    closed = []
+    sessions = []
+
+    class TrackingSession(Session):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            sessions.append(self)
+
+        def close(self):
+            super().close()
+            closed.append("session")
+
+    class TutorLLM:
+        def chat_stream(self, *args, **kwargs):
+            try:
+                assert not sessions[0].in_transaction()
+                yield "First"
+                yield "Second"
+            finally:
+                closed.append("model")
+
+    class Connection:
+        disconnected = False
+
+        async def is_disconnected(self):
+            return self.disconnected
+
+    monkeypatch.setattr(router_courses, "Session", TrackingSession)
+    monkeypatch.setattr(research, "get_llm", TutorLLM)
+    connection = Connection()
+    with db.SessionLocal() as session:
+        response = router_courses.course_tutor(data["id"], CourseTutorIn(
+            lesson_id=data["lessons"][0]["id"], question="Explain",
+        ), connection, session)
+        assert not session.in_transaction()
+
+        async def consume():
+            with anyio.CancelScope() as scope:
+                async for message in response.body_iterator:
+                    if "event: delta" in message:
+                        if ending == "disconnect":
+                            connection.disconnected = True
+                        elif ending == "cancel":
+                            scope.cancel()
+                        else:
+                            await response.body_iterator.aclose()
+                            break
+
+        anyio.run(consume)
+    assert closed == ["model", "session"]
+    assert not sessions[0].in_transaction()
+
+
+def test_tutor_stage_failure_closes_preparation(client, document, monkeypatch):
+    data = generate_course(client, document)
+    closed = []
+
+    def stages(session, plan):
+        try:
+            yield {"stage": "local_search"}
+            raise RuntimeError("Stage failure")
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(research, "run", stages)
+    events = parse_events(client.post(f"/api/courses/{data['id']}/tutor", json={
+        "lesson_id": data["lessons"][0]["id"], "question": "Explain",
+    }))
+    assert [name for name, _ in events] == ["stage", "error"]
+    assert closed == [True]
+
+
+def test_tutor_non_stream_closes_model_without_transaction(client, document, monkeypatch):
+    data = generate_course(client, document)
+    closed = []
+    statements = []
+
+    def record_statement(connection, cursor, statement, *args):
+        statements.append(statement)
+
+    class TutorLLM:
+        def chat_stream(self, *args, **kwargs):
+            try:
+                before = len(statements)
+                yield "Answer [1]"
+                # 回答与引用序列化都不应重新访问 ORM。
+                assert len(statements) == before
+            finally:
+                closed.append(True)
+
+    monkeypatch.setattr(research, "get_llm", TutorLLM)
+    event.listen(db.engine, "before_cursor_execute", record_statement)
+    try:
+        result = client.post(f"/api/courses/{data['id']}/tutor", json={
+            "lesson_id": data["lessons"][0]["id"], "question": "应力集中", "stream": False,
+        })
+    finally:
+        event.remove(db.engine, "before_cursor_execute", record_statement)
+    assert result.status_code == 200
+    assert result.json()["stable_version"] == result.json()["progress"]["stable_version"] == 1
+    assert result.json()["citations"]
+    assert closed == [True]

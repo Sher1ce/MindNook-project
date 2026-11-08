@@ -50,6 +50,7 @@ class DocumentDetail(DocumentOut):
 
 class ArchiveIn(BaseModel):
     max_batches: int = Field(default=40, ge=1, le=120)
+    incremental: bool = Field(default=True, strict=True)
 
 
 class ArchiveJobOut(Output):
@@ -66,6 +67,19 @@ class ArchiveJobOut(Output):
     elapsed_ms: int
     created_at: Timestamp
     updated_at: Timestamp
+    incremental: bool = True
+    mode: Literal["incremental", "full", "noop"] | None = None
+    base_job_id: str | None = None
+    archive_version_id: str | None = None
+    changed: int | None = None
+    unchanged: int | None = None
+    removed: int | None = None
+    fallback_reason: str | None = None
+
+
+class ArchiveJobPage(Output):
+    items: list[ArchiveJobOut]
+    total: int
 
 
 class TextIn(BaseModel):
