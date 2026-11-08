@@ -78,7 +78,7 @@
    不调用模型、不排后台摘要任务、不创建归档 Document 或新版本；保留本次 ready 任务审计。
    noop 复制完整结果/Markdown，document_id=null，archive_version_id 继承基线，避免共享文档误删。
 8. 首次无来源保持 400；已有归档后删光来源，生成确定性的“暂无可用资料”空版本，无模型调用。
-   空版本 source_manifest/document_summaries/batches 为空，清空旧学科结论，统计为零；可再次 noop。
+   空版本 source_manifest/document_summaries/batches 为空，清空旧学科结论；统计口径：changed=0、unchanged=0、removed=基线来源数（删光即 removed=基线数）；可再次 noop。
 
 ### 批次上限、回退与并发
 
