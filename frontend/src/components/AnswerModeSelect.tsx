@@ -32,7 +32,7 @@ export function AnswerModeSelect({
             onClick={() => onChange(item.value)}
             className={`rounded-control px-3 py-1 text-[13px] transition-[transform,background-color,border-color,color] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${
               value === item.value
-                ? "bg-[#efefed] font-medium text-text"
+                ? "bg-active font-medium text-text"
                 : "text-muted hover:text-text"
             }`}
           >

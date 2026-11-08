@@ -528,7 +528,7 @@ export function ChatPage() {
               {sessions.map((session) => (
                 <div
                   key={session.id}
-                  className={`flex items-center rounded-lg ${current?.id === session.id ? "bg-[#efefed] text-text" : "hover:bg-surface"}`}
+                  className={`flex items-center rounded-lg ${current?.id === session.id ? "bg-active text-text" : "hover:bg-surface"}`}
                 >
                   <button
                     disabled={locked || messageLoading}

@@ -9,6 +9,59 @@ import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
 import { useToast } from "../components/Toast";
 import { readWebUsage } from "../utils/research";
+import { THEMES, resolveTheme, setTheme, type ThemeId } from "../theme";
+
+function SkinPicker() {
+  const [current, setCurrent] = useState<ThemeId>(() => resolveTheme());
+  return (
+    <Card className="mb-6">
+      <h2 className="mb-3 font-semibold">外观 · 皮肤</h2>
+      <p className="mb-4 text-sm leading-7 text-muted">切换后即时生效，并保存到本机浏览器。</p>
+      <div role="radiogroup" aria-label="皮肤选择" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {THEMES.map((theme) => {
+          const active = theme.id === current;
+          return (
+            <button
+              key={theme.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => {
+                setTheme(theme.id);
+                setCurrent(theme.id);
+              }}
+              className={`flex flex-col gap-2 rounded-panel border p-3 text-left transition-[border-color,background-color] duration-150 ${
+                active ? "border-accent bg-surface" : "border-line bg-ground hover:border-control"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-12 overflow-hidden rounded-row border border-line"
+                style={{ background: theme.swatch.canvas }}
+              >
+                <span className="w-1/4 shrink-0" style={{ background: theme.swatch.sidebar }} />
+                <span className="flex flex-1 flex-col justify-center gap-1.5 p-2">
+                  <span className="h-1.5 w-3/5 rounded-sm" style={{ background: theme.swatch.text }} />
+                  <span className="h-1.5 w-2/5 rounded-sm" style={{ background: theme.swatch.accent }} />
+                </span>
+              </span>
+              <span className="flex items-center justify-between gap-1">
+                <span className="font-medium text-text">{theme.name}</span>
+                {active && (
+                  <span className="rounded-control bg-accent px-1.5 py-0.5 text-[11px] font-medium text-accent-ink">
+                    使用中
+                  </span>
+                )}
+              </span>
+              <span className="text-[13px] leading-5 text-muted">{theme.description}</span>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
 export function SettingsPage() {
   const toast = useToast();
   const [health, setHealth] = useState<Health | null>(null);
@@ -36,6 +89,7 @@ export function SettingsPage() {
         </Button>
       </>} />
       <LearnerProfilePanel />
+      <SkinPicker />
       {loading ? (
         <Skeleton />
       ) : health ? (

@@ -7,14 +7,15 @@ export default {
         ground: "var(--ground)", canvas: "var(--canvas)", surface: "var(--surface)",
         line: "var(--border)", rule: "var(--rule)", control: "var(--control-border)",
         text: "var(--text)", ink: "var(--text)", muted: "var(--muted)",
-        accent: "var(--accent)", "accent-ink": "var(--accent-ink)",
+        accent: "var(--accent)", "accent-ink": "var(--accent-ink)", active: "var(--active)",
         positive: "var(--positive)", negative: "var(--negative)", warning: "var(--warning)",
       },
       borderRadius: { panel: "var(--radius-panel)", control: "var(--radius-control)", row: "var(--radius-row)", card: "var(--radius-panel)" },
       boxShadow: { float: "var(--shadow-float)", card: "none", toast: "var(--shadow-float)" },
       fontFamily: {
-        sans: ['"Instrument Sans"', '"Microsoft YaHei"', '"PingFang SC"', '"Noto Sans SC"', "sans-serif"],
-        serif: ['"Instrument Serif"', '"Songti SC"', "SimSun", '"Noto Serif SC"', "serif"],
+        sans: "var(--font-sans)",
+        serif: "var(--font-display)",
+        display: "var(--font-display)",
       },
       transitionTimingFunction: { out: "cubic-bezier(.23,1,.32,1)", inout: "cubic-bezier(.77,0,.175,1)" },
       keyframes: {
