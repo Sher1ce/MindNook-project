@@ -390,3 +390,32 @@ cd D:\Projects\study-agent\backend
 ### 验证边界与改动范围
 
 本轮改动限定于 `backend/app/models.py`、`db.py`、`schemas.py`、`services/courses.py`、`router_courses.py`、`tests/test_courses.py` 和本文件。验证使用临时 SQLite 和 FakeLLM，真实模型内容质量及调用耗时仍待联调。并发同键请求可能各自完成模型调用，但唯一索引保证只保存一门课程。修订冲突通过 409 暴露给调用方，重试可取得或推进当前结果。本轮工作区保留源码改动，git commit 未执行。
+
+## 2026-11-08 T34 归档增量更新
+
+### 持久化与接口
+
+- `archive_jobs` 新增 `incremental/mode/base_job_id/archive_version_id/changed/unchanged/removed/fallback_reason/input_snapshot`。沿用启动时逐列补齐的幂等迁移，`incremental` 默认为 true，旧任务的模式、版本和统计保留 null。基线 ID 和归档版本 ID 为普通字符串，来源 ID 存在 JSON 中，删除前序任务或来源资料不会级联破坏后续快照。
+- 成功结果包含版本为 1 的 `snapshot_schema_version`、`archive-input-v1` 哈希版本、`archive-summary-v1` 摘要版本、完整来源清单、文档摘要、批次摘要与上下文哈希。额外保存提示词/schema/模型配置/分批参数的摘要签名及结果校验和，防止格式仍有效的缓存内容损坏被误复用。每份结果均可独立下载和继续增量归档。
+- 内容哈希采用 UTF-8 规范 JSON 与 SHA-256，键排序、紧凑分隔符、保留非 ASCII。哈希输入包含标题和按 ordinal/id 排序后的 ordinal/text，文本只统一 CRLF/CR 到 LF。数据库片段 ID、时间戳和 embedding 不进入哈希。送模型使用相同的规范标题和文本，空白变化会触发重算。
+- `POST /api/subjects/{id}/archive` 的 body 可省略，默认启用增量。例如 `{"incremental":true,"max_batches":40}`。显式 false 强制全量并保存可复用快照。普通任务返回 202，无变更返回 200、ready/noop、progress=100，保留本次审计任务，document_id 为 null，继承原 archive_version_id。
+- 新增 `GET /api/archive/jobs?subject_id=s1&limit=20&offset=0`，返回 `{"items":[],"total":0}` 形状，支持用户隔离、学科归属校验、limit 1–100、offset ≥0。顺序为 created_at DESC、id DESC。详情及原学科历史列表同时返回新增字段，原列表仍为数组。
+
+### 执行、回退与统计
+
+- POST 在 SQLite 短事务中冻结来源文本、学科名、章节/知识点/掌握度/题量/错题上下文及最近 ready 基线，批量读取 Chunk。冻结输入带校验和并持久化，排队恢复使用同一输入。模型调用前提交检查点释放事务，成功或失败终结时清除暂存原文。
+- 仅为新增或哈希变化的文档执行批次摘要与文档归纳，原样复制未变更文档的两级摘要。合并按当前来源顺序进行，每文档恰好一份，从新快照排除已删除、移出学科或离开 ready 集合的来源，再独立生成学科结论。上下文变化会重做学科归纳并产生新版本。
+- 无文档或上下文变化时，POST 内返回 noop，零模型初始化、零模型调用、零后台归档调度、零新增归档 Document。所有来源删除后生成确定性的“暂无可用资料”版本，三项统计为 `changed=0/unchanged=0/removed=基线数`，不调用模型。随后可继续 noop，首次空学科仍返回 400。
+- 首次无基线使用 full/no_baseline。旧结果缺哈希、损坏、不完整、截断或摘要版本不兼容时使用 full/cache_invalid，并尽可能保留可验证历史来源集合用于 removed 统计。增量摘要、合并或学科归纳失败时，同任务至多回退 full 一次，原因为 incremental_failed。当次已完整完成的变更文档复用当次结果，失败单元重新计算，全量路径覆盖当前全部来源。
+- 三项统计表示冻结集合的比较结果，changed+unchanged=doc_count，回退和模型失败均不改写。缓存无效时当前文档全部计 changed。强制全量仍保留可用基线的实际比较统计。未知历史统计保持 null。
+- 批次上限约束本次增量计算量，全量路径约束全部批次。超限直接 failed 并提示提高上限或减少资料，不发布截断成功结果。归档 Document、Chunk、FTS、完整结果及 ready 状态在一个事务中发布，失败保留历史版本。
+- 沿用活动任务唯一索引、原子认领、心跳和租约所有权。重复 worker 无法二次执行，活动任务冲突返回 409。租约失效、任务或学科删除、输入快照损坏直接终止。删除 noop 任务不会删除基线归档 Document。
+
+### 验证范围与限制
+
+- 新增 `tests/test_archive_incremental.py` 共 53 项，更新两项被 T34 新契约替代的原归档测试。覆盖增删改、摘要合并、连续 noop、删空、哈希规范、上下文变化、强制全量、十类缓存失效、各阶段回退、成功单元复用、双路径失败、批次限制、排队期间修改/删除、损坏输入、租约及删除取消、默认 SQLAlchemy 会话、独立历史下载、分页隔离、参数与迁移幂等。
+- 调用计数验收以 A/B/C 基线为起点，修改 A、新增 D、删除 C 得到 2/1/1，仅 A/D 各进入一次成功文档归纳。仅删除 C 时为 0/2/1，仅调用一次学科模型。删空时为 0/0/3，连续 noop 各阶段模型调用均为零。
+- 从仓库根执行 `.venv/Scripts/python.exe -m pytest -q -s --tb=short`，全量 **1065 passed，1 warning，177.94 秒**，包括原有 1012 项与新增 53 项。警告为原有 Starlette TestClient 的 AnyIO 弃用别名。首次全量运行发现新增夹具的来源时间戳可能并列，现已明确夹具来源顺序并完整重跑通过。
+- 本地性能环境为 Windows、Python 3.12.10、临时文件 SQLite、FakeLLM。100 份文档各 8 KiB，经两次增量建立完整基线以满足每任务 120 批的限制。预热后 20 次无变更 POST 的 P95 为 0.0794 秒，最大 0.0795 秒，断言零模型调用与零后台调度，满足 P95 ≤1 秒。
+- 真实 DeepSeek 的内容质量与端到端调用耗时尚未联调。完整历史快照会随归档次数增长，noop 比较仍需扫描当前来源文本。升级前排队任务若没有冻结输入，会按缺失输入快照安全失败，需要重新发起。
+- 本轮执行的文件写入限定于 `backend/`、`tests/` 和本文件。工作期间外部操作推进 HEAD 到 `a009023`，该提交收录了当时部分 T34 实现，当前代理未执行 git commit，也未调整提交历史。

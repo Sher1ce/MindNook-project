@@ -44,7 +44,7 @@ def recover_jobs():
             ArchiveJob.status == "running",
             or_(ArchiveJob.lease_expires_at.is_(None), ArchiveJob.lease_expires_at <= now()),
         ).values(status="failed", stage="任务中断", error="归档任务租约已过期，请重新归档",
-                 lease_token=None, lease_expires_at=None, updated_at=now()))
+                 lease_token=None, lease_expires_at=None, input_snapshot=None, updated_at=now()))
         queued = list(db.scalars(select(ArchiveJob.id).where(ArchiveJob.status == "queued")))
         db.commit()
         return queued
@@ -551,6 +551,7 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
         llm = get_llm()
     result.update(_call(llm, prompts.ARCHIVE_SUBJECT, {
         "subject_name": frozen["subject_name"], "documents": result["document_summaries"],
+        "chapters": result["chapters"],
         "knowledge_points": result["knowledge_points"], "stats": result["stats"], "truncated": False,
     }, _SubjectSummary))
 
@@ -614,6 +615,7 @@ def _run_job(job_id: str, token: str) -> None:
             db.execute(update(ArchiveJob).where(
                 *_lease_owner(job_id, token),
             ).values(status="failed", stage="归档失败", error=(str(exc) or type(exc).__name__)[:500],
+                     input_snapshot=None,
                      elapsed_ms=round((perf_counter() - started) * 1000), updated_at=now(),
                      lease_token=None, lease_expires_at=None))
             db.commit()
