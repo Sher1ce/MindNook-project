@@ -94,6 +94,17 @@ class PaperAnalysis(Identity, Owned, Created, Base):
     quiz_id: Mapped[str | None] = mapped_column(ForeignKey("quizzes.id", ondelete="SET NULL"))
 
 
+class PaperComparison(Identity, Owned, Created, Base):
+    __tablename__ = "paper_comparisons"
+    title: Mapped[str] = mapped_column(Text)
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True)
+    source_analysis_ids: Mapped[list] = mapped_column(JSON)
+    result: Mapped[dict] = mapped_column(JSON)
+    note_document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"))
+
+
 class Chunk(Identity, Owned, Created, Base):
     __tablename__ = "chunks"
     document_id: Mapped[str] = mapped_column(

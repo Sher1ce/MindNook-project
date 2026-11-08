@@ -75,6 +75,33 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "任务：论文对比字段抽取" in task:
+            payload = json.loads(messages[1]["content"])
+            source = payload["sources"][0]
+            evidence = {"ref_no": payload["ref_no"], "locator": source["locator"], "quote": source["text"][:80]}
+            return json.dumps({"fields": [
+                {"key": key, "ref_no": payload["ref_no"],
+                 "text": "原文未说明" if key == "metrics" else "（测试模式，仅据正文片段）" + source["text"][:80],
+                 "status": "missing" if key == "metrics" else "reported",
+                 "evidence": [] if key == "metrics" else [evidence]}
+                for key in ("research_question", "methods", "data", "metrics", "conclusions", "limitations")
+            ]}, ensure_ascii=False)
+        if "任务：多篇论文综述" in task:
+            payload = json.loads(messages[1]["content"])
+            evidence = {}
+            for field in payload["fields"]:
+                if field["evidence"]:
+                    evidence.setdefault(field["ref_no"], field["evidence"][0])
+            refs = list(evidence)
+            return json.dumps({
+                "differences": [{"text": "（测试模式）各论文的方法和实验条件需要对照原文逐项辨别。",
+                                 "ref_nos": refs, "evidence": list(evidence.values()), "kind": "inferred"}]
+                if len(refs) >= 2 else [],
+                "consensus": [],
+                "applicability": [{"text": "（测试模式）据资料片段推断适用场景，实际应用需核对完整条件。",
+                                   "ref_nos": refs, "evidence": list(evidence.values()), "kind": "inferred"}]
+                if refs else [],
+            }, ensure_ascii=False)
         if "任务：论文分析" in task:
             return json.dumps({
                 "research_question": "（测试模式）依据原文研究材料的行为与适用条件。",

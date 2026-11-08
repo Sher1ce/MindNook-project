@@ -419,3 +419,41 @@ cd D:\Projects\study-agent\backend
 - 本地性能环境为 Windows、Python 3.12.10、临时文件 SQLite、FakeLLM。100 份文档各 8 KiB，经两次增量建立完整基线以满足每任务 120 批的限制。预热后 20 次无变更 POST 的 P95 为 0.0794 秒，最大 0.0795 秒，断言零模型调用与零后台调度，满足 P95 ≤1 秒。
 - 真实 DeepSeek 的内容质量与端到端调用耗时尚未联调。完整历史快照会随归档次数增长，noop 比较仍需扫描当前来源文本。升级前排队任务若没有冻结输入，会按缺失输入快照安全失败，需要重新发起。
 - 本轮执行的文件写入限定于 `backend/`、`tests/` 和本文件。工作期间外部操作推进 HEAD 到 `a009023`，该提交收录了当时部分 T34 实现，当前代理未执行 git commit，也未调整提交历史。
+
+## 2026-11-08 T33 多篇论文对比后端
+
+### 接口契约
+
+- `POST /api/papers/compare` 同步返回 201 和完整 `CompareOut`。推荐请求为 `{"sources":[{"paper_analysis_id":"a1"},{"document_id":"d2"}],"subject_id":"s1","title":"方法对比"}`。每个来源严格三选一，接受 `analysis_id`（别名 `paper_analysis_id`）、`document_id` 或 HTTP(S) `url`。解析后必须是 2–5 篇不同论文，重复分析 ID、同文档不同分析、URL 与 ID 指向同文档均返回 422。
+- 也接受 `{"paper_analysis_ids":["a1","a2"]}` 或 `{"document_ids":["d1","d2"]}`。`analysis_ids` 为 `paper_analysis_ids` 的别名。两个 ID 数组可同时提供，顺序为分析数组在前、文档数组在后，总长仍为 2–5。ID 数组与 `sources` 互斥。混选且需要自定义顺序时使用 `sources`。
+- `subject_id` 可省略或为 null，存在时校验归属。`title` 可省略，显式传入时去首尾空白后长 1–200 字符。默认标题为“n 篇论文对比与综述”。
+- 本次用户要求生成并保存学科笔记，因此 `save_as_note` 默认 true，与 T33 原设计中的独立确认保存流程有区别。生成成功时，对比、文本笔记、Chunk 与 FTS 在一个事务发布，返回 `note_document_id`。省略学科时笔记暂不归入具体学科。调用方可显式传 `save_as_note:false` 仅生成，随后使用独立保存接口完成确认。
+- `GET /api/papers/comparisons?subject_id=s1&limit=20&offset=0` 返回 `{items: CompareOut[], total: int}`，按 `created_at DESC, id DESC` 排序。学科筛选可省略，limit 为 1–100，offset ≥0，total 为筛选后的总数。`GET /api/papers/comparisons/{id}` 返回单份完整快照。
+- `POST /api/papers/comparisons/{id}/note` 接受 `{"subject_id":"s1","title":"可选笔记标题"}`，返回 `{comparison_id,note_document_id,subject_id}`。同一对比重复或并发保存复用一份笔记，已保存时改学科或标题返回 409。原笔记删除后可以重新保存。重放成功请求跳过模型与索引准备。独立保存使用请求中的目标学科，对比自身的学科筛选字段保留生成时的目标。
+- `GET /api/papers?document_ids=d1&document_ids=d2&limit=100&offset=0` 返回 `{items: PaperAnalysisOut[], total: int}`，支持当前用户候选分析分页及文档筛选。静态候选、对比、详情、保存与导出路由均注册在旧 `/{analysis_id}` 之前。
+- `GET /api/papers/comparisons/{id}/export?format=md|csv` 提供 UTF-8 附件。Markdown 包含六字段表、综述、来源、原文定位与警告。CSV 包含六字段、来源、分析 ID、来源可用状态与警告，采用标准 CSV 转义并防公式注入。附件文件名由服务端比较 ID 生成。
+
+### 抽取、引用与失败处理
+
+- 已有单篇分析直接复用。文档或 URL 尚无分析时，复用现有 `papers.analyze` 补生成。URL 沿用安全下载、大小限制、解析和超时机制，规范化主机名并去掉片段以复用与去重。准备阶段成功生成的原文与单篇分析保留供失败重试。
+- 每篇分别抽取研究问题、方法、数据、指标、结论、局限，再生成差异、共识和适用场景。已有分析仅作线索，模型返回的 quote 必须确实出现在该用户对应 Chunk 的输入正文中，locator 包含原文位置和 Chunk ID。每份结果保留完整 `analysis_snapshot`、来源标题、URL 和证据摘录。
+- 缺失字段固定为 `text="原文未说明",status="missing",evidence=[]`，其余字段继续生成，并提供补充资料提示。全部字段缺乏有效证据返回 422。reported/inferred 字段必须有原文证据，非数值字段默认 unknown 并说明理由。
+- 指标的 `metric_context` 包含 metric、dataset、split、task、unit、direction、setting，所有值须能在对应证据中定位。完整上下文相同才标记 comparable，已知上下文不同标记 not_comparable，缺少上下文标记 unknown。综述校验拒绝在指标可比性不足时跨论文直接排名或判优。
+- Claim 引用必须非空、唯一、指向已选论文，且证据覆盖全部所引论文。差异与共识每条至少引用两篇，适用场景必须为 inferred。没有证据的综述节保留空数组，并渲染“证据不足”。引用目录、`[P1][P2]` 编号和 Markdown 均由服务端派生，模型编排引用编号、伪造 quote 或使用未知引用会触发校验失败。
+- 分篇输入最多 12000 字符，合成输入最多 24000 字符，每次预留 6000 输出 tokens。长文按全文位置抽样，涵盖末尾片段。压缩综述输入时保留全部六字段，完整表格与证据仍在结果中，并明确给出覆盖范围或压缩警告。
+- 对比分篇抽取、综述与至多一次共享格式修复共用 120 秒 deadline。整次请求上限为 600 秒，补生成单篇分析沿用每篇 90 秒上限并受剩余总时限约束。外部模型和索引准备使用现有有界线程池，超时 worker 只处理内存快照，不能持有 DB 会话或迟到写库。
+- 错误形状统一为 `{detail: 中文说明}`。参数、重复来源、正文不足为 422，不存在或越权为 404，保存冲突或生成期间正文变化为 409，模型、格式、引用、文件或索引失败为 502，模型未配置或服务繁忙为 503，超时为 504。错误响应脱敏，补生成分析失败时提示先补充单篇分析。
+
+### 持久化与隔离
+
+- 新表 `paper_comparisons` 由现有启动 `Base.metadata.create_all` 幂等创建，含 user_id、title、subject_id、source_analysis_ids 有序数组、result JSON、note_document_id 和 created_at。笔记和学科外键采用 ON DELETE SET NULL，原分析 ID 作为快照数据保留，删除论文或分析后仍可读取和导出历史结果。
+- 比较、分析、文档、目标学科和关联笔记均校验用户归属。详情和导出实时计算 `source_available`，要求同用户原分析、ready 文档及 Chunk 仍存在。历史表格、综述与分析快照保持可读，导出标记来源不可用。
+- 模型调用前固定普通 Python 快照并结束读取事务。发布前开启 SQLite 短写事务，刷新 ORM 缓存，重新核对分析内容、来源归属、ready 状态和完整 Chunk 快照，防止生成期间删除或重建原文后发布旧结果。独立存笔记在事务内再次认领比较记录并复查关联，处理并发重放。
+- 笔记复用 `Document(source_type=text,tags=["论文综述"])` 和现有文本文件、Chunk、FTS 索引能力。索引在事务外准备，文件及索引发布失败回滚文档和关联并清理文件。保存后的笔记可以按学科查询，也可通过现有检索服务命中。
+
+### 验证与边界
+
+- 新增 `tests/test_paper_compare.py` 共 95 项。覆盖 2–5 篇、输入别名和混选、重复来源、补生成、字段缺失、原文证据与引用校验、指标可比性、保存及检索、并发重放、文件与索引回滚、用户隔离、分页与详情、URL 复用及阶段失败、历史删除、导出、模型异常、超时与迟到 worker、会话释放、长文预算和启动建表。
+- 从仓库根执行 `.venv/Scripts/python.exe -m pytest tests/test_paper_compare.py tests/test_papers.py -q --tb=short`，127 passed，1 warning，16.87 秒。
+- 从仓库根执行 `.venv/Scripts/python.exe -m pytest -q --tb=short`，1160 passed，1 warning，167.32 秒，包含原有 1065 项与新增 95 项。警告为原有 Starlette TestClient 的 AnyIO 弃用别名。`git diff --check` 通过。
+- 真实模型内容质量、3 篇真实论文的人工证据核查与浏览器全链路尚未验收。现有验证使用临时 SQLite、FakeLLM 与下载桩。指标上下文采取保守判断，原文命名不同可能需要人工复核。模型结论与摘录之间的语义支持程度仍需人工核查。

@@ -135,8 +135,8 @@ def source_hits(db, document):
     return hits, truncated
 
 
-def analyze(db, body):
-    deadline = monotonic() + TIMEOUT
+def analyze(db, body, *, deadline=None):
+    deadline = min(deadline if deadline is not None else float("inf"), monotonic() + TIMEOUT)
     document = resolve_source(db, body, deadline)
     hits, truncated = source_hits(db, document)
     payload = {"title": document.title, "partial": truncated,
