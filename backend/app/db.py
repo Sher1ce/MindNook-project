@@ -101,6 +101,18 @@ def init_db() -> None:
             "fts5(text, heading, locator, chunk_id UNINDEXED, "
             "document_id UNINDEXED, tokenize='trigram')"
         ))
+    # S2 课程表由 create_all 建立；索引显式补齐，重复启动安全。
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_courses_subject_id ON courses (subject_id)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_course_lessons_course_id "
+                "ON course_lessons (course_id)"
+            ))
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("课程表迁移失败，请检查数据库", exc_info=True)
     with SessionLocal() as session:
         user_id = get_settings().default_user_id
         if session.get(User, user_id) is None:

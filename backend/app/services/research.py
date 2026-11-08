@@ -55,6 +55,8 @@ class Plan:
     suggest_ingest: list = field(default_factory=list)
     messages: list = field(default_factory=list)
     llm: object | None = None
+    # 课程答疑等场景在本轮检索之外追加受控上下文（如当前课时）；为空时不改变聊天行为。
+    extra_context: str = ""
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -230,6 +232,8 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
         "role": "system",
         "content": prompts.chat_system(plan.mode, plan.hits) + prompt_context(db),
     }]
+    if plan.extra_context:
+        messages[0]["content"] += "\n" + plan.extra_context
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
     history = db.scalars(select(ChatMessage).where(

@@ -320,3 +320,32 @@ cd D:\Projects\study-agent\backend
 ### 范围
 
 仅改 `backend/`、`tests/` 并追加本节；未改 `frontend/`、`data/study.db`，未执行 git commit，未启动/重启 8000 端口服务；测试均为临时 SQLite/临时上传目录，未真实联网。
+
+## 2026-11-08：T32 S2 课程生成（后端 MVP）
+
+### 实现
+
+- 新增 `models.Course`（courses）与 `models.CourseLesson`（course_lessons），字段与任务单一致：课程 `title/description/subject_id/source_document_ids(JSON)/goal/total_lessons/status(draft|active|completed)/created_at/updated_at`；课时 `course_id/order_index/title/objectives(JSON 字符串数组)/content_md/status(not_started|in_progress|completed|needs_review)/quiz_id/estimated_minutes/created_at`。`course_lessons.course_id` 外键 `ON DELETE CASCADE`，`quiz_id` `ON DELETE SET NULL`；删除课程时服务层先显式删课时再删课程，quiz、知识点、资料保留。新表由现有 `Base.metadata.create_all` 启动建表，`init_db` 追加两条 `CREATE INDEX IF NOT EXISTS`（沿用现有 ALTER/CREATE 幂等风格，不引入 Alembic，重复启动安全）。
+- 新增 `services/courses.py`：`generate_course()` 复用 `services/retrieval.retrieve` 取资料片段（先按 goal，再退回资料前 24 段），复用 `services/prompts` 两次 LLM：`COURSE_OUTLINE` 大纲 → `COURSE_CONTENT` 逐课 objectives/content_md；模型统一走 `services/llm.get_llm()`（测试态 FakeLLM，失败态抛 LLMError）。大纲 4-8 课；格式/JSON 非法重试 1 次后中文 502；课时数量与大纲不一致、目标或正文为空时中文 422/502。所有数据库写入集中在最后一次性事务（`flush` 后失败即 `rollback`），模型调用前先 `commit` 释放只读事务，LLM 失败/内容不足都不会留下课程或课时。
+- 学时映射：4/8/12 小时分别生成 4/6/8 课（其余学时收敛到 4-8）；每课 `estimated_minutes = 学时×60/课数`（≥15）。
+- 练习：`POST /courses/{id}/lessons/{lesson_id}/exercise` 复用 `services/quiz.generate_questions`（4 题：single_choice/true_false，命中来自课程来源资料检索），Quiz/Question 落库后回写 `lesson.quiz_id`；返回 `{lesson_id, quiz_id, quiz}`（含隐藏答案的题目，答题沿用现有 `POST /api/quizzes/{id}/submit` 判分）。重复生成会更新 quiz_id，旧 quiz 保留。
+- 进度：`completed` 只统计 `status=completed`，`percent=completed/total`；`next_lesson` 优先 `in_progress` → `needs_review` → `not_started`；课程 status 由课时推导（全部完成 completed、有任一非未开始 active、否则 draft），开始/完成时同步写回。`complete` 接受可选 `score`：<60 标记 `needs_review` 且不计入完成数，再次达标完成才转 `completed`。
+- tutor：`POST /api/courses/{id}/tutor` 复用 `services/research` 的 Plan/run/stream_answer 与 SSE 事件（stage → delta → citations → meta → done，异常 error），`mode=tutor`、`web_search=off`；新增 `Plan.extra_context` 与 `prompts.course_tutor_context()`，把课程标题/目标/课时目标/讲义注入 system（讲义是待讲解资料而非指令），不创建/写入 chat_sessions、chat_messages。课程/课时校验在返回 StreamingResponse 之前完成，越权/不存在以普通 JSON 404 返回。兼容 `stream=false`：同一编排一次性返回 `{lesson_id, answer, citations, web_citations, mode_used}`，供不支持流式的客户端回退。
+- 隔离：全部查询按 `settings.default_user_id` 过滤；`owned(Course)` 后再用 `lesson_for(course, lesson_id)` 校验课时同时属于该课程与用户，跨课程/跨用户课时 ID 一律 404。
+- `FakeLLM` 增加课程大纲/课时内容两个离线分支（按 payload.lesson_count 生成课时，正文含 Markdown 与 `$...$`），tutor 结构沿用 T31 六段示例。
+
+### 接口返回约定（新增）
+
+- `CourseOut`：`id/title/description/subject_id/subject_name/source_document_ids/goal/total_lessons/completed_lessons/percent/status/created_at/updated_at`；`CourseDetail` 追加 `lessons`（全量 `CourseLessonOut`）。
+- `CourseProgress`：`course_id/total/completed/in_progress/not_started/needs_review/percent/next_lesson{id,order_index,title,status}|null/status`。
+- start/complete 返回 `{lesson, progress}`；exercise 返回 `{lesson_id, quiz_id, quiz}`；DELETE 返回 `{ok:true}`。
+
+### 测试
+
+新增 `tests/test_courses.py`（17 项）：4/8/12 学时课时数、学科关联、生成失败（大纲 JSON 非法 / 课时内容为空 / 课时数不一致）不落库且各自重试路径、CRUD 与课时编辑、start/complete/低分需复习与进度百分比/下一课建议/结课状态、练习 4 题生成+保存 quiz_id+复用判分 100 分、重复练习保留旧 quiz、删除课程级联删课时但保留 quiz、用户隔离与跨课程课时 ID 404、tutor 事件序列/课程+课时上下文注入 system/问题作为最后 user 消息/不写聊天会话/非流式回退/LLM 失败 error 事件。
+
+从仓库根执行 `.venv/Scripts/python.exe -m pytest -q`：**975 passed，1 warning，149.93 秒**（原有 958 + 新增 17）。警告仍为 Starlette TestClient 的 AnyIO 弃用别名。
+
+### 范围与限制
+
+仅改 `backend/`、`tests/` 并追加本节；未改 `frontend/`、`data/study.db`，未执行 git commit，未启动/重启 8000 端口服务；测试均使用临时 SQLite/临时上传目录，未真实联网/未调用真实 DeepSeek。真实模型的大纲质量、课时长度与两次调用耗时未实测；生成接口未接幂等键，重复提交会创建多门课（前端需自行防抖/禁用按钮）；tutor 流式不落聊天历史，刷新页面后仅保留当次回答。

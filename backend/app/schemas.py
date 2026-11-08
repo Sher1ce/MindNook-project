@@ -296,6 +296,132 @@ class QuizAttemptOut(Output):
     snapshot_available: bool
 
 
+CourseStatus = Literal["draft", "active", "completed"]
+LessonStatus = Literal["not_started", "in_progress", "completed", "needs_review"]
+
+
+class CourseGenerateIn(BaseModel):
+    document_ids: list[str] = Field(default_factory=list)
+    subject_id: str | None = None
+    goal: str | None = Field(default=None, max_length=500)
+    duration_hours: int = Field(default=8, ge=1, le=40)
+
+
+class CoursePatch(BaseModel):
+    title: Nonempty | None = None
+    description: str | None = None
+    goal: str | None = None
+
+
+class CourseLessonPatch(BaseModel):
+    title: Nonempty | None = None
+    objectives: list[Nonempty] | None = None
+    content_md: str | None = None
+
+
+class CourseCompleteIn(BaseModel):
+    score: float | None = Field(default=None, ge=0, le=100)
+
+
+class CourseTutorIn(BaseModel):
+    lesson_id: str
+    question: Nonempty
+    # 兼容不支持 ReadableStream 的客户端：显式 stream=false 时一次性返回完整回答。
+    stream: bool = True
+
+
+class CourseOutlineLesson(BaseModel):
+    title: Nonempty
+
+
+class CourseOutline(BaseModel):
+    title: Nonempty
+    description: str = ""
+    lessons: list[CourseOutlineLesson] = Field(min_length=4, max_length=8)
+
+
+class GeneratedCourseLesson(BaseModel):
+    order_index: int = 0
+    title: str = ""
+    objectives: list[Nonempty] = Field(default_factory=list, min_length=1)
+    content_md: Nonempty
+
+
+class GeneratedCourseLessons(BaseModel):
+    lessons: list[GeneratedCourseLesson] = Field(min_length=1)
+
+
+class CourseLessonOut(Output):
+    id: str
+    course_id: str
+    order_index: int
+    title: str
+    objectives: list[str]
+    content_md: str
+    status: LessonStatus
+    quiz_id: str | None
+    estimated_minutes: int
+    created_at: Timestamp
+
+
+class CourseOut(Output):
+    id: str
+    title: str
+    description: str
+    subject_id: str | None
+    subject_name: str | None = None
+    source_document_ids: list[str]
+    goal: str | None
+    total_lessons: int
+    completed_lessons: int = 0
+    percent: float = 0.0
+    status: CourseStatus
+    created_at: Timestamp
+    updated_at: Timestamp
+
+
+class CourseDetail(CourseOut):
+    lessons: list[CourseLessonOut]
+
+
+class NextLesson(Output):
+    id: str
+    order_index: int
+    title: str
+    status: LessonStatus
+
+
+class CourseProgress(Output):
+    course_id: str
+    total: int
+    completed: int
+    in_progress: int
+    not_started: int
+    needs_review: int
+    percent: float
+    next_lesson: NextLesson | None
+    status: CourseStatus
+
+
+class CourseExerciseOut(Output):
+    lesson_id: str
+    quiz_id: str
+    quiz: QuizOut
+
+
+class CourseLessonState(Output):
+    lesson: CourseLessonOut
+    progress: CourseProgress
+
+
+class CourseTutorOut(Output):
+    lesson_id: str
+    answer: str
+    citations: list[Citation]
+    web_citations: list[WebCitation] = Field(default_factory=list)
+    mode_used: Literal["tutor"] = "tutor"
+
+
 class ReviewOut(Output):
     chapter_id: str | None = None
     chapter_name: str | None = None

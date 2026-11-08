@@ -122,6 +122,26 @@ class FakeLLM:
                              "By taking part in campus activities, students can develop useful skills "
                              "and build lasting friendships.",
             }, ensure_ascii=False)
+        if "任务：课程大纲" in task:
+            payload = json.loads(messages[1]["content"])
+            count = max(4, min(8, int(payload.get("lesson_count", 4))))
+            goal = payload.get("goal") or "课程"
+            return json.dumps({
+                "title": f"（测试）{goal}课程",
+                "description": "（测试模式）依据所选资料规划课程，覆盖基础概念、方法与练习。",
+                "lessons": [{"title": f"第 {index + 1} 课：资料要点{index + 1}"}
+                            for index in range(count)],
+            }, ensure_ascii=False)
+        if "任务：课时内容" in task:
+            payload = json.loads(messages[1]["content"])
+            return json.dumps({"lessons": [{
+                "order_index": index + 1,
+                "title": item["title"],
+                "objectives": [f"理解{item['title']}的核心概念", "能独立完成本课练习"],
+                "content_md": (f"# {item['title']}\n\n（测试模式）本课依据资料讲解核心概念与适用条件。\n\n"
+                               "## 核心概念\n- 定义与适用条件。\n- 公式 $a^2+b^2=c^2$。\n\n"
+                               "## 示例\n1. 读题并整理已知条件。\n2. 代入公式完成计算。\n"),
+            } for index, item in enumerate(payload.get("lessons", []))]}, ensure_ascii=False)
         if "任务：资料摘要" in task or "任务：错题解析" in task:
             payload = json.loads(messages[1]["content"])
             points = [{"name": f"资料要点{index + 1}", "summary": "依据资料整理的要点。",

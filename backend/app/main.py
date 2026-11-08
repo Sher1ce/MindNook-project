@@ -37,6 +37,7 @@ from .router_research import router as research
 from .router_profile import router as profile
 from .router_today import router as today
 from .router_papers import router as papers
+from .router_courses import router as courses
 from .services.websearch import SearchError, SearchNotConfigured
 from .services.limits import ResourceLimitError
 from .request_limits import UploadBudgetMiddleware
@@ -81,7 +82,7 @@ def create_app(dist_dir=None) -> FastAPI:
     )
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
-                   packs, research, profile, today, papers):
+                   packs, research, profile, today, papers, courses):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

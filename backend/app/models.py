@@ -336,3 +336,35 @@ class IdempotentRequest(Identity, Owned, Created, Base):
     status: Mapped[str] = mapped_column(String(20), default="running")
     lease_expires_at: Mapped[datetime] = mapped_column(DateTime)
     response: Mapped[dict | None] = mapped_column(JSON)
+
+
+class Course(Identity, Owned, Created, Base):
+    """S2 课程：来源资料 + 学习目标 → 可编辑的课时大纲。"""
+
+    __tablename__ = "courses"
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, default="")
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True
+    )
+    source_document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    goal: Mapped[str | None] = mapped_column(Text)
+    total_lessons: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class CourseLesson(Identity, Owned, Created, Base):
+    """课时；删除课程时由数据库外键级联删除，quiz 与知识点保留。"""
+
+    __tablename__ = "course_lessons"
+    course_id: Mapped[str] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    order_index: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(Text)
+    objectives: Mapped[list] = mapped_column(JSON, default=list)
+    content_md: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="not_started")
+    quiz_id: Mapped[str | None] = mapped_column(ForeignKey("quizzes.id", ondelete="SET NULL"))
+    estimated_minutes: Mapped[int] = mapped_column(Integer, default=30)
