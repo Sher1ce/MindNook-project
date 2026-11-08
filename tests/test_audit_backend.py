@@ -271,7 +271,7 @@ def test_knowledge_chapters_derive_from_documents_and_questions(client, document
     assert client.get("/api/knowledge-points", params={"chapter_id": chapters[0]["id"]}).json() == []
 
 
-@pytest.mark.parametrize("quality,interval,ease", [(0, 0, 2.3), (1, 1, 2.3), (3, 15, 2.5), (5, 25, 2.6)])
+@pytest.mark.parametrize("quality,interval,ease", [(0, 10 / 1440, 2.3), (1, 10 / 1440, 2.3), (3, 1, 2.5), (5, 1, 2.6)])
 @pytest.mark.parametrize("correct", [True, False])
 def test_review_quality_overrides_automatic_schedule(client, quiz, db_session, quality, interval, ease, correct):
     submit_wrong(client, quiz)

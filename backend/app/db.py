@@ -60,6 +60,10 @@ def init_db() -> None:
         ("chunks", "section_id", "VARCHAR(40)"),
         ("chunks", "source", "VARCHAR(30)"),
         ("review_items", "version", "INTEGER NOT NULL DEFAULT 1"),
+        ("review_items", "consecutive_correct", "INTEGER NOT NULL DEFAULT 0"),
+        ("review_items", "last_review_date", "DATE"),
+        ("review_items", "reviews_today", "INTEGER NOT NULL DEFAULT 0"),
+        ("user_settings", "review_daily_quota", "INTEGER NOT NULL DEFAULT 10"),
         ("knowledge_points", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("user_words", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("archive_jobs", "lease_token", "VARCHAR(36)"),
@@ -97,6 +101,8 @@ def init_db() -> None:
                 columns = connection.execute(text(f"PRAGMA table_info({table})")).mappings()
                 if column not in {row["name"] for row in columns}:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+                    if table == "review_items" and column == "consecutive_correct":
+                        connection.execute(text("UPDATE review_items SET status='learning'"))
                     if table == "chat_messages" and column == "web_search_used":
                         connection.execute(text(
                             "UPDATE chat_messages SET web_search_used=1 "

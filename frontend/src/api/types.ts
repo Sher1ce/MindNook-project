@@ -223,17 +223,31 @@ export interface ResearchMeta {
   /** 后端实际生效的回答模式；旧后端可能不返回。 */
   mode_used?: ResearchMode;
 }
+/**
+ * 「问 AI」随消息提交的页面上下文。只携带 id 与页面标识，不携带正文；
+ * 具体校验与去重由后端负责，前端不做假设。
+ */
+export interface ChatContext {
+  page: string;
+  subject_id?: string;
+  knowledge_point_id?: string;
+  question_id?: string;
+  course_id?: string;
+  lesson_id?: string;
+}
 export interface SendMessageInput {
   content: string;
   document_ids: string[];
   web_search?: WebSearchMode;
   mode?: ResearchMode;
+  context?: ChatContext;
 }
 export interface LegacySendMessageInput {
   content: string;
   document_ids: string[];
   web_search?: LegacyWebSearchMode;
   mode?: ResearchMode;
+  context?: ChatContext;
 }
 export interface WebCitation {
   index: number;
@@ -347,6 +361,10 @@ export interface QuizAttempt extends QuizResult {
   snapshot_available: boolean;
 }
 export interface ReviewItem {
+  subject_id: string | null;
+  subject_name: string | null;
+  consecutive_correct: number;
+  reviews_today: number;
   kp_analysis?: string;
   knowledge_points?: { id: string; name: string }[];
   id: string;
@@ -367,6 +385,24 @@ export interface ReviewStats {
   due_today: number;
   total: number;
   mastered: number;
+  by_subject: ReviewSubject[];
+  reviewed_today: number;
+  quota: number;
+}
+export interface ReviewSubject {
+  id: string | null;
+  name: string;
+  due_today: number;
+}
+export interface ReviewHistory {
+  id: string;
+  answer: string;
+  correct: boolean;
+  quality: number | null;
+  interval_days: number;
+  due_at: string;
+  status: "learning" | "mastered";
+  created_at: string;
 }
 export interface ReviewAttempt {
   correct: boolean;

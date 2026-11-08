@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import KnowledgePoint, Question, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview, now
+from .models import KnowledgePoint, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview, now
 from .schemas import OK, Output, Timestamp
 from .services.documents import owned
 from .services.knowledge import grouped_points_out, point_groups
 from .services.wordbook import due_condition
+from .services.review_queue import due_queue
 
 router = APIRouter(prefix="/today", tags=["今日任务"])
 
@@ -60,10 +61,7 @@ def get_today(db: Session = Depends(get_db)):
     day_start = datetime.fromisoformat(day) - timedelta(hours=8)
     reviews = [TodayTask(id=item.id, title=question.stem,
                          entry_url=f"/review?item={quote(item.id, safe='')}")
-               for item, question in db.execute(select(ReviewItem, Question).join(Question).where(
-                   ReviewItem.user_id == user_id, Question.user_id == user_id,
-                   ReviewItem.due_at <= timestamp,
-               ).order_by(ReviewItem.due_at, ReviewItem.id))]
+               for item, question, *_ in due_queue(db, timestamp=timestamp)]
     words = [TodayTask(id=item.word, title=item.word,
                       entry_url=f"/english?tab=words&word={quote(item.word, safe='')}")
              for item in db.scalars(select(UserWord).where(

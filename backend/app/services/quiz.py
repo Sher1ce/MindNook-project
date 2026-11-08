@@ -4,13 +4,14 @@ from datetime import timedelta
 
 from fastapi import HTTPException
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.dialects.sqlite import insert
 
 from ..llm import LLMError, get_llm
 from ..models import ReviewItem, new_id, now
 from ..schemas import GeneratedCard, GeneratedQuestion
 from . import prompts
+from .srs import review_date
 
 SUBJECTIVE_TYPES = {"short_answer", "calculation"}
 
@@ -127,6 +128,8 @@ def record_wrongs(db, questions):
     if not questions:
         return
     timestamp = now()
+    reviewed = ReviewItem.last_review_date == review_date(timestamp)
+    capped = reviewed & (ReviewItem.reviews_today >= 2)
     statement = insert(ReviewItem).values([{
         "id": new_id(), "question_id": question.id, "user_id": question.user_id,
         "document_id": question.source_document_id, "wrong_count": 1,
@@ -136,7 +139,11 @@ def record_wrongs(db, questions):
     db.execute(statement.on_conflict_do_update(
         index_elements=[ReviewItem.question_id],
         set_={"wrong_count": ReviewItem.wrong_count + 1, "version": ReviewItem.version + 1,
-              "interval_days": 0, "due_at": timestamp - timedelta(minutes=1), "status": "learning"},
+              "interval_days": case((capped, 1), (reviewed, 10 / 1440), else_=0),
+              "due_at": case((capped, timestamp + timedelta(days=1)),
+                             (reviewed, timestamp + timedelta(minutes=10)),
+                             else_=timestamp - timedelta(minutes=1)), "status": "learning",
+              "consecutive_correct": 0},
         where=ReviewItem.user_id == statement.excluded.user_id,
     ))
 

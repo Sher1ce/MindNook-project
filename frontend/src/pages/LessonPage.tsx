@@ -16,6 +16,7 @@ import { useToast } from "../components/Toast";
 import { courseErrorMessage, formatMinutes, nextCourseLesson } from "../utils/courses";
 
 import { acceptCourse, applyLessonState, CourseRequestGate } from "../utils/courseRequests";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function LessonPage() {
   const { courseId = "", lessonId = "" } = useParams<{ courseId: string; lessonId: string }>();
@@ -34,6 +35,13 @@ export function LessonPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const requests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
+
+  // 课程上课页：course_id / lesson_id 由路由上下文提供，这里补展示标题。
+  const quickAskLesson = course?.lessons?.find((item) => item.id === lessonId) ?? null;
+  useQuickAskRegister(
+    course && quickAskLesson ? { label: `课程「${course.title}」· ${quickAskLesson.title}` } : null,
+    1,
+  );
 
   const load = useCallback(async (initial = true) => {
     const request = requests.begin();

@@ -27,6 +27,7 @@ import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useInitialEntrance } from "../hooks/useInitialEntrance";
 import { useThemeCopy } from "../hooks/useTheme";
 import { subjectStyle } from "../utils/colors";
+import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { PaperCompareActions } from "../components/PaperComparePicker";
 const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
@@ -106,6 +107,21 @@ export function LibraryPage() {
   const refresh = useCallback(() => setRefreshVersion((version) => version + 1), []);
   const [mode, setMode] = useState<ImportMode | null>(null);
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
+  // 资料库：选中资料优先带 subject_id，否则用当前学科筛选。
+  const quickAskSubjectId = preview
+    ? (preview.subject_id ?? (subjectId === "none" ? undefined : subjectId))
+    : activeSubject?.id;
+  useQuickAskRegister(
+    preview
+      ? {
+        ...(quickAskSubjectId ? { subject_id: quickAskSubjectId } : {}),
+        label: `资料「${preview.title}」`,
+      }
+      : activeSubject
+        ? { subject_id: activeSubject.id, label: `学科「${activeSubject.name}」` }
+        : null,
+    preview ? 2 : 1,
+  );
   const fileRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const loadSubjects = useCallback(async () => {

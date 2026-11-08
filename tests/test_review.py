@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 
+from app import router_review
 from app.models import ReviewItem, now
+from app.services import review_queue, srs
 
 
 def submit_wrong(client, quiz):
@@ -15,7 +17,12 @@ def test_wrong_upsert_due_filter_and_schedule(client, quiz, db_session):
     assert len(items) == 2 and items[0]["wrong_count"] == 1
     # 刚做错的题立刻进入今日待复习
     assert len(client.get("/api/review/items?due=true").json()) == 2
-    assert client.get("/api/review/stats").json() == {"due_today": 2, "total": 2, "mastered": 0}
+    stats = client.get("/api/review/stats").json()
+    assert stats == {
+        "due_today": 2, "total": 2, "mastered": 0,
+        "by_subject": [{"id": None, "name": "未分类", "due_today": 2}],
+        "reviewed_today": 0, "quota": 10,
+    }
     assert submit_wrong(client, quiz).status_code == 200
     items = client.get("/api/review/items").json()
     assert len(items) == 2 and all(item["wrong_count"] == 2 for item in items)
@@ -31,7 +38,9 @@ def test_wrong_upsert_due_filter_and_schedule(client, quiz, db_session):
     stored.due_at = now() - timedelta(minutes=1)
     db_session.commit()
     assert len(client.get("/api/review/items?due=true").json()) == 2
-    assert client.get("/api/review/stats").json() == {"due_today": 2, "total": 2, "mastered": 0}
+    assert client.get("/api/review/stats").json() == {
+        **stats, "reviewed_today": 1,
+    }
     assert client.get("/api/stats").json()["review_due"] == 2
     result = client.post(f"/api/review/items/{item['id']}/attempt", json={"answer": "错"}).json()
     assert not result["correct"] and result["interval_days"] == 1 and result["ease"] == 2.4
@@ -39,14 +48,23 @@ def test_wrong_upsert_due_filter_and_schedule(client, quiz, db_session):
     assert len(client.get("/api/review/items").json()) == 1
 
 
-def test_mastery_and_quiz_cascade(client, quiz, db_session):
+def test_mastery_and_quiz_cascade(client, quiz, db_session, monkeypatch):
     submit_wrong(client, quiz)
     item = client.get("/api/review/items").json()[0]
-    for _ in range(6):
+    timestamp = now()
+    for module in (srs, router_review, review_queue):
+        monkeypatch.setattr(module, "now", lambda: timestamp)
+    for index, interval in enumerate((1, 3, 7, 14, 30, 30), start=1):
         response = client.post(f"/api/review/items/{item['id']}/attempt", json={"answer": item["correct_answer"]})
         assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["consecutive_correct"] == index
+        assert result["interval_days"] == interval
+        assert result["status"] == ("mastered" if index >= 3 and interval >= 14 else "learning")
+        assert datetime.fromisoformat(result["next_due_at"]).replace(tzinfo=None) == timestamp + timedelta(days=interval)
+        timestamp += timedelta(days=interval)
     result = response.json()
-    assert result["status"] == "mastered" and result["interval_days"] > 30
+    assert result["status"] == "mastered" and result["interval_days"] == 30
     assert result["ease"] == 2.8
     assert client.get("/api/review/stats").json()["mastered"] == 1
     assert client.delete(f"/api/quizzes/{quiz['id']}").status_code == 200

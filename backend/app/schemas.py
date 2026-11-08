@@ -502,6 +502,10 @@ class CourseTutorOut(Output):
 
 
 class ReviewOut(Output):
+    subject_id: str | None = None
+    subject_name: str | None = None
+    consecutive_correct: int = 0
+    reviews_today: int = 0
     chapter_id: str | None = None
     chapter_name: str | None = None
     id: str
@@ -528,6 +532,7 @@ class AttemptIn(BaseModel):
 
 class AttemptOut(Output):
     correct: bool
+    consecutive_correct: int = 0
     next_due_at: Timestamp
     interval_days: float
     ease: float
@@ -538,6 +543,34 @@ class ReviewStats(Output):
     due_today: int
     total: int
     mastered: int
+    by_subject: list["ReviewSubject"] = Field(default_factory=list)
+    reviewed_today: int = 0
+    quota: int = 10
+
+
+class ReviewSubject(Output):
+    id: str | None
+    name: str
+    due_today: int
+
+
+class ReviewSettingsIn(BaseModel):
+    review_daily_quota: Literal[5, 10, 20]
+
+
+class ReviewDeferIn(BaseModel):
+    subject_id: str | None = None
+
+
+class ReviewHistoryOut(Output):
+    id: str
+    answer: str
+    correct: bool
+    quality: int | None
+    interval_days: float
+    due_at: Timestamp
+    status: Literal["learning", "mastered"]
+    created_at: Timestamp
 
 
 class CardsIn(BaseModel):

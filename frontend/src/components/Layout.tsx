@@ -32,7 +32,7 @@ export function Layout() {
     <>
       <Sidebar health={health} checked={checked} />
       <main className="min-h-[calc(100dvh-48px)] min-w-0 bg-canvas md:min-h-screen md:pl-16 lg:pl-60">
-        <div className="mx-auto max-w-[1200px] px-4 py-6 md:px-8 md:py-8">
+        <div className="mx-auto max-w-[1200px] px-4 pb-32 pt-6 md:px-8 md:py-8">
           <div key={pathname} className="page-content min-w-0">
             <Outlet />
           </div>

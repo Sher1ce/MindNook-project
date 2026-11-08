@@ -8,14 +8,14 @@ from app import db, router_today, router_review, router_words
 from app.config import get_settings
 from app.models import KnowledgePoint, Question, Quiz, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview
 from app.models import now
+from app.services import review_queue, srs
 
 
 @pytest.fixture
 def clock(monkeypatch):
     timestamp = datetime(2026, 11, 8, 15, 59)
-    monkeypatch.setattr(router_today, "now", lambda: timestamp)
-    monkeypatch.setattr(router_review, "now", lambda: timestamp)
-    monkeypatch.setattr(router_words, "now", lambda: timestamp)
+    for module in (router_today, router_review, router_words, review_queue, srs):
+        monkeypatch.setattr(module, "now", lambda: timestamp)
     return timestamp
 
 
@@ -112,15 +112,20 @@ def test_knowledge_dedup_completion_retry_and_next_day(client, clock, db_session
     assert client.post("/api/today/knowledge/missing/complete").status_code == 404
 
 
-def test_today_does_not_truncate_large_queues(client, clock, db_session):
+def test_today_applies_review_quota_and_preserves_large_word_queue(client, clock, db_session):
     for index in range(55):
         seed_review(db_session, f"review-{index:03d}", clock)
     db_session.add_all(UserWord(word=f"word-{index:03d}", due_at=clock) for index in range(510))
     db_session.commit()
     data = client.get("/api/today").json()
-    assert data["reviews"]["count"] == len(data["reviews"]["items"]) == 55
+    assert data["reviews"]["count"] == len(data["reviews"]["items"]) == 10
+    assert client.get("/api/review/stats").json()["due_today"] == data["reviews"]["count"]
+    assert client.get("/api/stats").json()["review_due"] == data["reviews"]["count"]
+    assert [row["id"] for row in client.get("/api/review/items").json()] == [
+        row["id"] for row in data["reviews"]["items"]
+    ]
     assert data["words"]["count"] == len(data["words"]["items"]) == 510
-    assert data["total"] == 565
+    assert data["total"] == 520
     last = data["reviews"]["items"][-1]["id"]
     assert client.get("/api/review/items", params={"due": True, "item_id": last}).json()[0]["id"] == last
 

@@ -11,6 +11,7 @@ import { Skeleton } from "./Skeleton";
 import { Star, ArrowRight } from "lucide-react";
 import { masteryTone, subjectStyle } from "../utils/colors";
 import { useCartoonTheme } from "../hooks/useCartoonTheme";
+import { useQuickAskRegister } from "./quickAsk/QuickAskContext";
 
 export function MasteryBar({ value, decorated = false }: { value: number; decorated?: boolean }) {
   const mastery = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
@@ -80,6 +81,13 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // 知识点详情是「问 AI」上下文的主要来源；页面级 FAB 读取这份登记。
+  useQuickAskRegister(detail ? {
+    knowledge_point_id: detail.id,
+    ...(detail.subject_id ? { subject_id: detail.subject_id } : {}),
+    label: detail.name,
+    mastery: detail.mastery,
+  } : { knowledge_point_id: id }, 2);
   async function reviewed() {
     if (!onReviewed || saving) return;
     setSaving(true); setSaveError("");

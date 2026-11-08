@@ -17,6 +17,7 @@ import type {
   ChatSession,
   ChatMessage,
   Citation,
+  ChatContext,
   SendMessageInput,
   SendMessageResponse,
   LegacyWebSearchMode,
@@ -35,6 +36,7 @@ import type {
   ReviewItem,
   ReviewStats,
   ReviewAttempt,
+  ReviewSubject, ReviewHistory,
   Card,
   WebResult,
   ArxivResult,
@@ -52,6 +54,7 @@ import type {
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
 import { registerSubjectColors } from "../utils/colors";
+import { noteReviewAttempt, noteReviewQueue } from "../utils/quickAskReview";
 export class ApiError extends Error {
   constructor(
     public detail: string,
@@ -797,10 +800,10 @@ export const api = {
     request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
-  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode) =>
+  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext) =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
-      json("POST", { content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}) } satisfies LegacySendMessageInput),
+      json("POST", { content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}), ...(context ? { context } : {}) } satisfies LegacySendMessageInput),
     ),
   researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),
   renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
@@ -816,9 +819,23 @@ export const api = {
   correctQuizAnswer: (key: string, questionId: string, answer: string, reason?: string) =>
     request<Partial<QuizResult["results"][number]>>(`/quizzes/${id(key)}/questions/${id(questionId)}/answer-correction`, json("POST", { answer, reason })),
   deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),
-  reviewItems: (due = true, limit = 50, itemId?: string) => request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ...(itemId ? { item_id: itemId } : {}) })}`),
+  // reviewItems / attempt 顺带登记「问 AI」的当前错题上下文；不改 ReviewPage 本身。
+  reviewItems: async (due = true, limit = 50, itemId?: string, subjectId?: string, ignoreQuota = false, quota?: number) => {
+    const items = await request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ignore_quota: String(ignoreQuota), ...(itemId ? { item_id: itemId } : {}), ...(subjectId ? { subject_id: subjectId } : {}), ...(quota === undefined ? {} : { quota: String(quota) }) })}`);
+    noteReviewQueue(items);
+    return items;
+  },
   reviewStats: () => request<ReviewStats>("/review/stats"),
-  attempt: (key: string, answer: string, quality?: 5 | 3 | 1) => request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }) })),
+  reviewSubjects: () => request<ReviewSubject[]>("/review/subjects"),
+  reviewHistory: (key: string) => request<ReviewHistory[]>(`/review/items/${id(key)}/history`),
+  reviewQuota: (review_daily_quota: number) => request<{ review_daily_quota: number }>("/review/settings", json("PUT", { review_daily_quota })),
+  deferReviews: (subject_id?: string) => request<{ ok: boolean }>("/review/defer", json("POST", { subject_id })),
+  checkReview: (key: string, answer: string) => request<{ correct: boolean }>(`/review/items/${id(key)}/check`, json("POST", { answer })),
+  attempt: async (key: string, answer: string, quality?: 5 | 3 | 1 | 0) => {
+    const result = await request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }) }));
+    noteReviewAttempt(key);
+    return result;
+  },
   deleteReview: (key: string) => remove(`/review/items/${id(key)}`),
   cards: (document_id = "") => request<Card[]>(`/cards?${new URLSearchParams({ document_id })}`),
   generateCards: (document_ids: string[], count: number) => request<Card[]>("/cards/generate", json("POST", { document_ids, count })),

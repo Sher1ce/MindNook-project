@@ -42,6 +42,9 @@ const ui = await bundle(`
   export { CourseTutorPanel } from "./components/CourseTutorPanel";
   export { ApiError, StreamUnsupportedError } from "./api/client";
 `, [{ name: 'test-boundaries', setup(build) {
+  build.onLoad({ filter: /quickAsk[/\\]QuickAskContext\.tsx$/ }, () => ({ loader: 'js', contents: `
+    export const useQuickAskRegister = () => {};
+  ` }));
   build.onLoad({ filter: /api[/\\]client\.ts$/ }, () => ({ loader: 'js', contents: `
     export const api = global.__courseTest.api;
     export const documentRawUrl = (...args) => global.__courseTest.documentRawUrl(...args);

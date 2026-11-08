@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
@@ -243,11 +243,32 @@ class ReviewItem(Identity, Owned, Created, Base):
         ForeignKey("documents.id", ondelete="SET NULL")
     )
     wrong_count: Mapped[int] = mapped_column(Integer, default=1)
+    consecutive_correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_review_date: Mapped[date | None] = mapped_column(Date)
+    reviews_today: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     interval_days: Mapped[float] = mapped_column(Float, default=1)
     ease: Mapped[float] = mapped_column(Float, default=2.5)
     due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     status: Mapped[str] = mapped_column(String(20), default="learning")
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    review_daily_quota: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+
+
+class ReviewHistory(Identity, Owned, Created, Base):
+    __tablename__ = "review_history"
+    review_item_id: Mapped[str] = mapped_column(
+        ForeignKey("review_items.id", ondelete="CASCADE"), index=True)
+    answer: Mapped[str] = mapped_column(Text)
+    correct: Mapped[bool] = mapped_column(Boolean)
+    quality: Mapped[int | None] = mapped_column(Integer)
+    interval_days: Mapped[float] = mapped_column(Float)
+    due_at: Mapped[datetime] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(20))
 
 
 class Card(Identity, Owned, Created, Base):

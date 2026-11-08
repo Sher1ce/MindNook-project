@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import Card, Chunk, Document, Quiz, ReviewItem, Subject, now
+from .services.review_queue import due_queue
+from .models import Card, Chunk, Document, Quiz, Subject
 from .schemas import HealthOut, StatsOut
 from .services import embeddings
 
@@ -31,4 +32,4 @@ def stats(db: Session = Depends(get_db)):
             model.user_id == get_settings().default_user_id, *conditions
         ))
     return StatsOut(subjects=count(Subject), documents=count(Document), chunks=count(Chunk), quizzes=count(Quiz),
-                    review_due=count(ReviewItem, ReviewItem.due_at <= now()), cards=count(Card))
+                    review_due=len(due_queue(db)), cards=count(Card))
