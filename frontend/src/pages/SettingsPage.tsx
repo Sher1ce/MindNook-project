@@ -2,7 +2,7 @@ import { PageHeader } from "../components/PageHeader";
 import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Health } from "../api/types";
+import type { Health, QuoteCategoryFilter, QuotePreferences } from "../api/types";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
@@ -10,6 +10,103 @@ import { EmptyState } from "../components/EmptyState";
 import { useToast } from "../components/Toast";
 import { readWebUsage } from "../utils/research";
 import { THEMES, resolveTheme, setTheme, type ThemeId } from "../theme";
+
+const QUOTE_CATEGORIES: { value: QuoteCategoryFilter; label: string; hint: string }[] = [
+  { value: "all", label: "全部", hint: "激励与反思交替出现" },
+  { value: "inspiration", label: "只激励", hint: "适合需要一点推力的时候" },
+  { value: "reflection", label: "只反思", hint: "适合复盘与慢下来的时候" },
+];
+
+/** 外观区块里的「每日名言」设置：开关、类别偏好、显式保存。 */
+function QuotePreferencesPanel() {
+  const toast = useToast();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [enabled, setEnabled] = useState(true);
+  const [category, setCategory] = useState<QuoteCategoryFilter>("all");
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void api.quotePreferences()
+      .then((preferences: QuotePreferences) => {
+        if (!live) return;
+        setEnabled(preferences.quote_enabled);
+        setCategory(preferences.quote_categories);
+      })
+      .catch(() => { if (live) setLoadFailed(true); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const preferences = await api.updateQuotePreferences({ quote_enabled: enabled, quote_categories: category });
+      setEnabled(preferences.quote_enabled);
+      setCategory(preferences.quote_categories);
+      setLoadFailed(false);
+      toast("名言设置已保存，资料库页头会按新设置展示。", "success");
+    } catch (error) {
+      toast(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-6 border-t border-line pt-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="font-semibold">每日名言</h3>
+        {loadFailed && <span className="text-[13px] text-warning">读取失败，保存将使用当前选择</span>}
+      </div>
+      <p className="mt-2 text-sm leading-7 text-muted">
+        资料库页头每天展示同一句名言，同一天不会随机更换；点击引文可收藏，「换一句」在激励与反思之间切换。
+      </p>
+      <label className="mt-4 flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={enabled}
+          disabled={loading || saving}
+          onChange={(event) => setEnabled(event.target.checked)}
+        />
+        <span>
+          在资料库显示今日名言
+          <span className="mt-0.5 block text-[13px] text-muted">关闭后页头不再显示名言卡片，收藏与偏好仍会保留。</span>
+        </span>
+      </label>
+      <fieldset className="mt-4" disabled={loading || saving}>
+        <legend className="mb-2 text-sm font-medium">类别偏好</legend>
+        <div className="flex flex-wrap gap-2">
+          {QUOTE_CATEGORIES.map((option) => (
+            <label
+              key={option.value}
+              title={option.hint}
+              className={`flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm transition-[border-color,background-color] duration-150 ${
+                category === option.value ? "border-accent bg-surface font-medium" : "border-line bg-ground hover:border-control"
+              }`}
+            >
+              <input
+                type="radio"
+                name="quote-category"
+                value={option.value}
+                checked={category === option.value}
+                onChange={() => setCategory(option.value)}
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 text-[13px] text-muted">{QUOTE_CATEGORIES.find((option) => option.value === category)?.hint}</p>
+      </fieldset>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button busy={saving} disabled={loading} onClick={() => void save()}>保存名言设置</Button>
+        {loading && <span className="text-[13px] text-muted">正在读取当前设置…</span>}
+      </div>
+    </div>
+  );
+}
 
 function SkinPicker() {
   const [current, setCurrent] = useState<ThemeId>(() => resolveTheme());
@@ -58,6 +155,7 @@ function SkinPicker() {
           );
         })}
       </div>
+      <QuotePreferencesPanel />
     </Card>
   );
 }

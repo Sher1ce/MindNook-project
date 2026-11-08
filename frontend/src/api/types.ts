@@ -729,3 +729,31 @@ export interface CourseLessonState {
   lesson: CourseLesson | null;
   progress: CourseProgress | null;
 }
+
+// ---- 今日名言 ----
+export type QuoteCategory = "inspiration" | "reflection";
+export type QuoteCategoryFilter = QuoteCategory | "all";
+
+export interface Quote {
+  id: string;
+  text: string;
+  author: string;
+  source: string;
+  category: QuoteCategory;
+}
+
+export interface TodayQuote {
+  date: string;
+  quote: Quote | null;
+  favorite: boolean;
+}
+
+export interface QuotePreferences {
+  quote_enabled: boolean;
+  quote_categories: QuoteCategoryFilter;
+}
+
+export interface QuoteFavoriteResult {
+  quote_id: string;
+  favorite: boolean;
+}

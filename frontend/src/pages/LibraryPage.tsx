@@ -9,6 +9,7 @@ import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats, 
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
+import { QuoteStrip } from "../components/QuoteStrip";
 import { TodayTasksCard } from "../components/TodayTasksCard";
 import { WeekGoalCard } from "../components/WeekGoalCard";
 import { EquipmentGrid } from "../components/EquipmentGrid";
@@ -24,11 +25,13 @@ import { SubjectModal } from "../components/SubjectModal";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useInitialEntrance } from "../hooks/useInitialEntrance";
+import { useThemeCopy } from "../hooks/useTheme";
 import { subjectStyle } from "../utils/colors";
 import { PaperCompareActions } from "../components/PaperComparePicker";
 const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
+  const copy = useThemeCopy();
   const [showPacks, setShowPacks] = useState(false);
   const subjectFilters = useRef<HTMLDivElement>(null);
   const [moreSubjects, setMoreSubjects] = useState(false);
@@ -226,7 +229,7 @@ export function LibraryPage() {
   }
   return (
     <>
-      <PageHeader title="资料库" description="收集资料，构建你的学习知识库" actions={<>
+      <PageHeader title="资料库" description={copy.greeting} actions={<>
         <PaperCompareActions />
         <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
         <Button variant="secondary" onClick={() => setMode("web")}>
@@ -234,6 +237,7 @@ export function LibraryPage() {
           联网搜索
         </Button>
       </>} />
+      <QuoteStrip />
       <TodayTasksCard />
       <WeekGoalCard />
       <EquipmentGrid subjects={subjects} courses={courses} knowledgePoints={knowledgePoints} />
@@ -368,7 +372,7 @@ export function LibraryPage() {
       ) : !visibleDocuments(documents).length ? (
         <EmptyState
           title={q || tag ? "没有匹配的资料" : "开始建立你的资料库"}
-          description="上传文件或导入文本与网页，开始学习"
+          description={q || tag ? "换个关键词或标签再试试" : copy.empty}
           action={<Button onClick={() => fileRef.current?.click()}>上传资料</Button>}
         />
       ) : (

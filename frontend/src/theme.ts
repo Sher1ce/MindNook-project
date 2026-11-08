@@ -16,6 +16,16 @@ export interface ThemeSwatch {
   sidebar: string;
 }
 
+/** 每套皮肤的三句界面文案：首屏问候、空态、完成态。 */
+export interface ThemeCopy {
+  /** 资料库首屏的问候 / 鼓励。 */
+  greeting: string;
+  /** 空态说明。 */
+  empty: string;
+  /** 完成态的收尾语。 */
+  done: string;
+}
+
 export interface Theme {
   id: ThemeId;
   name: string;
@@ -27,6 +37,7 @@ export interface Theme {
   /** 标题字体描述 */
   displayFont: string;
   swatch: ThemeSwatch;
+  copy: ThemeCopy;
 }
 
 export const THEMES: readonly Theme[] = [
@@ -38,6 +49,11 @@ export const THEMES: readonly Theme[] = [
     radius: "面板 22 / 行 10",
     displayFont: "衬线（Instrument Serif）",
     swatch: { canvas: "#f9fafb", ground: "#ffffff", accent: "#333431", text: "#1f201d", sidebar: "#ffffff" },
+    copy: {
+      greeting: "温故而知新，今天也翻两页。",
+      empty: "书架还空着，先放一份资料进来吧。",
+      done: "今日功课已毕，合上书，慢慢回味。",
+    },
   },
   {
     id: "sunny",
@@ -47,6 +63,11 @@ export const THEMES: readonly Theme[] = [
     radius: "面板 24 / 行 14",
     displayFont: "无衬线（Instrument Sans）",
     swatch: { canvas: "#eff8ff", ground: "#ffffff", accent: "#0b63c4", text: "#0f2536", sidebar: "#ffffff" },
+    copy: {
+      greeting: "今天也要元气满满，先学一点点。",
+      empty: "晴空万里，正适合从第一份资料开始。",
+      done: "今日任务清零，去晒晒太阳吧。",
+    },
   },
   {
     id: "night",
@@ -56,6 +77,11 @@ export const THEMES: readonly Theme[] = [
     radius: "面板 8 / 行 6",
     displayFont: "无衬线 · 等宽数字",
     swatch: { canvas: "#f2f4f6", ground: "#ffffff", accent: "#1565e0", text: "#12161a", sidebar: "#1b1f24" },
+    copy: {
+      greeting: "深夜学习，也留一盏灯。",
+      empty: "灯还亮着，先放一份资料再开始。",
+      done: "夜深了，今天的灯可以关了。",
+    },
   },
   {
     id: "mist",
@@ -65,6 +91,11 @@ export const THEMES: readonly Theme[] = [
     radius: "面板 16 / 行 8",
     displayFont: "衬线（Instrument Serif）",
     swatch: { canvas: "#eef1f3", ground: "#fbfcfd", accent: "#2e6e72", text: "#1c2a30", sidebar: "#fbfcfd" },
+    copy: {
+      greeting: "慢慢来，比较快。",
+      empty: "雾还没散，先放一份资料，等它慢慢清晰。",
+      done: "雾散了，今天到这里就很好。",
+    },
   },
   {
     id: "cartoon",
@@ -74,11 +105,21 @@ export const THEMES: readonly Theme[] = [
     radius: "面板 28 / 行 16",
     displayFont: "无衬线（Instrument Sans）",
     swatch: { canvas: "#f3f8ea", ground: "#ffffff", accent: "#2c8429", text: "#1f241b", sidebar: "#ffffff" },
+    copy: {
+      greeting: "冲鸭！今天的 XP 还差一点。",
+      empty: "背包空空，先装满资料再出发！",
+      done: "任务全清！星星都归你了。",
+    },
   },
 ];
 
 const STORAGE_KEY = "ui_theme";
 const THEME_IDS = THEMES.map((theme) => theme.id);
+
+/** 按 id 取皮肤元数据（含文案），未知 id 回退 paper。 */
+export function themeById(id: ThemeId): Theme {
+  return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
+}
 
 function isThemeId(value: unknown): value is ThemeId {
   return typeof value === "string" && (THEME_IDS as string[]).includes(value);

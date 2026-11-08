@@ -47,20 +47,19 @@ function EquipmentCard({
       to={to}
       aria-label={`进入：${title}`}
       className={clsx(
-        "b-card b-card-hover flex min-w-0 flex-col gap-3 p-5 transition-[border-color] duration-150",
-        cartoon && "relative overflow-hidden",
+        "b-card b-card-hover relative flex min-w-0 flex-col gap-3 overflow-hidden p-5 transition-[border-color] duration-150",
       )}
       style={cartoon ? { ...dot, background: "color-mix(in srgb, var(--subject-color, var(--accent)) 10%, white)" } : undefined}
     >
-      {cartoon && illustration && (
+      {illustration && (
         <span className="pointer-events-none absolute right-2 top-1" aria-hidden="true">{illustration}</span>
       )}
       <div className="flex items-center gap-2.5">
         {dot && <span className="subject-dot" style={dot} aria-hidden="true" />}
-        <h3 className={clsx("min-w-0 flex-1 truncate text-base font-semibold text-text", cartoon && "pr-14")}>{title}</h3>
-        {!cartoon && <span className="shrink-0 text-muted" aria-hidden="true">{icon}</span>}
+        <h3 className="min-w-0 flex-1 truncate pr-14 text-base font-semibold text-text">{title}</h3>
+        {!illustration && <span className="shrink-0 text-muted" aria-hidden="true">{icon}</span>}
       </div>
-      {subtitle && <p className={clsx("line-clamp-2 min-h-10 text-[13px] leading-5 text-muted", cartoon && "pr-12")}>{subtitle}</p>}
+      {subtitle && <p className="line-clamp-2 min-h-10 pr-12 text-[13px] leading-5 text-muted">{subtitle}</p>}
       <div className="mt-auto pt-2">
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
           <span className="text-[13px] text-muted">{progressLabel}</span>

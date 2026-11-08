@@ -7,11 +7,13 @@ import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 import { touchToday, readTodayXp, DAILY_XP_GOAL } from "../utils/streak";
 import { useCartoonTheme } from "../hooks/useCartoonTheme";
+import { useThemeCopy } from "../hooks/useTheme";
 import { FlameStreak, RocketIllustration, StarBurst } from "./illustrations";
 
 /** 今日任务的闯关式卡片：连续天数 + 今日 XP 进度环 + 剩余任务 + 鼓励语。 */
 export function TodayTasksCard() {
   const cartoon = useCartoonTheme();
+  const copy = useThemeCopy();
   const [data, setData] = useState<TodaySummary | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -31,7 +33,7 @@ export function TodayTasksCard() {
   const remaining = data ? data.total : 0;
   const encouragement = data
     ? data.total === 0
-      ? (data.completed ? "今日任务已全部完成，你太棒了！" : "今天没有到期任务，按自己的节奏学一点。")
+      ? (data.completed ? copy.done : "今天没有到期任务，按自己的节奏学一点。")
       : `还剩 ${data.total} 项小任务，冲一冲今天的 XP 目标！`
     : "加载今日任务中…";
 
@@ -39,15 +41,9 @@ export function TodayTasksCard() {
     <section aria-labelledby="today-tasks-title" className="b-card mb-6 overflow-hidden">
       <div className="flex flex-col gap-6 p-6 md:flex-row md:items-center md:gap-8">
         <div className="flex items-center gap-3">
-          {cartoon ? (
-            <span className="shrink-0" aria-hidden="true">
-              <FlameStreak size={52} />
-            </span>
-          ) : (
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-surface text-accent" aria-hidden="true">
-              <Flame size={22} />
-            </span>
-          )}
+          <span className="shrink-0" aria-hidden="true">
+            <FlameStreak size={52} />
+          </span>
           <div>
             <h2 id="today-tasks-title" className="text-lg font-semibold text-text">今日任务</h2>
             <p className="num mt-1 text-[13px] text-muted">连续学习 {progress.streak} 天 · 本周 {progress.weekDays} 天</p>
@@ -90,11 +86,9 @@ export function TodayTasksCard() {
               开始闯关 <ArrowRight size={16} aria-hidden="true" />
             </Link>
           )}
-          {cartoon && (
-            <span className="hidden shrink-0 xl:block" aria-hidden="true">
-              <RocketIllustration size={92} className="cartoon-float" />
-            </span>
-          )}
+          <span className="hidden shrink-0 xl:block" aria-hidden="true">
+            <RocketIllustration size={92} className={cartoon ? "cartoon-float" : undefined} />
+          </span>
         </div>
       </div>
 

@@ -44,6 +44,10 @@ import type {
   CourseProgress,
   CourseTutorInput,
   CourseTutorReply,
+  QuoteCategoryFilter,
+  QuotePreferences,
+  TodayQuote,
+  QuoteFavoriteResult,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
@@ -669,6 +673,11 @@ export const api = {
   paperChecks: (key: string, count: number, saveAsQuiz = false) => paperRequest<PaperChecks>(`/papers/${id(key)}/questions`, { count, save_as_quiz: saveAsQuiz }),
   today: () => request<TodaySummary>("/today"),
   completeTodayKnowledge: (key: string) => request<{ ok: boolean }>(`/today/knowledge/${id(key)}/complete`, json("POST")),
+  todayQuote: (category?: QuoteCategoryFilter) => request<TodayQuote>(`/quotes/today${category ? `?${new URLSearchParams({ category })}` : ""}`),
+  favoriteQuote: (quoteId: string) => request<QuoteFavoriteResult>(`/quotes/${id(quoteId)}/favorite`, json("POST")),
+  unfavoriteQuote: (quoteId: string) => request<QuoteFavoriteResult>(`/quotes/${id(quoteId)}/favorite`, json("DELETE")),
+  quotePreferences: () => request<QuotePreferences>("/quotes/preferences"),
+  updateQuotePreferences: (body: Partial<QuotePreferences>) => request<QuotePreferences>("/quotes/preferences", json("PUT", body)),
   listPacks: () => request<KnowledgePack[]>("/packs"),
   previewPack: (key: string) => request<PackPreview>(`/packs/${id(key)}/preview`),
   installPack: (key: string, subjectId: string | null) => request<PackInstallResult>(`/packs/${id(key)}/install`, json("POST", { subject_id: subjectId })),

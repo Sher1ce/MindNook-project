@@ -12,7 +12,8 @@ import { WordPhonetics } from "./WordPhonetics";
 import { Star } from "lucide-react";
 import { addTodayXp } from "../utils/streak";
 import { useCartoonTheme } from "../hooks/useCartoonTheme";
-import { StarBurst, TrophyIllustration } from "./illustrations";
+import { useThemeCopy } from "../hooks/useTheme";
+import { StarBurst, StarParticles, TrophyIllustration } from "./illustrations";
 
 type Review = "known" | "fuzzy" | "forgot";
 const EMPTY_EXAMPLES: WordExample[] = [];
@@ -32,6 +33,7 @@ const meaning = (item: TodayWord) => item.word.translation.join("；").trim();
 export function WordPractice({ onChanged, onExamples, word, onCompleted }: { onChanged: () => void; onExamples?: (word: string, examples: WordExample[]) => void; word?: string; onCompleted?: () => void }) {
   const toast = useToast();
   const cartoon = useCartoonTheme();
+  const copy = useThemeCopy();
   const [queue, setQueue] = useState<TodayWord[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -144,6 +146,7 @@ export function WordPractice({ onChanged, onExamples, word, onCompleted }: { onC
       {!loading && !loadError && queue.length > 0 && <p className="num text-sm text-muted" aria-live="polite">第 {Math.min(index + 1, queue.length)} / {queue.length} 张</p>}</div>
     {loading ? <Skeleton rowClassName="h-24" /> : loadError ? <EmptyState title="今日任务加载失败" description={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : !current ? (
       cartoon && queue.length > 0 ? <div className="b-card relative mx-auto max-w-2xl overflow-hidden px-6 py-10 text-center">
+        <StarParticles />
         <StarBurst size={26} className="cartoon-twinkle absolute left-5 top-5" />
         <StarBurst size={18} className="cartoon-twinkle absolute right-7 top-9" color="var(--illus-blue, #1cb0f6)" />
         <StarBurst size={20} className="cartoon-twinkle absolute bottom-9 left-9" color="var(--illus-green, #58cc02)" />
@@ -154,11 +157,11 @@ export function WordPractice({ onChanged, onExamples, word, onCompleted }: { onC
           <StarBurst size={18} color="var(--xp-ink, #3d2b00)" outlined={false} />
           +{earnedXp} XP
         </span>
-        <p className="mt-4 text-[13px] text-muted">继续坚持，每天进步一点。</p>
+        <p className="mt-4 text-[13px] text-muted">{copy.done}</p>
         <div className="mt-6">{completionAction}</div>
       </div> : <EmptyState
         title={word ? "此单词已完成或已移出生词本" : `今日完成！新词 ${completed.new} · 复习 ${completed.review}`}
-        description={queue.length ? "继续坚持，每天进步一点。" : "当前没有可学习的单词，可以先搜索并加入生词本。"}
+        description={queue.length ? copy.done : "当前没有可学习的单词，可以先搜索并加入生词本。"}
         action={completionAction}
       />
     ) : <div className="mx-auto max-w-2xl space-y-6">

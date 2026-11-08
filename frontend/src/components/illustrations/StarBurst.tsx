@@ -1,4 +1,4 @@
-import { a11yProps, type IllustrationProps } from "./types";
+import { a11yProps, illustrationClass, illustrationStyle, type IllustrationProps } from "./types";
 
 interface StarBurstProps extends IllustrationProps {
   /** 主星颜色；默认用主题的 star token。 */
@@ -10,13 +10,12 @@ interface StarBurstProps extends IllustrationProps {
 /** 星星 / 闪光：XP、徽章、空态与庆祝的通用装饰。 */
 export function StarBurst({ size = 24, className, title, color = "var(--star, #ffca3a)", outlined = true }: StarBurstProps) {
   const outline = outlined ? "var(--illus-outline, #23262b)" : "none";
-  const strokeWidth = outlined ? 3 : 0;
+  const strokeWidth = outlined ? "var(--illus-stroke-detail, 3)" : 0;
   return (
     <svg
       viewBox="0 0 64 64"
-      width={size}
-      height={size}
-      className={className}
+      style={illustrationStyle(size)}
+      className={illustrationClass(className)}
       fill="none"
       {...a11yProps(title)}
     >

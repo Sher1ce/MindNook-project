@@ -30,6 +30,14 @@
   --sidebar-accent: var(--accent);
   --sidebar-width: 240px; --gap: 16px; --pad: 20px;
   --border-strong: var(--border); --ring-track: var(--border); --star: #f5b400;
+  /* 插画默认档（paper）：墨线细描边、克制的低饱和填色。其他皮肤覆盖这些 token 换风格。 */
+  --illus-outline: #333431; --illus-paper: #fbfaf4; --illus-shine: #ffffff;
+  --illus-green: #6f7f5e; --illus-yellow: #c9a45c; --illus-orange: #b26f44;
+  --illus-red: #a45151; --illus-blue: #5b7486; --illus-purple: #76618b;
+  --illus-cream: #f4ecd8; --xp-ink: #3d2b00;
+  --illus-scale: .9;
+  --illus-stroke-strong: 2.2; --illus-stroke-main: 1.8; --illus-stroke-line: 1.2; --illus-stroke-detail: .9;
+  --illus-glow: none;
   --fs-title: 24px; --fs-greeting: 44px; --fs-section: 15px; --fs-kpi: 32px; --fs-body: 15px; --fs-small: 13px;
   --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1);
 }
@@ -43,6 +51,14 @@
   --status-positive: #14804a; --status-negative: #c0342c; --status-warning: #a25c07;
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --radius-panel: 24px; --radius-row: 14px;
+  /* 晴日：明快圆润的彩色插画，描边稍厚。 */
+  --illus-outline: #0b3b5c; --illus-paper: #ffffff; --illus-shine: #ffffff;
+  --illus-green: #16a34a; --illus-yellow: #f5b400; --illus-orange: #fb923c;
+  --illus-red: #ef4444; --illus-blue: #1cb0f6; --illus-purple: #8b5cf6;
+  --illus-cream: #fff3c4;
+  --illus-scale: 1;
+  --illus-stroke-strong: 4; --illus-stroke-main: 3.6; --illus-stroke-line: 2.4; --illus-stroke-detail: 1.8;
+  --illus-glow: none;
 }
 
 /* 夜幕 C-lite：浅灰画布 + 深色侧栏 + 电光蓝 + 锐利小圆角 + 等宽数字 */
@@ -59,6 +75,14 @@
   --sidebar-text: #e8ebee; --sidebar-muted: #9aa4af;
   --sidebar-active: #2a323c; --sidebar-active-text: #ffffff;
   --sidebar-accent: #7db8ff;
+  /* 夜幕：极简线性插画 + 微弱发光；填色透明，只留线。 */
+  --illus-outline: #7db8ff; --illus-paper: transparent; --illus-shine: #d8ecff;
+  --illus-green: transparent; --illus-yellow: transparent; --illus-orange: transparent;
+  --illus-red: transparent; --illus-blue: transparent; --illus-purple: transparent;
+  --illus-cream: transparent; --star: #ffd166;
+  --illus-scale: .9;
+  --illus-stroke-strong: 2.4; --illus-stroke-main: 2; --illus-stroke-line: 1.4; --illus-stroke-detail: 1.1;
+  --illus-glow: drop-shadow(0 0 5px rgba(125, 184, 255, .45));
 }
 
 /* 薄雾：冷灰/浅青，柔和 */
@@ -69,25 +93,36 @@
   --active: #e7eef0;
   --status-positive: #2f7d4f; --status-negative: #ab4a4a; --status-warning: #8a6a24;
   --radius-panel: 16px; --radius-row: 8px;
+  /* 薄雾：低饱和、细线的插画。 */
+  --illus-outline: #52646d; --illus-paper: #fbfcfd; --illus-shine: #ffffff;
+  --illus-green: #7f978a; --illus-yellow: #c9ad70; --illus-orange: #b58a6d;
+  --illus-red: #a97070; --illus-blue: #6f8898; --illus-purple: #80748f;
+  --illus-cream: #f1efe6;
+  --illus-scale: .92;
+  --illus-stroke-strong: 2; --illus-stroke-main: 1.7; --illus-stroke-line: 1.2; --illus-stroke-detail: .9;
+  --illus-glow: none;
 }
 
-/* 卡通：明艳多色（饱和绿/黄/蓝）+ 浅亮底 + 大圆角 + 粗描边 + 无衬线标题 */
+/* 卡通：明艳多色（饱和绿主色 / 黄 XP / 蓝紫点缀）+ 浅色 tinted 卡片 + 大圆角 + 粗描边 + 无衬线标题 */
 :root[data-theme="cartoon"] {
-  --ground: #ffffff; --canvas: #f3f8ea; --surface: #f8fbf2;
-  --border: #d9e4c6; --rule: #e9f0db; --control-border: #c3d3a9;
-  --text: #1f241b; --muted: #5a6650; --accent: #2c8429; --accent-ink: #ffffff;
-  --active: #e2f2d3;
-  --status-positive: #2b7a34; --status-negative: #c0392b; --status-warning: #9a6a10;
-  --subject-blue: #2e86de; --subject-purple: #7d5fb2; --subject-teal: #17a08a;
-  --subject-ochre: #d98e04; --subject-rose: #d65a7a; --subject-slate: #5b7a99;
-  --border-strong: #23262b; --ring-track: #e4ecd3; --star: #ffca3a;
-  /* 自绘 SVG 插画调色板：只在本皮肤下出现，粗描边 + 平涂。 */
-  --illus-outline: #23262b; --illus-paper: #ffffff;
+  --ground: #fffdf3; --canvas: #eaf4d3; --surface: #f1fadd;
+  --border: #c9dcae; --rule: #dfecc8; --control-border: #b3cc93;
+  --text: #1f241b; --muted: #556349; --accent: #14801b; --accent-ink: #ffffff;
+  --active: #dcf3c6;
+  --status-positive: #237a2c; --status-negative: #c0392b; --status-warning: #9a6a10;
+  --subject-blue: #2f7fe8; --subject-purple: #8b5cf6; --subject-teal: #10a394;
+  --subject-ochre: #f0a202; --subject-rose: #f25c8a; --subject-slate: #4d6f8f;
+  --border-strong: #1c2117; --ring-track: #dcebc4; --star: #ffc800;
+  /* 自绘 SVG 插画调色板：只在本皮肤下出现，粗描边 + 饱和平涂。 */
+  --illus-outline: #23262b; --illus-paper: #ffffff; --illus-shine: #ffffff;
   --illus-green: #58cc02; --illus-yellow: #ffc800; --illus-orange: #ff9600;
   --illus-red: #ff4b4b; --illus-blue: #1cb0f6; --illus-purple: #ce82ff;
   --illus-cream: #fff5d6; --xp-ink: #3d2b00;
+  --illus-scale: 1.12;
+  --illus-stroke-strong: 6; --illus-stroke-main: 5; --illus-stroke-line: 3.6; --illus-stroke-detail: 2.7;
+  --illus-glow: none;
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  --radius-panel: 28px; --radius-row: 16px;
+  --radius-panel: 28px; --radius-row: 18px;
 }
 
 @layer base {
@@ -199,6 +234,91 @@
   .cartoon-medal { background: var(--star); color: var(--xp-ink); border: 2px solid var(--illus-outline); }
 }
 
+/* 跨皮肤插画：所有皮肤共用同一套 SVG，只换 CSS 变量（颜色 / 描边粗细 / 尺寸 / 发光）。 */
+.illus {
+  display: block;
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: visible;
+  filter: var(--illus-glow, none);
+}
+
+/* 今日名言：页头下方的一条宽卡片，左右引号做轻量装饰。 */
+.quote-strip {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--ground);
+  padding: 20px 24px;
+}
+.quote-strip::before,
+.quote-strip::after {
+  position: absolute;
+  z-index: 0;
+  font-family: var(--font-display);
+  font-size: 92px;
+  line-height: .8;
+  color: var(--accent);
+  opacity: .1;
+  pointer-events: none;
+  content: "“";
+}
+.quote-strip::before { left: 12px; top: 2px; }
+.quote-strip::after { right: 18px; bottom: -12px; content: "”"; }
+.quote-text {
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 1.7;
+  letter-spacing: .01em;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.quote-source { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.quote-thought {
+  margin-top: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  padding-left: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.quote-action {
+  display: inline-flex;
+  height: 34px;
+  width: 34px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--ground);
+  color: var(--muted);
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+.quote-action:hover { color: var(--accent); border-color: var(--accent); background: var(--surface); }
+.quote-favorite {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.quote-favorite[data-on="true"] { color: var(--accent); }
+.quote-copy { cursor: pointer; }
+.quote-copy:hover .quote-text { color: color-mix(in srgb, var(--text) 88%, var(--accent)); }
+
+:root[data-theme="cartoon"] .quote-strip {
+  border: 2px solid var(--border-strong);
+  background: color-mix(in srgb, var(--accent) 5%, var(--ground));
+}
+:root[data-theme="cartoon"] .quote-strip::before,
+:root[data-theme="cartoon"] .quote-strip::after { opacity: .18; }
+:root[data-theme="cartoon"] .quote-text { font-weight: 600; }
+:root[data-theme="night"] .quote-thought { border-left-color: var(--control-border); }
+:root[data-theme="paper"] .quote-text,
+:root[data-theme="mist"] .quote-text { font-style: normal; }
+
 @layer utilities {
   .text-sm { font-size: var(--fs-body); line-height: 1.5rem; }
   .text-xs { font-size: var(--fs-small); line-height: 1.25rem; }
@@ -240,30 +360,69 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 .flip-face { grid-area: 1 / 1; backface-visibility: hidden; }
 .flip-back { transform: rotateY(180deg); }
 
-/* 卡通动效：徽章弹入 400ms、星星旋转闪烁、火箭 4s 漂浮。 */
+/* 卡通动效：徽章回弹、星星闪烁、火箭漂浮、完成撒星星粒子。 */
 @keyframes cartoon-badge-pop {
-  0% { opacity: 0; transform: scale(.6); }
-  60% { opacity: 1; transform: scale(1.05); }
-  100% { opacity: 1; transform: scale(1); }
+  0% { opacity: 0; transform: scale(.55) rotate(-6deg); }
+  55% { opacity: 1; transform: scale(1.14) rotate(3deg); }
+  78% { transform: scale(.96); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
 }
 @keyframes cartoon-float-soft {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-9px) rotate(2deg); }
 }
 @keyframes cartoon-star-twinkle {
-  0%, 100% { opacity: .68; transform: rotate(-5deg) scale(1); }
-  50% { opacity: 1; transform: rotate(7deg) scale(1.09); }
+  0%, 100% { opacity: .5; transform: rotate(-8deg) scale(.94); }
+  50% { opacity: 1; transform: rotate(9deg) scale(1.18); }
 }
-.cartoon-pop { animation: cartoon-badge-pop 400ms var(--ease-out) both; }
-.cartoon-float { animation: cartoon-float-soft 4s ease-in-out infinite; }
-.cartoon-twinkle { animation: cartoon-star-twinkle 3.2s ease-in-out infinite; }
+@keyframes cartoon-star-scatter {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(0); }
+  22% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -40px))) scale(1.05) rotate(var(--rot, 20deg)); }
+}
+.cartoon-pop { animation: cartoon-badge-pop 480ms var(--ease-out) both; }
+.cartoon-float { animation: cartoon-float-soft 4.6s ease-in-out infinite; }
+.cartoon-twinkle { animation: cartoon-star-twinkle 2.6s ease-in-out infinite; }
+.star-particles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.star-particle {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  opacity: 0;
+  animation: cartoon-star-scatter 1.15s var(--ease-out) forwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+/* 卡通按钮：更高更粗的胶囊 + 2px 卡通描边；只在 cartoon 皮肤生效。 */
+:root[data-theme="cartoon"] .button-primary,
+:root[data-theme="cartoon"] .button-secondary {
+  height: auto;
+  min-height: 48px;
+  min-width: 48px;
+  border: 2px solid var(--border-strong);
+  padding-left: 20px;
+  padding-right: 20px;
+  font-weight: 700;
+}
+:root[data-theme="cartoon"] .button-primary { background: var(--accent); color: var(--accent-ink); }
+:root[data-theme="cartoon"] .button-secondary { background: var(--ground); }
+:root[data-theme="cartoon"] .button-primary:active:not(:disabled),
+:root[data-theme="cartoon"] .button-secondary:active:not(:disabled) { transform: translateY(1px) scale(.98); }
+:root[data-theme="cartoon"] .b-card-hover,
+:root[data-theme="cartoon"] .card-interactive { transition: transform 180ms var(--ease-out), border-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="cartoon"] .b-card-hover:hover,
+  :root[data-theme="cartoon"] .card-interactive:hover { transform: translateY(-3px); }
+}
+:root[data-theme="cartoon"] .animate-ring-fill { animation-duration: 1.3s; }
+
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
   .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop { animation-name: fade-in; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
-  .cartoon-pop, .cartoon-float, .cartoon-twinkle { animation: none !important; }
+  .cartoon-pop, .cartoon-float, .cartoon-twinkle, .star-particle { animation: none !important; }
   button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
   .flip-inner { transition: none; }
   .word-practice-card[data-raised="true"] { transform: none; }
