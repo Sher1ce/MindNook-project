@@ -118,6 +118,7 @@ export interface ClassificationResponse {
   candidates?: ClassificationCandidates;
 }
 export interface Document extends ClassificationResponse {
+  warnings?: string[];
   chapter_id?: string | null;
   chapter_name?: string | null;
   summary_status: "none" | "ready" | "failed";

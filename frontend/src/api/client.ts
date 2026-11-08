@@ -781,6 +781,7 @@ export const api = {
   updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null } & Partial<ClassificationSelection>) =>
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
+  reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
   deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
   sessions: () => request<ChatSession[]>("/chat/sessions"),
   createSession: (document_ids: string[] = [], title = "新对话") =>

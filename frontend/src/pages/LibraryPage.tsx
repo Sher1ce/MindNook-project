@@ -392,6 +392,12 @@ export function LibraryPage() {
                 <span className="num text-muted">{doc.chunk_count} 个片段</span>
               </div>
               {doc.error && <p className="mb-2 text-[13px] text-negative">{doc.error}</p>}
+              {!!doc.warnings?.length && <details className="mb-3 min-w-0 text-sm">
+                <summary className="cursor-pointer text-warning focus-visible:outline focus-visible:outline-2">解析质量警告（{doc.warnings.length}）</summary>
+                <ul className="mt-2 list-disc space-y-1 break-words pl-5 text-muted">
+                  {doc.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+                </ul>
+              </details>}
               <div className="mb-3 flex flex-wrap gap-1">
                 {doc.tags.map((t) => (
                   <Badge key={t}>{t}</Badge>
@@ -411,10 +417,11 @@ export function LibraryPage() {
                   variant="ghost"
                   className="!gap-1 !px-2 !py-1 !text-[13px]"
                   disabled={busy || doc.status === "processing"}
-                  onClick={() => void operate(() => api.reindex(doc.id))}
+                  aria-label={`重新解析 ${doc.title}`}
+                  onClick={() => void operate(() => api.reparse(doc.id))}
                 >
                   <RotateCw size={14} />
-                  {doc.status === "failed" ? "重试处理" : "重建"}
+                  重新解析
                 </Button>
                 <Button
                   variant="ghost"
