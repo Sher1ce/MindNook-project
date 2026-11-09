@@ -189,7 +189,8 @@ export interface Citation {
   locator?: string | null;
   quote: string;
 }
-export type WebSearchMode = "auto" | "off";
+/** 流式接口接受的联网策略：off 不联网；auto 由后端按覆盖度判定；fallback 为旧版「联网兜底」取值。 */
+export type WebSearchMode = "auto" | "off" | "fallback";
 /** 旧版非流式接口仍只接受 off / fallback。 */
 export type LegacyWebSearchMode = "off" | "fallback";
 export type ResearchMode = "auto" | "material" | "tutor";

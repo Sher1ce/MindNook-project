@@ -15,7 +15,7 @@ from .answer_key import normalized_stem, question_hash, resolve_answer
 from .knowledge import points_for_question
 from .summarize import generate_object
 
-VERSION = "good-questions-v1"
+VERSION = "good-questions-v2"
 QUALITY_THRESHOLD = 0.8
 SCORE_THRESHOLD = 0.6
 SIMILARITY_THRESHOLD = 0.9
@@ -138,11 +138,13 @@ def suggest_question(db, question_id):
     for entry, original in existing:
         if entry.question_id == question.id or stem_similarity(original.stem, question.stem) > SIMILARITY_THRESHOLD:
             return dict(result, reason="用户已否决相似题" if entry.status == "rejected" else "题干相似度超过0.9，已去重")
-    covered = {entry.knowledge_point_id for entry, _ in existing if entry.status != "rejected"}
-    # A comprehensive entry covers all its linked points as well as its primary one.
-    for entry, original in existing:
+    covered = set()
+    for entry, _ in existing:
         if entry.status != "rejected":
-            covered.update(point.id for point in points_for_question(db, original))
+            # Credit only the concepts validated when the entry was selected.
+            # Legacy rows can prove their primary concept, but have no snapshot
+            # proving any other links, which may have changed since selection.
+            covered.update(entry.verified_knowledge_point_ids or [entry.knowledge_point_id])
     coverage_gain = len({point.id for point in linked} - covered) / len(linked)
     # One attempt linked to multiple concepts must count only once.
     evidence = db.scalars(select(KnowledgeEvidence).where(
@@ -170,6 +172,7 @@ def suggest_question(db, question_id):
     statement = insert(GoodQuestion).values(
         id=new_id(), user_id=user_id, question_id=question.id, subject_id=primary.subject_id,
         knowledge_point_id=primary.id, category=category, reason=reason, score=score,
+        verified_knowledge_point_ids=[point.id for point in linked],
         version=VERSION, status="suggested", created_at=now(),
     ).on_conflict_do_nothing(index_elements=[GoodQuestion.user_id, GoodQuestion.question_id])
     db.execute(statement)

@@ -83,6 +83,7 @@ def init_db() -> None:
         ("documents", "summary_status", "VARCHAR(20) NOT NULL DEFAULT 'none'"),
         ("questions", "kp_analysis", "TEXT NOT NULL DEFAULT ''"),
         ("questions", "difficulty", "VARCHAR(20)"),
+        ("good_questions", "verified_knowledge_point_ids", "JSON"),
         ("quiz_attempts", "answers", "JSON"),
         ("quiz_attempts", "results", "JSON"),
         ("documents", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
@@ -144,6 +145,31 @@ def init_db() -> None:
             ))
     except SQLAlchemyError:
         logging.getLogger(__name__).warning("课程表迁移失败，请检查数据库", exc_info=True)
+    # T40 学习闭环表由 create_all 建立；索引显式补齐，重复启动安全。
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_lecture_blocks_lesson_order "
+                "ON lecture_blocks (lesson_id, order_index)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_learning_events_user_subject_created "
+                "ON learning_events (user_id, subject_id, created_at)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_learning_events_block_id "
+                "ON learning_events (block_id)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_block_attempts_block_id "
+                "ON block_attempts (block_id)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_subject_assistants_user_id "
+                "ON subject_assistants (user_id)"
+            ))
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("学习闭环迁移失败，请检查数据库", exc_info=True)
     with SessionLocal() as session:
         user_id = get_settings().default_user_id
         if session.get(User, user_id) is None:

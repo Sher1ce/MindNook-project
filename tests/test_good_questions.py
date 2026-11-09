@@ -3,11 +3,11 @@ from datetime import timedelta
 from threading import Barrier
 
 import pytest
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, text
 
 from app import db
 from app.config import get_settings
-from app.models import (GoodQuestion, KnowledgeEvidence, KnowledgePoint,
+from app.models import (GoodQuestion, KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion,
                         Question, Quiz, Subject, now)
 from app.services import good_questions as service
 from app.services.answer_key import save_correction
@@ -168,6 +168,69 @@ def test_coverage_gain_controls_selection(client, db_session, verified):
     db_session.commit()
     result = scan(client)
     assert result["suggested"] == 0 and any("综合分" in row["reason"] for row in result["decisions"])
+
+
+@pytest.mark.parametrize("link_after_selection", [False, True])
+def test_coverage_uses_only_points_verified_at_selection(client, db_session, monkeypatch, link_after_selection):
+    first, points, subject = make_question(db_session, count=2)
+    if link_after_selection:
+        relation = db_session.scalar(select(KnowledgePointQuestion).where(
+            KnowledgePointQuestion.question_id == first.id,
+            KnowledgePointQuestion.knowledge_point_id == points[1].id))
+        db_session.delete(relation)
+        db_session.commit()
+    monkeypatch.setattr(service, "validate_quality", lambda session, question, linked:
+                        valid_check([points[0]] if question.id == first.id else linked))
+    assert scan(client)["suggested"] == 1
+    if link_after_selection:
+        link_question(points[1], first.id)
+    second = Question(user_id="local", quiz_id=first.quiz_id, ordinal=2, type="calculation",
+                      stem="证明可导函数在闭区间上满足罗尔定理的条件", answer="满足连续可导和端点相等",
+                      explanation="先验证连续性与可导性，再比较端点函数值。")
+    db_session.add(second)
+    db_session.flush()
+    link_question(points[1], second.id)
+    db_session.commit()
+    assert scan(client)["suggested"] == 1
+    assert len(client.get("/api/good-questions", params={"subject_id": subject.id}).json()) == 2
+
+
+def test_comprehensive_coverage_snapshot_survives_unlinking(client, db_session, verified):
+    first, points, _ = make_question(db_session, count=2)
+    assert scan(client)["suggested"] == 1
+    entry = db_session.scalar(select(GoodQuestion))
+    assert set(entry.verified_knowledge_point_ids) == {point.id for point in points}
+    relation = db_session.scalar(select(KnowledgePointQuestion).where(
+        KnowledgePointQuestion.question_id == first.id,
+        KnowledgePointQuestion.knowledge_point_id == points[1].id))
+    db_session.delete(relation)
+    second = Question(user_id="local", quiz_id=first.quiz_id, ordinal=2, type="calculation",
+                      stem="判断自然对数函数的凹凸性", answer="凹函数",
+                      explanation="二阶导数为负，故为凹函数。")
+    db_session.add(second)
+    db_session.flush()
+    link_question(points[1], second.id)
+    db_session.commit()
+    assert scan(client)["suggested"] == 0
+
+
+def test_snapshot_migration_preserves_existing_veto(client, db_session, verified, monkeypatch):
+    question, _, _ = make_question(db_session)
+    scan(client)
+    entry = client.get("/api/good-questions").json()[0]
+    assert client.post(f"/api/good-questions/{entry['id']}/reject").status_code == 200
+    db_session.commit()
+    with db.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE good_questions DROP COLUMN verified_knowledge_point_ids"))
+    db.init_db()
+    db.init_db()
+    db_session.expire_all()
+    saved = db_session.get(GoodQuestion, entry["id"])
+    assert saved.verified_knowledge_point_ids is None
+    assert saved.question_id == question.id and saved.status == "rejected"
+    assert saved.reason == entry["reason"] and saved.version == entry["version"]
+    monkeypatch.setattr(service, "validate_quality", lambda *args: pytest.fail("迁移后应保留否决"))
+    assert scan(client)["suggested"] == 0
 
 
 @pytest.mark.parametrize("score,expected", [(0.5999, 0), (0.6, 1)])

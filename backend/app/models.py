@@ -1,4 +1,5 @@
-from datetime import date, datetime, timezone
+import threading
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
@@ -6,10 +7,21 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
 
+_clock_lock = threading.Lock()
+_last_timestamp = datetime.min
+
 
 def now() -> datetime:
     # 数据库统一存储 UTC 无时区时间，序列化时附加 UTC 标记。
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    # Windows 上 datetime.now() 只有约 15.6ms 精度，同一批写入可能落在同一时刻，
+    # 导致“最近一次作答/事件”按 id 随机排序；这里保证进程内严格递增。
+    global _last_timestamp
+    stamp = datetime.now(timezone.utc).replace(tzinfo=None)
+    with _clock_lock:
+        if stamp <= _last_timestamp:
+            stamp = _last_timestamp + timedelta(microseconds=1)
+        _last_timestamp = stamp
+    return stamp
 
 
 def new_id() -> str:
@@ -226,6 +238,7 @@ class GoodQuestion(Identity, Owned, Created, Base):
         ForeignKey("subjects.id", ondelete="SET NULL"), index=True)
     knowledge_point_id: Mapped[str | None] = mapped_column(
         ForeignKey("knowledge_points.id", ondelete="SET NULL"), index=True)
+    verified_knowledge_point_ids: Mapped[list[str] | None] = mapped_column(JSON)
     category: Mapped[str] = mapped_column(String(20))
     reason: Mapped[str] = mapped_column(Text)
     score: Mapped[float] = mapped_column(Float)
@@ -525,3 +538,99 @@ class QuotePreference(Base):
     quote_categories: Mapped[str] = mapped_column(String(20), default="all", server_default="all")
     quote_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+# T40：助教默认教法；style 列按 JSON 存储，缺省键读取时补齐。
+ASSISTANT_STYLE_DEFAULT = {
+    "detail": "detailed",
+    "answer_policy": "no_direct",
+    "practice_mode": "interleaved",
+}
+
+
+class SubjectAssistant(Base):
+    """学科助教人设卡片：人设 + 教法契约 + 风格，每个学科一行。"""
+
+    __tablename__ = "subject_assistants"
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(100), default=lambda: get_settings().default_user_id, index=True
+    )
+    persona: Mapped[str] = mapped_column(Text, default="")
+    style: Mapped[dict] = mapped_column(JSON, default=lambda: dict(ASSISTANT_STYLE_DEFAULT))
+    contract: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class LectureBlock(Base):
+    """课时 content_md 切分出的讲义块；按课时整体生成，重复请求返回已有块。"""
+
+    __tablename__ = "lecture_blocks"
+    __table_args__ = (
+        Index("uq_lecture_blocks_lesson_order", "lesson_id", "order_index", unique=True),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    course_id: Mapped[str] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    lesson_id: Mapped[str] = mapped_column(
+        ForeignKey("course_lessons.id", ondelete="CASCADE"), index=True
+    )
+    order_index: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(Text, default="")
+    content_md: Mapped[str] = mapped_column(Text, default="")
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    source_doc_ids: Mapped[list] = mapped_column(JSON, default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    status: Mapped[str] = mapped_column(String(20), default="ready")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class LearningEvent(Base):
+    """记录员写入的学习事实；idempotency_key 唯一（可空）防止重复计分。"""
+
+    __tablename__ = "learning_events"
+    __table_args__ = (
+        Index("ix_learning_events_user_subject_created", "user_id", "subject_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(100), default=lambda: get_settings().default_user_id, index=True
+    )
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20))
+    knowledge_point_id: Mapped[str | None] = mapped_column(String(36))
+    block_id: Mapped[str | None] = mapped_column(
+        ForeignKey("lecture_blocks.id", ondelete="SET NULL"), index=True
+    )
+    question_id: Mapped[str | None] = mapped_column(String(36))
+    correct: Mapped[bool | None] = mapped_column(Boolean)
+    score: Mapped[float | None] = mapped_column(Float)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class BlockAttempt(Base):
+    """讲义块作答原始记录；未批改时 correct 记 False，事件里 correct 留空。"""
+
+    __tablename__ = "block_attempts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    block_id: Mapped[str] = mapped_column(
+        ForeignKey("lecture_blocks.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(100), default=lambda: get_settings().default_user_id, index=True
+    )
+    question_id: Mapped[str | None] = mapped_column(String(36))
+    answer: Mapped[str] = mapped_column(Text, default="")
+    correct: Mapped[bool] = mapped_column(Boolean, default=False)
+    used_hint: Mapped[bool] = mapped_column(Boolean, default=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

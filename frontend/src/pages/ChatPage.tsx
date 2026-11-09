@@ -3,7 +3,7 @@ import { QUICK_ASK_TITLE } from "../components/quickAsk/QuickAskContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronDown, Plus, Save, Send, Trash2 } from "lucide-react";
 import { api, ApiError, streamMessage, StreamUnsupportedError } from "../api/client";
-import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, ResearchStage, WebSearchMode } from "../api/types";
+import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, ResearchStage } from "../api/types";
 import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
@@ -11,9 +11,21 @@ import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { ChatMessageItem } from "../components/ChatMessageItem";
 import { AnswerModeSelect } from "../components/AnswerModeSelect";
+import { WebModeSelect } from "../components/WebModeSelect";
 import { stageKey, stageText } from "../components/ResearchTrace";
 import { useToast } from "../components/Toast";
-import { effectiveChatMode, readChatMode, readWebUsage, saveChatMode, saveWebUsage, type WebUsage } from "../utils/research";
+import {
+  effectiveChatMode,
+  readChatMode,
+  readChatWebMode,
+  readWebUsage,
+  saveChatMode,
+  saveChatWebMode,
+  saveWebUsage,
+  webSearchValue,
+  type ChatWebMode,
+  type WebUsage,
+} from "../utils/research";
 
 interface StreamView {
   sessionId: string;
@@ -104,14 +116,7 @@ export function ChatPage() {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
   const [answerMode, setAnswerMode] = useState<ResearchMode>(() => readChatMode());
-  const [researchOn, setResearchOn] = useState(() => {
-    try {
-      return localStorage.getItem("chat_research_web") !== "off";
-    } catch {
-      return true;
-    }
-  });
-  const [localOnly, setLocalOnly] = useState(false);
+  const [webMode, setWebMode] = useState<ChatWebMode>(() => readChatWebMode());
   const [usage, setUsage] = useState<WebUsage>(() => readWebUsage());
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState("");
@@ -185,15 +190,9 @@ export function ChatPage() {
     setUsage(saveWebUsage(meta.usage_today ?? previous.used, meta.usage_limit ?? previous.limit));
   }, []);
 
-  function toggleResearch() {
-    const next = !researchOn;
-    setResearchOn(next);
-    if (!next) setLocalOnly(false);
-    try {
-      localStorage.setItem("chat_research_web", next ? "on" : "off");
-    } catch {
-      // Storage may be unavailable; keep the current page usable.
-    }
+  function changeWebMode(next: ChatWebMode) {
+    setWebMode(next);
+    saveChatWebMode(next);
   }
 
   function changeMode(next: ResearchMode) {
@@ -343,7 +342,7 @@ export function ChatPage() {
     if (abortRef.current) return;
     const sessionId = current.id;
     const documentIds = scope;
-    const webMode: WebSearchMode = researchOn && !localOnly ? "auto" : "off";
+    const webSearch = webSearchValue(webMode);
     const selectedMode = options.mode ?? answerMode;
     const usedMode = effectiveChatMode(selectedMode, documentIds.length);
     const fromDraft = options.content === undefined;
@@ -370,7 +369,6 @@ export function ChatPage() {
     };
     setSending(true);
     if (fromDraft) setDraft("");
-    setLocalOnly(false);
     followRef.current = true;
     setFollowing(true);
     commitStream({ sessionId, user, assistant, activeStage: null, phase: "connecting" });
@@ -381,7 +379,7 @@ export function ChatPage() {
       const result = await streamMessage(sessionId, {
         content,
         document_ids: documentIds,
-        web_search: webMode,
+        web_search: webSearch,
         mode: selectedMode,
       }, {
         onStage(stage) {
@@ -458,7 +456,7 @@ export function ChatPage() {
           activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
         } : currentView);
         try {
-          const result = await api.send(sessionId, content, documentIds, webMode === "auto" ? "fallback" : "off", selectedMode);
+          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode);
           const assistantMessage = normalizeMessage({
             ...result.assistant_message,
             mode_used: result.assistant_message.mode_used ?? usedMode,
@@ -507,7 +505,7 @@ export function ChatPage() {
   const exhausted = usage.used >= usage.limit;
   return (
     <div className="chat-page flex h-[calc(100dvh-96px)] min-h-0 flex-col md:h-auto">
-      <PageHeader title="对话" description="自动 / 资料答疑 / 解题辅导三种模式；资料不足时自动联网，并分开标注资料与网页来源" />
+      <PageHeader title="对话" description="联网模式可选资料答疑 / 联网补充 / 自动；联网时单独标注网页来源，资料引用与网页引用分开显示" />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-white md:min-h-[650px] md:flex-row">
         <div className="flex shrink-0 items-center gap-2 border-b border-line p-2 md:hidden">
           <Button variant="secondary" className="min-w-0 flex-1" aria-expanded={sessionsOpen} aria-controls="chat-sessions" onClick={() => setSessionsOpen(!sessionsOpen)}>
@@ -585,27 +583,6 @@ export function ChatPage() {
                     <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={locked} />
                   </div>
                 </details>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                  <span id="chat-research-label">研究助理（自动联网）</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={researchOn}
-                    aria-labelledby="chat-research-label"
-                    disabled={locked}
-                    onClick={toggleResearch}
-                    className={`relative inline-flex h-7 min-h-0 w-12 shrink-0 items-center rounded-control border transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 ${researchOn ? "border-accent bg-accent" : "border-control bg-control"}`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`inline-block h-5 w-5 rounded-full bg-white transition-transform duration-150 ease-out ${researchOn ? "translate-x-[22px]" : "translate-x-1"}`}
-                    />
-                  </button>
-                  <span className="text-[13px] text-muted">{researchOn ? "开" : "关"}</span>
-                  <p className="min-w-0 text-[13px] text-muted">
-                    {researchOn ? "资料不足时自动检索网页，并标注网页来源" : "仅使用资料库回答，不联网"}
-                  </p>
-                </div>
                 </div>
               </details>
               <div className="relative flex min-h-0 flex-1 flex-col">
@@ -703,6 +680,13 @@ export function ChatPage() {
                     disabled={locked || messageLoading || messageError}
                   />
                 </div>
+                <div className="mb-3">
+                  <WebModeSelect
+                    value={webMode}
+                    onChange={changeWebMode}
+                    disabled={locked || messageLoading || messageError}
+                  />
+                </div>
                 <textarea
                   ref={textarea}
                   aria-label="输入问题"
@@ -719,24 +703,15 @@ export function ChatPage() {
                   }}
                 />
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <span
-                    className={`num text-[13px] ${exhausted ? "text-warning" : "text-muted"}`}
-                    title="今日研究助理的联网额度用量；额度由后端配置"
-                  >
-                    今日联网 {usage.used}/{usage.limit}
-                  </span>
-                  {researchOn && (
-                    <label className="flex items-center gap-2 text-[13px] text-muted">
-                      <input
-                        type="checkbox"
-                        checked={localOnly}
-                        disabled={locked}
-                        onChange={(event) => setLocalOnly(event.target.checked)}
-                      />
-                      本次只用本地
-                    </label>
+                  {webMode !== "material" && (
+                    <span
+                      className={`num text-[13px] ${exhausted ? "text-warning" : "text-muted"}`}
+                      title="今日研究助理的联网额度用量；额度由后端配置"
+                    >
+                      今日联网 {usage.used}/{usage.limit}
+                    </span>
                   )}
-                  {exhausted && researchOn && <span className="text-[13px] text-warning">额度已用完，将只用本地回答</span>}
+                  {exhausted && webMode !== "material" && <span className="text-[13px] text-warning">额度已用完，本次只用资料回答</span>}
                   <div className="ml-auto flex flex-wrap items-center gap-2">
                     <Button
                       busy={sending}

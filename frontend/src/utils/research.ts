@@ -1,8 +1,9 @@
-import type { ResearchMode } from "../api/types";
+import type { ResearchMode, WebSearchMode } from "../api/types";
 
 export const DEFAULT_WEB_USAGE_LIMIT = 50;
 const STORAGE_KEY = "research_web_usage";
 const CHAT_MODE_KEY = "chat_answer_mode";
+const CHAT_WEB_MODE_KEY = "chat_web_mode";
 
 export interface WebUsage {
   date: string;
@@ -91,4 +92,41 @@ export function saveChatMode(mode: ResearchMode): void {
 export function effectiveChatMode(mode: ResearchMode, documentCount: number): ResearchMode {
   if (mode !== "auto") return mode;
   return documentCount > 0 ? "material" : "tutor";
+}
+
+export type ChatWebMode = "material" | "web" | "auto";
+
+/** 对话页联网模式：资料答疑（不联网）/ 联网补充（允许联网）/ 自动（沿用既有自动判定）。 */
+export const CHAT_WEB_MODES: { value: ChatWebMode; label: string; hint: string }[] = [
+  { value: "material", label: "资料答疑", hint: "只用资料库回答，不联网检索" },
+  { value: "web", label: "联网补充", hint: "允许联网检索，补齐资料里没有的内容" },
+  { value: "auto", label: "自动", hint: "由系统按资料覆盖度自动判断是否联网" },
+];
+
+/** 资料答疑是默认档：不带联网，避免默认消耗检索额度。 */
+export function readChatWebMode(): ChatWebMode {
+  try {
+    const raw = localStorage.getItem(CHAT_WEB_MODE_KEY);
+    if (raw === "material" || raw === "web" || raw === "auto") return raw;
+  } catch {
+    // Storage may be unavailable; keep the default.
+  }
+  return "material";
+}
+
+export function saveChatWebMode(mode: ChatWebMode): void {
+  try {
+    localStorage.setItem(CHAT_WEB_MODE_KEY, mode);
+  } catch {
+    // Mode still applies for the current page.
+  }
+}
+
+/**
+ * 后端只接受 off / auto / fallback：off 表示绝不联网；auto 交由后端按本地覆盖度判定；
+ * fallback 是旧版「联网兜底」取值，语义即「联网补充已开启」，编排上与 auto 走同一条路径。
+ */
+export function webSearchValue(mode: ChatWebMode): WebSearchMode {
+  if (mode === "material") return "off";
+  return mode === "auto" ? "auto" : "fallback";
 }

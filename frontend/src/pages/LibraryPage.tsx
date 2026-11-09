@@ -2,7 +2,7 @@ import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { UploadCloud, Search, RotateCw, Trash2, Eye, Globe, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
+import { UploadCloud, Search, RotateCw, Trash2, Eye, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
@@ -249,10 +249,6 @@ export function LibraryPage() {
         <Link to="/papers" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">论文分析</Link>
         <PaperCompareActions />
         <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
-        <Button variant="secondary" onClick={() => setMode("web")}>
-          <Globe size={16} />
-          联网搜索
-        </Button>
       </>} />
       <QuoteStrip />
       <TodayTasksCard />

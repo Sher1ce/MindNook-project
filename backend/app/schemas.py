@@ -1026,3 +1026,73 @@ class WritingStats(Output):
     avg_score: float
     by_type: dict[WritingType, int]
     trend: list[WritingTrend]
+
+
+class AssistantIn(BaseModel):
+    """PUT 采用部分更新：只更新显式传入的字段，未传字段保留原值。"""
+
+    persona: str | None = None
+    style: dict | None = None
+    contract: str | None = None
+
+
+class AssistantOut(Output):
+    subject_id: str
+    persona: str
+    style: dict
+    contract: str
+    version: int
+    updated_at: Timestamp | None = None
+
+
+class LectureBlockOut(Output):
+    id: str
+    course_id: str
+    lesson_id: str
+    order_index: int
+    title: str
+    content_md: str
+    questions: list
+    source_doc_ids: list
+    version: int
+    status: str
+    created_at: Timestamp
+
+
+class BlockSubmitIn(BaseModel):
+    answer: str
+    question_id: str | None = Field(default=None, max_length=36)
+    used_hint: bool = False
+    duration_ms: int = Field(default=0, ge=0)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class BlockSubmitOut(Output):
+    correct: bool | None
+    feedback: str
+    attempt_id: str | None = None
+    event_id: str | None = None
+    question_id: str | None = None
+
+
+class LearningEventIn(BaseModel):
+    kind: Literal["note", "summary"]
+    subject_id: str
+    knowledge_point_id: str | None = None
+    block_id: str | None = None
+    detail: dict = Field(default_factory=dict)
+
+
+class LearningEventOut(Output):
+    id: str
+    subject_id: str | None
+    kind: str
+    knowledge_point_id: str | None
+    block_id: str | None
+    question_id: str | None
+    correct: bool | None
+    score: float | None
+    duration_ms: int | None
+    detail: dict
+    idempotency_key: str | None
+    created_at: Timestamp

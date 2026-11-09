@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, ScanText, Settings, Menu, X } from "lucide-react";
+import { Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, Settings, Menu, X } from "lucide-react";
 import type { Health } from "../api/types";
 
+// 侧栏只保留 6 项主导航 + 底部设置；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
 const groups = [
   { label: "导航", links: [
     ["/", "资料库", Library], ["/subjects", "学习", GraduationCap],
     ["/practice", "练习", ClipboardList], ["/english", "英语", BookMarked],
-    ["/chat", "对话", MessagesSquare], ["/tools", "工具", ScanText],
+    ["/chat", "对话", MessagesSquare],
   ] },
-  { label: "训练场", links: [
-    ["/good-questions", "好题库", BookMarked],
+  { label: "工具", links: [
+    ["/tools", "工具", Wrench],
   ] },
 ] as const;
+
+/** 不在侧栏、但仍可直接访问的页面标题（移动端顶栏用）。 */
+const pageTitles: Record<string, string> = {
+  "/cards": "学习卡片", "/knowledge": "知识点", "/courses": "课程", "/ocr": "识图",
+  "/today": "今日任务", "/quiz": "自测", "/review": "错题本", "/good-questions": "好题库", "/cram": "考试救急",
+};
 
 type NavigationProps = { health: Health | null; checked: boolean };
 
@@ -77,14 +84,11 @@ export function Sidebar(props: NavigationProps) {
     if (location.pathname === "/library") return "资料库";
     if (location.pathname === "/papers/compare") return "论文对比";
     if (location.pathname === "/papers") return "论文分析";
-    if (location.pathname === "/cards") return "学习卡片";
-    if (location.pathname === "/cram") return "考试救急";
-    if (location.pathname === "/good-questions") return "好题库";
     const links = groups.flatMap((group) => [...group.links]);
     const match = links.find(([path]) => (path === "/"
       ? location.pathname === "/"
       : location.pathname === path || location.pathname.startsWith(`${path}/`)));
-    return match?.[1] ?? "AI-learner";
+    return match?.[1] ?? pageTitles[location.pathname] ?? "AI-learner";
   })();
 
   useEffect(() => { setOpen(false); }, [location.key]);

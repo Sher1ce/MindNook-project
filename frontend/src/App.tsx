@@ -3,19 +3,14 @@ import { Layout } from "./components/Layout";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PaperAnalysisPage } from "./pages/PaperAnalysisPage";
 import { PaperComparePage } from "./pages/PaperComparePage";
-import { TodayPage } from "./pages/TodayPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
 import { SubjectDetailPage } from "./pages/SubjectDetailPage";
 import { ChatPage } from "./pages/ChatPage";
-import { QuizPage } from "./pages/QuizPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { LessonPage } from "./pages/LessonPage";
 import { OcrPage } from "./pages/OcrPage";
-import { ReviewPage } from "./pages/ReviewPage";
-import { GoodQuestionsPage } from "./pages/GoodQuestionsPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
-import { CramPage } from "./pages/CramPage";
 import { EnglishPage } from "./pages/EnglishPage";
 import { CardsPage } from "./pages/CardsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -33,7 +28,6 @@ export function App() {
         <Route path="papers/compare" element={<PaperComparePage />} />
         <Route path="practice" element={<PracticePage />} />
         <Route path="tools" element={<ToolsPage />} />
-        <Route path="today" element={<TodayPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="subjects/:subjectId" element={<SubjectDetailPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
@@ -42,14 +36,16 @@ export function App() {
         <Route path="courses/:courseId/lessons/:lessonId" element={<LessonPage />} />
         <Route path="english" element={<EnglishPage />} />
         <Route path="words" element={<Navigate to="/english?tab=words" replace />} />
-        <Route path="cram" element={<CramPage />} />
         <Route path="chat" element={<ChatPage />} />
-        <Route path="quiz" element={<QuizPage />} />
         <Route path="ocr" element={<OcrPage />} />
-        <Route path="review" element={<ReviewPage />} />
-        <Route path="good-questions" element={<GoodQuestionsPage />} />
         <Route path="cards" element={<CardsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        {/* 旧路径保留可用：统一落到练习页对应 Tab，避免两套入口各写一遍页面。 */}
+        <Route path="today" element={<Navigate to="/practice" replace />} />
+        <Route path="quiz" element={<Navigate to="/practice?tab=quiz" replace />} />
+        <Route path="review" element={<Navigate to="/practice?tab=review" replace />} />
+        <Route path="good-questions" element={<Navigate to="/practice?tab=good-questions" replace />} />
+        <Route path="cram" element={<Navigate to="/practice?tab=cram" replace />} />
         <Route
           path="*"
           element={
