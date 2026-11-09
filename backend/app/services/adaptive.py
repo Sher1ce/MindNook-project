@@ -190,3 +190,26 @@ def plan_for_block(db, block) -> DifficultyPlan:
     """讲义块 → 所属课程 → 学科；找不到课程时回退 medium。"""
     course = db.get(Course, block.course_id) if block is not None else None
     return plan_for_course(db, course)
+
+
+def depth_from_state(state: dict) -> str:
+    """混合学情按最薄弱状态选讲解深度，无学情时使用 standard。"""
+    counts = state.get("status_counts") or {}
+    if any(counts.get(status, 0) > 0 for status in WEAK_STATUSES):
+        return "deep"
+    if counts.get("掌握中", 0) > 0:
+        return "standard"
+    if any(counts.get(status, 0) > 0 for status in ("基本掌握", "熟练掌握")):
+        return "concise"
+    return "standard"
+
+
+def depth_for_block(db, block) -> str:
+    """复用学科取数和用户边界，学情读取失败时保持默认深度。"""
+    try:
+        course = db.get(Course, block.course_id) if block is not None else None
+        if course is None:
+            return "standard"
+        return depth_from_state(subject_state(db, course.subject_id, course.user_id))
+    except Exception:  # 与难度方案一致，学情不可用不阻断讲解
+        return "standard"

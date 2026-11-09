@@ -17,6 +17,7 @@ import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { MathText } from "../MathText";
+import { LearningRemedyPanel } from "./LearningRemedyPanel";
 
 function FeedbackBlock({
   title,
@@ -239,6 +240,7 @@ export function LearningQuestionCard({
               {pitfall}
             </FeedbackBlock>
           )}
+          <LearningRemedyPanel remedy={result.remedy} />
           <div className="mt-4 flex flex-wrap gap-2">
             {result.correct === false && (
               <Button variant="secondary" className="min-h-11" onClick={retry}>

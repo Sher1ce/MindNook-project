@@ -869,10 +869,36 @@ export interface LearningQuestion {
   options?: unknown;
 }
 
+export type LearningDepth = "concise" | "standard" | "deep" | "auto";
+
+export interface LearningCheckpoint {
+  id: string;
+  /** 讲义按空行分段后的段号，包含标题，从 1 开始。 */
+  after_paragraph?: number;
+  prompt: string;
+  expect?: string;
+  hint?: string;
+  options?: unknown;
+}
+
+export interface LearningCheckpointResult {
+  correct?: boolean | null;
+  feedback?: string;
+  hint?: string;
+}
+
+export interface LearningRemedy {
+  type?: string;
+  advice?: string;
+  next_action?: string;
+}
+
 export interface LearningTeach {
-  block_id: string;
+  block_id?: string;
   lecture_md: string;
   questions: LearningQuestion[];
+  depth?: LearningDepth;
+  checkpoints?: LearningCheckpoint[];
 }
 
 /** 旧版讲义块接口，teach 暂不可用时用于读取已生成内容。 */
@@ -903,6 +929,7 @@ export interface LearningSubmitResult {
   pitfall?: string | null;
   event_id?: string | null;
   next_block_id?: string | null;
+  remedy?: LearningRemedy | null;
 }
 
 export interface LearningEvent {

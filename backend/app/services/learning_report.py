@@ -1,7 +1,13 @@
 """Read-only learning reports. Date ranges use the existing Beijing-day convention."""
 import re
+import os
+import shutil
+import subprocess
 from collections import Counter
 from datetime import date, timedelta
+from html import escape
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -160,3 +166,138 @@ def build_report(db, subject, since: date, until: date) -> dict:
     lines += ["", "## 下一步建议", "", suggestion, ""]
     safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", subject.name).strip(" .")[:80] or "学科"
     return {"markdown": "\n".join(lines), "filename": f"{safe_name}_学习报告_{since}_{until}.md", "stats": stats}
+
+
+def render_report_html(markdown: str) -> str:
+    """Render the report's Markdown subset without executing HTML or loading assets."""
+    def inline_html(text: str) -> str:
+        # Preserve escaped punctuation from build_report before applying formatting.
+        tokens = re.split(r"(\\.|`[^`]+`|\*\*[^*]+\*\*)", text)
+        result = []
+        for token in tokens:
+            if token.startswith("\\") and len(token) == 2:
+                result.append(escape(token[1]))
+            elif token.startswith("`") and token.endswith("`"):
+                result.append(f"<code>{escape(token[1:-1])}</code>")
+            elif token.startswith("**") and token.endswith("**"):
+                result.append(f"<strong>{escape(token[2:-2])}</strong>")
+            else:
+                result.append(escape(token))
+        return "".join(result)
+
+    def cells(line: str) -> list[str]:
+        # Consume backslash pairs together so escaped pipes remain in their cell.
+        result = [""]
+        for token in re.findall(r"\\.|[^\\]", line.strip()[1:-1]):
+            if token == "|":
+                result.append("")
+            else:
+                result[-1] += token
+        return [part.strip() for part in result]
+
+    lines = markdown.splitlines()
+    body = []
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        if not line:
+            index += 1
+            continue
+        if line.startswith("```"):
+            code = []
+            index += 1
+            while index < len(lines) and not lines[index].strip().startswith("```"):
+                code.append(lines[index])
+                index += 1
+            body.append("<pre><code>" + escape("\n".join(code)) + "</code></pre>")
+        elif (line.startswith("|") and index + 1 < len(lines)
+              and re.fullmatch(r"\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?", lines[index + 1].strip())):
+            body.append("<table><thead><tr>" + "".join(f"<th>{inline_html(c)}</th>" for c in cells(line)) + "</tr></thead><tbody>")
+            index += 2
+            while index < len(lines) and lines[index].strip().startswith("|"):
+                body.append("<tr>" + "".join(f"<td>{inline_html(c)}</td>" for c in cells(lines[index])) + "</tr>")
+                index += 1
+            body.append("</tbody></table>")
+            continue
+        elif heading := re.match(r"^(#{1,6})\s+(.+)$", line):
+            level = len(heading[1])
+            body.append(f"<h{level}>{inline_html(heading[2])}</h{level}>")
+        elif re.match(r"^[-*+]\s+", line):
+            body.append("<ul>")
+            while index < len(lines) and re.match(r"^[-*+]\s+", lines[index].strip()):
+                body.append("<li>" + inline_html(re.sub(r"^[-*+]\s+", "", lines[index].strip())) + "</li>")
+                index += 1
+            body.append("</ul>")
+            continue
+        else:
+            body.append(f"<p>{inline_html(line)}</p>")
+        index += 1
+    return """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>学习报告</title><style>
+@page { size: A4; margin: 16mm; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #17202a; background: white;
+  font: 11pt/1.7 "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimSun", sans-serif; }
+main { width: 100%; max-width: 178mm; margin: 0 auto; overflow-wrap: anywhere; }
+h1 { font-size: 21pt; line-height: 1.4; margin: 0 0 8mm; }
+h2 { font-size: 15pt; margin: 8mm 0 3mm; border-bottom: 1px solid #cbd5e1; padding-bottom: 2mm; }
+h3 { font-size: 12pt; margin: 5mm 0 2mm; }
+h1, h2, h3, h4, h5, h6 { break-after: avoid; }
+p, ul { margin: 2mm 0 4mm; } ul { padding-left: 6mm; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 4mm 0; font-size: 10pt; }
+th, td { border: 1px solid #cbd5e1; padding: 2mm; vertical-align: top; text-align: left; }
+th { background: #f1f5f9; font-weight: 600; } thead { display: table-header-group; }
+tr { break-inside: avoid; }
+pre { white-space: pre-wrap; background: #f1f5f9; padding: 3mm; }
+code { font-family: Consolas, "Microsoft YaHei", monospace; }
+@media screen { body { padding: 8mm; } }
+</style></head><body><main>""" + "\n".join(body) + "</main></body></html>"
+
+
+def find_edge_executable() -> str | None:
+    """Find Edge on PATH or in standard machine/per-user Windows installations."""
+    executable = shutil.which("msedge") or shutil.which("microsoft-edge")
+    if executable:
+        return executable
+    for variable in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        root = os.environ.get(variable)
+        if root:
+            candidate = Path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def render_report_pdf(html: str) -> bytes | None:
+    """Return None only when Edge is unavailable; isolate each browser export."""
+    executable = find_edge_executable()
+    if executable is None:
+        return None
+    with TemporaryDirectory(prefix="learning-report-") as directory:
+        root = Path(directory)
+        source = root / "report.html"
+        target = root / "report.pdf"
+        source.write_text(html, encoding="utf-8")
+        try:
+            subprocess.run([
+                executable, "--headless", "--disable-gpu", "--no-first-run",
+                "--no-default-browser-check", "--disable-extensions",
+                "--no-pdf-header-footer", f"--user-data-dir={root / 'profile'}",
+                f"--print-to-pdf={target}", source.as_uri(),
+            ], timeout=60, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            pdf = target.read_bytes()
+        except FileNotFoundError:
+            # Edge may have been removed between discovery and execution.
+            if not Path(executable).is_file():
+                return None
+            raise HTTPException(503, "PDF 导出失败，请稍后重试或下载 Markdown。")
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "PDF 导出超时，请重试或下载 Markdown。")
+        except (OSError, subprocess.CalledProcessError):
+            raise HTTPException(503, "PDF 导出失败，请稍后重试或下载 Markdown。")
+        if not pdf.startswith(b"%PDF-"):
+            raise HTTPException(503, "PDF 导出失败：未生成有效 PDF，请重试。")
+        return pdf

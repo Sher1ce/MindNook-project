@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { api } from "../../api/client";
 import type { LearningReport } from "../../api/types";
@@ -6,6 +6,7 @@ import { Button } from "../Button";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Modal } from "../Modal";
 import { Skeleton } from "../Skeleton";
+import { useToast } from "../Toast";
 
 export function LearningReportPanel({ subjectId, onClose }: {
   subjectId: string;
@@ -16,9 +17,13 @@ export function LearningReportPanel({ subjectId, onClose }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const exportController = useRef<AbortController | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     const controller = new AbortController();
+    setExporting(false);
     setLoading(true);
     setReport(null);
     setError("");
@@ -35,7 +40,10 @@ export function LearningReportPanel({ subjectId, onClose }: {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      exportController.current?.abort();
+    };
   }, [subjectId, range, retry]);
 
   function download() {
@@ -48,6 +56,32 @@ export function LearningReportPanel({ subjectId, onClose }: {
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function downloadPdf() {
+    if (!report || loading || error || exporting) return;
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExporting(true);
+    try {
+      const result = await api.learningReportPdf(subjectId, report.stats.since, report.stats.until, controller.signal);
+      if (controller.signal.aborted) return;
+      const url = URL.createObjectURL(result.blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = report.filename.replace(/\.md$/i, `.${result.extension}`);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (result.extension === "html") {
+        toast("未找到 Edge，已下载 HTML 报告；可用浏览器打开后打印为 PDF。", "success");
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) toast(cause instanceof Error ? cause.message : "PDF 导出失败，请重试。");
+    } finally {
+      if (!controller.signal.aborted) setExporting(false);
+    }
   }
 
   return (
@@ -85,11 +119,17 @@ export function LearningReportPanel({ subjectId, onClose }: {
         )}
       </section>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted">预览内容将保存为 Markdown 文件。</p>
-        <Button className="min-h-11" disabled={loading || !!error || !report} onClick={download}>
-          <Download size={16} aria-hidden="true" />
-          下载 .md
-        </Button>
+        <p className="text-sm text-muted" role="status">{exporting ? "正在生成 PDF，最多需要 60 秒。" : "可保存为 Markdown 或 PDF 文件。"}</p>
+        <div className="flex flex-wrap gap-3">
+          <Button className="min-h-11" variant="secondary" disabled={loading || !!error || !report} onClick={download}>
+            <Download size={16} aria-hidden="true" />
+            下载 .md
+          </Button>
+          <Button className="min-h-11" busy={exporting} disabled={loading || !!error || !report} onClick={downloadPdf}>
+            <Download size={16} aria-hidden="true" />
+            {exporting ? "正在导出…" : "下载 PDF"}
+          </Button>
+        </div>
       </div>
     </Modal>
   );

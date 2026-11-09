@@ -2,8 +2,9 @@ import threading
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.schema import CreateIndex
 
 from .config import get_settings
 
@@ -345,6 +346,29 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     review_correct: Mapped[int] = mapped_column(Integer, default=0)
     last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class Analogy(Identity, Owned, Created, Base):
+    __tablename__ = "analogies"
+    __table_args__ = (
+        CheckConstraint("length(trim(concept)) BETWEEN 1 AND 40"),
+        CheckConstraint("length(trim(analogy)) BETWEEN 1 AND 200"),
+        CheckConstraint("source IN ('manual', 'extracted', 'golden')"),
+        Index("uq_analogies_user_subject_content", "user_id", "subject_id", "concept", "analogy", unique=True),
+        Index("ix_analogies_user_subject_created", "user_id", "subject_id", "created_at"),
+        Index("ix_analogies_user_point_created", "user_id", "knowledge_point_id", "created_at"),
+    )
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"))
+    knowledge_point_id: Mapped[str | None] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="SET NULL"))
+    concept: Mapped[str] = mapped_column(String(40))
+    analogy: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+
+
+# create_all also repairs missing indexes on an existing table, without touching db.py.
+for _analogy_index in Analogy.__table__.indexes:
+    event.listen(Base.metadata, "after_create", CreateIndex(_analogy_index, if_not_exists=True))
 
 
 class KnowledgeEvidence(Identity, Owned, Created, Base):

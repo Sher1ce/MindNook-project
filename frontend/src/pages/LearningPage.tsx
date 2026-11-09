@@ -29,6 +29,7 @@ import type {
   LearningSuggestion,
   LearningSubmitResult,
   LearningTeach,
+  LearningDepth,
   Subject,
 } from "../api/types";
 import { Badge } from "../components/Badge";
@@ -38,9 +39,10 @@ import { EmptyState } from "../components/EmptyState";
 import { AssistantCard } from "../components/learning/AssistantCard";
 import { DailyInsightCard, useDailyInsight } from "../components/learning/InsightsCards";
 import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
+import { LearningDepthControl, LEARNING_DEPTH_KEY, readLearningDepth } from "../components/learning/LearningDepthControl";
+import { LearningLecture, normalizeCheckpoints } from "../components/learning/LearningLecture";
 import { SummarizerPanel } from "../components/learning/SummarizerPanel";
 import { useToast } from "../components/Toast";
-import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { ProgressBar } from "../components/ProgressBar";
 import { Skeleton } from "../components/Skeleton";
 import { useQuickAsk, useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
@@ -306,6 +308,7 @@ export function LearningPage() {
   const [assistant, setAssistant] = useState<LearningAssistant | null>(null);
   const [activeBlockId, setActiveBlockId] = useState("");
   const [teach, setTeach] = useState<LearningTeach | null>(null);
+  const [depth, setDepth] = useState<LearningDepth>(readLearningDepth);
   const [teachLoading, setTeachLoading] = useState(false);
   const [teachError, setTeachError] = useState("");
   const [teachUnavailable, setTeachUnavailable] = useState(false);
@@ -487,12 +490,14 @@ export function LearningPage() {
     setTeachLoading(true);
     async function loadTeach() {
       try {
-        const data = await api.learningTeach(activeBlockId);
+        const data = await api.learningTeach(activeBlockId, depth);
         if (!live || current !== teachGeneration.current) return;
         setTeach({
           block_id: data.block_id || activeBlockId,
           lecture_md: typeof data.lecture_md === "string" ? data.lecture_md : "",
           questions: normalizeLearningQuestions(data.questions),
+          depth: data.depth,
+          checkpoints: normalizeCheckpoints(data.checkpoints),
         });
         setTeachSource("api");
       } catch (cause) {
@@ -525,7 +530,20 @@ export function LearningPage() {
       live = false;
       teachGeneration.current += 1;
     };
-  }, [session, activeBlockId, teachNonce]);
+  }, [session, activeBlockId, teachNonce, depth]);
+
+  function changeDepth(value: LearningDepth) {
+    if (value === depth) return;
+    // 立即隐藏旧内容；effect 的请求序号保证快速切换时只有最后一次响应生效。
+    setTeach(null);
+    setTeachLoading(true);
+    setDepth(value);
+    try {
+      localStorage.setItem(LEARNING_DEPTH_KEY, value);
+    } catch {
+      // 存储不可用不阻止本次切换。
+    }
+  }
 
   const questions = teach?.questions ?? [];
   const lectureMarkdown = teach
@@ -832,9 +850,13 @@ export function LearningPage() {
                     </div>
                     {teachSource !== "api" && <Badge tone="warning">兼容讲义</Badge>}
                   </div>
+                  <LearningDepthControl value={depth} onChange={changeDepth} />
+                  {depth === "auto" && teach?.depth && ["concise", "standard", "deep"].includes(teach.depth) && !teachLoading && (
+                    <p className="mt-2 text-sm text-muted">本次自动选择：{teach.depth === "concise" ? "速览" : teach.depth === "deep" ? "深入" : "标准"}</p>
+                  )}
                 </div>
-                <div className="px-5 py-5 sm:px-6">
-                  {teachLoading && <Skeleton rows={3} rowClassName="h-24" label="正在加载讲义" />}
+                <div className="px-5 py-5 sm:px-6" aria-busy={teachLoading}>
+                  {teachLoading && <div role="status"><p className="mb-3 text-sm text-muted">正在准备讲解…</p><Skeleton rows={3} rowClassName="h-24" label="正在加载讲义" /></div>}
 
                   {!teachLoading && teachUnavailable && (
                     <div className="py-8 text-center">
@@ -886,7 +908,13 @@ export function LearningPage() {
                       )}
                       {lectureMarkdown.trim() ? (
                         <article aria-label="讲义内容" className="min-w-0">
-                          <MarkdownAnswer content={lectureMarkdown} />
+                          <LearningLecture
+                            key={`${activeBlockId}:${depth}:${teachNonce}`}
+                            content={teach.checkpoints?.length ? teach.lecture_md : lectureMarkdown}
+                            hideLeadingHeading={lectureMarkdown !== teach.lecture_md.replace(/\r\n/g, "\n").trimStart()}
+                            checkpoints={teach.checkpoints ?? []}
+                            blockId={activeBlockId}
+                          />
                         </article>
                       ) : (
                         <div className="rounded-row bg-surface px-4 py-8 text-center">

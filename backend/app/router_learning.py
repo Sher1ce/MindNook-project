@@ -6,12 +6,16 @@
 T41 增加两位“老师”：归纳师把一次学习整理成待确认知识点草稿，
 学情师按天/周给出学习小结。
 """
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from types import SimpleNamespace
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,7 +28,8 @@ from .models import (
 )
 from .router_subjects import subject_out
 from .schemas import (
-    AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachOut, DailyInsightOut,
+    AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachIn, BlockTeachOut,
+    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, TeachingDepth,
     LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningEventIn,
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
@@ -55,6 +60,28 @@ def get_learning_report(subject_id: str = Query(..., min_length=1),
     subject = owned(db, Subject, subject_id)
     start, end = learning_report.report_range(since, until)
     return learning_report.build_report(db, subject, start, end)
+
+
+@router.get("/learning/report.pdf")
+def export_learning_report_pdf(subject_id: str = Query(..., min_length=1),
+                               since: str | None = None, until: str | None = None,
+                               db: Session = Depends(get_db)):
+    report = get_learning_report(subject_id, since, until, db)
+    html = learning_report.render_report_html(report["markdown"])
+    pdf = learning_report.render_report_pdf(html)
+    extension = "pdf" if pdf is not None else "html"
+    filename = report["filename"].removesuffix(".md") + f".{extension}"
+    headers = {
+        "Content-Disposition": f"attachment; filename=learning-report.{extension}; filename*=UTF-8''{quote(filename)}",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if pdf is None:
+        headers["X-Export-Fallback"] = "html"
+    return Response(content=pdf if pdf is not None else html,
+                    media_type="application/pdf" if pdf is not None else "text/html",
+                    headers=headers)
+
 
 BLOCK_CHAR_LIMIT = 800
 HEADING_PATTERN = re.compile(r"^(#{2,3})\s+(.+?)\s*#*\s*$")
@@ -254,14 +281,54 @@ def get_block(block_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/learning/blocks/{block_id}/teach", response_model=BlockTeachOut)
-def teach_block(block_id: str, db: Session = Depends(get_db)):
+def teach_block(block_id: str, body: BlockTeachIn | None = None,
+                depth: TeachingDepth = "auto", db: Session = Depends(get_db)):
     """主讲教练讲解 + 配套题；难度按学科最近学情自适应，结果缓存在块上。"""
     block, course = owned_block(db, block_id)
     assistant = course_assistant(db, course, create=True)
     plan = adaptive.plan_for_block(db, block)
     return teaching.generate_block_teaching(
         db, block, assistant, read_profile(db), plan=plan,
+        depth=body.depth if body is not None else depth,
     )
+
+
+@router.post("/learning/blocks/{block_id}/checkpoint/answer", response_model=CheckpointAnswerOut)
+def answer_checkpoint(block_id: str, body: CheckpointAnswerIn, db: Session = Depends(get_db)):
+    block, course = owned_block(db, block_id)
+    user_id = get_settings().default_user_id
+    # 长度固定并隔离用户、块和检查点，复用数据库唯一键处理并发重试。
+    key_data = json.dumps([user_id, block.id, body.checkpoint_id, body.answer], ensure_ascii=False)
+    key = "checkpoint:" + hashlib.sha256(key_data.encode("utf-8")).hexdigest()
+    previous = existing_event(db, key)
+    if previous is not None:
+        return previous.detail["result"]
+    checkpoints = teaching.teaching_metadata(block).get("checkpoints", [])
+    checkpoint = match_question(checkpoints, body.checkpoint_id)
+    if checkpoint is None:
+        raise HTTPException(404, "未找到指定检查点")
+    result = teaching.grade_checkpoint(block, checkpoint, body.answer)
+    index = checkpoints.index(checkpoint)
+    result["next_checkpoint"] = (
+        checkpoints[index + 1] if result["correct"] and index + 1 < len(checkpoints) else None
+    )
+    event = LearningEvent(
+        user_id=user_id, subject_id=course.subject_id, block_id=block.id, kind="check",
+        question_id=checkpoint["id"], correct=result["correct"],
+        score=1.0 if result["correct"] else 0.0,
+        detail={"checkpoint_id": checkpoint["id"], "answer": body.answer, "result": result},
+        idempotency_key=key,
+    )
+    db.add(event)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        previous = existing_event(db, key)
+        if previous is None:
+            raise HTTPException(409, "检查点提交冲突，请重试")
+        return previous.detail["result"]
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +457,7 @@ def submit_response(event: LearningEvent) -> BlockSubmitOut:
         explanation=detail.get("explanation") or "",
         reason=detail.get("reason"), pitfall=detail.get("pitfall"),
         next_block_id=detail.get("next_block_id"),
+        remedy=detail.get("remedy") or teaching.classify_remedy(None, "", event.correct),
     )
 
 
@@ -410,6 +478,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
             return submit_response(previous)
     question = match_question(block.questions, body.question_id)
     graded = grade_block_answer(question, body.answer, block=block, used_hint=body.used_hint)
+    remedy = teaching.classify_remedy(question, body.answer, graded.correct)
     following = following_block(db, block) if question is not None else None
     attempt = BlockAttempt(
         block_id=block.id, user_id=user_id, question_id=body.question_id,
@@ -433,6 +502,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
             "pitfall": graded.pitfall,
             "next_block_id": following.id if following is not None else None,
             "graded": graded.correct is not None,
+            "remedy": remedy,
         },
         idempotency_key=body.idempotency_key,
     )

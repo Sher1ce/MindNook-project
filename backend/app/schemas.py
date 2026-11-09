@@ -1068,6 +1068,12 @@ class BlockSubmitIn(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
 
+class RemedyOut(Output):
+    type: Literal["concept", "step", "condition", "method", "calculation", "unknown"] = "unknown"
+    advice: str = "请检查题干与作答中的关键判断。"
+    next_action: str = "回看对应讲义后再试一次。"
+
+
 class BlockSubmitOut(Output):
     correct: bool | None
     feedback: str
@@ -1079,6 +1085,7 @@ class BlockSubmitOut(Output):
     reason: str | None = None
     pitfall: str | None = None
     next_block_id: str | None = None
+    remedy: RemedyOut = Field(default_factory=RemedyOut)
 
 
 class TeachingQuestionOut(Output):
@@ -1091,12 +1098,42 @@ class TeachingQuestionOut(Output):
     difficulty: Literal["easy", "medium", "hard"] = "medium"
 
 
+TeachingDepth = Literal["concise", "standard", "deep", "auto"]
+
+
+class BlockTeachIn(BaseModel):
+    depth: TeachingDepth = "auto"
+
+
+class CheckpointOut(Output):
+    id: str
+    # 按空行分段，包含标题段，从 1 开始编号。
+    after_paragraph: int = Field(ge=1)
+    prompt: str
+    expect: str
+    hint: str
+
+
+class CheckpointAnswerIn(BaseModel):
+    checkpoint_id: str = Field(min_length=1, max_length=36)
+    answer: str = Field(max_length=10000)
+
+
+class CheckpointAnswerOut(Output):
+    correct: bool
+    feedback: str
+    hint: str
+    next_checkpoint: CheckpointOut | None = None
+
+
 class BlockTeachOut(Output):
     block_id: str
     lecture_md: str
     questions: list[TeachingQuestionOut]
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     cached: bool
+    depth: Literal["concise", "standard", "deep"] = "standard"
+    checkpoints: list[CheckpointOut] = Field(default_factory=list)
 
 
 class LearningBlockSummary(Output):

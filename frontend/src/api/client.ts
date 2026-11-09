@@ -65,6 +65,8 @@ import type {
   LearningSubmitResult,
   LearningSummarizeResult,
   LearningTeach,
+  LearningDepth,
+  LearningCheckpointResult,
   LearningWeeklyInsight,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
@@ -696,6 +698,28 @@ export const api = {
     const query = new URLSearchParams({ subject_id: subjectId, since, until });
     return request<LearningReport>(`/learning/report?${query}`, { signal });
   },
+  learningReportPdf: async (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ subject_id: subjectId, since, until });
+    let response: Response;
+    try {
+      response = await fetch(`/api/learning/report.pdf?${query}`, { signal });
+    } catch (cause) {
+      if (signal?.aborted || (cause instanceof Error && cause.name === "AbortError")) throw cause;
+      throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
+    }
+    if (!response.ok) {
+      const data: unknown = await response.json().catch(() => null);
+      const detail = data && typeof data === "object" && "detail" in data && typeof data.detail === "string"
+        ? data.detail : `报告导出失败（${response.status}），请重试。`;
+      throw new ApiError(detail, response.status);
+    }
+    const contentType = response.headers.get("Content-Type")?.split(";")[0].trim();
+    const fallback = contentType === "text/html" && response.headers.get("X-Export-Fallback") === "html";
+    if (contentType !== "application/pdf" && !fallback) {
+      throw new ApiError("报告导出失败：服务返回了未知文件格式。", response.status);
+    }
+    return { blob: await response.blob(), extension: fallback ? "html" as const : "pdf" as const };
+  },
   goodQuestions: (category?: GoodQuestionCategory, subjectId?: string) => {
     const params = new URLSearchParams();
     if (category) params.set("category", category);
@@ -808,8 +832,13 @@ export const api = {
     if (lessonId) query.set("lesson_id", lessonId);
     return request<LearningStart>(`/learning/start?${query}`);
   },
-  learningTeach: (blockId: string) =>
-    request<LearningTeach>(`/learning/blocks/${id(blockId)}/teach`, json("POST")),
+  learningTeach: (blockId: string, depth?: LearningDepth) =>
+    request<LearningTeach>(`/learning/blocks/${id(blockId)}/teach`, json("POST", depth ? { depth } : {})),
+  learningCheckpointAnswer: (blockId: string, checkpointId: string, answer: string) =>
+    request<LearningCheckpointResult>(
+      `/learning/blocks/${id(blockId)}/checkpoint/answer`,
+      json("POST", { checkpoint_id: checkpointId, answer }),
+    ),
   learningBlock: (blockId: string) =>
     request<LearningBlockDetail>(`/learning/blocks/${id(blockId)}`),
   learningSubmit: (blockId: string, body: LearningSubmitInput) =>
