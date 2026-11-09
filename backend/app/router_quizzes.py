@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from .config import get_settings
 from .db import get_db
-from .models import Question, Quiz, QuizAttempt
-from .schemas import AnswerCorrectionIn, AnswerReference, GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut
+from .models import Question, QuestionVariant, Quiz, QuizAttempt
+from .schemas import AnswerCorrectionIn, AnswerReference, GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut, VariantOut
 from .services.documents import owned, validate_documents
 from .services.quiz import SUBJECTIVE_TYPES, generate_questions, grade_question, record_wrongs
 from .services.knowledge import question_refs, record_quiz_errors
@@ -14,8 +15,10 @@ from .services.chapters import chapter_name
 from .services import idempotency
 from .services.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
 from .services.knowledge_evidence import record_question_evidence
+from .services.variants import generate_variant
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
+variants_router = APIRouter(prefix="/variants", tags=["变式题"])
 
 
 def questions_for(db: Session, quiz_id: str):
@@ -74,7 +77,10 @@ def _generate_quiz(body, db):
 @router.get("", response_model=list[QuizSummary])
 def list_quizzes(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
     user_id = get_settings().default_user_id
-    quizzes = select(Quiz.id, Quiz.title, Quiz.created_at).where(Quiz.user_id == user_id).order_by(
+    quizzes = select(Quiz.id, Quiz.title, Quiz.created_at).where(
+        Quiz.user_id == user_id,
+        ~select(QuestionVariant.id).where(QuestionVariant.quiz_id == Quiz.id).exists(),
+    ).order_by(
         Quiz.created_at.desc(), Quiz.id.desc(),
     ).limit(limit).cte("listed_quizzes")
     identifiers = select(quizzes.c.id)
@@ -99,20 +105,71 @@ def get_quiz(quiz_id: str, db: Session = Depends(get_db)):
     return quiz_out(db, owned(db, Quiz, quiz_id))
 
 
+def variant_out(db, variant):
+    quiz = quiz_out(db, owned(db, Quiz, variant.quiz_id))
+    return VariantOut(id=variant.id, quiz_id=variant.quiz_id,
+                      original_question_id=variant.original_question_id,
+                      question=quiz.questions[0], last_attempt=quiz.last_attempt)
+
+
+@router.post("/{quiz_id}/questions/{qid}/variant", response_model=VariantOut)
+def create_variant(quiz_id: str, qid: str, db: Session = Depends(get_db)):
+    try:
+        variant = generate_variant(db, quiz_id, qid)
+    except IntegrityError:
+        # Concurrent clicks may finish generation together; keep exactly one quiz.
+        db.rollback()
+        owned(db, Quiz, quiz_id)
+        question = owned(db, Question, qid)
+        if question.quiz_id != quiz_id:
+            raise HTTPException(404, "未找到本次测验中的题目")
+        variant = db.scalar(select(QuestionVariant).where(
+            QuestionVariant.original_question_id == qid, QuestionVariant.user_id == question.user_id))
+        if variant is None:
+            raise
+    result = variant_out(db, variant)
+    db.commit()
+    return result
+
+
+@variants_router.get("/{variant_id}", response_model=VariantOut)
+def get_variant(variant_id: str, db: Session = Depends(get_db)):
+    variant = owned(db, QuestionVariant, variant_id)
+    owned(db, Question, variant.original_question_id)
+    return variant_out(db, variant)
+
+
 @router.post("/{quiz_id}/submit", response_model=SubmitOut)
 def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
     quiz = owned(db, Quiz, quiz_id)
+    variant = db.scalar(select(QuestionVariant).where(
+        QuestionVariant.quiz_id == quiz_id, QuestionVariant.user_id == quiz.user_id))
+    if body.source == "variant" and variant is None:
+        raise HTTPException(422, "本次测验不是变式练习")
+    source = "variant" if variant else "quiz"
     questions = questions_for(db, quiz_id)
     answers = {answer.question_id: answer.answer for answer in body.answers}
     contexts = {answer.question_id: answer for answer in body.answers}
     if len(answers) != len(body.answers) or not set(answers).issubset({q.id for q in questions}):
         raise HTTPException(422, "答案包含重复题目或不属于本测验的题目")
+    if variant:
+        if set(answers) != {q.id for q in questions} or not all(value.strip() for value in answers.values()):
+            raise HTTPException(422, "请完成变式题后提交")
+        owned(db, Question, variant.original_question_id)
+        if variant.submitted:
+            prior = quiz_out(db, quiz).last_attempt
+            if prior and prior.answers == answers:
+                return SubmitOut(quiz_id=quiz_id, score=prior.score, correct_count=prior.correct_count,
+                                 total=prior.total, results=prior.results, attempt_id=prior.id,
+                                 graded_count=sum(r.grading_status == "graded" for r in prior.results),
+                                 pending_count=sum(r.grading_status == "pending" for r in prior.results))
+            raise HTTPException(409, "这道变式题已提交，请查看反馈并按计划复习")
     document_ids = answer_document_scope(db, quiz.document_ids)
     db.commit()  # Release the read transaction before grading/model calls.
     results, credits, wrong = [], [], []
     for question in questions:
         answer = answers.get(question.id, "")
-        if question.type in SUBJECTIVE_TYPES:
+        if question.type in SUBJECTIVE_TYPES and variant is None:
             reference = reference_fields(resolve_answer(db, question, document_ids, body.allow_ai))
             db.commit()
         else:
@@ -140,6 +197,13 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
         ))
     score = round(sum(credits) / len(credits) * 100, 2) if credits else 0
     owned(db, Quiz, quiz_id)
+    if variant:
+        claimed = db.execute(update(QuestionVariant).where(
+            QuestionVariant.id == variant.id, QuestionVariant.user_id == quiz.user_id,
+            QuestionVariant.submitted.is_(False),
+        ).values(submitted=True).execution_options(synchronize_session=False))
+        if claimed.rowcount != 1:
+            raise HTTPException(409, "这道变式题已提交，请刷新查看反馈")
     record_wrongs(db, wrong)
     record_quiz_errors(db, wrong, get_settings().default_user_id)
     for question, result in zip(questions, results):
@@ -147,7 +211,7 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
             continue
         context = contexts.get(question.id)
         record_question_evidence(
-            db, question, source="quiz", correct=result.correct,
+            db, question, source=source, correct=result.correct,
             **(context.model_dump(exclude={"question_id", "answer"}) if context else {}),
         )
     attempt = QuizAttempt(quiz_id=quiz_id, score=score,

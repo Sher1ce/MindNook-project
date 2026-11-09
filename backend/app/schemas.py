@@ -318,6 +318,7 @@ class AnswerIn(EvidenceContext):
 class SubmitIn(BaseModel):
     answers: list[AnswerIn]
     allow_ai: bool = True
+    source: Literal["quiz", "variant"] = "quiz"
 
 
 class AnswerCorrectionIn(BaseModel):
@@ -382,6 +383,14 @@ class QuizAttemptOut(Output):
     answers: dict[str, str]
     results: list[GradeResult]
     snapshot_available: bool
+
+
+class VariantOut(Output):
+    id: str
+    quiz_id: str
+    original_question_id: str
+    question: QuestionOut
+    last_attempt: QuizAttemptOut | None = None
 
 
 CourseStatus = Literal["draft", "active", "completed"]

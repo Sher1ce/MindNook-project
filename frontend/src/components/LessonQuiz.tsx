@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { Quiz, QuizResult } from "../api/types";
 import { AnswerComparison } from "./AnswerComparison";
+import { VariantPractice } from "./VariantPractice";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -105,6 +106,9 @@ export function LessonQuiz({
                 />
                 {item && (
                   <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${question.id}`} quizId={quiz.id} item={item} canCorrect={question.type === "short_answer" || question.type === "calculation"} />
+                )}
+                {item && !item.correct && item.grading_status !== "pending" && (
+                  <VariantPractice key={`${quiz.id}-${question.id}`} quizId={quiz.id} questionId={question.id} />
                 )}
               </div>
             );

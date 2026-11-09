@@ -330,6 +330,13 @@ export interface QuizSummary {
   question_count: number;
   last_score: number | null;
 }
+export interface QuestionVariant {
+  id: string;
+  quiz_id: string;
+  original_question_id: string;
+  question: Question;
+  last_attempt: QuizAttempt | null;
+}
 export interface QuizResult {
   quiz_id: string;
   score: number;

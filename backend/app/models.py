@@ -212,6 +212,15 @@ class Question(Identity, Owned, Base):
     source_quote: Mapped[str | None] = mapped_column(Text)
 
 
+class QuestionVariant(Identity, Owned, Created, Base):
+    __tablename__ = "question_variants"
+    original_question_id: Mapped[str] = mapped_column(
+        ForeignKey("questions.id", ondelete="CASCADE"), unique=True)
+    quiz_id: Mapped[str] = mapped_column(
+        ForeignKey("quizzes.id", ondelete="CASCADE"), unique=True)
+    submitted: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class QuizAttempt(Identity, Owned, Base):
     __tablename__ = "quiz_attempts"
     quiz_id: Mapped[str] = mapped_column(

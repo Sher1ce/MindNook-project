@@ -31,6 +31,7 @@ import type {
   ResearchIngestResult,
   WebCitation,
   Quiz,
+  QuestionVariant,
   QuizSummary,
   QuizResult,
   QuestionType,
@@ -814,8 +815,11 @@ export const api = {
     request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })),
   quizzes: () => request<QuizSummary[]>("/quizzes"),
   quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }),
-  submitQuiz: (key: string, answers: ({ question_id: string; answer: string } & EvidenceContext)[]) =>
-    request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers })),
+  submitQuiz: (key: string, answers: ({ question_id: string; answer: string } & EvidenceContext)[], source: "quiz" | "variant" = "quiz") =>
+    request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers, source })),
+  generateVariant: (quizId: string, questionId: string) =>
+    request<QuestionVariant>(`/quizzes/${id(quizId)}/questions/${id(questionId)}/variant`, json("POST")),
+  variant: (key: string) => request<QuestionVariant>(`/variants/${id(key)}`),
   quizAttemptAnswers: (key: string, attemptId: string) =>
     request<{ quiz_id: string; attempt_id: string; results: QuizResult["results"]; snapshot_available: boolean }>(`/quizzes/${id(key)}/attempts/${id(attemptId)}/answers`),
   correctQuizAnswer: (key: string, questionId: string, answer: string, reason?: string) =>

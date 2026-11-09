@@ -63,6 +63,7 @@ export function AnswerComparison({ quizId, item, canCorrect }: {
         <p className="text-muted">{correction ? "纠正已保存，后续同题干判分会采用此答案。本次得分保留提交时的记录。" : pending ? "本题待人工判分，未计入总分。" : item.correct ? "本次判分通过。" : "本次作答与判分依据存在差异，请对照解析检查条件和步骤。"}</p>
         {!correction && <div>
           <p className="num mb-1 text-muted">{pending ? "待人工判分" : `本题得分 ${item.score} / 100`}</p>
+          {!pending && !item.correct && <p className="mb-1 font-medium">错因与解析</p>}
           <MarkdownAnswer content={item.explanation} />
         </div>}
         {!!reference.reference_warnings?.length && <ul className="list-disc space-y-1 pl-5 text-muted">

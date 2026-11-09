@@ -3,6 +3,8 @@
 An unassisted correct answer scores 1, or 2 for a review at least 24 hours
 after the point's previous evidence. Hint/answer use scores -1 (once even
 if both were used); other wrong answers score 0. Scores are not clamped.
+An unassisted failed variant is neutral, preserving the current level while
+its separate review item schedules more practice.
 """
 from datetime import timedelta, timezone
 
@@ -35,7 +37,8 @@ def calculate_understanding(evidence):
                       and timestamp - previous >= SPACED_INTERVAL)
             score += 2 if spaced else 1
             independent_count += 1
-        recent = (recent + [bool(independent)])[-3:]
+        if row.source != "variant" or row.correct or row.used_hint or row.used_answer:
+            recent = (recent + [bool(independent)])[-3:]
         previous = timestamp
     if independent_count < 2 or score <= 0:
         status = STATUSES[0]

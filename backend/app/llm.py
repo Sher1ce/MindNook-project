@@ -75,6 +75,11 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "任务：变式考点核验" in task:
+            payload = json.loads(messages[1]["content"])
+            points = payload.get("knowledge_points", [])
+            return json.dumps({"matches": True, "knowledge_point_ids": [point["id"] for point in points],
+                               "name": "资料要点应用", "summary": "测试模式共同考点"}, ensure_ascii=False)
         if "任务：独立生成参考答案" in task:
             return json.dumps({"answer": "测试参考答案", "steps": ["（测试模式）依据题干推导。"],
                                "verification": "（测试模式）独立核验题目条件。", "confidence": "medium",
@@ -209,7 +214,8 @@ class FakeLLM:
                           "calculation": "测试参考答案"}[kind]
                 options = [{"key": "A", "text": "正确选项"}, {"key": "B", "text": "错误选项"}]
                 questions.append({
-                    **common, "type": kind, "stem": f"根据资料回答第 {index + 1} 题？",
+                    **common, "type": kind,
+                    "stem": f"根据资料回答第 {index + 1} 题的变式情境？" if payload.get("variant_instruction") else f"根据资料回答第 {index + 1} 题？",
                     "options": options if kind == "single_choice" else [],
                     "answer": answer, "explanation": "依据资料 [1]。",
                 })
