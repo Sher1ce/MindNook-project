@@ -11,7 +11,7 @@ const groups = [
     ["/chat", "对话", MessagesSquare],
   ] },
   { label: "工具", links: [
-    ["/tools", "工具", Wrench],
+    ["/tools", "识图", Wrench],
   ] },
 ] as const;
 

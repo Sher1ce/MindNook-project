@@ -17,7 +17,7 @@ import {
   Layers,
   Sparkles,
 } from "lucide-react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, generateLessonBlocks } from "../api/client";
 import type {
   Course,
   CourseLesson,
@@ -38,6 +38,7 @@ import { AssistantCard } from "../components/learning/AssistantCard";
 import { DailyInsightCard, useDailyInsight } from "../components/learning/InsightsCards";
 import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
 import { SummarizerPanel } from "../components/learning/SummarizerPanel";
+import { useToast } from "../components/Toast";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { ProgressBar } from "../components/ProgressBar";
 import { Skeleton } from "../components/Skeleton";
@@ -286,6 +287,7 @@ function LearningSummary({
 
 export function LearningPage() {
   const { subjectId = "" } = useParams<{ subjectId: string }>();
+  const notify = useToast();
   const { ask } = useQuickAsk();
   const insight = useDailyInsight(subjectId);
   const [loading, setLoading] = useState(true);
@@ -310,6 +312,7 @@ export function LearningPage() {
   const [finished, setFinished] = useState(false);
   const [summarizerOpen, setSummarizerOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [generating, setGenerating] = useState(false);
   const loadGeneration = useRef(0);
   const teachGeneration = useRef(0);
   const idempotencyKeys = useRef<Record<string, string>>({});
@@ -677,6 +680,10 @@ export function LearningPage() {
     return (
       <div className="min-w-0">
         <Breadcrumb subjectId={subjectId} subjectName={subjectName} />
+        <h1 className="mt-2 text-2xl font-normal text-text">
+          {emptyKind === "no-content" ? "生成讲义，开始这一节" : "开始学习"}
+        </h1>
+        <p className="mt-1 text-sm text-muted">{subjectName} · 学习</p>
         <EmptyState
           title={emptyKind === "no-content" ? "课程还没有讲义" : "还没有可学习的课程"}
           description={
@@ -686,9 +693,35 @@ export function LearningPage() {
           }
           action={(
             <div className="flex flex-wrap items-center justify-center gap-2">
+              {emptyKind === "no-content" && emptyCourse && (
+                <Button
+                  className="min-h-9"
+                  busy={generating}
+                  onClick={async () => {
+                    setGenerating(true);
+                    try {
+                      const detail = await api.course(emptyCourse.id);
+                      const first = detail.lessons?.[0];
+                      if (!first) {
+                        notify("这门课还没有课时，请先去课程页生成课程", "error");
+                        return;
+                      }
+                      await generateLessonBlocks(emptyCourse.id, first.id);
+                      notify("讲义已生成，正在加载", "success");
+                      setReloadKey((value) => value + 1);
+                    } catch (error) {
+                      notify(error instanceof Error ? error.message : "生成讲义失败", "error");
+                    } finally {
+                      setGenerating(false);
+                    }
+                  }}
+                >
+                  {generating ? "生成中…" : "生成讲义"}
+                </Button>
+              )}
               <Link
                 to="/courses"
-                className="button-primary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium"
+                className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
               >
                 去课程页
               </Link>

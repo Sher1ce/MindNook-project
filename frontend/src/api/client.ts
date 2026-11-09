@@ -599,6 +599,10 @@ function parseTutorStreamText(raw: string): CourseTutorReply {
  * 非流式回退：同一路径带 stream=false 再请求一次。
  * 兼容服务端返回 JSON（CourseTutorOut）或仍返回 SSE 两种情况。
  */
+export async function generateLessonBlocks(courseId: string, lessonId: string): Promise<{ id: string; title: string; order_index: number; has_teaching: boolean }[]> {
+  return request(`${coursePath(courseId)}/lessons/${id(lessonId)}/blocks`, json("POST"));
+}
+
 export async function courseTutor(courseId: string, body: CourseTutorInput, signal?: AbortSignal): Promise<CourseTutorReply> {
   if (typeof fetch !== "function") throw new ApiError("当前浏览器不支持该功能，请更换浏览器。", 0);
   let response: Response;
