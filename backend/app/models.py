@@ -582,6 +582,8 @@ class LectureBlock(Base):
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     title: Mapped[str] = mapped_column(Text, default="")
     content_md: Mapped[str] = mapped_column(Text, default="")
+    # 主讲教练生成的讲解正文；与原始讲义 content_md 分开存放，重复请求直接复用。
+    teaching_md: Mapped[str] = mapped_column(Text, default="", server_default="")
     questions: Mapped[list] = mapped_column(JSON, default=list)
     source_doc_ids: Mapped[list] = mapped_column(JSON, default=list)
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")

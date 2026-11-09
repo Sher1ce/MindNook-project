@@ -81,6 +81,7 @@ def init_db() -> None:
         ("archive_jobs", "input_snapshot", "JSON"),
         ("documents", "summary", "TEXT NOT NULL DEFAULT ''"),
         ("documents", "summary_status", "VARCHAR(20) NOT NULL DEFAULT 'none'"),
+        ("lecture_blocks", "teaching_md", "TEXT NOT NULL DEFAULT ''"),
         ("questions", "kp_analysis", "TEXT NOT NULL DEFAULT ''"),
         ("questions", "difficulty", "VARCHAR(20)"),
         ("good_questions", "verified_knowledge_point_ids", "JSON"),

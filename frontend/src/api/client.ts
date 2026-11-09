@@ -53,6 +53,13 @@ import type {
   QuotePreferences,
   TodayQuote,
   QuoteFavoriteResult,
+  LearningAssistant,
+  LearningBlockDetail,
+  LearningEvent,
+  LearningStart,
+  LearningSubmitInput,
+  LearningSubmitResult,
+  LearningTeach,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
@@ -775,6 +782,20 @@ export const api = {
   lessonExercise: generateCourseExercise,
   courseProgress: getCourseProgress,
   courseTutor,
+  learningStart: (subjectId: string) =>
+    request<LearningStart>(`/learning/start?${new URLSearchParams({ subject_id: subjectId })}`),
+  learningTeach: (blockId: string) =>
+    request<LearningTeach>(`/learning/blocks/${id(blockId)}/teach`, json("POST")),
+  learningBlock: (blockId: string) =>
+    request<LearningBlockDetail>(`/learning/blocks/${id(blockId)}`),
+  learningSubmit: (blockId: string, body: LearningSubmitInput) =>
+    request<LearningSubmitResult>(`/learning/blocks/${id(blockId)}/submit`, json("POST", body)),
+  learningEvents: (subjectId: string, limit = 50) =>
+    request<LearningEvent[]>(`/learning/events?${new URLSearchParams({ subject_id: subjectId, limit: String(limit) })}`),
+  learningAssistant: (subjectId: string) =>
+    request<LearningAssistant>(`/subjects/${id(subjectId)}/assistant`),
+  updateLearningAssistant: (subjectId: string, body: Partial<Pick<LearningAssistant, "persona" | "style" | "contract">>) =>
+    request<LearningAssistant>(`/subjects/${id(subjectId)}/assistant`, json("PUT", body)),
   listSubjects: async () => {
     const subjects = await request<Subject[]>("/subjects");
     registerSubjectColors(subjects);

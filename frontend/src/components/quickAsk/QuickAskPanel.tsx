@@ -84,6 +84,7 @@ export function QuickAskPanel() {
   const frameRef = useRef<number | null>(null);
   const initializingRef = useRef(false);
   const followingRef = useRef(true);
+  const presetPromptRef = useRef("");
   const [visible, setVisible] = useState(false);
   const [session, setSession] = useState<ChatSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -195,6 +196,18 @@ export function QuickAskPanel() {
   useEffect(() => {
     if (open && session && !loadingSession) inputRef.current?.focus({ preventScroll: true });
   }, [open, session, loadingSession]);
+
+  // 页面通过 ask({ prompt }) 打开时，把提问意图预填到输入框；prompt 不进入请求上下文。
+  useEffect(() => {
+    if (!open) {
+      presetPromptRef.current = "";
+      return;
+    }
+    const prompt = context.prompt?.trim();
+    if (!prompt || presetPromptRef.current === prompt) return;
+    presetPromptRef.current = prompt;
+    setDraft(prompt);
+  }, [open, context.prompt]);
 
   useEffect(() => {
     const element = inputRef.current;

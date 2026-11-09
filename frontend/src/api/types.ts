@@ -820,6 +820,105 @@ export interface CourseLessonState {
   progress: CourseProgress | null;
 }
 
+// ---- 学习闭环 ----
+export interface LearningAssistantStyle {
+  detail?: string;
+  answer_policy?: string;
+  practice_mode?: string;
+  [key: string]: unknown;
+}
+
+/** 学科助教人设卡片；PUT 为部分更新。 */
+export interface LearningAssistant {
+  subject_id: string;
+  persona: string;
+  style: LearningAssistantStyle;
+  contract: string;
+  version: number;
+  updated_at?: string | null;
+}
+
+export interface LearningBlockSummary {
+  id: string;
+  title: string;
+  order_index: number;
+  has_teaching: boolean;
+}
+
+export interface LearningProgress {
+  done: number;
+  total: number;
+}
+
+/** GET /learning/start 的可学习入口。 */
+export interface LearningStart {
+  subject: Subject;
+  course: Course | null;
+  lesson: CourseLesson | null;
+  assistant: LearningAssistant | null;
+  blocks: LearningBlockSummary[];
+  progress: LearningProgress;
+}
+
+/** 题目结构以接口实际返回为准，展示前统一做兼容归一化。 */
+export interface LearningQuestion {
+  id: string;
+  stem: string;
+  type: string;
+  options?: unknown;
+}
+
+export interface LearningTeach {
+  block_id: string;
+  lecture_md: string;
+  questions: LearningQuestion[];
+}
+
+/** 旧版讲义块接口，teach 暂不可用时用于读取已生成内容。 */
+export interface LearningBlockDetail {
+  id: string;
+  course_id?: string;
+  lesson_id?: string;
+  order_index?: number;
+  title: string;
+  content_md: string;
+  questions?: unknown;
+  [key: string]: unknown;
+}
+
+export interface LearningSubmitInput {
+  answer: string;
+  question_id?: string | null;
+  used_hint: boolean;
+  duration_ms: number;
+  idempotency_key: string;
+}
+
+export interface LearningSubmitResult {
+  correct: boolean | null;
+  feedback: string;
+  explanation?: string | null;
+  reason?: string | null;
+  pitfall?: string | null;
+  event_id?: string | null;
+  next_block_id?: string | null;
+}
+
+export interface LearningEvent {
+  id: string;
+  subject_id: string | null;
+  kind: string;
+  knowledge_point_id: string | null;
+  block_id: string | null;
+  question_id: string | null;
+  correct: boolean | null;
+  score: number | null;
+  duration_ms: number | null;
+  detail: Record<string, unknown>;
+  idempotency_key: string | null;
+  created_at: string;
+}
+
 // ---- 今日名言 ----
 export type QuoteCategory = "inspiration" | "reflection";
 export type QuoteCategoryFilter = QuoteCategory | "all";

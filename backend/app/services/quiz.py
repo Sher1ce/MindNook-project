@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -102,7 +103,68 @@ def normalize(answer: str) -> str:
     return "".join(answer.casefold().split())
 
 
-def grade_question(question, answer: str, reference_answer: str | None = None) -> Grade:
+KEYWORD_PUNCTUATION = re.compile(r"[\s，。、；：！？,.;:!?()（）\[\]【】“”‘’\"'…—\-/]+")
+
+
+def compact(text: str) -> str:
+    """简答判分用的紧凑形式：去掉空白与标点，只比内容。"""
+    return KEYWORD_PUNCTUATION.sub("", (text or "").casefold())
+
+
+def _segments(text: str) -> list[str]:
+    parts = [part for part in KEYWORD_PUNCTUATION.split((text or "").casefold()) if len(part) >= 2]
+    return list(dict.fromkeys(parts))
+
+
+def _bigrams(text: str) -> set[str]:
+    if len(text) <= 1:
+        return {text} if text else set()
+    return {text[index:index + 2] for index in range(len(text) - 1)}
+
+
+def _dice(left: str, right: str) -> float:
+    left_grams, right_grams = _bigrams(left), _bigrams(right)
+    if not left_grams or not right_grams:
+        return 0.0
+    return 2 * len(left_grams & right_grams) / (len(left_grams) + len(right_grams))
+
+
+def _phrase_hit(phrase: str, answer: str) -> bool:
+    if phrase in answer:
+        return True
+    # 允许学生换说法：短语里 75% 的字出现在答案中即视为命中该要点。
+    return len(phrase) >= 3 and sum(1 for char in phrase if char in answer) / len(phrase) >= 0.75
+
+
+def keyword_grade(question, answer: str) -> Grade:
+    """简答判分：先做字符串匹配，再按参考答案的关键短语覆盖率给对/半对/错。"""
+    reference = str(getattr(question, "answer", "") or "").strip()
+    if not (answer or "").strip():
+        return Grade(False, 0, "未填写答案")
+    if not reference:
+        return Grade(False, 0, "题目缺少参考答案")
+    normalized_answer, normalized_reference = compact(answer), compact(reference)
+    if normalized_answer == normalized_reference or normalized_reference in normalized_answer:
+        return Grade(True, 1.0, "答案与参考答案要点一致")
+    segments = _segments(reference)
+    hits = [segment for segment in segments if _phrase_hit(segment, normalized_answer)]
+    coverage = len(hits) / len(segments) if segments else 0.0
+    similarity = _dice(normalized_answer, normalized_reference)
+    if coverage >= 0.75 or similarity >= 0.78:
+        return Grade(True, 1.0, "答案覆盖了参考答案的主要要点")
+    if coverage >= 0.4 or similarity >= 0.45:
+        return Grade(False, 0.5,
+                     f"要点命中 {len(hits)}/{len(segments)}，还缺关键结论" if segments
+                     else "答案与参考答案部分接近")
+    return Grade(False, 0.0,
+                 f"要点命中 {len(hits)}/{len(segments)}" if segments
+                 else "答案与参考答案要点不一致")
+
+
+def grade_question(question, answer: str, reference_answer: str | None = None,
+                   *, keyword_only: bool = False) -> Grade:
+    if keyword_only and question.type in SUBJECTIVE_TYPES:
+        return keyword_grade(question, answer)
     if question.type not in SUBJECTIVE_TYPES:
         correct = normalize(answer) == normalize(question.answer)
         return Grade(correct, float(correct), question.explanation)

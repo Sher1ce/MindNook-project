@@ -10,8 +10,11 @@ import {
   ArrowLeft,
   Archive,
   BookOpen,
+  Clock3,
   FileText,
   GraduationCap,
+  History,
+  PlayCircle,
   UploadCloud,
 } from "lucide-react";
 import {
@@ -40,6 +43,12 @@ import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { UnderstandingState } from "../components/UnderstandingState";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+import {
+  formatLearningTime,
+  learningEventLabel,
+  learningEventSummary,
+  learningEventTone,
+} from "../utils/learning";
 
 const fetchSubject = async (id: string) => {
   const subject = (await api.listSubjects()).find((item) => item.id === id);
@@ -52,6 +61,7 @@ const fetchKnowledge = (id: string) =>
   api.listKnowledgePoints({ subject_id: id });
 const fetchCourses = async (id: string) =>
   (await api.courses()).filter((course) => course.subject_id === id);
+const fetchLearningEvents = (id: string) => api.learningEvents(id, 30);
 const fetchDue = async (id: string) =>
   (await api.reviewSubjects()).find((item) => item.id === id)?.due_today ?? 0;
 
@@ -124,6 +134,8 @@ const tabs = [
   { id: "documents", label: "资料", icon: FileText },
   { id: "knowledge", label: "知识点", icon: BookOpen },
   { id: "courses", label: "课程", icon: GraduationCap },
+  { id: "learning", label: "学习", icon: PlayCircle },
+  { id: "records", label: "记录", icon: History },
   { id: "archives", label: "归档", icon: Archive },
 ] as const;
 
@@ -135,6 +147,7 @@ export function SubjectDetailPage() {
   const documents = useSubjectResource(subjectId, fetchDocuments);
   const knowledge = useSubjectResource(subjectId, fetchKnowledge);
   const courses = useSubjectResource(subjectId, fetchCourses);
+  const events = useSubjectResource(subjectId, fetchLearningEvents);
   const due = useSubjectResource(subjectId, fetchDue);
   const archives = useSubjectResource(subjectId, api.listSubjectArchives);
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("documents");
@@ -153,12 +166,14 @@ export function SubjectDetailPage() {
       document.chunk_count > 0 &&
       document.source_type !== "archive",
   );
+  const learningCourse = courses.data?.[0] ?? null;
   const refresh = async () => {
     await Promise.all([
       subject.reload(),
       documents.reload(),
       knowledge.reload(),
       courses.reload(),
+      events.reload(),
       due.reload(),
       archives.reload(),
     ]);
@@ -421,13 +436,13 @@ export function SubjectDetailPage() {
       )}
       <nav
         aria-label="学科内容分区"
-        className="mb-6 grid grid-cols-4 gap-1 border-b border-line pb-2 sm:gap-2"
+        className="mb-6 flex gap-1 overflow-x-auto border-b border-line pb-2 sm:grid sm:grid-cols-6 sm:gap-2"
       >
         {tabs.map(({ id, label, icon: Icon }) => (
           <Button
             key={id}
             variant={tab === id ? "primary" : "ghost"}
-            className="min-h-11 !gap-1 !px-2"
+            className="min-h-11 shrink-0 !gap-1 !px-3 sm:!px-2"
             aria-current={tab === id ? "true" : undefined}
             aria-controls={`subject-${id}`}
             onClick={() => setTab(id)}
@@ -617,6 +632,153 @@ export function SubjectDetailPage() {
                   <CourseCard key={course.id} course={course} />
                 ))}
               </div>
+            )}
+          </ResourceState>
+        </section>
+      )}
+      {tab === "learning" && (
+        <section id="subject-learning" aria-label="学习">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="min-w-0 rounded-panel border border-line bg-ground p-5 sm:p-6">
+              <p className="flex items-center gap-2 text-[13px] text-muted">
+                <PlayCircle size={16} aria-hidden="true" className="text-accent" />
+                逐块学习
+              </p>
+              <h2 className="mt-2 max-w-[28ch] break-words text-2xl font-normal text-text">
+                从一块讲义开始
+              </h2>
+              <p className="mt-2 max-w-[52ch] text-[13px] leading-6 text-muted">
+                助教先讲一块，再配几道题。提交后看判分、错因和易错点，
+                答错可以再试一次，也可以请助教换个讲法。学完一块，继续下一块。
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Button
+                  className="min-h-11"
+                  onClick={() => navigate(`/learning/${encodeURIComponent(subjectId)}`)}
+                >
+                  <PlayCircle size={16} aria-hidden="true" />
+                  开始学习
+                </Button>
+                <Button
+                  className="min-h-11"
+                  variant="secondary"
+                  onClick={() => setTab("courses")}
+                >
+                  课程与进度
+                </Button>
+              </div>
+              <div className="mt-5 border-t border-line pt-4">
+                {courses.loading ? (
+                  <p role="status" className="text-[13px] text-muted">正在读取课程…</p>
+                ) : learningCourse ? (
+                  <p className="break-words text-[13px] leading-6 text-muted">
+                    当前课程：<span className="text-text">{learningCourse.title}</span>
+                    <span className="num ml-2">
+                      {learningCourse.completed_lessons} / {learningCourse.total_lessons} 课时完成
+                    </span>
+                  </p>
+                ) : (
+                  <p className="break-words text-[13px] leading-6 text-muted">
+                    还没有课程。先到课程页生成课程，再回来逐块学习。
+                  </p>
+                )}
+              </div>
+            </div>
+            <aside className="min-w-0 rounded-panel border border-line bg-surface p-5">
+              <h3 className="text-sm font-semibold text-text">学习方式</h3>
+              <ol className="mt-3 space-y-3">
+                {[
+                  "讲义：按小节切块，跟着助教的节奏读。",
+                  "练习：每块配 1–3 题，提交后立刻反馈。",
+                  "记录：作答、对错与用时自动写进学科档案。",
+                ].map((item, index) => (
+                  <li key={item} className="flex min-w-0 items-start gap-2.5 text-[13px] leading-6 text-muted">
+                    <span
+                      aria-hidden="true"
+                      className="num mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-control text-[11px] text-text"
+                    >
+                      {index + 1}
+                    </span>
+                    <span className="min-w-0 break-words">{item}</span>
+                  </li>
+                ))}
+              </ol>
+            </aside>
+          </div>
+        </section>
+      )}
+      {tab === "records" && (
+        <section id="subject-records" aria-label="学习记录">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-lg font-medium">学习档案</h2>
+              <p className="mt-1 text-[13px] text-muted">
+                最近 30 条学习事件，按时间倒序排列。
+              </p>
+            </div>
+            <Button
+              className="min-h-11"
+              variant="ghost"
+              disabled={events.loading}
+              onClick={() => void events.reload()}
+            >
+              刷新记录
+            </Button>
+          </div>
+          <ResourceState {...events}>
+            {!events.data?.length ? (
+              <EmptyState
+                title="还没有学习记录"
+                description="开始学习并提交练习后，讲解、作答与对错会记录在这里。"
+                action={
+                  <Link
+                    to={`/learning/${encodeURIComponent(subjectId)}`}
+                    className="button-primary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium"
+                  >
+                    开始学习
+                  </Link>
+                }
+              />
+            ) : (
+              <ol className="relative ml-2 border-l border-line">
+                {events.data.map((event) => {
+                  const tone = learningEventTone(event);
+                  return (
+                    <li key={event.id} className="relative pb-6 pl-5 last:pb-0">
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -left-[5px] top-1.5 h-2 w-2 rounded-full ${
+                          tone === "positive"
+                            ? "bg-positive"
+                            : tone === "negative"
+                              ? "bg-negative"
+                              : tone === "warning"
+                                ? "bg-warning"
+                                : "bg-accent"
+                        }`}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={tone}>{learningEventLabel(event.kind)}</Badge>
+                        <time className="num text-[12px] text-muted" dateTime={event.created_at}>
+                          {formatLearningTime(event.created_at)}
+                        </time>
+                        {typeof event.duration_ms === "number" && event.duration_ms > 0 && (
+                          <span className="flex items-center gap-1 text-[12px] text-muted">
+                            <Clock3 size={12} aria-hidden="true" />
+                            {Math.max(1, Math.round(event.duration_ms / 1000))} 秒
+                          </span>
+                        )}
+                        {typeof event.score === "number" && (
+                          <span className="num text-[12px] text-muted">得分 {event.score}</span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 break-words text-sm leading-6 text-text">
+                        {learningEventSummary(event)}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
             )}
           </ResourceState>
         </section>

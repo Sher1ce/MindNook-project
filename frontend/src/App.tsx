@@ -9,6 +9,7 @@ import { ChatPage } from "./pages/ChatPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { LessonPage } from "./pages/LessonPage";
+import { LearningPage } from "./pages/LearningPage";
 import { OcrPage } from "./pages/OcrPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { EnglishPage } from "./pages/EnglishPage";
@@ -30,6 +31,7 @@ export function App() {
         <Route path="tools" element={<ToolsPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="subjects/:subjectId" element={<SubjectDetailPage />} />
+        <Route path="learning/:subjectId" element={<LearningPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
         <Route path="courses" element={<CoursesPage />} />
         <Route path="courses/:courseId" element={<CourseDetailPage />} />

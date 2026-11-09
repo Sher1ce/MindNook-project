@@ -33,6 +33,8 @@ export interface QuickAskRegistration extends Omit<ChatContext, "page"> {
   label?: string;
   /** 展示用掌握度（0-100）。 */
   mastery?: number;
+  /** 打开面板时预填到输入框的提问草稿；展示字段，不进入请求体。 */
+  prompt?: string;
 }
 
 /** 面板实际使用的上下文（page 必有）。 */
@@ -40,6 +42,7 @@ export interface QuickAskState extends ChatContext {
   document_ids?: string[];
   label?: string;
   mastery?: number;
+  prompt?: string;
 }
 
 interface RegistryEntry {
@@ -77,6 +80,8 @@ export function pageContextFromPath(pathname: string): ChatContext {
     return { page: "lesson", course_id: parts[1], lesson_id: parts[3] };
   }
   if (first === "courses" && parts[1]) return { page: "courses", course_id: parts[1] };
+  // 学习页沿用课时上下文：subject_id / course_id / lesson_id 由页面登记。
+  if (first === "learning" && parts[1]) return { page: "lesson" };
   if (first === "words") return { page: "english" };
   return { page: Object.hasOwn(PAGE_LABELS, first) ? first as ChatContextPage : "library" };
 }

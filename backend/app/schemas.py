@@ -1073,6 +1073,48 @@ class BlockSubmitOut(Output):
     attempt_id: str | None = None
     event_id: str | None = None
     question_id: str | None = None
+    # 讲解题目命中后补充的判分信息；旧版无题提交这些字段保持空值。
+    explanation: str = ""
+    reason: str | None = None
+    pitfall: str | None = None
+    next_block_id: str | None = None
+
+
+class TeachingQuestionOut(Output):
+    """teach 接口对外只暴露题面，答案与判分依据在提交后才返回。"""
+
+    id: str
+    stem: str
+    type: str
+    options: list = Field(default_factory=list)
+
+
+class BlockTeachOut(Output):
+    block_id: str
+    lecture_md: str
+    questions: list[TeachingQuestionOut]
+    cached: bool
+
+
+class LearningBlockSummary(Output):
+    id: str
+    title: str
+    order_index: int
+    has_teaching: bool
+
+
+class LearningProgress(Output):
+    done: int
+    total: int
+
+
+class LearningStartOut(Output):
+    subject: SubjectOut
+    course: CourseOut
+    lesson: CourseLessonOut
+    assistant: AssistantOut
+    blocks: list[LearningBlockSummary]
+    progress: LearningProgress
 
 
 class LearningEventIn(BaseModel):

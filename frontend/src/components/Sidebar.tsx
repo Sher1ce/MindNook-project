@@ -25,7 +25,7 @@ type NavigationProps = { health: Health | null; checked: boolean };
 
 function Navigation({ health, checked, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
   const { pathname } = useLocation();
-  const version = health?.version ?? "Beta 1.10";
+  const version = health?.version ?? "Beta 1.11";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";
@@ -84,6 +84,7 @@ export function Sidebar(props: NavigationProps) {
     if (location.pathname === "/library") return "资料库";
     if (location.pathname === "/papers/compare") return "论文对比";
     if (location.pathname === "/papers") return "论文分析";
+    if (location.pathname.startsWith("/learning/")) return "学习";
     const links = groups.flatMap((group) => [...group.links]);
     const match = links.find(([path]) => (path === "/"
       ? location.pathname === "/"

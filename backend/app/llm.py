@@ -178,6 +178,32 @@ class FakeLLM:
                                "## 核心概念\n- 定义与适用条件。\n- 公式 $a^2+b^2=c^2$。\n\n"
                                "## 示例\n1. 读题并整理已知条件。\n2. 代入公式完成计算。\n"),
             } for index, item in enumerate(payload.get("lessons", []))]}, ensure_ascii=False)
+        if "任务：主讲教练" in task:
+            payload = json.loads(messages[1]["content"])
+            content = str(payload.get("content_md") or "").strip()
+            key_point = content.split("\n")[0][:40] or "本块核心概念"
+            return json.dumps({
+                "lecture_md": (
+                    "## （测试模式）我们先把本块讲清楚\n\n"
+                    f"{key_point}。我们先用一句话抓住主线，再看它在原文里的位置。\n\n"
+                    "（依据：原文定义。）\n\n"
+                    "## 一步步理解\n\n"
+                    "第一步，先确认这个说法解决的是什么问题；第二步，再看它的适用条件。"
+                    "你觉得哪一步最容易漏掉？\n\n"
+                    "一句话小结：抓住主线与适用条件，下面用一道题检查理解。"
+                ),
+                "questions": [
+                    {"stem": "根据本块原文，下列判断正确的是？", "type": "single_choice",
+                     "options": [{"key": "A", "text": "与原文一致的判断"},
+                                 {"key": "B", "text": "与原文相反的判断"}],
+                     "answer": "A", "reason": "测试模式：原文明确支持该判断",
+                     "pitfall": "测试模式：不要与相反说法混淆"},
+                    {"stem": "请用自己的话概括本块的核心要点。", "type": "short_answer",
+                     "options": [], "answer": key_point,
+                     "reason": "测试模式：答出本块核心要点即可",
+                     "pitfall": "测试模式：不要照抄整段原文"},
+                ],
+            }, ensure_ascii=False)
         if "任务：资料摘要" in task or "任务：错题解析" in task:
             payload = json.loads(messages[1]["content"])
             points = [{"name": f"资料要点{index + 1}", "summary": "依据资料整理的要点。",

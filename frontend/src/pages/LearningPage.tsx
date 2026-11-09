@@ -1,0 +1,1033 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  CircleHelp,
+  GraduationCap,
+  Layers,
+  Sparkles,
+} from "lucide-react";
+import { api, ApiError } from "../api/client";
+import type {
+  Course,
+  CourseLesson,
+  LearningAssistant,
+  LearningBlockSummary,
+  LearningProgress,
+  LearningQuestion,
+  LearningStart,
+  LearningSubmitResult,
+  LearningTeach,
+  Subject,
+} from "../api/types";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { EmptyState } from "../components/EmptyState";
+import { AssistantCard } from "../components/learning/AssistantCard";
+import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
+import { MarkdownAnswer } from "../components/MarkdownAnswer";
+import { ProgressBar } from "../components/ProgressBar";
+import { Skeleton } from "../components/Skeleton";
+import { useQuickAsk, useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+import {
+  newIdempotencyKey,
+  normalizeLearningQuestions,
+} from "../utils/learning";
+
+interface LearningSessionState {
+  subject: Subject;
+  course: Course | null;
+  lesson: CourseLesson | null;
+  blocks: LearningBlockSummary[];
+  progress: LearningProgress;
+  /** 学习接口不可用时，按课时兼容展示课程讲义。 */
+  compatibility: boolean;
+}
+
+type EmptyKind = "no-course" | "no-content";
+type TeachSource = "api" | "block" | "lesson";
+
+interface CompatibleReady {
+  kind: "ready";
+  subject: Subject;
+  session: LearningSessionState;
+  initialBlockId: string;
+}
+
+interface CompatibleEmpty {
+  kind: "no-course" | "no-content";
+  subject: Subject;
+  course: Course | null;
+}
+
+type CompatibleResult = CompatibleReady | CompatibleEmpty;
+
+function isUnavailable(cause: unknown): boolean {
+  return cause instanceof ApiError && [404, 405, 501].includes(cause.status);
+}
+
+function errorMessage(cause: unknown, fallback: string): string {
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
+function stripLeadingH1(markdown: string): string {
+  return markdown.replace(/^\s*#\s+[^\n]*\n+/, "").trimStart();
+}
+
+/** teach 生成内容常重复块标题；标题去掉数字与标点后相同则省略，避免一处标题出现三次。 */
+function stripDuplicateLectureHeading(markdown: string, blockTitle: string): string {
+  const text = markdown.replace(/\r\n/g, "\n").trimStart();
+  const lines = text.split("\n");
+  const first = /^#{1,3}\s+(.+?)\s*#*\s*$/.exec(lines[0] ?? "");
+  const normalize = (value: string) => value
+    .replace(/^[\d一二三四五六七八九十]+[.、．:：)）\s]+/, "")
+    .replace(/[\s:：、，,。.]+/g, "")
+    .toLowerCase();
+  if (first && normalize(first[1]) === normalize(blockTitle)) {
+    lines.shift();
+    while (lines[0]?.trim() === "") lines.shift();
+    return lines.join("\n");
+  }
+  return text;
+}
+
+function normalizeStartBlocks(raw: LearningBlockSummary[] | undefined): LearningBlockSummary[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((block) => block && typeof block.id === "string" && typeof block.title === "string")
+    .map((block, index) => ({
+      id: block.id,
+      title: block.title.trim() || `第 ${index + 1} 块`,
+      order_index: Number.isFinite(block.order_index) ? block.order_index : index,
+      has_teaching: block.has_teaching !== false,
+    }))
+    .sort((left, right) => left.order_index - right.order_index);
+}
+
+function normalizeProgress(progress: LearningProgress | undefined, blocks: number): LearningProgress {
+  const total = Math.min(
+    Math.max(0, Number.isFinite(progress?.total) ? Number(progress?.total) : blocks),
+    blocks,
+  );
+  const done = Math.min(
+    total,
+    Math.max(0, Number.isFinite(progress?.done) ? Number(progress?.done) : 0),
+  );
+  return { done, total: total || blocks };
+}
+
+/** 新版 start 接口暂缺时，从既有课程数据组装可读的兼容学习入口。 */
+async function loadCompatibleSession(subjectId: string): Promise<CompatibleResult> {
+  const [subjects, courses] = await Promise.all([api.listSubjects(), api.courses()]);
+  const subject = subjects.find((item) => item.id === subjectId);
+  if (!subject) throw new ApiError("学科不存在或已被删除，请返回学科档案。", 404);
+  const subjectCourses = courses.filter((course) => course.subject_id === subjectId);
+  const candidate = subjectCourses.find(
+    (course) => (course.completed_lessons ?? 0) < (course.total_lessons ?? 0),
+  ) ?? subjectCourses[0];
+  if (!candidate) return { kind: "no-course", subject, course: null };
+
+  const course = await api.course(candidate.id);
+  const lessons = (course.lessons ?? [])
+    .filter((lesson) => (lesson.content_md ?? "").trim())
+    .sort((left, right) => left.order_index - right.order_index);
+  if (!lessons.length) return { kind: "no-content", subject, course };
+
+  const progress = course.progress && typeof course.progress === "object" ? course.progress : null;
+  const nextLessonId = progress?.next_lesson?.id ?? course.next_lesson_id ?? null;
+  const activeLesson = lessons.find((lesson) => lesson.id === nextLessonId)
+    ?? lessons.find((lesson) => lesson.status !== "completed")
+    ?? lessons[0];
+  const blocks = lessons.map((lesson, index) => ({
+    id: `lesson:${lesson.id}`,
+    title: lesson.title,
+    order_index: index,
+    has_teaching: true,
+  }));
+  const done = Math.min(
+    lessons.length,
+    progress?.completed ?? course.completed_lessons ?? 0,
+  );
+
+  return {
+    kind: "ready",
+    subject,
+    initialBlockId: `lesson:${activeLesson.id}`,
+    session: {
+      subject,
+      course,
+      lesson: activeLesson,
+      blocks,
+      progress: { done, total: lessons.length },
+      compatibility: true,
+    },
+  };
+}
+
+function Breadcrumb({ subjectId, subjectName }: { subjectId: string; subjectName: string }) {
+  return (
+    <nav aria-label="面包屑" className="mb-4 flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+      <Link
+        to={`/subjects/${encodeURIComponent(subjectId)}`}
+        className="inline-flex min-h-11 max-w-full items-center break-words hover:text-text"
+      >
+        {subjectName || "学科"}
+      </Link>
+      <ChevronRight size={13} aria-hidden="true" className="shrink-0" />
+      <span className="text-text">学习</span>
+    </nav>
+  );
+}
+
+function LearningSummary({
+  session,
+  visitedIds,
+  results,
+  onBack,
+  nextBlock,
+  onNext,
+}: {
+  session: LearningSessionState;
+  visitedIds: string[];
+  results: Record<string, LearningSubmitResult>;
+  onBack: () => void;
+  nextBlock: LearningBlockSummary | null;
+  onNext: () => void;
+}) {
+  const answers = Object.values(results);
+  const correct = answers.filter((item) => item.correct === true).length;
+  const wrong = answers.filter((item) => item.correct === false).length;
+  const pending = answers.filter((item) => item.correct === null).length;
+  const learnedBlocks = session.blocks.filter((block) => visitedIds.includes(block.id));
+
+  return (
+    <Card className="min-w-0 animate-fade-up">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[13px] text-muted">
+            <CheckCircle2 size={16} aria-hidden="true" className="text-positive" />
+            本次学习小结
+          </p>
+          <h2 className="mt-2 max-w-[32ch] break-words text-2xl font-normal text-text">
+            {session.lesson?.title || "这一段学习完成了"}
+          </h2>
+          <p className="mt-2 text-[13px] leading-6 text-muted">
+            走过 {learnedBlocks.length} 块，交出了 {answers.length} 道题的作答。
+            {answers.length > 0 ? "作答已经写入学科学习档案。" : "还没有提交练习，记录里只会保留已提交的作答。"}
+          </p>
+        </div>
+        <Badge tone="positive">已完成</Badge>
+      </div>
+
+      <dl className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
+        {[
+          { label: "答对", value: correct, tone: "text-positive" },
+          { label: "答错", value: wrong, tone: "text-negative" },
+          { label: "待批改", value: pending, tone: "text-warning" },
+        ].map((item) => (
+          <div key={item.label} className="min-w-0 rounded-row bg-surface px-3 py-4 text-center">
+            <dt className="text-[12px] text-muted">{item.label}</dt>
+            <dd className={`num mt-1 text-2xl ${item.value ? item.tone : "text-text"}`}>
+              {item.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <section aria-labelledby="learned-blocks-title" className="mt-6">
+        <h3 id="learned-blocks-title" className="text-sm font-medium text-text">学过的块</h3>
+        {learnedBlocks.length ? (
+          <ol className="mt-2 space-y-2">
+            {learnedBlocks.map((block) => (
+              <li key={block.id} className="flex min-w-0 items-start gap-2.5 text-sm">
+                <Check
+                  size={15}
+                  aria-hidden="true"
+                  className="mt-1 shrink-0 text-positive"
+                />
+                <span className="min-w-0 break-words leading-6">{block.title}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-2 text-[13px] text-muted">这次还没有留下讲义块记录。</p>
+        )}
+      </section>
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={onBack}>回到讲义</Button>
+        {nextBlock && <Button onClick={onNext}>继续下一块</Button>}
+        <Link
+          to={`/subjects/${encodeURIComponent(session.subject.id)}`}
+          className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
+        >
+          返回学科
+        </Link>
+      </div>
+      <p className="num mt-4 text-[12px] text-muted">
+        课时进度：服务器记录 {session.progress.done} / {session.progress.total} 课时
+      </p>
+    </Card>
+  );
+}
+
+export function LearningPage() {
+  const { subjectId = "" } = useParams<{ subjectId: string }>();
+  const { ask } = useQuickAsk();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [emptyKind, setEmptyKind] = useState<EmptyKind | null>(null);
+  const [emptyCourse, setEmptyCourse] = useState<Course | null>(null);
+  const [subjectName, setSubjectName] = useState("");
+  const [session, setSession] = useState<LearningSessionState | null>(null);
+  const [assistant, setAssistant] = useState<LearningAssistant | null>(null);
+  const [activeBlockId, setActiveBlockId] = useState("");
+  const [teach, setTeach] = useState<LearningTeach | null>(null);
+  const [teachLoading, setTeachLoading] = useState(false);
+  const [teachError, setTeachError] = useState("");
+  const [teachUnavailable, setTeachUnavailable] = useState(false);
+  const [teachSource, setTeachSource] = useState<TeachSource>("api");
+  const [teachNonce, setTeachNonce] = useState(0);
+  const [results, setResults] = useState<Record<string, LearningSubmitResult>>({});
+  const [questionErrors, setQuestionErrors] = useState<Record<string, string>>({});
+  const [submittingQuestion, setSubmittingQuestion] = useState<string | null>(null);
+  const [visitedIds, setVisitedIds] = useState<string[]>([]);
+  const [serverNext, setServerNext] = useState<Record<string, string>>({});
+  const [finished, setFinished] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const loadGeneration = useRef(0);
+  const teachGeneration = useRef(0);
+  const idempotencyKeys = useRef<Record<string, string>>({});
+
+  const loadAssistant = useCallback(async () => {
+    try {
+      setAssistant(await api.learningAssistant(subjectId));
+    } catch {
+      // 人设卡片不是学习主流程的阻塞项；保留空态与编辑入口。
+    }
+  }, [subjectId]);
+
+  useEffect(() => {
+    const current = ++loadGeneration.current;
+    let live = true;
+    setLoading(true);
+    setError("");
+    setEmptyKind(null);
+    setEmptyCourse(null);
+    setSubjectName("");
+    setSession(null);
+    setAssistant(null);
+    setActiveBlockId("");
+    setTeach(null);
+    setTeachError("");
+    setTeachUnavailable(false);
+    setResults({});
+    setQuestionErrors({});
+    setVisitedIds([]);
+    setServerNext({});
+    setFinished(false);
+
+    async function load() {
+      try {
+        const data: LearningStart = await api.learningStart(subjectId);
+        if (!live || current !== loadGeneration.current) return;
+        const name = data.subject?.name ?? "";
+        setSubjectName(name);
+        if (data.assistant) setAssistant(data.assistant);
+        else void loadAssistant();
+        const blocks = normalizeStartBlocks(data.blocks);
+        if (!data.course) {
+          setEmptyKind("no-course");
+          return;
+        }
+        if (!blocks.length) {
+          setEmptyKind("no-content");
+          setEmptyCourse(data.course);
+          return;
+        }
+        const progress = normalizeProgress(data.progress, blocks.length);
+        const next: LearningSessionState = {
+          subject: data.subject,
+          course: data.course,
+          lesson: data.lesson,
+          blocks,
+          progress,
+          compatibility: false,
+        };
+        setSession(next);
+        // start 返回的是「当前课时」的块清单；服务端已选好课时，从本课第一块开始。
+        setActiveBlockId(blocks[0].id);
+      } catch (cause) {
+        if (!live || current !== loadGeneration.current) return;
+        if (!isUnavailable(cause)) {
+          setError(errorMessage(cause, "学习页加载失败，请稍后重试。"));
+          return;
+        }
+        try {
+          const compatible = await loadCompatibleSession(subjectId);
+          if (!live || current !== loadGeneration.current) return;
+          setSubjectName(compatible.subject.name);
+          if (!("session" in compatible)) {
+            setEmptyKind(compatible.kind);
+            setEmptyCourse(compatible.course);
+            return;
+          }
+          setSession(compatible.session);
+          setActiveBlockId(compatible.initialBlockId);
+          void loadAssistant();
+        } catch (fallbackCause) {
+          if (live && current === loadGeneration.current) {
+            setError(errorMessage(fallbackCause, "学习页加载失败，请稍后重试。"));
+          }
+        }
+      } finally {
+        if (live && current === loadGeneration.current) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      live = false;
+      loadGeneration.current += 1;
+    };
+  }, [subjectId, loadAssistant, reloadKey]);
+
+  const activeIndex = session
+    ? session.blocks.findIndex((block) => block.id === activeBlockId)
+    : -1;
+  const activeBlock = session && activeIndex >= 0 ? session.blocks[activeIndex] : null;
+  const activeLesson = session
+    ? (session.compatibility
+        ? session.course?.lessons?.find((lesson) => `lesson:${lesson.id}` === activeBlockId)
+          ?? session.lesson
+        : session.lesson)
+    : null;
+  const nextBlock = useMemo(() => {
+    if (!session || activeIndex < 0) return null;
+    const suggested = serverNext[activeBlockId];
+    const byServer = suggested
+      ? session.blocks.find((block) => block.id === suggested && block.id !== activeBlockId)
+      : null;
+    return byServer ?? session.blocks[activeIndex + 1] ?? null;
+  }, [session, activeIndex, serverNext, activeBlockId]);
+
+  useQuickAskRegister(
+    session
+      ? {
+          page: "lesson",
+          subject_id: session.subject.id,
+          ...(session.course?.id ? { course_id: session.course.id } : {}),
+          ...(activeLesson?.id ? { lesson_id: activeLesson.id } : {}),
+          label: `${session.subject.name} · ${activeBlock?.title ?? "学习"}`,
+        }
+      : { page: "lesson", subject_id: subjectId, label: subjectName || "学习" },
+  );
+
+  useEffect(() => {
+    if (!activeBlockId) return;
+    setVisitedIds((previous) => (
+      previous.includes(activeBlockId) ? previous : [...previous, activeBlockId]
+    ));
+  }, [activeBlockId]);
+
+  useEffect(() => {
+    if (!session || !activeBlockId) {
+      setTeach(null);
+      setTeachLoading(false);
+      return;
+    }
+    const current = ++teachGeneration.current;
+    let live = true;
+    setTeach(null);
+    setTeachError("");
+    setTeachUnavailable(false);
+    setTeachSource("api");
+
+    if (session.compatibility) {
+      const lesson = session.course?.lessons?.find(
+        (item) => `lesson:${item.id}` === activeBlockId,
+      );
+      setTeach({
+        block_id: activeBlockId,
+        lecture_md: stripLeadingH1(lesson?.content_md ?? ""),
+        questions: [],
+      });
+      setTeachSource("lesson");
+      setTeachLoading(false);
+      return () => {
+        live = false;
+      };
+    }
+
+    setTeachLoading(true);
+    async function loadTeach() {
+      try {
+        const data = await api.learningTeach(activeBlockId);
+        if (!live || current !== teachGeneration.current) return;
+        setTeach({
+          block_id: data.block_id || activeBlockId,
+          lecture_md: typeof data.lecture_md === "string" ? data.lecture_md : "",
+          questions: normalizeLearningQuestions(data.questions),
+        });
+        setTeachSource("api");
+      } catch (cause) {
+        if (!live || current !== teachGeneration.current) return;
+        if (isUnavailable(cause)) {
+          try {
+            const block = await api.learningBlock(activeBlockId);
+            if (!live || current !== teachGeneration.current) return;
+            setTeach({
+              block_id: block.id || activeBlockId,
+              lecture_md: typeof block.content_md === "string" ? block.content_md : "",
+              questions: normalizeLearningQuestions(block.questions),
+            });
+            setTeachSource("block");
+          } catch {
+            if (!live || current !== teachGeneration.current) return;
+            setTeachUnavailable(true);
+            setTeachError("这一块的讲解暂时还没有准备好。可以先进入下一块，稍后再回来。");
+          }
+        } else {
+          setTeachError(errorMessage(cause, "讲义加载失败，请稍后重试。"));
+        }
+      } finally {
+        if (live && current === teachGeneration.current) setTeachLoading(false);
+      }
+    }
+
+    void loadTeach();
+    return () => {
+      live = false;
+      teachGeneration.current += 1;
+    };
+  }, [session, activeBlockId, teachNonce]);
+
+  const questions = teach?.questions ?? [];
+  const lectureMarkdown = teach
+    ? stripDuplicateLectureHeading(teach.lecture_md, activeBlock?.title ?? "")
+    : "";
+  const currentAnswerCount = questions.filter(
+    (question) => results[`${activeBlockId}:${question.id}`],
+  ).length;
+  const unansweredCurrent = Math.max(0, questions.length - currentAnswerCount);
+  const positionPercent = session?.blocks.length
+    ? ((activeIndex + 1) / session.blocks.length) * 100
+    : 0;
+  const visitedPercent = session?.blocks.length
+    ? (Math.min(visitedIds.length, session.blocks.length) / session.blocks.length) * 100
+    : 0;
+
+  function askWithContext(label: string, prompt?: string) {
+    ask({
+      page: "lesson",
+      subject_id: subjectId,
+      ...(session?.course?.id ? { course_id: session.course.id } : {}),
+      ...(activeLesson?.id ? { lesson_id: activeLesson.id } : {}),
+      label,
+      ...(prompt ? { prompt } : {}),
+    });
+  }
+
+  function submitAnswer(
+    question: LearningQuestion,
+    answer: string,
+    usedHint: boolean,
+    durationMs: number,
+  ) {
+    if (!activeBlockId || submittingQuestion) return;
+    const resultKey = `${activeBlockId}:${question.id}`;
+    if (results[resultKey]) return;
+    const key = idempotencyKeys.current[resultKey] ?? newIdempotencyKey();
+    idempotencyKeys.current[resultKey] = key;
+    setSubmittingQuestion(resultKey);
+    setQuestionErrors((previous) => ({ ...previous, [resultKey]: "" }));
+    void api
+      .learningSubmit(activeBlockId, {
+        answer,
+        question_id: question.id,
+        used_hint: usedHint,
+        duration_ms: Math.max(0, Math.round(durationMs)),
+        idempotency_key: key,
+      })
+      .then((result) => {
+        delete idempotencyKeys.current[resultKey];
+        setResults((previous) => ({ ...previous, [resultKey]: result }));
+        if (result.next_block_id) {
+          setServerNext((previous) => ({ ...previous, [activeBlockId]: result.next_block_id! }));
+        }
+      })
+      .catch((cause) => {
+        setQuestionErrors((previous) => ({
+          ...previous,
+          [resultKey]: errorMessage(cause, "提交失败，请稍后重试。"),
+        }));
+      })
+      .finally(() => {
+        setSubmittingQuestion((current) => current === resultKey ? null : current);
+      });
+  }
+
+  function retryQuestion(question: LearningQuestion) {
+    const resultKey = `${activeBlockId}:${question.id}`;
+    delete idempotencyKeys.current[resultKey];
+    setResults((previous) => {
+      if (!(resultKey in previous)) return previous;
+      const next = { ...previous };
+      delete next[resultKey];
+      return next;
+    });
+    setQuestionErrors((previous) => ({ ...previous, [resultKey]: "" }));
+  }
+
+  function scrollToTop() {
+    const reduce = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+  }
+
+  function goNext() {
+    if (!nextBlock) {
+      setFinished(true);
+      scrollToTop();
+      return;
+    }
+    setFinished(false);
+    setActiveBlockId(nextBlock.id);
+    scrollToTop();
+  }
+
+  function finish() {
+    setFinished(true);
+    scrollToTop();
+  }
+
+  const summary = session && finished ? (
+    <LearningSummary
+      session={session}
+      visitedIds={visitedIds}
+      results={results}
+      onBack={() => setFinished(false)}
+      nextBlock={nextBlock}
+      onNext={goNext}
+    />
+  ) : null;
+
+  if (loading) {
+    return (
+      <div className="min-w-0">
+        <Breadcrumb subjectId={subjectId} subjectName={subjectName} />
+        <div role="status" aria-label="正在加载学习页" className="animate-fade-up">
+          <span className="sr-only">正在加载学习页</span>
+          <div aria-hidden="true" className="h-4 w-40 animate-pulse rounded bg-surface" />
+          <div aria-hidden="true" className="mt-3 h-8 w-80 max-w-full animate-pulse rounded bg-surface" />
+          <div aria-hidden="true" className="mt-6 h-20 animate-pulse rounded-panel bg-surface" />
+          <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+            <Skeleton rows={3} rowClassName="h-56" label="正在加载讲义" />
+            <Skeleton rows={2} rowClassName="h-36" label="正在加载助教信息" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-w-0">
+        <Breadcrumb subjectId={subjectId} subjectName={subjectName} />
+        <EmptyState
+          title="学习页加载失败"
+          description={error}
+          action={(
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button className="min-h-11" onClick={() => setReloadKey((value) => value + 1)}>
+                重试
+              </Button>
+              <Link
+                to={`/subjects/${encodeURIComponent(subjectId)}`}
+                className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
+              >
+                返回学科
+              </Link>
+            </div>
+          )}
+        />
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="min-w-0">
+        <Breadcrumb subjectId={subjectId} subjectName={subjectName} />
+        <EmptyState
+          title={emptyKind === "no-content" ? "课程还没有讲义" : "还没有可学习的课程"}
+          description={
+            emptyKind === "no-content"
+              ? "课程已经生成，但还没有可以逐块学习的讲义。可以先去课程页查看，或重新生成课程。"
+              : "先去课程页生成课程，再回来开始学习。课程生成后，这里会按「讲义 → 练习 → 反馈」带你往下走。"
+          }
+          action={(
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Link
+                to="/courses"
+                className="button-primary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium"
+              >
+                去课程页
+              </Link>
+              {emptyCourse && (
+                <Link
+                  to={`/courses/${encodeURIComponent(emptyCourse.id)}`}
+                  className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
+                >
+                  查看当前课程
+                </Link>
+              )}
+              <Link
+                to={`/subjects/${encodeURIComponent(subjectId)}`}
+                className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
+              >
+                查看学科
+              </Link>
+            </div>
+          )}
+        />
+      </div>
+    );
+  }
+
+  const sourceNotice = teachSource === "lesson"
+    ? "学习接口正在接通，当前为兼容模式：先展示课程里的课时讲义。配套练习会在讲解服务就绪后出现。"
+    : teachSource === "block"
+      ? "讲解生成接口暂未就绪，已加载已生成的讲义内容，配套题目仍可提交判分。"
+      : "";
+
+  return (
+    <div className="min-w-0">
+      <Breadcrumb subjectId={subjectId} subjectName={session.subject.name || subjectName} />
+
+      <header className="mb-5 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0">
+          <p className="flex min-w-0 items-center gap-2 break-words text-[13px] text-muted">
+            <BookOpen size={14} aria-hidden="true" className="shrink-0" />
+            {session.course?.title || activeLesson?.title || "逐块学习"}
+          </p>
+          <h1 className="mt-1.5 max-w-[40ch] break-words text-2xl font-normal text-text">
+            {finished ? "学习小结" : activeLesson?.title || activeBlock?.title || "学习"}
+          </h1>
+        </div>
+        <Button
+          className="min-h-11 w-full shrink-0 sm:w-auto md:mt-1"
+          variant="secondary"
+          onClick={() => askWithContext(
+            `和助教确定教法 · ${session.subject.name}`,
+            "我想先和你确定这门学科的学习方式。请先问我 2–3 个问题，再帮我整理一份简短教法契约：讲解要多详细、答错时先提示还是直接讲解、每块练几题。",
+          )}
+        >
+          <GraduationCap size={16} aria-hidden="true" />
+          和助教确定教法
+        </Button>
+      </header>
+
+      <div className="mb-6 rounded-panel border border-line bg-ground p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="num text-sm font-medium text-text">
+            {finished
+              ? `本次学习完成 · 已走 ${Math.min(visitedIds.length, session.blocks.length)} / 共 ${session.blocks.length} 块`
+              : `第 ${activeIndex + 1} / 共 ${session.blocks.length} 块`}
+          </p>
+          <p className="num text-[12px] text-muted">
+            {session.progress.done > 0
+              ? `已完成 ${session.progress.done} / ${session.progress.total} 课时`
+              : "从这一块开始"}
+          </p>
+        </div>
+        <ProgressBar
+          className="mt-2.5"
+          value={finished ? visitedPercent : positionPercent}
+          label={finished
+            ? `本次学习完成，已走 ${Math.min(visitedIds.length, session.blocks.length)} 块，共 ${session.blocks.length} 块`
+            : `学习进度：第 ${activeIndex + 1} 块，共 ${session.blocks.length} 块`}
+        />
+      </div>
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-5">
+          {summary}
+
+          {!finished && (
+            <>
+              <Card className="!p-0 overflow-hidden">
+                <div className="border-b border-line px-5 py-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[12px] text-muted">讲义 · 第 {activeIndex + 1} 块</p>
+                      <h2 className="mt-1 max-w-[36ch] break-words text-xl font-normal text-text">
+                        {activeBlock?.title || "本块讲义"}
+                      </h2>
+                    </div>
+                    {teachSource !== "api" && <Badge tone="warning">兼容讲义</Badge>}
+                  </div>
+                </div>
+                <div className="px-5 py-5 sm:px-6">
+                  {teachLoading && <Skeleton rows={3} rowClassName="h-24" label="正在加载讲义" />}
+
+                  {!teachLoading && teachUnavailable && (
+                    <div className="py-8 text-center">
+                      <CircleHelp size={26} aria-hidden="true" className="mx-auto text-muted" />
+                      <p className="mt-3 text-sm font-medium text-text">讲义正在准备中</p>
+                      <p className="mx-auto mt-1 max-w-[42ch] break-words text-[13px] leading-6 text-muted">
+                        {teachError}
+                      </p>
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        <Button
+                          className="min-h-11"
+                          variant="secondary"
+                          onClick={() => setTeachNonce((value) => value + 1)}
+                        >
+                          重新加载
+                        </Button>
+                        {nextBlock && (
+                          <Button className="min-h-11" onClick={goNext}>
+                            先看下一块
+                            <ArrowRight size={15} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {!teachLoading && !teachUnavailable && teachError && (
+                    <div role="alert" className="py-8 text-center">
+                      <p className="text-sm font-medium text-text">讲义加载失败</p>
+                      <p className="mx-auto mt-1 max-w-[42ch] break-words text-[13px] leading-6 text-muted">
+                        {teachError}
+                      </p>
+                      <Button
+                        className="mt-4 min-h-11"
+                        variant="secondary"
+                        onClick={() => setTeachNonce((value) => value + 1)}
+                      >
+                        重试
+                      </Button>
+                    </div>
+                  )}
+
+                  {!teachLoading && !teachUnavailable && !teachError && teach && (
+                    <>
+                      {sourceNotice && (
+                        <p className="mb-4 rounded-row bg-surface px-3 py-2.5 text-[12px] leading-5 text-muted">
+                          {sourceNotice}
+                        </p>
+                      )}
+                      {lectureMarkdown.trim() ? (
+                        <article aria-label="讲义内容" className="min-w-0">
+                          <MarkdownAnswer content={lectureMarkdown} />
+                        </article>
+                      ) : (
+                        <div className="rounded-row bg-surface px-4 py-8 text-center">
+                          <BookOpen size={22} aria-hidden="true" className="mx-auto text-muted" />
+                          <p className="mt-2 text-sm font-medium text-text">这一块暂时没有讲义正文</p>
+                          <p className="mt-1 text-[13px] text-muted">可以先去下一块，或者稍后再回来。</p>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </Card>
+
+              {!teachLoading && !teachUnavailable && !teachError && teach && (
+                <section aria-labelledby="learning-questions-title" className="min-w-0">
+                  <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 id="learning-questions-title" className="text-lg font-normal text-text">
+                        配套练习
+                      </h2>
+                      <p className="mt-0.5 text-[13px] text-muted">
+                        {questions.length
+                          ? `共 ${questions.length} 题 · 已提交 ${currentAnswerCount} 题`
+                          : "本块暂无配套题"}
+                      </p>
+                    </div>
+                    {!!questions.length && (
+                      <span className="num text-[12px] text-muted">
+                        {currentAnswerCount} / {questions.length}
+                      </span>
+                    )}
+                  </div>
+                  {questions.length ? (
+                    <div className="space-y-3">
+                      {questions.map((question, index) => {
+                        const resultKey = `${activeBlockId}:${question.id}`;
+                        return (
+                          <LearningQuestionCard
+                            key={resultKey}
+                            question={question}
+                            index={index}
+                            result={results[resultKey] ?? null}
+                            submitting={submittingQuestion === resultKey}
+                            error={questionErrors[resultKey] ?? ""}
+                            onSubmit={(answer, usedHint, durationMs) => submitAnswer(
+                              question,
+                              answer,
+                              usedHint,
+                              durationMs,
+                            )}
+                            onRetry={() => retryQuestion(question)}
+                            onAsk={() => askWithContext(
+                              `请助教讲解 · ${session.subject.name} · 第 ${activeIndex + 1} 块`,
+                              `请先不要直接给答案，用提问引导我理解这道题：\n\n${question.stem}\n\n先告诉我它在考什么，再给我一个最小提示。`,
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-panel border border-dashed border-line bg-surface px-5 py-8 text-center">
+                      <Sparkles size={22} aria-hidden="true" className="mx-auto text-muted" />
+                      <p className="mt-2 text-sm font-medium text-text">
+                        {session.compatibility ? "配套练习还在准备中" : "这一块没有配套题"}
+                      </p>
+                      <p className="mx-auto mt-1 max-w-[42ch] text-[13px] leading-6 text-muted">
+                        {session.compatibility
+                          ? "当前是兼容讲义模式。讲解接口接通后，这里会自动出现讲完即练的题目。"
+                          : "可以先读讲义、向助教提问，或进入下一块继续学习。"}
+                      </p>
+                      <Button
+                        className="mt-4 min-h-11"
+                        variant="secondary"
+                        onClick={() => askWithContext(
+                          `请助教补充练习 · ${session.subject.name}`,
+                          "请结合本块讲义，给我出一道更简单的确认题，先不要给答案；我回答后请只给错因和提示。",
+                        )}
+                      >
+                        <Sparkles size={15} aria-hidden="true" />
+                        请助教出题
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              <Card>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-text">
+                      {nextBlock ? "学完这一块，继续往下走" : "这是本节的最后一块"}
+                    </p>
+                    <p className="mt-1 text-[13px] leading-5 text-muted">
+                      {questions.length
+                        ? unansweredCurrent
+                          ? `本块还有 ${unansweredCurrent} 题未提交，随时可以提交后再走。`
+                          : "本块题目已全部提交。"
+                        : "可以随时结束，查看本次学习小结。"}
+                      {nextBlock ? ` 下一块：${nextBlock.title}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      className="min-h-11"
+                      variant="secondary"
+                      disabled={!!submittingQuestion}
+                      onClick={finish}
+                    >
+                      完成本节
+                    </Button>
+                    {nextBlock ? (
+                      <Button
+                        className="min-h-11"
+                        disabled={!!submittingQuestion}
+                        onClick={goNext}
+                      >
+                        下一块
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </Button>
+                    ) : (
+                      <Button
+                        className="min-h-11"
+                        disabled={!!submittingQuestion}
+                        onClick={finish}
+                      >
+                        查看小结
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            </>
+          )}
+        </div>
+
+        <aside className="min-w-0 space-y-4 xl:sticky xl:top-8">
+          <AssistantCard
+            subjectId={session.subject.id || subjectId}
+            subjectName={session.subject.name || subjectName}
+            assistant={assistant}
+            onUpdated={setAssistant}
+            onAsk={() => askWithContext(
+              `问助教 · ${session.subject.name}`,
+              "请用这门学科助教的身份，先问我一个关于当前学习目标的问题，再决定接下来怎么讲。",
+            )}
+          />
+
+          <Card className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Layers size={16} aria-hidden="true" className="text-muted" />
+              <h2 className="text-sm font-semibold text-text">本节路线</h2>
+            </div>
+            <ol className="mt-3 space-y-1">
+              {session.blocks.map((block, index) => {
+                const current = block.id === activeBlockId;
+                const visited = visitedIds.includes(block.id);
+                return (
+                  <li
+                    key={block.id}
+                    aria-current={current ? "step" : undefined}
+                    className={`flex min-w-0 items-start gap-2.5 rounded-row px-2 py-2 ${
+                      current ? "bg-surface" : ""
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`num mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${
+                        current
+                          ? "border-accent bg-accent text-accent-ink"
+                          : visited
+                            ? "border-positive text-positive"
+                            : "border-control text-muted"
+                      }`}
+                    >
+                      {visited && !current ? <Check size={11} /> : index + 1}
+                    </span>
+                    <span
+                      className={`min-w-0 break-words text-[13px] leading-5 ${
+                        current ? "font-medium text-text" : "text-muted"
+                      }`}
+                    >
+                      {block.title}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            {session.course && (
+              <p className="mt-3 border-t border-line pt-3 text-[12px] leading-5 text-muted">
+                {session.course.title}
+              </p>
+            )}
+          </Card>
+        </aside>
+      </div>
+    </div>
+  );
+}
