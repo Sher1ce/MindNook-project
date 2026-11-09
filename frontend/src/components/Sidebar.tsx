@@ -27,10 +27,7 @@ function Navigation({ health, checked, mobile = false, onNavigate, closeButton }
     <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
       <div className={`flex shrink-0 items-center ${mobile ? "justify-between px-4" : "justify-center lg:justify-start"}`}>
       <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 资料库" className={`flex min-h-24 shrink-0 items-center gap-3 ${mobile ? "px-3" : "px-2 lg:px-5"}`}>
-        <svg viewBox="0 0 32 36" width="28" height="32" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-          <path d="M16 30V9C12 5 7 4 3 5v22c5-1 9 0 13 3Z" />
-          <path d="M16 9c4-4 9-5 13-4v22c-5-1-9 0-13 3" />
-        </svg>
+        <img src="/icon.svg" alt="" aria-hidden="true" width={30} height={30} className="shrink-0 rounded-[9px]" />
         <div className={mobile ? "min-w-0" : "hidden min-w-0 lg:block"}>
           <p className="text-base font-medium text-text">AI-learner</p>
           <p className="mt-0.5 text-[13px] text-muted">每天学会一点点</p>
