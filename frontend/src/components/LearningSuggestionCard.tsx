@@ -3,7 +3,22 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { LearningSuggestion } from "../api/types";
 import { Button } from "./Button";
+import { useWeeklyInsight } from "./learning/InsightsCards";
 import { Skeleton } from "./Skeleton";
+
+function WeeklyLine({ subjectId }: { subjectId: string }) {
+  const weekly = useWeeklyInsight(subjectId);
+  if (weekly.loading) return <p className="mt-2 text-[13px] text-muted">正在汇总本周学情…</p>;
+  if (weekly.error || !weekly.data) return null;
+  const data = weekly.data;
+  const accuracy = Number.isFinite(data.accuracy) && data.events > 0 ? `${Math.round(data.accuracy * 100)}%` : "—";
+  return (
+    <p className="mt-2 break-words text-[13px] text-muted">
+      本周：学习 <span className="num text-text">{data.days_active}</span> 天 · 学习记录 <span className="num text-text">{data.events}</span> 条 · 正确率 <span className="num text-text">{accuracy}</span>
+      {data.summary ? ` · ${data.summary}` : ""}
+    </p>
+  );
+}
 
 export function LearningSuggestionCard() {
   const [suggestion, setSuggestion] = useState<LearningSuggestion | null>(null);
@@ -40,6 +55,7 @@ export function LearningSuggestionCard() {
           <div className="min-w-0">
             <p className="break-words text-base font-medium text-text">{suggestion?.reason ?? "先选一个学科"}</p>
             {suggestion && <p className="mt-1 break-words text-sm text-muted">{suggestion.subject_name} · {suggestion.lesson_title}</p>}
+            {suggestion && <WeeklyLine subjectId={suggestion.subject_id} />}
           </div>
           <Link
             to={suggestion ? `/learning/${suggestion.subject_id}` : "/subjects"}
