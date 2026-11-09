@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   ArrowRight,
   BookOpen,
@@ -26,6 +26,7 @@ import type {
   LearningProgress,
   LearningQuestion,
   LearningStart,
+  LearningSuggestion,
   LearningSubmitResult,
   LearningTeach,
   Subject,
@@ -287,6 +288,12 @@ function LearningSummary({
 
 export function LearningPage() {
   const { subjectId = "" } = useParams<{ subjectId: string }>();
+  const { state } = useLocation();
+  const suggested = state?.learningSuggestion as LearningSuggestion | undefined;
+  const target = suggested?.subject_id === subjectId ? suggested : undefined;
+  const courseId = target?.course_id;
+  const lessonId = target?.lesson_id;
+  const blockId = target?.block_id;
   const notify = useToast();
   const { ask } = useQuickAsk();
   const insight = useDailyInsight(subjectId);
@@ -348,7 +355,7 @@ export function LearningPage() {
 
     async function load() {
       try {
-        const data: LearningStart = await api.learningStart(subjectId);
+        const data: LearningStart = await api.learningStart(subjectId, courseId, lessonId);
         if (!live || current !== loadGeneration.current) return;
         const name = data.subject?.name ?? "";
         setSubjectName(name);
@@ -374,8 +381,7 @@ export function LearningPage() {
           compatibility: false,
         };
         setSession(next);
-        // start 返回的是「当前课时」的块清单；服务端已选好课时，从本课第一块开始。
-        setActiveBlockId(blocks[0].id);
+        setActiveBlockId(blocks.find((block) => block.id === blockId)?.id ?? blocks[0].id);
       } catch (cause) {
         if (!live || current !== loadGeneration.current) return;
         if (!isUnavailable(cause)) {
@@ -409,7 +415,7 @@ export function LearningPage() {
       live = false;
       loadGeneration.current += 1;
     };
-  }, [subjectId, loadAssistant, reloadKey]);
+  }, [subjectId, courseId, lessonId, blockId, loadAssistant, reloadKey]);
 
   const activeIndex = session
     ? session.blocks.findIndex((block) => block.id === activeBlockId)

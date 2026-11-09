@@ -50,6 +50,7 @@ const screenshot = process.argv[4] || 'tests/artifacts/report-preview.png';
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+      assert.equal(await preview.locator('th').first().evaluate(element => getComputedStyle(element).whiteSpace), 'nowrap');
       await page.screenshot({ path: path.resolve(`tests/artifacts/report-${theme}-mobile.png`), fullPage: true });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });

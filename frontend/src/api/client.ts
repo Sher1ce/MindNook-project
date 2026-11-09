@@ -55,6 +55,7 @@ import type {
   QuoteFavoriteResult,
   LearningAssistant,
   LearningReport,
+  LearningSuggestion,
   LearningBlockDetail,
   LearningDailyInsight,
   LearningDraft,
@@ -690,6 +691,7 @@ export async function documentContent(id: string): Promise<{ text: string; char_
 }
 
 export const api = {
+  learningSuggest: (signal?: AbortSignal) => request<{ suggestion: LearningSuggestion | null }>("/learning/suggest", { signal }),
   learningReport: (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ subject_id: subjectId, since, until });
     return request<LearningReport>(`/learning/report?${query}`, { signal });
@@ -800,8 +802,12 @@ export const api = {
   lessonExercise: generateCourseExercise,
   courseProgress: getCourseProgress,
   courseTutor,
-  learningStart: (subjectId: string) =>
-    request<LearningStart>(`/learning/start?${new URLSearchParams({ subject_id: subjectId })}`),
+  learningStart: (subjectId: string, courseId?: string, lessonId?: string) => {
+    const query = new URLSearchParams({ subject_id: subjectId });
+    if (courseId) query.set("course_id", courseId);
+    if (lessonId) query.set("lesson_id", lessonId);
+    return request<LearningStart>(`/learning/start?${query}`);
+  },
   learningTeach: (blockId: string) =>
     request<LearningTeach>(`/learning/blocks/${id(blockId)}/teach`, json("POST")),
   learningBlock: (blockId: string) =>

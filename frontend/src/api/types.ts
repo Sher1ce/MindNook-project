@@ -1042,3 +1042,13 @@ export interface LearningReport {
     practice_by_knowledge: { knowledge_point_id: string | null; name: string; questions: number; wrong: number }[];
   };
 }
+export interface LearningSuggestion {
+  subject_id: string;
+  subject_name: string;
+  course_id: string;
+  lesson_id: string;
+  lesson_title: string;
+  block_id: string | null;
+  reason: string;
+  kind: "weak_point" | "continue" | "new";
+}

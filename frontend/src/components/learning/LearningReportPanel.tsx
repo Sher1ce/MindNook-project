@@ -79,7 +79,7 @@ export function LearningReportPanel({ subjectId, onClose }: {
           </div>
         )}
         {!loading && !error && report && (
-          <div className="max-h-[45vh] overflow-auto rounded-panel border border-line bg-surface p-4" tabIndex={0}>
+          <div className="max-h-[45vh] overflow-auto rounded-panel border border-line bg-surface p-4 [&_th]:whitespace-nowrap" tabIndex={0}>
             <MarkdownAnswer content={report.markdown} />
           </div>
         )}

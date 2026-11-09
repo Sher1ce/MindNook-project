@@ -41,6 +41,13 @@ from .services.search import event_detail_match
 router = APIRouter(tags=["学习闭环"])
 
 
+@router.get("/learning/suggest")
+def get_learning_suggestion(db: Session = Depends(get_db)):
+    from .services.learning_suggest import suggest_learning
+
+    return {"suggestion": suggest_learning(db, get_settings().default_user_id)}
+
+
 @router.get("/learning/report")
 def get_learning_report(subject_id: str = Query(..., min_length=1),
                         since: str | None = None, until: str | None = None,
@@ -263,21 +270,29 @@ def teach_block(block_id: str, db: Session = Depends(get_db)):
 
 @router.get("/learning/start", response_model=LearningStartOut)
 def start_learning(subject_id: str = Query(..., min_length=1),
+                   course_id: str | None = None, lesson_id: str | None = None,
                    db: Session = Depends(get_db)):
     """学科 → 最近课程 → 当前课时（优先进行中，否则第一课未开始）。
 
     该学科还没有课程、或课程还没有课时都返回 404，由前端引导先生成课程。
     """
     subject = owned(db, Subject, subject_id)
-    course = db.scalar(select(Course).where(
+    query = select(Course).where(
         Course.subject_id == subject.id, Course.user_id == subject.user_id,
-    ).order_by(Course.created_at.desc(), Course.id.desc()).limit(1))
+    )
+    if course_id is not None:
+        query = query.where(Course.id == course_id)
+    course = db.scalar(query.order_by(Course.created_at.desc(), Course.id.desc()).limit(1))
     if course is None:
         raise HTTPException(404, "该学科还没有课程，请先生成课程")
     lessons = course_lessons(db, course)
     if not lessons:
         raise HTTPException(404, "该课程还没有课时，请先补全课时内容")
     lesson = next_lesson(lessons) or lessons[0]
+    if lesson_id is not None:
+        from .services.courses import lesson_for
+
+        lesson = lesson_for(db, course, lesson_id)
     current = compute_progress(course, lessons)
     # 难度按学科取数一次，当前课时内所有块共用同一建议难度。
     plan = adaptive.plan_for_subject(db, subject.id, subject.user_id)

@@ -11,6 +11,7 @@ import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { QuoteStrip } from "../components/QuoteStrip";
 import { TodayTasksCard } from "../components/TodayTasksCard";
+import { LearningSuggestionCard } from "../components/LearningSuggestionCard";
 import { WeekGoalCard } from "../components/WeekGoalCard";
 import { EquipmentGrid } from "../components/EquipmentGrid";
 import { StatTile } from "../components/StatTile";
@@ -287,6 +288,7 @@ export function LibraryPage() {
       </>} />
       <QuoteStrip />
       <TodayTasksCard />
+      <LearningSuggestionCard />
       <WeekGoalCard />
       <EquipmentGrid subjects={subjects} courses={courses} knowledgePoints={knowledgePoints} />
       {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
