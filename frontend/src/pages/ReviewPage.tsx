@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { ReviewHistory, ReviewItem, ReviewStats, ReviewSubject } from "../api/types";
 import { PageHeader } from "../components/PageHeader";
+import { PageTabs } from "../components/PageTabs";
+import { GoodQuestionsPage } from "./GoodQuestionsPage";
 import { StatTile } from "../components/StatTile";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
@@ -14,7 +16,18 @@ import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { KnowledgeChips } from "../components/KnowledgeDetails";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
-export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onCompleted?: () => void } = {}) {
+export function ReviewPage({ itemId, onCompleted, embedded = false }: { itemId?: string; onCompleted?: () => void; embedded?: boolean } = {}) {
+  if (onCompleted || embedded) return <ReviewContent itemId={itemId} onCompleted={onCompleted} />;
+  return <>
+    <PageHeader title="错题本" description="按学科复习错题，收藏值得反复练习的好题" />
+    <PageTabs id="review" label="错题本视图" tabs={[
+      { value: "mistakes", label: "错题本", content: <ReviewContent itemId={itemId} /> },
+      { value: "good-questions", label: "好题库", content: <GoodQuestionsPage embedded /> },
+    ]} />
+  </>;
+}
+
+function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?: () => void }) {
   const [params, setParams] = useSearchParams();
   const targetId = itemId ?? params.get("item") ?? undefined;
   const subjectId = params.get("subject_id") ?? undefined;
@@ -164,12 +177,10 @@ export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onComplet
   }
   return (
     <>
-      {!onCompleted && <PageHeader title="错题本" description="按学科复习，逐步巩固易错点" actions={
-        <div className="flex flex-wrap gap-2">
+      {!onCompleted && <div className="mb-6 flex flex-wrap gap-2">
           <Button disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
           <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>刷新待复习</Button>
-        </div>
-      } />}
+        </div>}
       <section aria-label="今日复习进度" className="mb-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-medium">今日 {total} 题 · 预计 {due * 3} 分钟</h2>
@@ -188,8 +199,8 @@ export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onComplet
           {[{ label: "错题总数", value: stats?.total }, { label: "已掌握", value: stats?.mastered }].map((tile) => <StatTile key={tile.label} {...tile} />)}
         </div>
         <nav aria-label="复习学科" className="mb-6 flex flex-wrap gap-2">
-          <Button variant={!subjectId ? "primary" : "secondary"} aria-pressed={!subjectId} disabled={loading || busy} onClick={() => setParams({})}>全部（{subjects.reduce((sum, entry) => sum + entry.due_today, 0)}）</Button>
-          {subjects.filter((subject) => subject.id !== null).map((subject) => <Button key={subject.id} variant={subjectId === subject.id ? "primary" : "secondary"} aria-pressed={subjectId === subject.id} disabled={loading || busy} onClick={() => setParams({ subject_id: subject.id! })}>{subject.name}（{subject.due_today}）</Button>)}
+          <Button variant={!subjectId ? "primary" : "secondary"} aria-pressed={!subjectId} disabled={loading || busy} onClick={() => setParams(old => { const next = new URLSearchParams(old); next.delete("subject_id"); return next; })}>全部（{subjects.reduce((sum, entry) => sum + entry.due_today, 0)}）</Button>
+          {subjects.filter((subject) => subject.id !== null).map((subject) => <Button key={subject.id} variant={subjectId === subject.id ? "primary" : "secondary"} aria-pressed={subjectId === subject.id} disabled={loading || busy} onClick={() => setParams(old => { const next = new URLSearchParams(old); next.set("subject_id", subject.id!); return next; })}>{subject.name}（{subject.due_today}）</Button>)}
         </nav>
       </>}
       {loading ? <Skeleton /> : failed ? (

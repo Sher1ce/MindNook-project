@@ -212,6 +212,27 @@ class Question(Identity, Owned, Base):
     source_quote: Mapped[str | None] = mapped_column(Text)
 
 
+class GoodQuestion(Identity, Owned, Created, Base):
+    __tablename__ = "good_questions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "question_id"),
+        CheckConstraint("category IN ('classic', 'comprehensive', 'trap')"),
+        CheckConstraint("status IN ('suggested', 'accepted', 'rejected')"),
+        CheckConstraint("score >= 0 AND score <= 1"),
+    )
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True)
+    knowledge_point_id: Mapped[str | None] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="SET NULL"), index=True)
+    category: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(Text)
+    score: Mapped[float] = mapped_column(Float)
+    version: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(20), default="suggested")
+
+
 class QuestionVariant(Identity, Owned, Created, Base):
     __tablename__ = "question_variants"
     original_question_id: Mapped[str] = mapped_column(

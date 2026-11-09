@@ -246,6 +246,7 @@ export function LibraryPage() {
   return (
     <>
       <PageHeader title="资料库" description={copy.greeting} actions={<>
+        <Link to="/papers" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">论文分析</Link>
         <PaperCompareActions />
         <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
         <Button variant="secondary" onClick={() => setMode("web")}>

@@ -20,10 +20,11 @@ const typeLabels: { value: QuestionType; label: string }[] = [
   { value: "short_answer", label: "简答" },
   { value: "calculation", label: "计算" },
 ];
-export function QuizPage() {
+export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; subjectId?: string } = {}) {
   const toast = useToast();
   const [params] = useSearchParams();
   const requestedQuiz = params.get("quiz");
+  const requestedQuestion = params.get("question");
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
   const [count, setCount] = useState(10);
@@ -31,6 +32,11 @@ export function QuizPage() {
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [history, setHistory] = useState<QuizSummary[]>([]);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  useEffect(() => {
+    if (quiz?.id === requestedQuiz && requestedQuestion) {
+      document.getElementById(`question-${requestedQuestion}`)?.scrollIntoView({ block: "center" });
+    }
+  }, [quiz?.id, requestedQuiz, requestedQuestion]);
   const startedAt = useRef(Date.now());
   useEffect(() => { startedAt.current = Date.now(); }, [quiz?.id]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -49,7 +55,8 @@ export function QuizPage() {
   const loadHistory = useCallback(async () => {
     setLoading(true);
     try {
-      setHistory(await api.quizzes());
+      const rows = await api.quizzes(subjectId);
+      setHistory(rows);
       setHistoryError(false);
     } catch (error) {
       toast(error);
@@ -57,11 +64,11 @@ export function QuizPage() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, subjectId]);
   useEffect(() => {
-    api.documents().then(setDocuments).catch(toast);
+    api.listDocuments({ subjectId }).then(rows => { setDocuments(rows); if (subjectId) setScope(rows.filter(d => d.status === "ready").map(d => d.id)); }).catch(toast);
     void loadHistory();
-  }, [loadHistory, toast]);
+  }, [loadHistory, toast, subjectId]);
   useEffect(() => {
     if (!requestedQuiz) return;
     let active = true;
@@ -119,7 +126,7 @@ export function QuizPage() {
   const completed = quiz?.questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
   return (
     <>
-      <PageHeader title="自测" description="用练习检验理解，错题自动进入复习队列" actions={<>
+      <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" actions={<>
 {quiz && (
           <Button
             variant="secondary"
@@ -220,7 +227,7 @@ export function QuizPage() {
             {quiz.questions.map((q) => {
               const item = result?.results.find((r) => r.question_id === q.id);
               return (
-                <Card key={q.id} onFocusCapture={() => setFocusedQuestion(q.id)} onClick={() => setFocusedQuestion(q.id)}>
+                <Card key={q.id} id={`question-${q.id}`} onFocusCapture={() => setFocusedQuestion(q.id)} onClick={() => setFocusedQuestion(q.id)}>
                   <div className="mb-4 flex justify-between gap-2">
                     <h2 className="num min-w-0 break-words font-medium">
                       {q.ordinal}. <MathText content={q.stem} />

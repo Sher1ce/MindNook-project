@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/PageHeader";
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trash2, RotateCw } from "lucide-react";
 import { api } from "../api/client";
@@ -10,7 +11,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Skeleton } from "../components/Skeleton";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { useToast } from "../components/Toast";
-export function CardsPage() {
+export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   const toast = useToast();
   const [cards, setCards] = useState<NoteCard[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -77,7 +78,7 @@ export function CardsPage() {
   }
   return (
     <>
-      <PageHeader title="学习卡片" description="翻转卡片，主动回忆关键知识" />
+      {!embedded && <PageHeader title="学习卡片" description="翻转卡片，主动回忆关键知识" actions={<Link to="/knowledge" className="text-sm text-accent underline">返回知识点</Link>} />}
       <Card className="mb-6">
         <div ref={form}>
           <h2 className="mb-4 font-semibold">生成笔记卡片</h2>

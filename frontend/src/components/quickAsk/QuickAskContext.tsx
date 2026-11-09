@@ -28,6 +28,7 @@ const PAGE_LABELS: Record<ChatContextPage, string> = {
 export interface QuickAskRegistration extends Omit<ChatContext, "page"> {
   /** 缺省时使用当前路由的页面标识。 */
   page?: ChatContextPage;
+  document_ids?: string[];
   /** 展示用名称，例如知识点名、资料标题。 */
   label?: string;
   /** 展示用掌握度（0-100）。 */
@@ -36,6 +37,7 @@ export interface QuickAskRegistration extends Omit<ChatContext, "page"> {
 
 /** 面板实际使用的上下文（page 必有）。 */
 export interface QuickAskState extends ChatContext {
+  document_ids?: string[];
   label?: string;
   mastery?: number;
 }
@@ -52,6 +54,7 @@ interface QuickAskStore {
   open: boolean;
   setOpen: (open: boolean) => void;
   toggle: () => void;
+  ask: (value: QuickAskRegistration) => void;
   register: (id: string, value: QuickAskRegistration | null, priority?: number) => void;
 }
 
@@ -79,6 +82,7 @@ export function pageContextFromPath(pathname: string): ChatContext {
 }
 
 const CONTEXT_KEYS = [
+  "document_ids",
   "subject_id",
   "knowledge_point_id",
   "question_id",
@@ -92,6 +96,9 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
   const { pathname, key: route } = useLocation();
   const base = useMemo(() => pageContextFromPath(pathname), [pathname]);
   const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<{ route: string; value: QuickAskRegistration } | null>(null);
+  const ask = useCallback((value: QuickAskRegistration) => { setTarget({ route, value }); setOpen(true); }, [route]);
+  useEffect(() => { if (!open) setTarget(null); }, [open]);
   const registry = useRef(new Map<string, RegistryEntry>());
   const order = useRef(0);
   const [revision, setRevision] = useState(0);
@@ -128,9 +135,9 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-    return merged;
+    return target?.route === route ? { ...base, ...target.value } : merged;
     // revision 让 Map 的变更参与 memo。
-  }, [base, route, revision]);
+  }, [base, route, revision, target]);
 
   const toggle = useCallback(() => setOpen((value) => !value), []);
 
@@ -162,8 +169,8 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   const value = useMemo<QuickAskStore>(
-    () => ({ context, open, setOpen, toggle, register }),
-    [context, open, toggle, register],
+    () => ({ context, open, setOpen, toggle, register, ask }),
+    [context, open, toggle, register, ask],
   );
 
   return <QuickAskContext.Provider value={value}>{children}</QuickAskContext.Provider>;
@@ -175,6 +182,7 @@ const FALLBACK_STORE: QuickAskStore = {
   open: false,
   setOpen: () => undefined,
   toggle: () => undefined,
+  ask: () => undefined,
   register: () => () => undefined,
 };
 

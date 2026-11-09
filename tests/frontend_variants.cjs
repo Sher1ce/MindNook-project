@@ -119,7 +119,7 @@ const grade = correct => ({ quiz_id: 'vquiz', score: correct ? 100 : 0, correct_
       const result = grade(status === 'correct'); result.results[0].question_id = 'q';
       if (status === 'pending') result.results[0].grading_status = 'pending';
       const quiz = { id: 'original', questions: [{ ...question, id: 'q' }], last_attempt: result };
-      api.documents = api.quizzes = async () => [];
+      api.documents = api.listDocuments = api.quizzes = async () => [];
       api.quiz = async () => quiz;
       const page = renderer(ui.QuizPage).render(); await tick(); page.render();
       const lesson = renderer(ui.LessonQuiz, { quiz, result, onResult() {}, onSubmitting() {}, onRegenerate() {}, regenerateBusy: false }).render();

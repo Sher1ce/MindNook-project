@@ -840,6 +840,7 @@ class MistakeReview(Output):
 
 
 class MistakeOut(Output):
+    good_question_scan: dict | None = None
     classification: dict | None = None
     needs_confirmation: bool = False
     candidates: dict | None = None

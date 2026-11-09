@@ -522,9 +522,32 @@ export interface MistakeInput {
   image_document_id?: string | null;
 }
 export interface MistakeResult extends ClassificationResponse {
+  good_question_scan?: GoodQuestionScan | null;
   question: { id: string; stem: string; type: QuestionType; answer: string; explanation: string; kp_analysis: string };
   knowledge_points: KnowledgePoint[];
   review_item: { id: string; due_at: string; interval_days: number };
+}
+
+export type GoodQuestionCategory = "classic" | "comprehensive" | "trap";
+export interface GoodQuestion {
+  id: string;
+  question_id: string;
+  quiz_id: string;
+  subject_id: string | null;
+  knowledge_point_id: string | null;
+  category: GoodQuestionCategory;
+  reason: string;
+  score: number;
+  version: string;
+  status: "suggested" | "accepted" | "rejected";
+  created_at: string;
+  stem: string;
+}
+export interface GoodQuestionScan {
+  scanned: number;
+  suggested: number;
+  version: string;
+  decisions: { question_id: string; outcome: "skipped" | "suggested"; reason: string; id?: string }[];
 }
 
 export interface TodayTask {

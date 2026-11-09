@@ -1,4 +1,5 @@
 import type {
+  GoodQuestion, GoodQuestionCategory, GoodQuestionScan,
   UnderstandingStatus, KnowledgeEvidence, EvidenceContext,
   PaperAnalysis, PaperChecks, PaperComparison,
   TodaySummary,
@@ -668,6 +669,15 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 export const api = {
+  goodQuestions: (category?: GoodQuestionCategory, subjectId?: string) => {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (subjectId) params.set("subject_id", subjectId);
+    return request<GoodQuestion[]>(`/good-questions?${params}`);
+  },
+  scanGoodQuestions: () => request<GoodQuestionScan>("/good-questions/scan", json("POST")),
+  acceptGoodQuestion: (key: string) => request<GoodQuestion>(`/good-questions/${id(key)}/accept`, json("POST")),
+  rejectGoodQuestion: (key: string) => request<GoodQuestion>(`/good-questions/${id(key)}/reject`, json("POST")),
   listPaperAnalyses: (offset = 0) => request<{ items: PaperAnalysis[]; total: number }>(`/papers?limit=100&offset=${offset}`),
   comparePapers: (analysisIds: string[]) => paperRequest<PaperComparison>("/papers/compare", { paper_analysis_ids: analysisIds, save_as_note: false }, 130000),
   paperComparison: (key: string) => request<PaperComparison>(`/papers/comparisons/${id(key)}`),
@@ -813,7 +823,7 @@ export const api = {
   deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),
   generateQuiz: (document_ids: string[], count: number, types: QuestionType[], difficulty: "easy" | "medium" | "hard") =>
     request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })),
-  quizzes: () => request<QuizSummary[]>("/quizzes"),
+  quizzes: (subjectId?: string) => request<QuizSummary[]>(subjectId ? `/quizzes?subject_id=${id(subjectId)}` : "/quizzes"),
   quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }),
   submitQuiz: (key: string, answers: ({ question_id: string; answer: string } & EvidenceContext)[], source: "quiz" | "variant" = "quiz") =>
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers, source })),

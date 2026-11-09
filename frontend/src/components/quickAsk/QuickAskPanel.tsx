@@ -96,7 +96,7 @@ export function QuickAskPanel() {
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
   const payload = contextPayload(context);
-  const contextKey = JSON.stringify(payload);
+  const contextKey = JSON.stringify({ ...payload, document_ids: context.document_ids });
   const contextVisible = dismissedKey !== contextKey;
   const contextText = contextDisplayText(context);
 
@@ -277,7 +277,7 @@ export function QuickAskPanel() {
     try {
       const result = await streamMessage(session.id, {
         content: text,
-        document_ids: [],
+        document_ids: outgoing ? context.document_ids ?? [] : [],
         web_search: "auto",
         mode: "auto",
         ...(outgoing ? { context: outgoing } : {}),

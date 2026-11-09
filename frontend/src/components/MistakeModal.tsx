@@ -1,4 +1,5 @@
 import { ClassificationFlow } from "./ClassificationFlow";
+import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { api, ocrPreview } from "../api/client";
 import type { MistakeResult, Subject } from "../api/types";
@@ -51,6 +52,7 @@ export function MistakeModal({ onClose, onSaved }: { onClose: () => void; onSave
   }
   return <Modal title={result ? "错题已录入" : "录入错题"} onClose={() => { if (!busy && !recognizing) onClose(); }}>
     {result ? <div className="space-y-5">
+      {!!result.good_question_scan?.suggested && <p role="status" className="text-sm">此题已建议加入好题库。<Link className="underline" to="/good-questions" onClick={onClose}>查看并采纳</Link></p>}
       <ClassificationFlow key={result.question.id} response={result} recordId={result.question.id} kind="question" onUpdated={onSaved} />
       <p className="whitespace-pre-wrap break-words font-medium">{result.question.stem}</p><p className="text-positive">正确答案：{result.question.answer}</p>
       <section><h3 className="mb-2 font-semibold">答案解析</h3><MarkdownAnswer content={result.question.explanation || "暂无答案解析"} /></section>

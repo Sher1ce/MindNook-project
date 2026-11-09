@@ -1,6 +1,6 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { CramToday } from "../api/types";
 import { Button } from "../components/Button";
@@ -21,7 +21,7 @@ function notifyToday(count: number) {
   localStorage.setItem("cram_notify_date", today);
 }
 
-export function CramPage() {
+export function CramPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [data, setData] = useState<CramToday | null>(null);
@@ -58,11 +58,12 @@ export function CramPage() {
     finally { setRequesting(false); }
   }
   return <>
-    <PageHeader title="考试救急" description="按 掌握度缺口 / 重要度 / 错题热度 排序" actions={<>
+    {!embedded && <Link to="/today" className="mb-4 inline-flex min-h-11 items-center text-sm text-accent underline">返回今日任务</Link>}
+    <PageHeader level={embedded ? "h2" : "h1"} title={embedded ? "救急复习" : "考试救急"} description="按 掌握度缺口 / 重要度 / 错题热度 排序" actions={<>
 <Button variant="secondary" busy={requesting} disabled={permission === "unsupported" || (permission === "granted" && enabled)} onClick={() => void enable()}>{permission === "unsupported" ? "浏览器不支持通知" : permission === "granted" && enabled ? "浏览器通知已开启" : "开启浏览器通知"}</Button>
       </>} />
     <div className="stagger-list mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 [&>:last-child]:col-span-2 sm:[&>:last-child]:col-span-1">{[{ label: "总知识点", value: data?.summary.total }, { label: "薄弱（<60）", value: data?.summary.weak }, { label: "危急（<40）", value: data?.summary.critical }].map((tile) => <StatTile key={tile.label} {...tile} />)}</div>
-    {loading ? <Skeleton /> : error ? <EmptyState title="救急数据加载失败" description={error} action={<Button onClick={() => void load()}>重试</Button>} /> : !data?.items.length ? <EmptyState title="暂时没有需要救急的知识点或单词，很棒" /> : <div className="stagger-list">{data.items.map((item, index) => <button key={item.type === "word" ? `word:${item.word.word}` : `kp:${item.knowledge_point.id}`} className="active:scale-[0.98] disabled:active:scale-100 flex w-full flex-wrap items-center gap-4 border-b border-line py-5 text-left transition-[background-color] duration-150 hover:bg-surface" onClick={() => item.type === "word" ? navigate("/words") : setSelected(item.knowledge_point.id)}>
+    {loading ? <Skeleton /> : error ? <EmptyState title="救急数据加载失败" description={error} action={<Button onClick={() => void load()}>重试</Button>} /> : !data?.items.length ? <EmptyState title="暂时没有需要救急的知识点或单词，很棒" description="可以生成一份自测，检查还有哪些知识需要巩固。" action={<Link to="/quiz" className="text-accent underline">生成自测</Link>} /> : <div className="stagger-list">{data.items.map((item, index) => <button key={item.type === "word" ? `word:${item.word.word}` : `kp:${item.knowledge_point.id}`} className="active:scale-[0.98] disabled:active:scale-100 flex w-full flex-wrap items-center gap-4 border-b border-line py-5 text-left transition-[background-color] duration-150 hover:bg-surface" onClick={() => item.type === "word" ? navigate("/words") : setSelected(item.knowledge_point.id)}>
       <span className="num text-2xl font-semibold text-muted">{index + 1}</span><div className="min-w-40 flex-1">{item.type === "word" && <span className="mb-2 inline-block rounded bg-surface px-2 py-1 text-xs text-muted">单词</span>}<h2 className="break-words text-sm font-medium">{item.type === "word" ? item.word.word : item.knowledge_point.name}</h2><p className="mt-2 line-clamp-2 text-sm text-muted">{item.type === "word" ? item.word.translation.join("；") || "暂无释义" : item.knowledge_point.summary}</p><p className="mt-2 text-sm text-muted">{item.reason}</p></div><div className="w-48 shrink-0 space-y-3"><p className={`num inline-flex items-center gap-2 rounded px-2 py-1 text-xs badge-${priorityTone(item.priority)}`}><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{item.priority >= 70 ? "高" : item.priority >= 40 ? "中" : "低"}优先级 {item.priority.toFixed(1)}</p><>{item.type === "word" ? <MasteryBar value={item.mastery} /> : <UnderstandingState status={item.knowledge_point.understanding_status} mastery={item.mastery} />}</></div>
     </button>)}</div>}
     {selected && <KnowledgeDetails id={selected} onClose={() => setSelected(null)} />}

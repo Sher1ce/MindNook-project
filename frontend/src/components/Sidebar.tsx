@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, BookOpenCheck, BookOpen, BookMarked, Siren, MessagesSquare, ClipboardList, ScanText, RotateCcw, Layers, Settings, Menu, X, Target } from "lucide-react";
+import { Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, ScanText, Settings, Menu, X } from "lucide-react";
 import type { Health } from "../api/types";
 
 const groups = [
-  { label: "学习装备", links: [
-    ["/", "资料库", Library], ["/subjects", "学科", GraduationCap],
-    ["/courses", "课程", BookOpen], ["/knowledge", "知识点", BookOpenCheck],
-    ["/english", "英语学习", BookMarked], ["/today", "今日任务", Target],
-    ["/review", "错题本", RotateCcw],
+  { label: "导航", links: [
+    ["/", "资料库", Library], ["/subjects", "学习", GraduationCap],
+    ["/practice", "练习", ClipboardList], ["/english", "英语", BookMarked],
+    ["/chat", "对话", MessagesSquare], ["/tools", "工具", ScanText],
   ] },
   { label: "训练场", links: [
-    ["/chat", "对话", MessagesSquare], ["/quiz", "自测", ClipboardList],
-    ["/ocr", "识图", ScanText], ["/cram", "考试救急", Siren], ["/cards", "卡片", Layers],
+    ["/good-questions", "好题库", BookMarked],
   ] },
 ] as const;
 
@@ -82,6 +80,9 @@ export function Sidebar(props: NavigationProps) {
     if (location.pathname === "/library") return "资料库";
     if (location.pathname === "/papers/compare") return "论文对比";
     if (location.pathname === "/papers") return "论文分析";
+    if (location.pathname === "/cards") return "学习卡片";
+    if (location.pathname === "/cram") return "考试救急";
+    if (location.pathname === "/good-questions") return "好题库";
     const links = groups.flatMap((group) => [...group.links]);
     const match = links.find(([path]) => (path === "/"
       ? location.pathname === "/"

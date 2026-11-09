@@ -16,12 +16,17 @@ const generationSteps = ["梳理所选资料", "设计课程大纲", "编写课�
 export function CourseWizardModal({
   onClose,
   onCreated,
+  subjectId,
 }: {
   onClose: () => void;
   onCreated: (course: Course) => void;
+  subjectId?: string;
 }) {
   const toast = useToast();
-  const [pending, setPending] = useState(pendingCourseGeneration);
+  const [pending, setPending] = useState(() => {
+    const saved = pendingCourseGeneration();
+    return !subjectId || saved?.input.subject_id === subjectId ? saved : null;
+  });
   const [step, setStep] = useState(0);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [documentState, setDocumentState] = useState<"loading" | "ready" | "failed">("loading");
@@ -38,13 +43,13 @@ export function CourseWizardModal({
   const loadDocuments = useCallback(async () => {
     setDocumentState("loading");
     try {
-      setDocuments(await api.documents());
+      setDocuments(await api.listDocuments({ subjectId }));
       setDocumentState("ready");
     } catch (cause) {
       toast(cause);
       setDocumentState("failed");
     }
-  }, [toast]);
+  }, [toast, subjectId]);
 
   useEffect(() => {
     void loadDocuments();

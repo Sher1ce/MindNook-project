@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .config import get_settings
 from .db import get_db
-from .models import Question, QuestionVariant, Quiz, QuizAttempt
+from .models import KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt
 from .schemas import AnswerCorrectionIn, AnswerReference, GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut, VariantOut
 from .services.documents import owned, validate_documents
 from .services.quiz import SUBJECTIVE_TYPES, generate_questions, grade_question, record_wrongs
@@ -15,6 +15,7 @@ from .services.chapters import chapter_name
 from .services import idempotency
 from .services.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
 from .services.knowledge_evidence import record_question_evidence
+from .services.good_questions import auto_suggest_questions
 from .services.variants import generate_variant
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
@@ -75,10 +76,14 @@ def _generate_quiz(body, db):
 
 
 @router.get("", response_model=list[QuizSummary])
-def list_quizzes(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
+def list_quizzes(limit: int = Query(100, ge=1, le=500), subject_id: str | None = None,
+                 db: Session = Depends(get_db)):
     user_id = get_settings().default_user_id
     quizzes = select(Quiz.id, Quiz.title, Quiz.created_at).where(
         Quiz.user_id == user_id,
+        *([Quiz.id.in_(select(Question.quiz_id).join(KnowledgePointQuestion).join(KnowledgePoint).where(
+            Question.user_id == user_id, KnowledgePoint.user_id == user_id,
+            KnowledgePoint.subject_id == subject_id))] if subject_id else []),
         ~select(QuestionVariant.id).where(QuestionVariant.quiz_id == Quiz.id).exists(),
     ).order_by(
         Quiz.created_at.desc(), Quiz.id.desc(),
@@ -219,6 +224,7 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
                           results=[item.model_dump(mode="json") for item in results])
     db.add(attempt)
     db.commit()
+    auto_suggest_questions(db, [question.id for question in wrong])
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results, attempt_id=attempt.id,
                      graded_count=len(credits), pending_count=len(questions) - len(credits))

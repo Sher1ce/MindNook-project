@@ -83,7 +83,7 @@ export function EquipmentGrid({ subjects, courses, knowledgePoints }: EquipmentG
       return (
         <EquipmentCard
           key={`subject:${subject.id}`}
-          to={`/library?subject=${encodeURIComponent(subject.id)}`}
+          to={`/subjects/${encodeURIComponent(subject.id)}`}
           icon={<BookOpen size={22} />}
           dot={subjectStyle(subject.id)}
           title={subject.name}

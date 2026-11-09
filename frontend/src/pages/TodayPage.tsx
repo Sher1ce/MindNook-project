@@ -6,6 +6,8 @@ import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { KnowledgeDetails } from "../components/KnowledgeDetails";
 import { PageHeader } from "../components/PageHeader";
+import { PageTabs } from "../components/PageTabs";
+import { CramPage } from "./CramPage";
 import { Skeleton } from "../components/Skeleton";
 import { WordPractice } from "../components/WordPractice";
 import { ReviewPage } from "./ReviewPage";
@@ -14,7 +16,18 @@ import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 type Task = TodayTask & { kind: "review" | "word" | "knowledge" };
 const unchanged = () => {};
 
-export function TodayPage() {
+export function TodayPage({ embedded = false }: { embedded?: boolean }) {
+  if (embedded) return <TodayTasksContent />;
+  return <>
+    <PageHeader title="今日任务" description="依次复习错题、练习单词，再回顾薄弱知识点" actions={<Link to="/library" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">返回资料库</Link>} />
+    <PageTabs id="today" label="任务视图" tabs={[
+      { value: "tasks", label: "今日任务", content: <TodayTasksContent /> },
+      { value: "cram", label: "救急", content: <CramPage embedded /> },
+    ]} />
+  </>;
+}
+
+function TodayTasksContent() {
   const [summary, setSummary] = useState<TodaySummary | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [index, setIndex] = useState(0);
@@ -43,7 +56,6 @@ export function TodayPage() {
     setDetailsOpen(true);
   }
   return <>
-    <PageHeader title="今日任务" description="依次复习错题、练习单词，再回顾薄弱知识点" actions={<Link to="/library" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">返回资料库</Link>} />
     {error ? <EmptyState title="今日任务加载失败" description={error} action={<Button onClick={() => setRevision((value) => value + 1)}>重试</Button>} />
       : !summary ? <Skeleton />
       : !task ? <EmptyState title={tasks.length || summary.completed ? "今日任务已全部完成" : "今天没有到期任务"} description={tasks.length ? `已完成 ${tasks.length} 项，今天辛苦了。` : "可以按自己的节奏继续学习。"} action={<Link to="/library" className="text-accent underline">返回资料库</Link>} />

@@ -89,7 +89,7 @@ export function SubjectsPage() {
         <div className="stagger-list grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-4">
           {subjects.map((subject) => (
             <Card key={subject.id} interactive className="relative flex min-w-0 flex-col">
-              <Link to={`/library?subject=${encodeURIComponent(subject.id)}`} className="flex flex-1 flex-col rounded-lg">
+              <Link to={`/subjects/${encodeURIComponent(subject.id)}`} className="flex flex-1 flex-col rounded-lg">
 
                 <h2 style={subjectStyle(subject.id)} className="flex items-center gap-2 pr-8 text-base font-medium text-text"><span aria-hidden="true" className="subject-dot" /><span className="min-w-0 break-words">{subject.name}</span></h2>
                 <p className="mb-5 mt-2 line-clamp-2 min-h-8 text-[13px] text-muted">{subject.description || "暂无描述"}</p>

@@ -183,6 +183,8 @@ def test_mistake_image_ocr_and_document_context(client, document, db_session, mo
     original = FakeLLM.chat
 
     def capture(self, messages, **kwargs):
+        if "任务：错题解析" not in messages[0]["content"]:
+            return original(self, messages, **kwargs)
         payload = json.loads(messages[1]["content"])
         assert "OCR：求方程的解" in payload["image_context"]
         assert payload["sources"][0]["document_id"] == document["id"]

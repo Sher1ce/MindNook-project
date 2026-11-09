@@ -15,6 +15,7 @@ from .classify import classify, classification_out
 from .chapters import validate_chapter, chapter_name
 from .answer_key import save_correction
 from .knowledge_evidence import record_question_evidence
+from .good_questions import auto_suggest_questions
 
 
 class GeneratedMistake(BaseModel):
@@ -94,7 +95,9 @@ def create_mistake(db, payload) -> dict:
                       wrong_count=1, interval_days=0, due_at=now() - timedelta(minutes=1))
     db.add(item)
     db.commit()
+    suggestion = auto_suggest_questions(db, [question.id])
     return MistakeOut(
+        good_question_scan=suggestion,
         question=MistakeQuestion.model_validate(question).model_copy(update={"chapter_name": chapter_name(db, question)}),
         classification=classification,
         needs_confirmation=bool(classification and classification.get("needs_confirmation")),

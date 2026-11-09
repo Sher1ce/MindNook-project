@@ -15,3 +15,16 @@ warning: in the working copy of 'frontend/src/pages/QuizPage.tsx', CRLF will be 
 warning: in the working copy of 'frontend/src/pages/ReviewPage.tsx', CRLF will be replaced by LF the next time Git touches it
 warning: in the working copy of 'scripts/import_cpp_profile.py', CRLF will be replaced by LF the next time Git touches it
 warning: in the working copy of 'tests/frontend_knowledge_evidence_browser.cjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/app/main.py', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'backend/app/models.py', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'backend/app/router_quizzes.py', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'backend/app/schemas.py', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'backend/app/services/prompts.py', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'data/pipeline/auto-status.json', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'data/pipeline/auto_main3.out', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/api/types.ts', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/LessonQuiz.tsx', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'frontend/src/pages/QuizPage.tsx', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'data/import_manifest.json', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'tests/frontend_variants.cjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/frontend_variants_browser.cjs', LF will be replaced by CRLF the next time Git touches it
