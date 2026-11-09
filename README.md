@@ -1,6 +1,6 @@
 # 📚 AI-learner
 
-**Beta 1.11** · [Beta 1.11 开发日志](docs/AI-learner-Beta1.11-开发日志.md) · [1.10](docs/AI-learner-Beta1.10-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
+**Beta 1.12** · [Beta 1.12 开发日志](docs/AI-learner-Beta1.12-开发日志.md) · [1.11](docs/AI-learner-Beta1.11-开发日志.md) · [1.10](docs/AI-learner-Beta1.10-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
 
 一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成**会教、会练、会记的学科助手**——每个学科有自己的助教人设、讲义与题目、学习记录；跨学科共享一份学习者档案。
 
