@@ -107,6 +107,23 @@ export function LibraryPage() {
   const refresh = useCallback(() => setRefreshVersion((version) => version + 1), []);
   const [mode, setMode] = useState<ImportMode | null>(null);
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
+  const requestedDocument = params.get("document");
+  const [documentError, setDocumentError] = useState("");
+  const [documentRetry, setDocumentRetry] = useState(0);
+  useEffect(() => {
+    setPreview(null);
+    setDocumentError("");
+    if (!requestedDocument) return;
+    let live = true;
+    void api.document(requestedDocument)
+      .then(document => { if (live) setPreview(document); })
+      .catch(cause => { if (live) setDocumentError(cause instanceof Error ? cause.message : "资料加载失败，请重试。"); });
+    return () => { live = false; };
+  }, [requestedDocument, documentRetry]);
+  function closePreview() {
+    setPreview(null);
+    setParams(previous => { const next = new URLSearchParams(previous); next.delete("document"); return next; }, { replace: true });
+  }
   const [previewContent, setPreviewContent] = useState<{ text: string; char_count: number; chunk_count: number; truncated: boolean; source_type: string; filename: string | null } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   // 资料库：选中资料优先带 subject_id，否则用当前学科筛选。
@@ -258,6 +275,11 @@ export function LibraryPage() {
   }
   return (
     <>
+      {requestedDocument && !preview && !documentError && <p role="status" className="mb-4 text-sm text-muted">正在打开资料预览…</p>}
+      {documentError && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-sm text-negative">
+        <p>{documentError}</p>
+        <Button variant="secondary" onClick={() => setDocumentRetry(value => value + 1)}>重试预览</Button>
+      </div>}
       <PageHeader title="资料库" description={copy.greeting} actions={<>
         <Link to="/papers" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">论文分析</Link>
         <PaperCompareActions />
@@ -509,7 +531,7 @@ export function LibraryPage() {
         </form>
       </Modal>}
       {preview && (
-        <Modal title={preview.title} onClose={() => setPreview(null)}>
+        <Modal title={preview.title} onClose={closePreview}>
           <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); refresh(); setChapterRetry((n) => n + 1); }} />
           <p className="num mb-3 text-[13px] text-muted">预览 · {preview.char_count.toLocaleString()} 字</p>
           {preview.source_type === "image" && preview.raw_available && (

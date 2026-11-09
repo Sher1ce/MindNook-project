@@ -217,6 +217,7 @@ class WebSearchStatus(Output):
 
 
 class MessageOut(WebSearchStatus):
+    saved_targets: list[Literal["note", "knowledge_point"]] = Field(default_factory=list)
     id: str
     session_id: str
     role: Literal["user", "assistant", "system"]
@@ -687,7 +688,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.12"
+    version: str = "Beta 1.13"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -1081,18 +1082,20 @@ class BlockSubmitOut(Output):
 
 
 class TeachingQuestionOut(Output):
-    """teach 接口对外只暴露题面，答案与判分依据在提交后才返回。"""
+    """teach 接口对外只暴露题面与难度，答案与判分依据在提交后才返回。"""
 
     id: str
     stem: str
     type: str
     options: list = Field(default_factory=list)
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
 
 
 class BlockTeachOut(Output):
     block_id: str
     lecture_md: str
     questions: list[TeachingQuestionOut]
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
     cached: bool
 
 
@@ -1101,6 +1104,7 @@ class LearningBlockSummary(Output):
     title: str
     order_index: int
     has_teaching: bool
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
 
 
 class LearningProgress(Output):
@@ -1114,6 +1118,7 @@ class LearningStartOut(Output):
     lesson: CourseLessonOut
     assistant: AssistantOut
     blocks: list[LearningBlockSummary]
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
     progress: LearningProgress
 
 
@@ -1138,6 +1143,11 @@ class LearningEventOut(Output):
     detail: dict
     idempotency_key: str | None
     created_at: Timestamp
+
+
+class LearningEventsOut(BaseModel):
+    items: list[LearningEventOut]
+    total: int
 
 
 class LearningSummarizeIn(BaseModel):

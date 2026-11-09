@@ -260,6 +260,7 @@ export interface WebCitation {
   fetched_at: string;
 }
 export interface ChatMessage {
+  saved_targets?: ("note" | "knowledge_point")[];
   id: string;
   session_id: string;
   role: "user" | "assistant";
@@ -995,4 +996,29 @@ export interface QuotePreferences {
 export interface QuoteFavoriteResult {
   quote_id: string;
   favorite: boolean;
+}
+export type SearchType = "documents" | "knowledge" | "quiz" | "courses" | "events";
+export interface SearchResult {
+  type: SearchType;
+  id: string;
+  title: string;
+  snippet: string;
+  subject_id: string | null;
+  subject_name: string | null;
+  understanding_status: string | null;
+  quiz_id: string | null;
+  kind: string | null;
+  created_at: string | null;
+}
+export interface LearningEventsPage {
+  items: LearningEvent[];
+  total: number;
+}
+export interface LearningEventFilters {
+  since?: string;
+  until?: string;
+  kind?: string[];
+  knowledge_point_id?: string;
+  q?: string;
+  offset?: number;
 }

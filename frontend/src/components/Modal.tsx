@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "./Button";
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, compact = false }: { title: string; onClose: () => void; children: ReactNode; compact?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -21,7 +21,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         e.preventDefault();
         onClose();
       }}
-      className="w-[min(720px,90vw)] rounded-panel border border-line bg-ground p-0 text-text shadow-float animate-panel-in backdrop:bg-black/30"
+      className={`${compact ? "w-[min(420px,90vw)]" : "w-[min(720px,90vw)]"} rounded-panel border border-line bg-ground p-0 text-text shadow-float animate-panel-in backdrop:bg-black/30`}
     >
       <div className="flex items-center justify-between gap-4 border-b border-line p-6">
         <h2 id={titleId} className="min-w-0 break-words text-lg font-medium">{title}</h2>

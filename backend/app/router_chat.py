@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .llm import LLMError, get_llm
-from .models import ChatMessage, ChatSession, now
+from .models import ChatMessage, ChatSession, LearningEvent, now
 from .schemas import (
     ChatOut, MessageIn, MessageOut, OK, SessionIn, SessionOut, StreamMessageIn, TitleIn,
 )
@@ -24,6 +24,7 @@ from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
 from .services.retrieval import retrieve
 from .services.profile import prompt_context
+from .services.chat_save import ChatSaveIn, ChatSaveOut, save_message, save_key
 
 router = APIRouter(prefix="/chat/sessions", tags=["对话"])
 logger = logging.getLogger(__name__)
@@ -91,10 +92,28 @@ def get_session(session_id: str, db: Session = Depends(get_db)):
 
 @router.get("/{session_id}/messages", response_model=list[MessageOut])
 def list_messages(session_id: str, db: Session = Depends(get_db)):
-    owned(db, ChatSession, session_id)
-    return db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == session_id
+    session = owned(db, ChatSession, session_id)
+    messages = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
     ).order_by(ChatMessage.created_at)).all()
+    keys = {save_key(session.user_id, message.id, target): (message.id, target)
+            for message in messages for target in ("note", "knowledge_point")}
+    saved = db.scalars(select(LearningEvent.idempotency_key).where(
+        LearningEvent.user_id == session.user_id, LearningEvent.idempotency_key.in_(keys),
+    )).all() if keys else []
+    targets = {}
+    for key in saved:
+        message_id, target = keys[key]
+        targets.setdefault(message_id, []).append(target)
+    return [MessageOut.model_validate(message).model_copy(update={
+        "saved_targets": targets.get(message.id, []),
+    }) for message in messages]
+
+
+@router.post("/{session_id}/messages/{message_id}/save", response_model=ChatSaveOut)
+def save_chat_message(session_id: str, message_id: str, body: ChatSaveIn,
+                      db: Session = Depends(get_db)):
+    return save_message(db, session_id, message_id, body)
 
 
 @router.post("/{session_id}/messages", response_model=ChatOut)

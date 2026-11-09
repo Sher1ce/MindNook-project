@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Archive,
@@ -48,12 +48,14 @@ import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { UnderstandingState } from "../components/UnderstandingState";
+import { LearningNoteSources } from "../components/LearningNoteSources";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import {
   formatLearningTime,
   learningEventLabel,
   learningEventSummary,
   learningEventTone,
+  LEARNING_EVENT_LABELS,
 } from "../utils/learning";
 
 const fetchSubject = async (id: string) => {
@@ -67,7 +69,6 @@ const fetchKnowledge = (id: string) =>
   api.listKnowledgePoints({ subject_id: id });
 const fetchCourses = async (id: string) =>
   (await api.courses()).filter((course) => course.subject_id === id);
-const fetchLearningEvents = (id: string) => api.learningEvents(id, 50);
 const fetchDue = async (id: string) =>
   (await api.reviewSubjects()).find((item) => item.id === id)?.due_today ?? 0;
 
@@ -149,6 +150,25 @@ export function SubjectDetailPage() {
   const { subjectId = "" } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const tab = tabs.find(item => item.id === params.get("tab"))?.id ?? "documents";
+  function setTab(value: (typeof tabs)[number]["id"]) {
+    setParams(previous => { const next = new URLSearchParams(previous); next.set("tab", value); return next; });
+  }
+  const [eventRange, setEventRange] = useState("all");
+  const [eventKinds, setEventKinds] = useState<string[]>([]);
+  const [eventQuery, setEventQuery] = useState("");
+  const [debouncedEventQuery, setDebouncedEventQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedEventQuery(eventQuery.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [eventQuery]);
+  const since = eventRange === "all" ? undefined : new Date(
+    Date.now() + 8 * 60 * 60 * 1000 - (Number(eventRange) - 1) * 24 * 60 * 60 * 1000,
+  ).toISOString().slice(0, 10);
+  const fetchLearningEvents = useCallback((id: string) => api.learningEvents(id, 50, {
+    since, kind: eventKinds, q: debouncedEventQuery,
+  }), [since, eventKinds, debouncedEventQuery]);
   const subject = useSubjectResource(subjectId, fetchSubject);
   const documents = useSubjectResource(subjectId, fetchDocuments);
   const knowledge = useSubjectResource(subjectId, fetchKnowledge);
@@ -158,7 +178,6 @@ export function SubjectDetailPage() {
   const weeklyInsight = useWeeklyInsight(subjectId);
   const due = useSubjectResource(subjectId, fetchDue);
   const archives = useSubjectResource(subjectId, api.listSubjectArchives);
-  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("documents");
   const [busy, setBusy] = useState("");
   const lock = useRef(false);
   const [actionError, setActionError] = useState("");
@@ -723,7 +742,7 @@ export function SubjectDetailPage() {
             <div className="min-w-0">
               <h2 className="text-lg font-medium">学习档案</h2>
               <p className="mt-1 text-[13px] text-muted">
-                今日学情、本周节奏，以及最近 50 条学习事件。
+                今日学情、本周节奏与可筛选的学习事件。
               </p>
             </div>
             <Button
@@ -763,11 +782,36 @@ export function SubjectDetailPage() {
             </p>
           </div>
 
+          <div className="mb-4 space-y-4 rounded-panel border border-line bg-ground p-4" role="search" aria-label="筛选学习记录">
+            <div className="flex flex-wrap items-end gap-4">
+              <label className="flex flex-col gap-2 text-sm text-muted">
+                时间范围（北京时间）
+                <select aria-label="记录时间范围" value={eventRange} onChange={event => setEventRange(event.target.value)} className="min-h-11 rounded-control border border-control bg-ground px-3 text-base text-text">
+                  <option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="all">全部</option>
+                </select>
+              </label>
+              <label className="flex min-w-0 flex-1 basis-48 flex-col gap-2 text-sm text-muted">
+                关键词
+                <input type="search" aria-label="记录关键词" value={eventQuery} onChange={event => setEventQuery(event.target.value)} placeholder="搜索笔记、小结或作答内容" className="min-h-11 w-full min-w-0 rounded-control border border-control bg-ground px-3 text-base text-text" />
+              </label>
+            </div>
+            <fieldset>
+              <legend className="mb-2 text-sm text-muted">记录类型（可多选，未选时显示全部）</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {Object.entries(LEARNING_EVENT_LABELS).map(([kind, label]) => <label key={kind} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text">
+                  <input type="checkbox" checked={eventKinds.includes(kind)} className="h-4 w-4 accent-accent"
+                    onChange={event => setEventKinds(previous => event.target.checked ? [...previous, kind] : previous.filter(value => value !== kind))} />{label}
+                </label>)}
+              </div>
+            </fieldset>
+            <p role="status" className="text-sm text-muted">{events.loading ? "正在筛选…" : events.error ? "筛选失败，请重试" : `共 ${events.data?.total ?? 0} 条记录，显示最近 ${events.data?.items.length ?? 0} 条`}</p>
+          </div>
+
           <ResourceState {...events}>
-            {!events.data?.length ? (
+            {!events.data?.items.length ? (
               <EmptyState
-                title="还没有学习记录"
-                description="开始学习并提交练习后，讲义、作答与对错会记录在这里。"
+                title="没有符合条件的学习记录"
+                description="可调整时间、类型或关键词，开始学习后的新记录也会出现在这里。"
                 action={
                   <Link
                     to={`/learning/${encodeURIComponent(subjectId)}`}
@@ -780,7 +824,7 @@ export function SubjectDetailPage() {
               />
             ) : (
               <ol className="relative ml-2 border-l border-line">
-                {events.data.map((event) => {
+                {events.data.items.map((event) => {
                   const tone = learningEventTone(event);
                   return (
                     <li key={event.id} className="relative pb-6 pl-5 last:pb-0">
@@ -814,6 +858,7 @@ export function SubjectDetailPage() {
                       <p className="mt-1.5 break-words text-sm leading-6 text-text">
                         {learningEventSummary(event)}
                       </p>
+                      <LearningNoteSources event={event} />
                     </li>
                   );
                 })}

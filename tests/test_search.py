@@ -1,4 +1,5 @@
 import builtins
+from datetime import datetime
 
 from fastapi.testclient import TestClient
 import httpx
@@ -8,7 +9,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.main import create_app
-from app.models import Chunk
+from app.models import Chunk, Course, Document, KnowledgePoint, LearningEvent, Question, Quiz, Subject
 from app.services import embeddings
 from app.services.retrieval import retrieve
 
@@ -163,3 +164,171 @@ def test_user_isolation(client, document, monkeypatch):
     assert client.delete(f"/api/documents/{document['id']}").status_code == 404
     assert client.post("/api/chat/sessions", json={"document_ids": [document["id"]]}).status_code == 404
     assert client.get("/api/stats").json()["documents"] == 0
+
+
+@pytest.fixture
+def searchable(db_session):
+    subjects = {}
+    for user in ("local", "other"):
+        subject = Subject(user_id=user, name=f"{user} 数学")
+        db_session.add(subject)
+        db_session.flush()
+        subjects[user] = subject.id
+        document = Document(user_id=user, subject_id=subject.id, title="线性代数 Linear Algebra",
+                            summary="向量空间与矩阵 Matrix 运算", source_type="text")
+        point = KnowledgePoint(user_id=user, subject_id=subject.id, name="矩阵 Matrix",
+                               summary="线性映射", detail="特征值 EigenValue 的推导", understanding_status="掌握中")
+        course = Course(user_id=user, subject_id=subject.id, title="矩阵 Matrix 入门")
+        db_session.add_all([document, point, course])
+        db_session.flush()
+        quiz = Quiz(user_id=user, title="代数自测", document_ids=[document.id])
+        db_session.add(quiz)
+        db_session.flush()
+        question = Question(user_id=user, quiz_id=quiz.id, ordinal=1, type="short_answer",
+                            stem="矩阵 Matrix 的秩是多少？", answer="2", source_document_id=document.id)
+        db_session.add(question)
+        for kind, day in (("note", 9), ("summary", 8), ("practice", 7)):
+            db_session.add(LearningEvent(
+                user_id=user, subject_id=subject.id, knowledge_point_id=point.id, kind=kind,
+                created_at=datetime(2026, 11, day, 2),
+                detail={"title": f"矩阵 {kind}", "content": {"text": "矩阵 Matrix 与特征值", "nested": ["中文笔记"]}},
+            ))
+    db_session.commit()
+    return subjects
+
+
+@pytest.mark.parametrize("kind,query", [
+    ("documents", "linear"), ("documents", "向量空间"), ("knowledge", "矩阵"),
+    ("knowledge", "线性映射"), ("knowledge", "eigenvalue"), ("quiz", "矩阵"),
+    ("questions", "matrix"), ("courses", "matrix"), ("events", "中文笔记"), ("notes", "特征值"),
+])
+def test_search_types_and_fields(client, searchable, kind, query):
+    response = client.get("/api/search", params={"q": query, "types": kind})
+    assert response.status_code == 200, response.text
+    rows = response.json()["results"]
+    assert rows
+    assert all(row["subject_id"] == searchable["local"] for row in rows)
+    assert all(row["subject_name"] == "local 数学" for row in rows)
+    expected_type = {"notes": "events", "questions": "quiz"}.get(kind, kind)
+    assert {row["type"] for row in rows} == {expected_type}
+    if expected_type == "knowledge":
+        assert rows[0]["understanding_status"] == "掌握中"
+    if expected_type == "quiz":
+        assert rows[0]["quiz_id"]
+    if expected_type == "events":
+        assert all(row["created_at"].endswith("+00:00") for row in rows)
+    if kind == "notes":
+        assert {row["kind"] for row in rows} == {"note"}
+
+
+def test_search_all_user_isolation_and_notes_deduplication(client, searchable, monkeypatch):
+    for user in ("local", "other"):
+        monkeypatch.setattr(get_settings(), "default_user_id", user)
+        rows = client.get("/api/search", params={"q": "矩阵"}).json()["results"]
+        assert len(rows) == 7
+        assert {row["type"] for row in rows} == {"documents", "knowledge", "quiz", "courses", "events"}
+        assert all(row["subject_id"] == searchable[user] for row in rows)
+        assert len({(row["type"], row["id"]) for row in rows}) == len(rows)
+
+
+@pytest.mark.parametrize("query", [None, "", "   ", "\n\t"])
+def test_search_empty_query(client, query):
+    assert client.get("/api/search", params={} if query is None else {"q": query}).status_code == 400
+
+
+@pytest.mark.parametrize("limit", [0, -1, 101, "bad", ""])
+def test_search_invalid_limit(client, limit):
+    assert client.get("/api/search", params={"q": "矩阵", "limit": limit}).status_code == 422
+
+
+@pytest.mark.parametrize("types", ["", "unknown", "documents,secret"])
+def test_search_invalid_types(client, types):
+    assert client.get("/api/search", params={"q": "矩阵", "types": types}).status_code == 400
+
+
+def test_search_limit_per_type_and_relevance(client, db_session):
+    for index in range(23):
+        db_session.add(Document(title=f"z Matrix {index}", summary="", source_type="text"))
+        db_session.add(Course(title=f"z Matrix {index}"))
+    db_session.add_all([
+        Document(title="Matrix", source_type="text"),
+        Document(title="Matrix prefix", source_type="text"),
+        Course(title="Matrix"), Course(title="Matrix prefix"),
+    ])
+    db_session.commit()
+    rows = client.get("/api/search", params={"q": "matrix"}).json()["results"]
+    assert len(rows) == 40
+    assert [row["title"] for row in rows[:4]] == ["Matrix", "Matrix", "Matrix prefix", "Matrix prefix"]
+    assert [row["type"] for row in rows[:4]] == ["documents", "courses", "documents", "courses"]
+    limited = client.get("/api/search", params={"q": "matrix", "limit": 1}).json()["results"]
+    assert len(limited) == 2
+    assert all(row["title"] == "Matrix" for row in limited)
+
+
+@pytest.mark.parametrize("query", ["矩阵", "MATRIX", "matrix", "mAtRiX", "中文", "笔记"])
+def test_event_filters_unicode_and_case_insensitive(client, searchable, query):
+    response = client.get("/api/learning/events", params={"q": query})
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 3
+    assert all(row["subject_id"] == searchable["local"] for row in response.json()["items"])
+
+
+def test_event_filter_combination_and_total(client, searchable, db_session):
+    point = db_session.query(KnowledgePoint).filter_by(user_id="local").one()
+    params = [("subject_id", searchable["local"]), ("since", "2026-11-08"), ("until", "2026-11-09"),
+              ("kind", "note"), ("kind", "summary"), ("knowledge_point_id", point.id), ("q", "矩阵"), ("limit", "1")]
+    response = client.get("/api/learning/events", params=params)
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 2
+    assert [row["kind"] for row in response.json()["items"]] == ["note"]
+    second = client.get("/api/learning/events", params=params + [("offset", "1")]).json()
+    assert second["total"] == 2
+    assert [row["kind"] for row in second["items"]] == ["summary"]
+    assert client.get("/api/learning/events", params={"kind": "summary,practice"}).json()["total"] == 2
+    for key, value in [("q", "missing"), ("subject_id", searchable["other"]), ("knowledge_point_id", "missing")]:
+        assert client.get("/api/learning/events", params={key: value}).json() == {"items": [], "total": 0}
+
+
+def test_event_filter_beijing_date_boundaries(client, db_session):
+    stamps = [datetime(2026, 11, 7, 15, 59, 59), datetime(2026, 11, 7, 16),
+              datetime(2026, 11, 8, 15, 59, 59), datetime(2026, 11, 8, 16)]
+    for stamp in stamps:
+        db_session.add(LearningEvent(kind="note", detail={"text": "边界"}, created_at=stamp))
+    db_session.commit()
+    response = client.get("/api/learning/events", params={"since": "2026-11-08", "until": "2026-11-08"}).json()
+    assert response["total"] == 2
+    assert {row["created_at"] for row in response["items"]} == {"2026-11-07T16:00:00+00:00", "2026-11-08T15:59:59+00:00"}
+
+
+@pytest.mark.parametrize("params,status", [
+    ({"since": "bad"}, 422), ({"until": "2026-02-30"}, 422),
+    ({"since": "2026-11-09", "until": "2026-11-08"}, 400),
+    ({"kind": "unknown"}, 400), ({"kind": ""}, 400), ({"limit": 0}, 422), ({"offset": -1}, 422),
+])
+def test_event_filter_validation(client, params, status):
+    assert client.get("/api/learning/events", params=params).status_code == status
+
+
+@pytest.mark.parametrize("query", ["100%", "a_b", "' OR 1=1 --", "Straße"])
+def test_search_literal_patterns_and_unicode_casefold(client, db_session, query):
+    db_session.add(Document(title=query, source_type="text"))
+    db_session.add(Document(title="unrelated", source_type="text"))
+    db_session.add(LearningEvent(kind="note", detail={"text": query}))
+    db_session.commit()
+    rows = client.get("/api/search", params={"q": query.upper()}).json()["results"]
+    assert len(rows) == 2
+    assert client.get("/api/learning/events", params={"q": query.upper()}).json()["total"] == 1
+
+
+def test_question_fallback_subject_and_foreign_metadata(client, searchable, db_session):
+    question = db_session.query(Question).filter_by(user_id="local").one()
+    question.source_document_id = None
+    db_session.commit()
+    row = client.get("/api/search", params={"q": "matrix", "types": "quiz"}).json()["results"][0]
+    assert row["subject_id"] == searchable["local"]
+    document = db_session.query(Document).filter_by(user_id="local").one()
+    document.subject_id = searchable["other"]
+    db_session.commit()
+    row = client.get("/api/search", params={"q": "linear", "types": "documents"}).json()["results"][0]
+    assert row["subject_name"] is None
+    assert row["subject_id"] is None

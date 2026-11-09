@@ -62,13 +62,27 @@ def worktree_mtime() -> float:
     return newest
 
 
+def codex_process_alive() -> bool:
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq codex.exe"], capture_output=True,
+                             text=True, encoding="utf-8", errors="ignore").stdout
+        return "codex.exe" in out
+    except Exception:
+        return False
+
+
 def codex_done() -> bool:
+    """三个任务的产物 4 分钟无更新 → 视为完成（不依赖进程，避免误判用户自己的 Codex 会话）。"""
+    import time as _time
     for path in CODEX_LOGS:
         if not path.exists():
             return False
-        text = path.read_text(encoding="utf-8", errors="ignore")[-40000:]
-        if '"turn.completed"' not in text and '"turn.failed"' not in text:
+        if _time.time() - path.stat().st_mtime < 240:
             return False
+    if not ADAPTIVE_TEST.exists():
+        return False
+    if _time.time() - ADAPTIVE_TEST.stat().st_mtime < 240:
+        return False
     return True
 
 

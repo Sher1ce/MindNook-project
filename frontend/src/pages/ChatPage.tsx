@@ -240,7 +240,8 @@ export function ChatPage() {
       const data = (await api.sessions()).filter((session) => session.title !== QUICK_ASK_TITLE);
       const list = data.length ? data : [await api.createSession()];
       setSessions(list);
-      await choose(list[0]);
+      const requested = new URLSearchParams(window.location.search).get("session");
+      await choose(list.find((session) => session.id === requested) ?? list[0]);
     } catch (error) {
       toast(error);
       setInitError(true);
@@ -264,6 +265,10 @@ export function ChatPage() {
   }, [current?.id, scrollToBottom]);
   useEffect(() => {
     if (followRef.current) scrollToBottom();
+    const messageId = new URLSearchParams(window.location.search).get("message");
+    if (messageId && !stream) {
+      document.getElementById(`chat-message-${messageId}`)?.scrollIntoView({ block: "center" });
+    }
   }, [messages, stream, sending, scrollToBottom]);
   useEffect(() => {
     const input = textarea.current;
@@ -618,6 +623,7 @@ export function ChatPage() {
                       <ChatMessageItem
                         key={message.id}
                         message={message}
+                        defaultSubjectId={current?.document_ids.map((id) => documents.find((doc) => doc.id === id)?.subject_id).find((id): id is string => !!id)}
                         question={message.role === "assistant" ? previousUserContent(messages, index) : undefined}
                         actionsDisabled={locked}
                         onImported={documentImported}

@@ -5,6 +5,7 @@ import { ResearchTrace, stageText } from "./ResearchTrace";
 import { Spinner } from "./Spinner";
 import { TutorActions, isTutorAnswer } from "./TutorActions";
 import { WebSources, webSearchStatus } from "./WebSources";
+import { ChatSaveActions } from "./ChatSaveActions";
 
 export function ChatMessageItem({
   message,
@@ -14,6 +15,7 @@ export function ChatMessageItem({
   actionsDisabled = false,
   onImported,
   onAskVariant,
+  defaultSubjectId,
 }: {
   message: ChatMessage;
   streaming?: boolean;
@@ -22,6 +24,7 @@ export function ChatMessageItem({
   actionsDisabled?: boolean;
   onImported: (document: Document) => void;
   onAskVariant?: (question: string, answer: string) => void;
+  defaultSubjectId?: string;
 }) {
   if (message.role === "user") {
     return (
@@ -36,7 +39,7 @@ export function ChatMessageItem({
   const status = webSearchStatus(message);
   const tutor = isTutorAnswer(message.content, message.mode_used);
   return (
-    <div className="flex justify-start">
+    <div className="chat-message flex justify-start" id={`chat-message-${message.id}`}>
       <div className="w-full bg-white py-3">
         <p className="mb-2 text-[13px] text-muted">AI-learner</p>
         {!streaming && <ResearchTrace stages={message.stages} meta={message} />}
@@ -65,6 +68,9 @@ export function ChatMessageItem({
         <WebSources citations={message.web_citations} onImported={onImported} />
         {status && <p role="status" className="mt-3 text-[13px] text-muted">{status}</p>}
         <IngestSuggestions suggestions={message.suggest_ingest} onImported={onImported} />
+        {!streaming && !message.stream_error && message.content.trim() && (
+          <ChatSaveActions message={message} defaultSubjectId={defaultSubjectId} disabled={actionsDisabled} />
+        )}
       </div>
     </div>
   );

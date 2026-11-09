@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, Settings, Menu, X } from "lucide-react";
+import { Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, Settings, Menu, X, Search } from "lucide-react";
 import type { Health } from "../api/types";
 
 // 侧栏只保留 6 项主导航 + 底部设置；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
@@ -21,11 +21,11 @@ const pageTitles: Record<string, string> = {
   "/today": "今日任务", "/quiz": "自测", "/review": "错题本", "/good-questions": "好题库", "/cram": "考试救急",
 };
 
-type NavigationProps = { health: Health | null; checked: boolean };
+type NavigationProps = { health: Health | null; checked: boolean; onSearch: () => void };
 
-function Navigation({ health, checked, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
+function Navigation({ health, checked, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
   const { pathname } = useLocation();
-  const version = health?.version ?? "Beta 1.12";
+  const version = health?.version ?? "Beta 1.13";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";
@@ -43,6 +43,12 @@ function Navigation({ health, checked, mobile = false, onNavigate, closeButton }
       {closeButton}
       </div>
       <nav aria-label="主导航" className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-2 py-3 lg:px-4">
+        <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+Shift+K" className={`${linkClass} w-full text-muted hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent`}
+          onClick={() => { onNavigate?.(); onSearch(); }}>
+          <Search size={16} className="shrink-0" aria-hidden="true" />
+          <span className={labelClass}>全局搜索</span>
+          <kbd className={mobile ? "hidden" : "ml-auto hidden text-xs lg:inline"}>⌃⇧K</kbd>
+        </button>
         {groups.map((group) => (
           <div key={group.label}>
             <p className={`mb-2 px-3 text-[13px] text-muted ${mobile ? "" : "hidden lg:block"}`}>{group.label}</p>
@@ -120,6 +126,9 @@ export function Sidebar(props: NavigationProps) {
         <Menu size={20} aria-hidden="true" />
       </button>
       <span className="min-w-0 truncate text-[14px] font-medium">{title}</span>
+      <button type="button" aria-label="全局搜索" onClick={props.onSearch} className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-text focus-visible:ring-2 focus-visible:ring-accent">
+        <Search size={20} aria-hidden="true" />
+      </button>
     </header>
     {open && <dialog ref={dialog} id="mobile-navigation" aria-label="应用导航" className="mobile-navigation m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 text-text backdrop:bg-black/30" onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
       <div className="h-full w-[calc(100%_-_24px)] animate-panel-in bg-ground pb-[env(safe-area-inset-bottom)]" >

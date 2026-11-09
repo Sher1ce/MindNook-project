@@ -8,11 +8,11 @@ T41 增加两位“老师”：归纳师把一次学习整理成待确认知识�
 """
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,16 +26,17 @@ from .router_subjects import subject_out
 from .schemas import (
     AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachOut, DailyInsightOut,
     LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningEventIn,
-    LearningEventOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
+    LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
 )
-from .services import insights, summarizer, teaching
+from .services import adaptive, insights, summarizer, teaching
 from .services.courses import (
     compute_progress, course_lessons, course_out, lesson_out, next_lesson,
 )
 from .services.documents import owned
 from .services.profile import read_profile
 from .services.quiz import grade_question
+from .services.search import event_detail_match
 
 router = APIRouter(tags=["学习闭环"])
 
@@ -238,10 +239,13 @@ def get_block(block_id: str, db: Session = Depends(get_db)):
 
 @router.post("/learning/blocks/{block_id}/teach", response_model=BlockTeachOut)
 def teach_block(block_id: str, db: Session = Depends(get_db)):
-    """主讲教练讲解 + 配套题；结果缓存在块上，重复请求不再调用模型。"""
+    """主讲教练讲解 + 配套题；难度按学科最近学情自适应，结果缓存在块上。"""
     block, course = owned_block(db, block_id)
     assistant = course_assistant(db, course, create=True)
-    return teaching.generate_block_teaching(db, block, assistant, read_profile(db))
+    plan = adaptive.plan_for_block(db, block)
+    return teaching.generate_block_teaching(
+        db, block, assistant, read_profile(db), plan=plan,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +270,8 @@ def start_learning(subject_id: str = Query(..., min_length=1),
         raise HTTPException(404, "该课程还没有课时，请先补全课时内容")
     lesson = next_lesson(lessons) or lessons[0]
     current = compute_progress(course, lessons)
+    # 难度按学科取数一次，当前课时内所有块共用同一建议难度。
+    plan = adaptive.plan_for_subject(db, subject.id, subject.user_id)
     return LearningStartOut(
         subject=subject_out(db, subject),
         course=course_out(db, course, lessons),
@@ -273,8 +279,9 @@ def start_learning(subject_id: str = Query(..., min_length=1),
         assistant=assistant_payload(subject.id, assistant_row(db, subject, create=False)),
         blocks=[LearningBlockSummary(
             id=item.id, title=item.title, order_index=item.order_index,
-            has_teaching=teaching.has_teaching(item),
+            has_teaching=teaching.has_teaching(item), difficulty=plan.difficulty,
         ) for item in lesson_blocks(db, lesson.id)],
+        difficulty=plan.difficulty,
         progress=LearningProgress(
             done=sum(1 for item in lessons if item.status == "completed"),
             total=len(lessons),
@@ -310,14 +317,19 @@ class Graded:
     pitfall: str | None = None
 
 
-def grade_block_answer(question: dict | None, answer: str) -> Graded:
-    """命中块内题目时复用既有判分；否则返回待批改状态。"""
+def grade_block_answer(question: dict | None, answer: str, *, block: LectureBlock | None = None,
+                       used_hint: bool = False) -> Graded:
+    """命中块内题目时复用既有判分；难度与提示使用情况只影响讲解题反馈措辞。"""
     if question is None:
         return Graded(None, None, "已记录，等待批改")
     if teaching.is_teaching_question(question):
         grade = teaching.grade_teaching_question(question, answer)
         return Graded(
-            grade.correct, grade.credit, teaching.teaching_feedback(question, grade),
+            grade.correct, grade.credit,
+            teaching.teaching_feedback(
+                question, grade, difficulty=question.get("difficulty"),
+                block_title=(getattr(block, "title", "") or ""), used_hint=used_hint,
+            ),
             teaching.teaching_explanation(question, grade),
             question.get("reason"), question.get("pitfall"),
         )
@@ -373,7 +385,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
         if previous is not None:
             return submit_response(previous)
     question = match_question(block.questions, body.question_id)
-    graded = grade_block_answer(question, body.answer)
+    graded = grade_block_answer(question, body.answer, block=block, used_hint=body.used_hint)
     following = following_block(db, block) if question is not None else None
     attempt = BlockAttempt(
         block_id=block.id, user_id=user_id, question_id=body.question_id,
@@ -416,18 +428,42 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
 # 学习事件（记录员）
 # ---------------------------------------------------------------------------
 
-@router.get("/learning/events", response_model=list[LearningEventOut])
+@router.get("/learning/events", response_model=LearningEventsOut)
 def list_events(subject_id: str | None = None,
                 limit: int = Query(50, ge=1, le=500),
+                since: date | None = None, until: date | None = None,
+                kind: list[str] | None = Query(None),
+                knowledge_point_id: str | None = None, q: str | None = None,
+                offset: int = Query(0, ge=0),
                 db: Session = Depends(get_db)):
+    if since and until and since > until:
+        raise HTTPException(400, "开始日期不能晚于结束日期")
     query = select(LearningEvent).where(
         LearningEvent.user_id == get_settings().default_user_id,
     )
     if subject_id is not None:
         query = query.where(LearningEvent.subject_id == subject_id)
-    return list(db.scalars(query.order_by(
+    # Calendar dates use the same Beijing learning day as daily insights.
+    if since is not None:
+        start, _ = insights.day_bounds(since.isoformat())
+        query = query.where(LearningEvent.created_at >= start)
+    if until is not None:
+        start, _ = insights.day_bounds(until.isoformat())
+        query = query.where(LearningEvent.created_at < start + timedelta(days=1))
+    if kind is not None:
+        kinds = {value.strip() for item in kind for value in item.split(",") if value.strip()}
+        if not kinds or kinds - {"note", "summary", "practice", "lecture", "chat"}:
+            raise HTTPException(400, "学习记录类型无效")
+        query = query.where(LearningEvent.kind.in_(kinds))
+    if knowledge_point_id is not None:
+        query = query.where(LearningEvent.knowledge_point_id == knowledge_point_id)
+    if q and q.strip():
+        query = query.where(event_detail_match(q.strip()))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    items = list(db.scalars(query.order_by(
         LearningEvent.created_at.desc(), LearningEvent.id.desc(),
-    ).limit(limit)))
+    ).offset(offset).limit(limit)))
+    return LearningEventsOut(items=[LearningEventOut.model_validate(item) for item in items], total=total)
 
 
 @router.post("/learning/events", response_model=LearningEventOut)

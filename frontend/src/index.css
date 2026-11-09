@@ -458,3 +458,10 @@ aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stro
   .quick-ask-surface { transition: none !important; transform: none !important; }
   .quick-ask-surface .animate-spin { animation: none !important; }
 }
+/* Message actions remain reachable on keyboards and touch screens. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-message .chat-save-actions { opacity: 0; }
+  .chat-message:hover .chat-save-actions,
+  .chat-message:focus-within .chat-save-actions,
+  .chat-message .chat-save-actions[data-saved] { opacity: 1; }
+}

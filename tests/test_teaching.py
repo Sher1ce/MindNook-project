@@ -153,8 +153,10 @@ def test_teach_generates_caches_and_injects_assistant_and_profile(
     assert body["cached"] is False
     assert body["lecture_md"] == LECTURE.strip()
     assert len(body["questions"]) == 2
+    assert body["difficulty"] == "medium"
     for question in body["questions"]:
-        assert set(question) == {"id", "stem", "type", "options"}
+        assert set(question) == {"id", "stem", "type", "options", "difficulty"}
+        assert question["difficulty"] == "medium"
         assert uuid.UUID(question["id"])
         assert question["stem"]
     assert [item["type"] for item in body["questions"]] == ["single_choice", "short_answer"]
@@ -253,7 +255,7 @@ def test_submit_objective_question_returns_grading_and_event(client, setup):
     assert "参考答案" not in failed["feedback"]
     assert "回答正确" not in failed["feedback"]
 
-    events = client.get(f"/api/learning/events?subject_id={setup['subject_id']}").json()
+    events = client.get(f"/api/learning/events?subject_id={setup['subject_id']}").json()["items"]
     assert [event["correct"] for event in events] == [False, True]
     assert [event["score"] for event in events] == [0.0, 1.0]
     assert all(event["kind"] == "practice" for event in events)

@@ -190,7 +190,7 @@ def test_submit_pending_writes_attempt_and_event_in_one_transaction(client, setu
         assert event.detail["attempt_id"] == attempt.id
         assert event.detail["graded"] is False
 
-    events = client.get(f"/api/learning/events?subject_id={setup['subject_id']}").json()
+    events = client.get(f"/api/learning/events?subject_id={setup['subject_id']}").json()["items"]
     assert [item["id"] for item in events] == [result["event_id"]]
 
 
@@ -287,13 +287,13 @@ def test_events_create_filter_order_and_user_isolation(client, setup):
 
     filtered = client.get(f"/api/learning/events?subject_id={subject_id}")
     assert filtered.status_code == 200
-    assert [item["id"] for item in filtered.json()] == [first.json()["id"]]
+    assert [item["id"] for item in filtered.json()["items"]] == [first.json()["id"]]
 
     everything = client.get("/api/learning/events")
-    assert [item["id"] for item in everything.json()] == [
+    assert [item["id"] for item in everything.json()["items"]] == [
         second.json()["id"], first.json()["id"],
     ]
-    assert client.get("/api/learning/events?limit=1").json()[0]["id"] == second.json()["id"]
+    assert client.get("/api/learning/events?limit=1").json()["items"][0]["id"] == second.json()["id"]
 
 
 def test_event_validation_and_cross_user_404(client, setup, monkeypatch):

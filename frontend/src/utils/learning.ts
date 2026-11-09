@@ -164,7 +164,7 @@ export function learningEventSummary(event: LearningEvent): string {
     return detailText || "完成一次学习小结";
   }
   if (event.kind === "note") {
-    return detailText || "记录了一条学习笔记";
+    return detailText ? truncate(detailText.replace(/\s+/g, " "), 160) : "记录了一条学习笔记";
   }
   if (event.kind === "chat") {
     return detailText || "向助教提问";

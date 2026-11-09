@@ -58,7 +58,6 @@ import type {
   LearningDailyInsight,
   LearningDraft,
   LearningDraftDecision,
-  LearningEvent,
   LearningStart,
   LearningSubmitInput,
   LearningSubmitResult,
@@ -69,6 +68,7 @@ import type {
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
 import { registerSubjectColors } from "../utils/colors";
+import type { SearchResult, LearningEventFilters, LearningEventsPage } from "./types";
 export class ApiError extends Error {
   constructor(
     public detail: string,
@@ -799,8 +799,16 @@ export const api = {
     request<LearningBlockDetail>(`/learning/blocks/${id(blockId)}`),
   learningSubmit: (blockId: string, body: LearningSubmitInput) =>
     request<LearningSubmitResult>(`/learning/blocks/${id(blockId)}/submit`, json("POST", body)),
-  learningEvents: (subjectId: string, limit = 50) =>
-    request<LearningEvent[]>(`/learning/events?${new URLSearchParams({ subject_id: subjectId, limit: String(limit) })}`),
+  search: (q: string, signal?: AbortSignal) =>
+    request<{ results: SearchResult[] }>(`/search?${new URLSearchParams({ q })}`, { signal }),
+  learningEvents: (subjectId: string, limit = 50, filters: LearningEventFilters = {}) => {
+    const query = new URLSearchParams({ subject_id: subjectId, limit: String(limit) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (Array.isArray(value)) value.forEach(item => query.append(key, item));
+      else if (value !== undefined && value !== "") query.set(key, String(value));
+    }
+    return request<LearningEventsPage>(`/learning/events?${query}`);
+  },
   learningSummarize: (subjectId: string, since?: string) =>
     request<LearningSummarizeResult>(
       "/learning/summarize",
@@ -861,6 +869,11 @@ export const api = {
     request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
+  saveChatMessage: (sessionId: string, messageId: string, body: {
+    target: "note" | "knowledge_point"; subject_id?: string; name?: string; knowledge_point_id?: string;
+  }) => request<{ event_id: string; knowledge_point_id: string | null }>(
+    `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}/save`, json("POST", body),
+  ),
   send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext, signal?: AbortSignal) =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
