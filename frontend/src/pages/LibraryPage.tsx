@@ -107,7 +107,20 @@ export function LibraryPage() {
   const refresh = useCallback(() => setRefreshVersion((version) => version + 1), []);
   const [mode, setMode] = useState<ImportMode | null>(null);
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
+  const [previewContent, setPreviewContent] = useState<{ text: string; char_count: number; chunk_count: number; truncated: boolean; source_type: string; filename: string | null } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   // 资料库：选中资料优先带 subject_id，否则用当前学科筛选。
+  useEffect(() => {
+    if (!preview) { setPreviewContent(null); return; }
+    let cancelled = false;
+    setPreviewLoading(true);
+    import("../api/client").then(({ documentContent }) => documentContent(preview.id))
+      .then((data) => { if (!cancelled) setPreviewContent(data); })
+      .catch(() => { if (!cancelled) setPreviewContent(null); })
+      .finally(() => { if (!cancelled) setPreviewLoading(false); });
+    return () => { cancelled = true; };
+  }, [preview]);
+
   const quickAskSubjectId = preview
     ? (preview.subject_id ?? (subjectId === "none" ? undefined : subjectId))
     : activeSubject?.id;
@@ -502,7 +515,24 @@ export function LibraryPage() {
           {preview.source_type === "image" && preview.raw_available && (
             <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
           )}
-          {preview.source_type === "archive" ? <MarkdownAnswer content={preview.preview || "暂无可预览内容"} /> : <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>}
+          {previewLoading ? (
+            <div className="space-y-2 py-4"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" /></div>
+          ) : previewContent ? (
+            <>
+              <div className="max-h-[62vh] overflow-y-auto rounded-row border border-line bg-canvas px-4 py-3">
+                {(previewContent.filename || "").match(/\.(md|markdown|txt)$/i) || previewContent.source_type === "archive" || previewContent.source_type === "text"
+                  ? <MarkdownAnswer content={previewContent.text || "暂无可预览内容"} />
+                  : <div className="whitespace-pre-wrap break-words text-sm leading-7">{previewContent.text || "暂无可预览内容"}</div>}
+              </div>
+              <p className="num mt-2 mb-3 text-[12px] text-muted">
+                全文 {previewContent.char_count.toLocaleString()} 字 · {previewContent.chunk_count} 个片段{previewContent.truncated ? "（已截断显示）" : ""}
+              </p>
+            </>
+          ) : (
+            <div className="max-h-[62vh] overflow-y-auto rounded-row border border-line bg-canvas px-4 py-3">
+              <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>
+            </div>
+          )}
           <DocumentSummarySection key={preview.id} document={preview} onStatus={(status) => {
             setDocuments((old) => old.map((doc) => doc.id === preview.id ? { ...doc, summary_status: status } : doc));
             setPreview((old) => old?.id === preview.id ? { ...old, summary_status: status } : old);

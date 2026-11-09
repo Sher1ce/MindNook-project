@@ -680,6 +680,10 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   if (params.subjectId) query.set("subject_id", params.subjectId);
   return request<Document[]>(`/documents?${query}`);
 };
+export async function documentContent(id: string): Promise<{ text: string; char_count: number; chunk_count: number; truncated: boolean; source_type: string; filename: string | null }> {
+  return request(`/documents/${id}/content`);
+}
+
 export const api = {
   goodQuestions: (category?: GoodQuestionCategory, subjectId?: string) => {
     const params = new URLSearchParams();

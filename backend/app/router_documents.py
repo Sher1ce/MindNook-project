@@ -133,6 +133,25 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
     return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview)
 
 
+@router.get("/{document_id}/content")
+def get_content(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    chunks = db.scalars(select(Chunk).where(Chunk.document_id == document_id)
+                        .order_by(Chunk.ordinal)).all()
+    text = "\n\n".join(chunk.text for chunk in chunks)
+    limit = 400_000
+    return {
+        "id": document.id,
+        "title": document.title,
+        "filename": document.filename,
+        "source_type": document.source_type,
+        "text": text[:limit],
+        "truncated": len(text) > limit,
+        "char_count": len(text),
+        "chunk_count": len(chunks),
+    }
+
+
 @router.get("/{document_id}/raw")
 def get_raw(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
