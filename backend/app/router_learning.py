@@ -2,9 +2,13 @@
 
 记录员约定：`block_attempts` 与 `learning_events` 在同一事务写入；提交带
 `idempotency_key` 时重复请求直接返回已有事件，不重复计分。
+
+T41 增加两位“老师”：归纳师把一次学习整理成待确认知识点草稿，
+学情师按天/周给出学习小结。
 """
 import re
 from dataclasses import dataclass
+from datetime import date
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -15,16 +19,17 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import (
-    ASSISTANT_STYLE_DEFAULT, BlockAttempt, Course, KnowledgePoint, LectureBlock,
+    ASSISTANT_STYLE_DEFAULT, BlockAttempt, Course, KnowledgeDraft, KnowledgePoint, LectureBlock,
     LearningEvent, Subject, SubjectAssistant, now,
 )
 from .router_subjects import subject_out
 from .schemas import (
-    AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachOut,
-    LearningBlockSummary, LearningEventIn, LearningEventOut, LearningProgress,
-    LearningStartOut, LectureBlockOut,
+    AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachOut, DailyInsightOut,
+    LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningEventIn,
+    LearningEventOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
+    LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
 )
-from .services import teaching
+from .services import insights, summarizer, teaching
 from .services.courses import (
     compute_progress, course_lessons, course_out, lesson_out, next_lesson,
 )
@@ -441,3 +446,53 @@ def create_event(body: LearningEventIn, db: Session = Depends(get_db)):
     db.add(event)
     db.commit()
     return event
+
+
+# ---------------------------------------------------------------------------
+# 归纳师：把一次学习整理成待确认的知识点草稿
+# ---------------------------------------------------------------------------
+
+@router.post("/learning/summarize", response_model=LearningSummarizeOut)
+def summarize_learning(body: LearningSummarizeIn, db: Session = Depends(get_db)):
+    """同一 subject + since（分钟粒度）重复调用返回同一批草稿，不重复生成。"""
+    return summarizer.summarize_session(db, body.subject_id, body.since)
+
+
+@router.get("/learning/drafts", response_model=list[LearningDraftDetail])
+def list_learning_drafts(subject_id: str = Query(..., min_length=1),
+                         db: Session = Depends(get_db)):
+    return summarizer.list_drafts(db, subject_id)
+
+
+@router.post("/learning/drafts/{draft_id}/confirm", response_model=LearningDraftDecisionOut)
+def confirm_learning_draft(draft_id: str, db: Session = Depends(get_db)):
+    """确认草稿并创建知识点；重复确认返回同一知识点，不重复创建。"""
+    draft = owned(db, KnowledgeDraft, draft_id)
+    point, created = summarizer.confirm_draft(db, draft)
+    return LearningDraftDecisionOut(
+        draft_id=draft.id, status=draft.status, knowledge_point_id=point.id,
+        created=created,
+    )
+
+
+@router.post("/learning/drafts/{draft_id}/reject", response_model=LearningDraftDecisionOut)
+def reject_learning_draft(draft_id: str, db: Session = Depends(get_db)):
+    draft = owned(db, KnowledgeDraft, draft_id)
+    summarizer.reject_draft(db, draft)
+    return LearningDraftDecisionOut(draft_id=draft.id, status=draft.status)
+
+
+# ---------------------------------------------------------------------------
+# 学情师：按天/周的学习小结
+# ---------------------------------------------------------------------------
+
+@router.get("/learning/insights/daily", response_model=DailyInsightOut)
+def daily_insight(subject_id: str = Query(..., min_length=1),
+                  day: date | None = Query(None), db: Session = Depends(get_db)):
+    return insights.daily_summary(db, subject_id, day)
+
+
+@router.get("/learning/insights/weekly", response_model=WeeklyInsightOut)
+def weekly_insight(subject_id: str = Query(..., min_length=1),
+                   db: Session = Depends(get_db)):
+    return insights.weekly_summary(db, subject_id)

@@ -687,7 +687,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.11"
+    version: str = "Beta 1.12"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -1138,3 +1138,64 @@ class LearningEventOut(Output):
     detail: dict
     idempotency_key: str | None
     created_at: Timestamp
+
+
+class LearningSummarizeIn(BaseModel):
+    """since 为空时归纳“今天”（北京时间当天）；显式传入时按数据库 UTC 时间理解。"""
+
+    subject_id: str = Field(min_length=1)
+    since: datetime | None = None
+
+
+class LearningDraftOut(Output):
+    id: str
+    name: str
+    essence: str
+    pitfall: str
+    source_block_id: str | None = None
+
+
+class LearningDraftDetail(LearningDraftOut):
+    status: str
+    created_at: Timestamp
+
+
+class LearningSummarizeOut(Output):
+    drafts: list[LearningDraftOut]
+    note_md: str
+    cached: bool
+
+
+class LearningDraftDecisionOut(Output):
+    draft_id: str
+    status: str
+    knowledge_point_id: str | None = None
+    created: bool = False
+
+
+class LearningWeakPointOut(Output):
+    knowledge_point_id: str
+    name: str
+    understanding_status: str
+    wrong: int
+    mastery: float
+
+
+class DailyInsightOut(Output):
+    date: str
+    learned_blocks: int
+    answered: int
+    correct: int
+    duration_minutes: float
+    summary: str
+    suggestion: str
+    weak_points: list[LearningWeakPointOut]
+
+
+class WeeklyInsightOut(Output):
+    days_active: int
+    events: int
+    accuracy: float
+    weak_points: list[LearningWeakPointOut]
+    summary: str
+    suggestion: str

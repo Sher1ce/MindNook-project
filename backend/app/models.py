@@ -636,3 +636,53 @@ class BlockAttempt(Base):
     used_hint: Mapped[bool] = mapped_column(Boolean, default=False)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class KnowledgeNote(Base):
+    """归纳师的一次归纳批次；user+subject+batch_key 唯一，重复请求直接复用。"""
+
+    __tablename__ = "knowledge_notes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "subject_id", "batch_key", name="uq_knowledge_notes_batch"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(100), default=lambda: get_settings().default_user_id, index=True
+    )
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    batch_key: Mapped[str] = mapped_column(String(200), index=True)
+    note_md: Mapped[str] = mapped_column(Text, default="")
+    draft_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class KnowledgeDraft(Base):
+    """待确认的知识点草稿；确认后记录派生出的知识点，拒绝后不可再确认。"""
+
+    __tablename__ = "knowledge_drafts"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'confirmed', 'rejected')"),
+        Index("ix_knowledge_drafts_user_subject_status", "user_id", "subject_id", "status"),
+        Index("ix_knowledge_drafts_batch_key", "batch_key"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(100), default=lambda: get_settings().default_user_id, index=True
+    )
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    essence: Mapped[str] = mapped_column(Text, default="")
+    pitfall: Mapped[str] = mapped_column(Text, default="")
+    source_block_id: Mapped[str | None] = mapped_column(
+        ForeignKey("lecture_blocks.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft")
+    batch_key: Mapped[str] = mapped_column(String(200))
+    knowledge_point_id: Mapped[str | None] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

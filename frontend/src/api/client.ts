@@ -55,11 +55,16 @@ import type {
   QuoteFavoriteResult,
   LearningAssistant,
   LearningBlockDetail,
+  LearningDailyInsight,
+  LearningDraft,
+  LearningDraftDecision,
   LearningEvent,
   LearningStart,
   LearningSubmitInput,
   LearningSubmitResult,
+  LearningSummarizeResult,
   LearningTeach,
+  LearningWeeklyInsight,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
@@ -792,6 +797,24 @@ export const api = {
     request<LearningSubmitResult>(`/learning/blocks/${id(blockId)}/submit`, json("POST", body)),
   learningEvents: (subjectId: string, limit = 50) =>
     request<LearningEvent[]>(`/learning/events?${new URLSearchParams({ subject_id: subjectId, limit: String(limit) })}`),
+  learningSummarize: (subjectId: string, since?: string) =>
+    request<LearningSummarizeResult>(
+      "/learning/summarize",
+      json("POST", since ? { subject_id: subjectId, since } : { subject_id: subjectId }),
+    ),
+  learningDrafts: (subjectId: string) =>
+    request<LearningDraft[]>(`/learning/drafts?${new URLSearchParams({ subject_id: subjectId })}`),
+  confirmLearningDraft: (draftId: string) =>
+    request<LearningDraftDecision>(`/learning/drafts/${id(draftId)}/confirm`, json("POST")),
+  rejectLearningDraft: (draftId: string) =>
+    request<LearningDraftDecision>(`/learning/drafts/${id(draftId)}/reject`, json("POST")),
+  learningDailyInsight: (subjectId: string, day?: string) => {
+    const query = new URLSearchParams({ subject_id: subjectId });
+    if (day) query.set("day", day);
+    return request<LearningDailyInsight>(`/learning/insights/daily?${query}`);
+  },
+  learningWeeklyInsight: (subjectId: string) =>
+    request<LearningWeeklyInsight>(`/learning/insights/weekly?${new URLSearchParams({ subject_id: subjectId })}`),
   learningAssistant: (subjectId: string) =>
     request<LearningAssistant>(`/subjects/${id(subjectId)}/assistant`),
   updateLearningAssistant: (subjectId: string, body: Partial<Pick<LearningAssistant, "persona" | "style" | "contract">>) =>

@@ -118,7 +118,7 @@ export function formatLearningTime(value: string): string {
 }
 
 export const LEARNING_EVENT_LABELS: Record<string, string> = {
-  lecture: "讲解",
+  lecture: "讲义",
   practice: "练习",
   chat: "对话",
   note: "笔记",
@@ -141,15 +141,21 @@ function truncate(value: string, max = 96): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
-/** 学习档案时间线的一句话摘要；只读取已记录的展示字段。 */
+/** 学习档案时间线的一句话摘要；优先展示 detail.text，其次题目/作答。 */
 export function learningEventSummary(event: LearningEvent): string {
   const detail = event.detail ?? {};
-  const detailText = textFromDetail(detail, ["summary", "title", "text", "message", "feedback"]);
+  const detailText = textFromDetail(detail, ["text", "title", "summary", "message"]);
   if (event.kind === "practice") {
     const verdict = event.correct === true
       ? "答对一题"
       : event.correct === false ? "答错一题" : "提交了一次作答";
-    return detailText ? `${verdict}：${truncate(detailText)}` : verdict;
+    if (detailText) return `${verdict}：${truncate(detailText)}`;
+    const question = textFromDetail(detail, ["question", "question_text", "stem"]);
+    if (question) return `${verdict}：${truncate(question)}`;
+    const answer = textFromDetail(detail, ["answer"]);
+    if (answer) return `${verdict}：作答「${truncate(answer, 72)}」`;
+    const feedback = textFromDetail(detail, ["feedback"]);
+    return feedback ? `${verdict}：${truncate(feedback, 72)}` : verdict;
   }
   if (event.kind === "lecture") {
     return detailText ? `学习讲义：${truncate(detailText)}` : "学习了一个讲义块";

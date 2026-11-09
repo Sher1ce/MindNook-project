@@ -919,6 +919,56 @@ export interface LearningEvent {
   created_at: string;
 }
 
+/** 归纳师草稿：确认前只存在于待整理面板，不写入知识点。 */
+export interface LearningDraft {
+  id: string;
+  name: string;
+  essence: string;
+  pitfall: string;
+  source_block_id: string | null;
+}
+
+export interface LearningSummarizeResult {
+  drafts: LearningDraft[];
+  note_md: string;
+  cached: boolean;
+}
+
+export interface LearningDraftDecision {
+  draft_id: string;
+  status: string;
+  knowledge_point_id?: string | null;
+  created?: boolean;
+}
+
+export interface LearningWeakPoint {
+  knowledge_point_id: string;
+  name: string;
+  understanding_status: string;
+  wrong: number;
+  mastery: number;
+}
+
+export interface LearningDailyInsight {
+  date: string;
+  learned_blocks: number;
+  answered: number;
+  correct: number;
+  duration_minutes: number;
+  summary: string;
+  suggestion: string;
+  weak_points: LearningWeakPoint[];
+}
+
+export interface LearningWeeklyInsight {
+  days_active: number;
+  events: number;
+  accuracy: number;
+  weak_points: LearningWeakPoint[];
+  summary: string;
+  suggestion: string;
+}
+
 // ---- 今日名言 ----
 export type QuoteCategory = "inspiration" | "reflection";
 export type QuoteCategoryFilter = QuoteCategory | "all";

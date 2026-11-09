@@ -36,6 +36,12 @@ import { CourseWizardModal } from "../components/CourseWizardModal";
 import { EmptyState } from "../components/EmptyState";
 import { ImportModal } from "../components/ImportModal";
 import { KnowledgeDetails } from "../components/KnowledgeDetails";
+import {
+  DailyInsightCard,
+  useDailyInsight,
+  useWeeklyInsight,
+  WeeklyInsightCard,
+} from "../components/learning/InsightsCards";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
@@ -61,7 +67,7 @@ const fetchKnowledge = (id: string) =>
   api.listKnowledgePoints({ subject_id: id });
 const fetchCourses = async (id: string) =>
   (await api.courses()).filter((course) => course.subject_id === id);
-const fetchLearningEvents = (id: string) => api.learningEvents(id, 30);
+const fetchLearningEvents = (id: string) => api.learningEvents(id, 50);
 const fetchDue = async (id: string) =>
   (await api.reviewSubjects()).find((item) => item.id === id)?.due_today ?? 0;
 
@@ -148,6 +154,8 @@ export function SubjectDetailPage() {
   const knowledge = useSubjectResource(subjectId, fetchKnowledge);
   const courses = useSubjectResource(subjectId, fetchCourses);
   const events = useSubjectResource(subjectId, fetchLearningEvents);
+  const dailyInsight = useDailyInsight(subjectId);
+  const weeklyInsight = useWeeklyInsight(subjectId);
   const due = useSubjectResource(subjectId, fetchDue);
   const archives = useSubjectResource(subjectId, api.listSubjectArchives);
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("documents");
@@ -177,6 +185,8 @@ export function SubjectDetailPage() {
       due.reload(),
       archives.reload(),
     ]);
+    dailyInsight.reload();
+    weeklyInsight.reload();
   };
   useQuickAskRegister(
     subject.data ? { subject_id: subjectId, label: subject.data.name } : null,
@@ -713,28 +723,57 @@ export function SubjectDetailPage() {
             <div className="min-w-0">
               <h2 className="text-lg font-medium">学习档案</h2>
               <p className="mt-1 text-[13px] text-muted">
-                最近 30 条学习事件，按时间倒序排列。
+                今日学情、本周节奏，以及最近 50 条学习事件。
               </p>
             </div>
             <Button
               className="min-h-11"
               variant="ghost"
               disabled={events.loading}
-              onClick={() => void events.reload()}
+              onClick={() => {
+                void events.reload();
+                dailyInsight.reload();
+                weeklyInsight.reload();
+              }}
             >
               刷新记录
             </Button>
           </div>
+
+          <div className="mb-6 grid items-stretch gap-4 sm:grid-cols-2">
+            <DailyInsightCard
+              data={dailyInsight.data}
+              loading={dailyInsight.loading}
+              error={dailyInsight.error}
+              onRetry={dailyInsight.reload}
+              onStart={() => navigate(`/learning/${encodeURIComponent(subjectId)}`)}
+            />
+            <WeeklyInsightCard
+              data={weeklyInsight.data}
+              loading={weeklyInsight.loading}
+              error={weeklyInsight.error}
+              onRetry={weeklyInsight.reload}
+            />
+          </div>
+
+          <div className="mb-4 min-w-0">
+            <h3 className="text-base font-medium text-text">学习事件</h3>
+            <p className="mt-1 text-[13px] text-muted">
+              按时间倒序排列，保留讲义、练习、笔记与小结的原始记录。
+            </p>
+          </div>
+
           <ResourceState {...events}>
             {!events.data?.length ? (
               <EmptyState
                 title="还没有学习记录"
-                description="开始学习并提交练习后，讲解、作答与对错会记录在这里。"
+                description="开始学习并提交练习后，讲义、作答与对错会记录在这里。"
                 action={
                   <Link
                     to={`/learning/${encodeURIComponent(subjectId)}`}
-                    className="button-primary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium"
+                    className="button-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium"
                   >
+                    <PlayCircle size={16} aria-hidden="true" />
                     开始学习
                   </Link>
                 }

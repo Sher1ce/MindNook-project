@@ -204,6 +204,23 @@ class FakeLLM:
                      "pitfall": "测试模式：不要照抄整段原文"},
                 ],
             }, ensure_ascii=False)
+        if "任务：学习归纳" in task:
+            try:
+                payload = json.loads(messages[1]["content"])
+            except (ValueError, TypeError):
+                payload = {}
+            blocks = [item for item in (payload.get("blocks") or []) if isinstance(item, dict)]
+            block_id = blocks[0].get("block_id") if blocks else None
+            return json.dumps({
+                "drafts": [
+                    {"name": f"（测试）本次要点{index + 1}",
+                     "essence": "测试模式归纳的本质要点。",
+                     "pitfall": "测试模式下需要注意的易错点。",
+                     "source_block_id": block_id}
+                    for index in range(3)
+                ],
+                "note_md": "（测试模式）本次学习整理了三个核心要点，先复习本质，再各做一道同类题检查易错点。",
+            }, ensure_ascii=False)
         if "任务：资料摘要" in task or "任务：错题解析" in task:
             payload = json.loads(messages[1]["content"])
             points = [{"name": f"资料要点{index + 1}", "summary": "依据资料整理的要点。",

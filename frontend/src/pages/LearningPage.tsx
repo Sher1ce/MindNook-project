@@ -35,7 +35,9 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { EmptyState } from "../components/EmptyState";
 import { AssistantCard } from "../components/learning/AssistantCard";
+import { DailyInsightCard, useDailyInsight } from "../components/learning/InsightsCards";
 import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
+import { SummarizerPanel } from "../components/learning/SummarizerPanel";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { ProgressBar } from "../components/ProgressBar";
 import { Skeleton } from "../components/Skeleton";
@@ -285,6 +287,7 @@ function LearningSummary({
 export function LearningPage() {
   const { subjectId = "" } = useParams<{ subjectId: string }>();
   const { ask } = useQuickAsk();
+  const insight = useDailyInsight(subjectId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [emptyKind, setEmptyKind] = useState<EmptyKind | null>(null);
@@ -305,6 +308,7 @@ export function LearningPage() {
   const [visitedIds, setVisitedIds] = useState<string[]>([]);
   const [serverNext, setServerNext] = useState<Record<string, string>>({});
   const [finished, setFinished] = useState(false);
+  const [summarizerOpen, setSummarizerOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const loadGeneration = useRef(0);
   const teachGeneration = useRef(0);
@@ -337,6 +341,7 @@ export function LearningPage() {
     setVisitedIds([]);
     setServerNext({});
     setFinished(false);
+    setSummarizerOpen(false);
 
     async function load() {
       try {
@@ -609,6 +614,8 @@ export function LearningPage() {
 
   function finish() {
     setFinished(true);
+    // 先打开面板，由面板请求归纳师；请求期间显示明确的整理中状态。
+    setSummarizerOpen(true);
     scrollToTop();
   }
 
@@ -738,6 +745,14 @@ export function LearningPage() {
           和助教确定教法
         </Button>
       </header>
+
+      <DailyInsightCard
+        className="mb-5"
+        data={insight.data}
+        loading={insight.loading}
+        error={insight.error}
+        onRetry={insight.reload}
+      />
 
       <div className="mb-6 rounded-panel border border-line bg-ground p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1028,6 +1043,13 @@ export function LearningPage() {
           </Card>
         </aside>
       </div>
+
+      {summarizerOpen && (
+        <SummarizerPanel
+          subjectId={session.subject.id || subjectId}
+          onClose={() => setSummarizerOpen(false)}
+        />
+      )}
     </div>
   );
 }
