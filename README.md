@@ -1,8 +1,10 @@
 # 📚 AI-learner
 
-**Beta 1.10** · [Beta 1.10 开发日志](docs/AI-learner-Beta1.10-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
+**Beta 1.11** · [Beta 1.11 开发日志](docs/AI-learner-Beta1.11-开发日志.md) · [1.10](docs/AI-learner-Beta1.10-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
 
-一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成可问答的知识库——能带出处回答、按资料出题、记录错题并按遗忘曲线安排复习。
+一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成**会教、会练、会记的学科助手**——每个学科有自己的助教人设、讲义与题目、学习记录；跨学科共享一份学习者档案。
+
+> **Beta 1.11 新增**：教师团队 MVP（主讲教练讲+练+批）、助教人设卡片、学习页（讲义/配套题/判分反馈/学习记录）、学习事件流水、页面信息架构重做（6 项侧栏 + 学科工作台 + 知识点下钻）、联网搜索内嵌对话模式、应用图标。
 
 > **不是通用知识库，而是会出题、会批改、会催你复习的学习教练。**
 > 单用户 · 本地运行 · 数据不出机器 · API Key 只存本地 `.env`
