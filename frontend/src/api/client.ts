@@ -54,6 +54,7 @@ import type {
   TodayQuote,
   QuoteFavoriteResult,
   LearningAssistant,
+  LearningReport,
   LearningBlockDetail,
   LearningDailyInsight,
   LearningDraft,
@@ -689,6 +690,10 @@ export async function documentContent(id: string): Promise<{ text: string; char_
 }
 
 export const api = {
+  learningReport: (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ subject_id: subjectId, since, until });
+    return request<LearningReport>(`/learning/report?${query}`, { signal });
+  },
   goodQuestions: (category?: GoodQuestionCategory, subjectId?: string) => {
     const params = new URLSearchParams();
     if (category) params.set("category", category);

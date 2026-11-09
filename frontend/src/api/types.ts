@@ -1022,3 +1022,23 @@ export interface LearningEventFilters {
   q?: string;
   offset?: number;
 }
+export interface LearningReport {
+  markdown: string;
+  filename: string;
+  stats: {
+    since: string;
+    until: string;
+    learning_days: number;
+    learned_blocks: number;
+    answered: number;
+    correct: number;
+    wrong: number;
+    pending: number;
+    accuracy: number | null;
+    duration_ms: number;
+    new_knowledge_points: number;
+    confirmed_drafts: number;
+    status_distribution: Record<UnderstandingStatus, number>;
+    practice_by_knowledge: { knowledge_point_id: string | null; name: string; questions: number; wrong: number }[];
+  };
+}

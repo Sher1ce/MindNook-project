@@ -29,7 +29,7 @@ from .schemas import (
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
 )
-from .services import adaptive, insights, summarizer, teaching
+from .services import adaptive, insights, learning_report, summarizer, teaching
 from .services.courses import (
     compute_progress, course_lessons, course_out, lesson_out, next_lesson,
 )
@@ -39,6 +39,15 @@ from .services.quiz import grade_question
 from .services.search import event_detail_match
 
 router = APIRouter(tags=["学习闭环"])
+
+
+@router.get("/learning/report")
+def get_learning_report(subject_id: str = Query(..., min_length=1),
+                        since: str | None = None, until: str | None = None,
+                        db: Session = Depends(get_db)):
+    subject = owned(db, Subject, subject_id)
+    start, end = learning_report.report_range(since, until)
+    return learning_report.build_report(db, subject, start, end)
 
 BLOCK_CHAR_LIMIT = 800
 HEADING_PATTERN = re.compile(r"^(#{2,3})\s+(.+?)\s*#*\s*$")

@@ -11,6 +11,7 @@ import {
   Archive,
   BookOpen,
   Clock3,
+  Download,
   FileText,
   GraduationCap,
   History,
@@ -49,6 +50,7 @@ import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { UnderstandingState } from "../components/UnderstandingState";
 import { LearningNoteSources } from "../components/LearningNoteSources";
+import { LearningReportPanel } from "../components/learning/LearningReportPanel";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import {
   formatLearningTime,
@@ -186,6 +188,7 @@ export function SubjectDetailPage() {
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
   const [pointId, setPointId] = useState<string | null>(null);
   const [archiveJob, setArchiveJob] = useState<ArchiveJob | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const usable = (documents.data ?? []).filter(
     (document) =>
@@ -745,18 +748,24 @@ export function SubjectDetailPage() {
                 今日学情、本周节奏与可筛选的学习事件。
               </p>
             </div>
-            <Button
-              className="min-h-11"
-              variant="ghost"
-              disabled={events.loading}
-              onClick={() => {
-                void events.reload();
-                dailyInsight.reload();
-                weeklyInsight.reload();
-              }}
-            >
-              刷新记录
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                className="min-h-11"
+                variant="ghost"
+                disabled={events.loading}
+                onClick={() => {
+                  void events.reload();
+                  dailyInsight.reload();
+                  weeklyInsight.reload();
+                }}
+              >
+                刷新记录
+              </Button>
+              <Button className="min-h-11" variant="secondary" onClick={() => setReportOpen(true)}>
+                <Download size={16} aria-hidden="true" />
+                导出学习报告
+              </Button>
+            </div>
           </div>
 
           <div className="mb-6 grid items-stretch gap-4 sm:grid-cols-2">
@@ -944,6 +953,9 @@ export function SubjectDetailPage() {
             )}
           </ResourceState>
         </section>
+      )}
+      {reportOpen && (
+        <LearningReportPanel key={subjectId} subjectId={subjectId} onClose={() => setReportOpen(false)} />
       )}
       {importing && (
         <ImportModal
