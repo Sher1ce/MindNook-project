@@ -1,6 +1,7 @@
 import { PageHeader } from "../components/PageHeader";
 import { QUICK_ASK_TITLE } from "../components/quickAsk/QuickAskContext";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ArrowDown, ChevronDown, Plus, Save, Send, Trash2 } from "lucide-react";
 import { api, ApiError, streamMessage, StreamUnsupportedError } from "../api/client";
 import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, ResearchStage } from "../api/types";
@@ -233,6 +234,18 @@ export function ChatPage() {
     },
     [commitStream, toast],
   );
+
+  const [searchParams] = useSearchParams();
+  const deepLinkSession = searchParams.get("session");
+  const deepLinkChosen = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!deepLinkSession || deepLinkChosen.current === deepLinkSession) return;
+    const target = sessions.find((item) => item.id === deepLinkSession);
+    if (!target || current?.id === target.id) return;
+    deepLinkChosen.current = deepLinkSession;
+    void choose(target);
+  }, [deepLinkSession, sessions, current?.id, choose]);
   const initialize = useCallback(async () => {
     setLoading(true);
     setInitError(false);

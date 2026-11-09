@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import Course, Document, KnowledgePoint, LearningEvent, Question, Quiz, Subject
+from .models import ChatMessage, ChatSession, Course, Document, KnowledgePoint, LearningEvent, Question, Quiz, Subject
 from .schemas import ArxivOut, SearchIn, WebOut
 from .schemas import Timestamp
 from .services.arxiv import search_arxiv
@@ -14,7 +14,7 @@ from .services.websearch import search_web
 
 router = APIRouter(prefix="/search", tags=["搜索"])
 
-SEARCH_TYPES = ("documents", "knowledge", "quiz", "courses", "events")
+SEARCH_TYPES = ("documents", "knowledge", "quiz", "courses", "events", "chat")
 EVENT_LABELS = {"note": "笔记", "summary": "学习小结", "practice": "练习记录"}
 
 
@@ -28,6 +28,7 @@ class SearchResult(BaseModel):
     understanding_status: str | None = None
     quiz_id: str | None = None
     kind: str | None = None
+    session_id: str | None = None
     created_at: Timestamp | None = None
 
 
@@ -42,7 +43,7 @@ def title_rank(column, query: str):
 
 
 @router.get("", response_model=SearchResults)
-def global_search(q: str = "", types: str = "documents,knowledge,quiz,courses,events,notes",
+def global_search(q: str = "", types: str = "documents,knowledge,quiz,courses,events,chat,notes",
                   limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     query = q.strip()
     if not query:
@@ -112,6 +113,19 @@ def global_search(q: str = "", types: str = "documents,knowledge,quiz,courses,ev
                 quiz_id=getattr(row, "quiz_id", None), kind=getattr(row, "kind", None),
                 created_at=getattr(row, "created_at", None),
             ))
+    if "chat" in requested:
+        statement = select(ChatMessage, ChatSession).join(
+            ChatSession, ChatSession.id == ChatMessage.session_id,
+        ).where(ChatMessage.user_id == user, ChatSession.user_id == user,
+                contains_text(ChatMessage.content, query)
+                ).order_by(ChatMessage.created_at.desc()).limit(limit)
+        for message, session in db.execute(statement):
+            results.append(SearchResult(
+                type="chat", id=message.id, title=session.title or "对话",
+                snippet=snippet(message.content, query), session_id=session.id,
+                created_at=message.created_at,
+            ))
+
     def result_rank(item: SearchResult):
         folded = item.title.casefold()
         relevance = 0 if folded == query.casefold() else 1 if folded.startswith(query.casefold()) else 2

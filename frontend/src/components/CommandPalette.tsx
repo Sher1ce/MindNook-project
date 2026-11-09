@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, FileText, GraduationCap, History, ListChecks, Search } from "lucide-react";
+import { BookOpen, FileText, GraduationCap, History, ListChecks, MessageSquare, Search } from "lucide-react";
 import { api } from "../api/client";
 import type { SearchResult, SearchType } from "../api/types";
 import { formatLearningTime } from "../utils/learning";
@@ -14,6 +14,7 @@ const groups = [
   { type: "quiz", label: "题目", icon: ListChecks },
   { type: "courses", label: "课程", icon: GraduationCap },
   { type: "events", label: "记录", icon: History },
+  { type: "chat", label: "对话", icon: MessageSquare },
 ] satisfies { type: SearchType; label: string; icon: typeof Search }[];
 
 function resultPath(result: SearchResult): string {
@@ -25,6 +26,7 @@ function resultPath(result: SearchResult): string {
     case "quiz": return `/practice?tab=quiz&quiz=${encodeURIComponent(result.quiz_id ?? "")}&question=${id}`;
     case "courses": return `/courses/${id}`;
     case "events": return result.subject_id ? `/subjects/${subject}?tab=records` : "/subjects";
+    case "chat": return `/chat?session=${encodeURIComponent(result.session_id ?? "")}`;
   }
 }
 
@@ -77,7 +79,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       <input ref={input} autoFocus role="combobox" aria-label="搜索全部学习内容" aria-autocomplete="list"
         aria-expanded={ordered.length > 0} aria-controls={listId}
         aria-activedescendant={ordered[selected] ? `${listId}-${selected}` : undefined}
-        value={query} placeholder="搜索资料、知识点、题目、课程和记录"
+        value={query} placeholder="搜索资料、知识点、题目、课程、记录和对话"
         className="min-h-11 w-full min-w-0 !rounded-none !border-0 !bg-transparent !px-0 !text-base text-text !outline-none"
         onChange={event => setQuery(event.target.value)}
         onKeyDown={event => {

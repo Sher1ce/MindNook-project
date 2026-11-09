@@ -997,8 +997,9 @@ export interface QuoteFavoriteResult {
   quote_id: string;
   favorite: boolean;
 }
-export type SearchType = "documents" | "knowledge" | "quiz" | "courses" | "events";
+export type SearchType = "documents" | "knowledge" | "quiz" | "courses" | "events" | "chat";
 export interface SearchResult {
+  session_id?: string | null;
   type: SearchType;
   id: string;
   title: string;
