@@ -436,6 +436,26 @@ export interface ArxivResult {
   abs_url: string;
   published: string;
 }
+export type UnderstandingStatus = "未接触" | "初步理解" | "掌握中" | "基本掌握" | "熟练掌握";
+export interface EvidenceContext {
+  used_hint?: boolean;
+  used_answer?: boolean;
+  duration_ms?: number;
+  difficulty?: "easy" | "medium" | "hard";
+}
+export interface KnowledgeEvidence {
+  id: string;
+  user_id: string;
+  knowledge_point_id: string;
+  question_id: string | null;
+  correct: boolean;
+  used_hint: boolean;
+  used_answer: boolean;
+  duration_ms: number | null;
+  difficulty: string | null;
+  source: "quiz" | "review" | "correction" | "variant";
+  created_at: string;
+}
 export interface KnowledgePoint {
   chapter_id?: string | null;
   chapter_name?: string | null;
@@ -445,6 +465,7 @@ export interface KnowledgePoint {
   detail: string;
   importance: number;
   mastery: number;
+  understanding_status: UnderstandingStatus;
   subject_id: string | null;
   subject_name: string | null;
   wrong_count: number;

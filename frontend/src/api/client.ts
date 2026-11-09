@@ -1,4 +1,5 @@
 import type {
+  UnderstandingStatus, KnowledgeEvidence, EvidenceContext,
   PaperAnalysis, PaperChecks, PaperComparison,
   TodaySummary,
   LearnerProfile, ProfileInsights,
@@ -738,12 +739,14 @@ export const api = {
       cached: data.cached === true,
     } satisfies WordExamplesResult;
   },
-  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort } = {}) => {
+  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; understanding_status?: UnderstandingStatus } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });
     return request<KnowledgePoint[]>(`/knowledge-points?${query}`);
   },
   getKnowledgePoint: (key: string) => request<KpDetail>(`/knowledge-points/${id(key)}`),
+  knowledgeEvidence: (key: string) => request<KnowledgeEvidence[]>(`/knowledge-points/${id(key)}/evidence`),
+  recomputeKnowledgePoint: (key: string) => request<{ knowledge_point_id: string; understanding_status: UnderstandingStatus; score: number; independent_correct_count: number; evidence_count: number }>(`/knowledge-points/${id(key)}/recompute`, json("POST")),
   createKp: (body: KpInput) => request<KnowledgePoint>("/knowledge-points", json("POST", body)),
   updateKp: (key: string, body: Partial<KpInput>) => request<KnowledgePoint>(`/knowledge-points/${id(key)}`, json("PATCH", body)),
   deleteKp: (key: string) => remove(`/knowledge-points/${id(key)}`),
@@ -811,7 +814,7 @@ export const api = {
     request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })),
   quizzes: () => request<QuizSummary[]>("/quizzes"),
   quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }),
-  submitQuiz: (key: string, answers: { question_id: string; answer: string }[]) =>
+  submitQuiz: (key: string, answers: ({ question_id: string; answer: string } & EvidenceContext)[]) =>
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers })),
   quizAttemptAnswers: (key: string, attemptId: string) =>
     request<{ quiz_id: string; attempt_id: string; results: QuizResult["results"]; snapshot_available: boolean }>(`/quizzes/${id(key)}/attempts/${id(attemptId)}/answers`),
@@ -828,8 +831,8 @@ export const api = {
   reviewQuota: (review_daily_quota: number) => request<{ review_daily_quota: number }>("/review/settings", json("PUT", { review_daily_quota })),
   deferReviews: (subject_id?: string) => request<{ ok: boolean }>("/review/defer", json("POST", { subject_id })),
   checkReview: (key: string, answer: string) => request<{ correct: boolean }>(`/review/items/${id(key)}/check`, json("POST", { answer })),
-  attempt: async (key: string, answer: string, quality?: 5 | 3 | 1 | 0) => {
-    const result = await request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }) }));
+  attempt: async (key: string, answer: string, quality?: 5 | 3 | 1 | 0, evidence: EvidenceContext = {}) => {
+    const result = await request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }), ...evidence }));
     return result;
   },
   deleteReview: (key: string) => remove(`/review/items/${id(key)}`),

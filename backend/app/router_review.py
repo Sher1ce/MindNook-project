@@ -18,6 +18,7 @@ from .services.review_queue import due_queue, is_due, quota_for, review_rows, re
 from .services.chapters import chapter_name
 from .services.knowledge import points_for_question, question_refs, touch
 from .services.concurrency import atomic_update
+from .services.knowledge_evidence import record_question_evidence
 
 router = APIRouter(prefix="/review", tags=["复习"])
 
@@ -34,6 +35,7 @@ def list_review(due: bool = True, limit: int = Query(50, ge=1, le=500), item_id:
         rows = [row for row in rows if row[0].id == item_id]
     return [ReviewOut(
         id=item.id, question_id=item.question_id, document_id=item.document_id,
+        difficulty=question.difficulty,
         stem=question.stem, type=question.type, options=question.options,
         chapter_id=question.chapter_id, chapter_name=chapter_name(db, question),
         subject_id=subject, subject_name=name, consecutive_correct=item.consecutive_correct,
@@ -66,6 +68,10 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
     schedule(item, grade.correct, body.quality)
     for kp in points_for_question(db, question):
         touch(kp, correct=grade.correct if body.quality is None else body.quality >= 3)
+    record_question_evidence(
+        db, question, source="review", correct=grade.correct,
+        **body.model_dump(exclude={"answer", "quality"}),
+    )
     db.add(ReviewHistory(
         user_id=item.user_id, review_item_id=item.id, answer=body.answer, correct=grade.correct,
         quality=body.quality, interval_days=item.interval_days, due_at=item.due_at, status=item.status,

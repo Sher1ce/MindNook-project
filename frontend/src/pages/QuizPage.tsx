@@ -1,5 +1,5 @@
 import { PageHeader } from "../components/PageHeader";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Document, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
@@ -30,6 +30,8 @@ export function QuizPage() {
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [history, setHistory] = useState<QuizSummary[]>([]);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const startedAt = useRef(Date.now());
+  useEffect(() => { startedAt.current = Date.now(); }, [quiz?.id]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [result, setResult] = useState<QuizResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -103,7 +105,7 @@ export function QuizPage() {
       setResult(
         await api.submitQuiz(
           quiz.id,
-          quiz.questions.map((q) => ({ question_id: q.id, answer: answers[q.id] ?? "" })),
+          quiz.questions.map((q) => ({ question_id: q.id, answer: answers[q.id] ?? "", duration_ms: Math.max(0, Date.now() - startedAt.current) })),
         ),
       );
       await loadHistory();

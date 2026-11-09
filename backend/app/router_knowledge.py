@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
-from .schemas import KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK
+from .schemas import KnowledgeEvidenceOut, KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK, UnderstandingStatus
+from .services.knowledge_evidence import evidence_for_points, recompute_understanding
 from .services.documents import owned, validate_subject
 from .services.knowledge import (
     grouped_points_out, merge_points, normalized_name, point_detail, point_groups,
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 @router.get("", response_model=list[KnowledgePointOut])
 def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | None = None,
                 sort: Literal["mastery", "importance", "recent"] = "mastery",
+                understanding_status: UnderstandingStatus | None = None,
                 limit: int = Query(100, ge=1, le=500),
                 db: Session = Depends(get_db)):
     query = select(KnowledgePoint).where(KnowledgePoint.user_id == get_settings().default_user_id)
@@ -52,6 +54,8 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
     points = [point for point, _ in candidates]
     groups = [group for group in point_groups(points) if any(point.id in matching_ids for point in group)]
     rows = grouped_points_out(db, groups)
+    if understanding_status is not None:
+        rows = [row for row in rows if row.understanding_status == understanding_status]
     rows.sort(key=lambda point: (point.created_at, point.id))
     rows.sort(key=lambda point: getattr(point, {"recent": "last_activity_at"}.get(sort, sort)),
               reverse=sort != "mastery")
@@ -61,6 +65,19 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
 @router.get("/{point_id}", response_model=KnowledgePointDetail)
 def get_point(point_id: str, db: Session = Depends(get_db)):
     return point_detail(db, owned(db, KnowledgePoint, point_id))
+
+
+@router.get("/{point_id}/evidence", response_model=list[KnowledgeEvidenceOut])
+def get_evidence(point_id: str, db: Session = Depends(get_db)):
+    return evidence_for_points(db, [owned(db, KnowledgePoint, point_id)])
+
+
+@router.post("/{point_id}/recompute")
+def recompute_point(point_id: str, db: Session = Depends(get_db)):
+    point = owned(db, KnowledgePoint, point_id)
+    result = recompute_understanding(db, point)
+    db.commit()
+    return {"knowledge_point_id": point.id, **result}
 
 
 @router.post("", response_model=KnowledgePointOut)

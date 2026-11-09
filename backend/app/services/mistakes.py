@@ -14,6 +14,7 @@ from .summarize import ExtractedPoint, generate_object
 from .classify import classify, classification_out
 from .chapters import validate_chapter, chapter_name
 from .answer_key import save_correction
+from .knowledge_evidence import record_question_evidence
 
 
 class GeneratedMistake(BaseModel):
@@ -88,6 +89,7 @@ def create_mistake(db, payload) -> dict:
     for kp in points:
         link_question(kp, question.id)
         touch(kp, wrong=True)
+    record_question_evidence(db, question, source="correction", correct=False, used_answer=True)
     item = ReviewItem(user_id=user_id, question_id=question.id, document_id=document_id,
                       wrong_count=1, interval_days=0, due_at=now() - timedelta(minutes=1))
     db.add(item)

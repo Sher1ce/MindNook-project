@@ -243,6 +243,7 @@ class KnowledgePointRef(Output):
 
 
 class QuestionOut(Output):
+    difficulty: Literal["easy", "medium", "hard"] | None = None
     chapter_id: str | None = None
     chapter_name: str | None = None
     id: str
@@ -302,7 +303,14 @@ class QuizSummary(Output):
     last_score: float | None
 
 
-class AnswerIn(BaseModel):
+class EvidenceContext(BaseModel):
+    used_hint: bool = False
+    used_answer: bool = False
+    duration_ms: int | None = Field(default=None, ge=0)
+    difficulty: Literal["easy", "medium", "hard"] | None = None
+
+
+class AnswerIn(EvidenceContext):
     question_id: str
     answer: str
 
@@ -530,6 +538,7 @@ class CourseTutorOut(Output):
 
 
 class ReviewOut(Output):
+    difficulty: Literal["easy", "medium", "hard"] | None = None
     subject_id: str | None = None
     subject_name: str | None = None
     consecutive_correct: int = 0
@@ -553,7 +562,7 @@ class ReviewOut(Output):
     status: Literal["learning", "mastered"]
 
 
-class AttemptIn(BaseModel):
+class AttemptIn(EvidenceContext):
     answer: str
     quality: Literal[0, 1, 3, 5] | None = None
 
@@ -726,6 +735,23 @@ class KnowledgePointPatch(BaseModel):
     subject_id: str | None = None
 
 
+UnderstandingStatus = Literal["未接触", "初步理解", "掌握中", "基本掌握", "熟练掌握"]
+
+
+class KnowledgeEvidenceOut(Output):
+    id: str
+    user_id: str
+    knowledge_point_id: str
+    question_id: str | None
+    correct: bool
+    used_hint: bool
+    used_answer: bool
+    duration_ms: int | None
+    difficulty: str | None
+    source: Literal["quiz", "review", "correction", "variant"]
+    created_at: Timestamp
+
+
 class KnowledgePointOut(Output):
     id: str
     name: str
@@ -733,6 +759,7 @@ class KnowledgePointOut(Output):
     detail: str
     importance: int
     mastery: float
+    understanding_status: UnderstandingStatus = "未接触"
     subject_id: str | None
     subject_name: str | None
     wrong_count: int

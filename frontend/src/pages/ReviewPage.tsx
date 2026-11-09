@@ -66,6 +66,9 @@ export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onComplet
     return () => { loadVersion.current += 1; };
   }, [load]);
   const item = items[0];
+  const startedAt = useRef(Date.now());
+  const answerDuration = useRef<number | undefined>();
+  useEffect(() => { startedAt.current = Date.now(); answerDuration.current = undefined; }, [item?.id]);
   useQuickAskRegister(!loading && !failed && !ended && item ? {
     question_id: item.question_id,
     subject_id: item.subject_id ?? undefined,
@@ -80,6 +83,7 @@ export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onComplet
     if (!item) return;
     setBusy(true);
     try {
+      answerDuration.current = Math.max(0, Date.now() - startedAt.current);
       setFeedback(await api.checkReview(item.id, answer));
     } catch (error) {
       toast(error);
@@ -91,7 +95,7 @@ export function ReviewPage({ itemId, onCompleted }: { itemId?: string; onComplet
     if (!item) return;
     setBusy(true);
     try {
-      const result = await api.attempt(item.id, answer, quality);
+      const result = await api.attempt(item.id, answer, quality, { duration_ms: answerDuration.current });
       setItems((old) => old.filter((entry) => entry.id !== item.id));
       setAnswer("");
       setFeedback(null);

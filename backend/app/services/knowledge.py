@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import object_session
 
 from ..models import (
-    Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion,
+    Document, KnowledgeEvidence, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion,
     Question, ReviewItem, Subject, now,
 )
 from ..schemas import KnowledgePointDetail, KnowledgePointOut, KnowledgePointRef
@@ -229,7 +229,11 @@ def points_out(db, points) -> list[KnowledgePointOut]:
 
 def grouped_points_out(db, groups):
     """只聚合展示，GET 请求不修改存量数据。"""
+    from .knowledge_evidence import calculate_understanding, evidence_for_points
+
     serialized = {item.id: item for item in points_out(db, [kp for group in groups for kp in group])}
+    duplicate_points = [kp for group in groups if len(group) > 1 for kp in group]
+    evidence = evidence_for_points(db, duplicate_points)
     result = []
     for group in groups:
         view = merged_view(group)
@@ -238,6 +242,9 @@ def grouped_points_out(db, groups):
                 "summary", "detail", "importance", "wrong_count", "review_count", "review_correct", "last_activity_at",
             )},
             "mastery": mastery_of(view),
+            "understanding_status": (calculate_understanding([
+                row for row in evidence if row.knowledge_point_id in {kp.id for kp in group}
+            ])["understanding_status"] if len(group) > 1 else view.understanding_status),
             "document_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].document_ids}),
             "chapter_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].chapter_ids}),
         }))
@@ -292,8 +299,14 @@ def merge_points(db, source, target):
         KnowledgePointQuestion.knowledge_point_id == source.id
     )).all():
         link_question(target, question_id)
+    db.execute(update(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == source.id,
+        KnowledgeEvidence.user_id == target.user_id,
+    ).values(knowledge_point_id=target.id))
     db.delete(source)
     db.flush()
+    from .knowledge_evidence import recompute_understanding
+    recompute_understanding(db, target)
     return target
 
 

@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
@@ -205,6 +205,7 @@ class Question(Identity, Owned, Base):
     answer: Mapped[str] = mapped_column(Text)
     explanation: Mapped[str] = mapped_column(Text, default="")
     kp_analysis: Mapped[str] = mapped_column(Text, default="")
+    difficulty: Mapped[str | None] = mapped_column(String(20))
     source_document_id: Mapped[str | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL")
     )
@@ -294,11 +295,32 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     detail: Mapped[str] = mapped_column(Text, default="")
     importance: Mapped[int] = mapped_column(Integer, default=3)
     mastery: Mapped[float] = mapped_column(Float, default=50.0)
+    understanding_status: Mapped[str] = mapped_column(
+        String(20), default="未接触", server_default="未接触")
     wrong_count: Mapped[int] = mapped_column(Integer, default=0)
     review_count: Mapped[int] = mapped_column(Integer, default=0)
     review_correct: Mapped[int] = mapped_column(Integer, default=0)
     last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class KnowledgeEvidence(Identity, Owned, Created, Base):
+    __tablename__ = "knowledge_evidence"
+    __table_args__ = (
+        CheckConstraint("source IN ('quiz', 'review', 'correction', 'variant')"),
+        Index("ix_knowledge_evidence_point_user_time", "knowledge_point_id", "user_id", "created_at"),
+    )
+    knowledge_point_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"))
+    # Evidence survives deletion of its original quiz/question.
+    question_id: Mapped[str | None] = mapped_column(
+        ForeignKey("questions.id", ondelete="SET NULL"))
+    correct: Mapped[bool] = mapped_column(Boolean)
+    used_hint: Mapped[bool] = mapped_column(Boolean, default=False)
+    used_answer: Mapped[bool] = mapped_column(Boolean, default=False)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    difficulty: Mapped[str | None] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(20))
 
 
 class TodayKnowledgeCompletion(Base):

@@ -13,6 +13,7 @@ from .services.retrieval import retrieve
 from .services.chapters import chapter_name
 from .services import idempotency
 from .services.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
+from .services.knowledge_evidence import record_question_evidence
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
 
@@ -65,7 +66,7 @@ def _generate_quiz(body, db):
     db.add(quiz)
     db.flush()
     for ordinal, item in enumerate(generated, 1):
-        db.add(Question(quiz_id=quiz.id, ordinal=ordinal, **item.model_dump()))
+        db.add(Question(quiz_id=quiz.id, ordinal=ordinal, difficulty=body.difficulty, **item.model_dump()))
     db.flush()
     return quiz_out(db, quiz)
 
@@ -103,6 +104,7 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
     quiz = owned(db, Quiz, quiz_id)
     questions = questions_for(db, quiz_id)
     answers = {answer.question_id: answer.answer for answer in body.answers}
+    contexts = {answer.question_id: answer for answer in body.answers}
     if len(answers) != len(body.answers) or not set(answers).issubset({q.id for q in questions}):
         raise HTTPException(422, "答案包含重复题目或不属于本测验的题目")
     document_ids = answer_document_scope(db, quiz.document_ids)
@@ -140,6 +142,14 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
     owned(db, Quiz, quiz_id)
     record_wrongs(db, wrong)
     record_quiz_errors(db, wrong, get_settings().default_user_id)
+    for question, result in zip(questions, results):
+        if result.grading_status != "graded":
+            continue
+        context = contexts.get(question.id)
+        record_question_evidence(
+            db, question, source="quiz", correct=result.correct,
+            **(context.model_dump(exclude={"question_id", "answer"}) if context else {}),
+        )
     attempt = QuizAttempt(quiz_id=quiz_id, score=score,
                           answers={question.id: answers.get(question.id, "") for question in questions},
                           results=[item.model_dump(mode="json") for item in results])
@@ -185,6 +195,8 @@ def correct_answer(quiz_id: str, qid: str, body: AnswerCorrectionIn, db: Session
     if question.type not in SUBJECTIVE_TYPES:
         raise HTTPException(422, "仅简答和计算题支持参考答案纠正")
     save_correction(db, question, body.answer, body.reason)
+    # Editing the reference answer is assisted learning, not a successful attempt.
+    record_question_evidence(db, question, source="correction", correct=False, used_answer=True)
     db.commit()
     return AnswerReference(reference_answer=body.answer, answer_source="user",
                            reference_confidence="high", reference_warnings=["已采用你的纠正"])

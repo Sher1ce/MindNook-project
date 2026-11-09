@@ -12,6 +12,7 @@ import { Star, ArrowRight } from "lucide-react";
 import { masteryTone, subjectStyle } from "../utils/colors";
 import { useCartoonTheme } from "../hooks/useCartoonTheme";
 import { useQuickAskRegister } from "./quickAsk/QuickAskContext";
+import { UnderstandingState } from "./UnderstandingState";
 
 export function MasteryBar({ value, decorated = false }: { value: number; decorated?: boolean }) {
   const mastery = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
@@ -75,7 +76,6 @@ export function KnowledgeChips({ points }: { points: { id: string; name: string 
 
 export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onClose: () => void; onReviewed?: () => Promise<void> }) {
   const toast = useToast();
-  const cartoon = useCartoonTheme();
   const [detail, setDetail] = useState<KpDetail | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -107,7 +107,8 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
       <p className="flex items-center gap-2 text-sm text-muted"><span className="subject-dot" aria-hidden="true" />{detail.subject_name || "未分类"}</p>
       <ImportanceBlocks value={detail.importance} />
       <p className="text-sm text-muted">{detail.summary}</p>
-      <MasteryBar value={detail.mastery} decorated={cartoon} />
+      <UnderstandingState status={detail.understanding_status} mastery={detail.mastery} />
+      <p className="text-xs text-muted">累计独立答对至少 2 次后开始升级；独立答对 +1，使用提示或答案 −1，间隔至少 24 小时的独立复测通过 +2。熟练掌握还需最近 3 次均独立答对。</p>
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
       <section>
         <h3 className="mb-2 font-semibold">来源资料</h3>
