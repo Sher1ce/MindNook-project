@@ -312,7 +312,8 @@ def answer_checkpoint(block_id: str, body: CheckpointAnswerIn, db: Session = Dep
     result = teaching.grade_checkpoint(block, checkpoint, body.answer)
     index = checkpoints.index(checkpoint)
     result["next_checkpoint"] = (
-        checkpoints[index + 1] if result["correct"] and index + 1 < len(checkpoints) else None
+        teaching.checkpoint_out(checkpoints[index + 1])
+        if result["correct"] and index + 1 < len(checkpoints) else None
     )
     event = LearningEvent(
         user_id=user_id, subject_id=course.subject_id, block_id=block.id, kind="check",

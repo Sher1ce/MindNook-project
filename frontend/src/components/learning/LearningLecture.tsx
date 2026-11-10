@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -8,6 +8,32 @@ import type { Root, RootContent } from "mdast";
 import type { LearningCheckpoint } from "../../api/types";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { LearningCheckpointCard } from "./LearningCheckpointCard";
+import type { CheckpointState } from "./LearningCheckpointCard";
+
+interface CheckpointContextValue {
+  blockId: string;
+  checkpoints: LearningCheckpoint[];
+  states?: Record<number, CheckpointState>;
+  onChange: (index: number, patch: Partial<CheckpointState>) => void;
+}
+
+const CheckpointContext = createContext<CheckpointContextValue | null>(null);
+const EMPTY_STATE: CheckpointState = {};
+
+// 保持渲染组件身份稳定；输入时仅更新 context，避免 Markdown 重建卡片而丢失焦点。
+const lectureComponents: Components = {
+  div: function CheckpointSlot({ node, children, ...props }) {
+    const context = useContext(CheckpointContext);
+    const index = node?.properties["data-checkpoint-index"];
+    const checkpoint = typeof index === "number" ? context?.checkpoints[index] : undefined;
+    return context && checkpoint && typeof index === "number"
+      ? <LearningCheckpointCard blockId={context.blockId} checkpoint={checkpoint}
+          state={context.states?.[index] ?? EMPTY_STATE}
+          onChange={(patch) => context.onChange(index, patch)} />
+      : <div {...props}>{children}</div>;
+  },
+  a: ({ children, ...props }) => <a {...props} target="_blank" rel="noreferrer">{children}</a>,
+};
 
 /** 可选字段不完整时跳过坏卡片；不将 expect（参考答案）展示为提示。 */
 export function normalizeCheckpoints(raw: unknown): LearningCheckpoint[] {
@@ -20,8 +46,7 @@ export function normalizeCheckpoints(raw: unknown): LearningCheckpoint[] {
     return [{
       id: item.id,
       prompt: item.prompt,
-      after_paragraph: typeof item.after_paragraph === "number" && Number.isFinite(item.after_paragraph)
-        ? Math.max(1, Math.floor(item.after_paragraph)) : undefined,
+      after_paragraph: typeof item.after_paragraph === "number" ? item.after_paragraph : undefined,
       hint: typeof item.hint === "string" ? item.hint : undefined,
       options: item.options,
     }];
@@ -44,17 +69,34 @@ function normalizeDisplayMath(content: string): string {
   }).join("\n");
 }
 
-export function LearningLecture({ content, checkpoints, blockId, hideLeadingHeading = false }: {
+export function LearningLecture({ content, checkpoints, blockId, hideLeadingHeading = false, checkpointStates, onCheckpointChange }: {
   content: string;
   checkpoints: LearningCheckpoint[];
   blockId: string;
   hideLeadingHeading?: boolean;
+  checkpointStates?: Record<number, CheckpointState>;
+  onCheckpointChange: (index: number, patch: Partial<CheckpointState>) => void;
 }) {
-  const source = useMemo(() => normalizeDisplayMath(content.replace(/\r\n/g, "\n")), [content]);
+  const { source, paragraphEnds } = useMemo(() => {
+    const raw = content.replace(/\r\n?/g, "\n");
+    // 先按原文计段，再将偏移映射到公式规范化后的文本，避免 $$ 的换行改变段号。
+    const ends = Array.from(raw.matchAll(/\S[\s\S]*?(?=\n\s*\n|$)/g),
+      (match) => normalizeDisplayMath(raw.slice(0, match.index! + match[0].trimEnd().length)).length);
+    return { source: normalizeDisplayMath(raw), paragraphEnds: ends };
+  }, [content]);
   const insertCheckpoints = useMemo(() => () => (tree: Root) => {
     const children: RootContent[] = [];
     const inserted = new Set<number>();
-    const paragraphEnds = Array.from(source.matchAll(/\S[\s\S]*?(?=\n\s*\n|$)/g), (match) => match.index! + match[0].length);
+    const targets = checkpoints.map((checkpoint) => {
+      const paragraph = checkpoint.after_paragraph;
+      if (paragraph !== undefined && (!Number.isInteger(paragraph) || paragraph < 1 || paragraph > paragraphEnds.length)) {
+        console.warn("[LearningLecture] checkpoint 段号越界，已放到最后一段", {
+          blockId, checkpointId: checkpoint.id, after_paragraph: paragraph, paragraphs: paragraphEnds.length,
+        });
+      }
+      return paragraph !== undefined && Number.isInteger(paragraph) && paragraph >= 1
+        ? paragraphEnds[paragraph - 1] : undefined;
+    });
     function insert(index: number) {
       inserted.add(index);
       children.push({
@@ -67,37 +109,31 @@ export function LearningLecture({ content, checkpoints, blockId, hideLeadingHead
     // 用原文定位，再隐藏重复标题，避免删标题后所有 checkpoint 向后偏一段。
     for (const [nodeIndex, node] of tree.children.entries()) {
       if (!(hideLeadingHeading && nodeIndex === 0 && node.type === "heading")) children.push(node);
-      checkpoints.forEach((checkpoint, index) => {
-        const target = checkpoint.after_paragraph ? paragraphEnds[checkpoint.after_paragraph - 1] : undefined;
+      checkpoints.forEach((_, index) => {
+        const target = targets[index];
         if (!inserted.has(index) && target !== undefined && (node.position?.end.offset ?? 0) >= target) insert(index);
       });
     }
     // 缺少位置或越界时仍可作答，统一放在讲义末尾。
     checkpoints.forEach((_, index) => { if (!inserted.has(index)) insert(index); });
     tree.children = children;
-  }, [checkpoints, source, hideLeadingHeading]);
+  }, [blockId, checkpoints, paragraphEnds, hideLeadingHeading]);
 
-  const components = useMemo<Components>(() => ({
-    div: ({ node, children, ...props }) => {
-      const index = node?.properties["data-checkpoint-index"];
-      const checkpoint = typeof index === "number" ? checkpoints[index] : undefined;
-      return checkpoint
-        ? <LearningCheckpointCard key={checkpoint.id} blockId={blockId} checkpoint={checkpoint} />
-        : <div {...props}>{children}</div>;
-    },
-    a: ({ children, ...props }) => <a {...props} target="_blank" rel="noreferrer">{children}</a>,
-  }), [blockId, checkpoints]);
+  const context = useMemo(() => ({ blockId, checkpoints, states: checkpointStates, onChange: onCheckpointChange }),
+    [blockId, checkpoints, checkpointStates, onCheckpointChange]);
 
-  if (!checkpoints.length) return <MarkdownAnswer content={content} />;
-  return (
+  const lecture = useMemo(() => (
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath, insertCheckpoints]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore", trust: false, maxExpand: 1000, maxSize: 20 }]]}
-        components={components}
+        components={lectureComponents}
       >
         {source}
       </ReactMarkdown>
     </div>
-  );
+  ), [insertCheckpoints, source]);
+
+  if (!checkpoints.length) return <MarkdownAnswer content={content} />;
+  return <CheckpointContext.Provider value={context}>{lecture}</CheckpointContext.Provider>;
 }

@@ -31,11 +31,11 @@ LECTURE = """## 我们先把变量看成标签
 
 QUESTIONS = [
     {
-        "stem": "按本块原文，Python 的变量更接近下面哪一个？",
+        "stem": "名字 n 先指向对象 o1，再被赋予对象 o2。此时 n 与 o2 的关系是什么？",
         "type": "single_choice",
         "options": [
             {"key": "A", "text": "装着值的盒子"},
-            {"key": "B", "text": "贴在对象上的标签"},
+            {"key": "B", "text": "n 与 o2 建立新关联"},
             {"key": "C", "text": "指向地址的指针"},
         ],
         "answer": "B",

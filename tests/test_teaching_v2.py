@@ -193,11 +193,13 @@ def test_checkpoint_generation_persistence_and_idempotent_judging(client, block,
     checkpoints = taught["checkpoints"]
     assert len(checkpoints) == count
     assert len({item["id"] for item in checkpoints}) == count
-    assert all(set(item) == {"id", "after_paragraph", "prompt", "expect", "hint"}
+    assert all(set(item) == {"id", "after_paragraph", "prompt", "hint"}
                for item in checkpoints)
     with db.SessionLocal() as session:
         row = session.get(LectureBlock, block["id"])
-        assert teaching.teaching_metadata(row)["checkpoints"] == checkpoints
+        stored = teaching.teaching_metadata(row)["checkpoints"]
+        assert [teaching.checkpoint_out(item) for item in stored] == checkpoints
+        assert all(item["expect"] for item in stored)
     first = answer(client, block, checkpoints[0])
     assert first.status_code == 200, first.text
     assert first.json() == {**fake_llm.verdict, "next_checkpoint": checkpoints[1]}
@@ -206,7 +208,7 @@ def test_checkpoint_generation_persistence_and_idempotent_judging(client, block,
     system, user = fake_llm.calls[-1]
     assert "判对错的参考要点" in system["content"]
     assert "不直接给答案" in system["content"]
-    assert json.loads(user["content"])["checkpoint"]["expect"] == checkpoints[0]["expect"]
+    assert json.loads(user["content"])["checkpoint"]["expect"] == stored[0]["expect"]
     with db.SessionLocal() as session:
         events = list(session.scalars(select(LearningEvent)))
         assert len(events) == 1 and events[0].kind == "check"

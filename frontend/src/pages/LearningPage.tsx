@@ -41,6 +41,7 @@ import { DailyInsightCard, useDailyInsight } from "../components/learning/Insigh
 import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
 import { LearningDepthControl, LEARNING_DEPTH_KEY, readLearningDepth } from "../components/learning/LearningDepthControl";
 import { LearningLecture, normalizeCheckpoints } from "../components/learning/LearningLecture";
+import type { CheckpointState } from "../components/learning/LearningCheckpointCard";
 import { SummarizerPanel } from "../components/learning/SummarizerPanel";
 import { useToast } from "../components/Toast";
 import { ProgressBar } from "../components/ProgressBar";
@@ -321,6 +322,8 @@ export function LearningPage() {
   const [teachSource, setTeachSource] = useState<TeachSource>("api");
   const [teachNonce, setTeachNonce] = useState(0);
   const [results, setResults] = useState<Record<string, LearningSubmitResult>>({});
+  // 档位会重新请求讲义，checkpoint id 也可能变化；同一块按数组下标保留作答。
+  const [checkpointStates, setCheckpointStates] = useState<Record<string, Record<number, CheckpointState>>>({});
   const [questionErrors, setQuestionErrors] = useState<Record<string, string>>({});
   const [submittingQuestion, setSubmittingQuestion] = useState<string | null>(null);
   const [visitedIds, setVisitedIds] = useState<string[]>([]);
@@ -358,6 +361,7 @@ export function LearningPage() {
     setTeachError("");
     setTeachUnavailable(false);
     setResults({});
+    setCheckpointStates({});
     setQuestionErrors({});
     setVisitedIds([]);
     setServerNext({});
@@ -541,6 +545,21 @@ export function LearningPage() {
       teachGeneration.current += 1;
     };
   }, [session, activeBlockId, teachNonce, depth]);
+
+  const checkpointGeneration = loadGeneration.current;
+  const updateCheckpoint = useCallback((index: number, patch: Partial<CheckpointState>) => {
+    setCheckpointStates((previous) => {
+      if (checkpointGeneration !== loadGeneration.current) return previous;
+      const blockStates = previous[activeBlockId] ?? {};
+      return {
+        ...previous,
+        [activeBlockId]: {
+          ...blockStates,
+          [index]: { ...blockStates[index], ...patch },
+        },
+      };
+    });
+  }, [activeBlockId, checkpointGeneration]);
 
   function changeDepth(value: LearningDepth) {
     if (value === depth) return;
@@ -941,6 +960,8 @@ export function LearningPage() {
                             hideLeadingHeading={lectureMarkdown !== teach.lecture_md.replace(/\r\n/g, "\n").trimStart()}
                             checkpoints={teach.checkpoints ?? []}
                             blockId={activeBlockId}
+                            checkpointStates={checkpointStates[activeBlockId]}
+                            onCheckpointChange={updateCheckpoint}
                           />
                         </article>
                       ) : (

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 Timestamp = Annotated[
     datetime,
@@ -688,7 +688,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.16"
+    version: str = "Beta 1.17"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -1059,6 +1059,15 @@ class LectureBlockOut(Output):
     status: str
     created_at: Timestamp
 
+    @field_validator("questions")
+    @classmethod
+    def hide_teaching_answers(cls, questions):
+        from .services.teaching import is_teaching_question, question_out
+
+        return [question_out(item) if isinstance(item, dict) and (
+            "_teaching" in item or is_teaching_question(item)
+        ) else item for item in questions]
+
 
 class BlockSubmitIn(BaseModel):
     answer: str
@@ -1110,7 +1119,6 @@ class CheckpointOut(Output):
     # 按空行分段，包含标题段，从 1 开始编号。
     after_paragraph: int = Field(ge=1)
     prompt: str
-    expect: str
     hint: str
 
 

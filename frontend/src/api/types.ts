@@ -876,7 +876,6 @@ export interface LearningCheckpoint {
   /** 讲义按空行分段后的段号，包含标题，从 1 开始。 */
   after_paragraph?: number;
   prompt: string;
-  expect?: string;
   hint?: string;
   options?: unknown;
 }

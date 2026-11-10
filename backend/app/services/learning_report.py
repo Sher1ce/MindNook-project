@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from ..models import (
-    BlockAttempt, Course, KnowledgeDraft, KnowledgeNote, KnowledgePoint, LearningEvent, LectureBlock,
+    Analogy, BlockAttempt, Course, KnowledgeDraft, KnowledgeNote, KnowledgePoint, LearningEvent, LectureBlock,
 )
 from . import insights
 
@@ -44,6 +44,74 @@ def report_range(since: str | None, until: str | None) -> tuple[date, date]:
 def inline(value: str) -> str:
     """Keep names and event summaries on one Markdown table line."""
     return re.sub(r"([\\`*_{}\[\]<>#!|])", r"\\\1", " ".join(value.split()))
+
+
+def report_plus_sections(db, subject, events, weak) -> list[str]:
+    """Extend the Markdown using the same scoped, Beijing-day event window."""
+    lecture_blocks = {event.block_id for event in events
+                      if event.kind == "lecture" and event.block_id is not None}
+
+    def checks(kind):
+        rows = [event for event in events if event.kind == kind]
+        graded = [event for event in rows if event.correct is not None]
+        rate = round(sum(event.correct is True for event in graded) / len(graded) * 100, 1) if graded else None
+        return len(rows), rate
+
+    check_count, check_rate = checks("check")
+    retention_count, retention_rate = checks("retention")
+    analogy_events = [event for event in events if event.kind == "note"
+                      and isinstance(event.detail, dict) and "analogy_id" in event.detail]
+    usage = Counter(event.detail["analogy_id"] for event in analogy_events
+                    if isinstance(event.detail["analogy_id"], str))
+    concepts = Counter()
+    if usage:
+        for analogy in db.scalars(select(Analogy).where(
+            Analogy.user_id == subject.user_id, Analogy.subject_id == subject.id,
+            Analogy.id.in_(usage),
+        )):
+            concepts[analogy.concept] += usage[analogy.id]
+    top_concepts = sorted(concepts.items(), key=lambda item: (-item[1], item[0]))[:3]
+
+    lines = ["", "## 讲解与理解检查", "",
+             f"- 讲义块数：{str(len(lecture_blocks)) + ' 个' if lecture_blocks else '暂无'}。"]
+    for label, count, rate in (("理解检查", check_count, check_rate),
+                               ("复测", retention_count, retention_rate)):
+        count_text = f"{count} 次" if count else "暂无"
+        rate_text = f"{rate:g}%" if rate is not None else "暂无"
+        lines.append(f"- {label}：{count_text}，通过率：{rate_text}。")
+    lines += ["", "同一讲义块多次讲解只计 1 块，未关联讲义块的记录不计；检查与复测按记录计次，"
+              "通过率仅统计已判定结果，未判定不计入分母。", "",
+              "## 类比使用", "", f"类比使用次数：{len(analogy_events)} 次。", "",
+              "最常用的 3 个类比概念：", ""]
+    lines += [f"- {inline(concept)}：{count} 次。" for concept, count in top_concepts] or ["暂无。"]
+    lines += ["", "每条类比使用记录计 1 次，同一概念合并统计；已删除或无法关联的类比仍计入使用次数，"
+              "不参与概念排名。"]
+
+    if check_rate is not None and check_rate < 60:
+        focus = f"（优先复习「{inline(weak[0].name)}」）" if weak else ""
+        understanding_advice = f"理解检查通过率偏低，建议把 deep 档讲解用在薄弱块{focus}，再做一次理解检查。"
+    elif weak:
+        understanding_advice = f"建议优先复习「{inline(weak[0].name)}」，用 deep 档讲解补足薄弱处，再做理解检查。"
+    elif not check_count:
+        understanding_advice = ("已有讲义学习记录，建议每学完一个讲义块就做一次理解检查。" if lecture_blocks
+                                else "建议每天先学习一个讲义块，再做一次理解检查，逐步建立学习节奏。")
+    elif check_rate is None:
+        understanding_advice = "理解检查尚无判定结果，建议先完成作答并确认反馈，再推进新块。"
+    else:
+        understanding_advice = "理解检查通过率较稳，建议保持每学完一个讲义块就完成一次理解检查的节奏。"
+
+    if retention_rate is not None and retention_rate < 60:
+        retention_advice = "复测通过率偏低，建议缩短复习间隔，先回看错题对应讲义块，再复测。"
+    elif not retention_count:
+        retention_advice = "本期暂无复测记录，建议为已学讲义块安排隔日复测，确认是否仍能独立作答。"
+    elif retention_rate is None:
+        retention_advice = "复测尚无判定结果，建议先完成复测并查看反馈，再安排下一次复习。"
+    elif not analogy_events:
+        retention_advice = "建议为难理解的概念补充一个生活类比，用自己的话复述，并保持隔日复测。"
+    else:
+        retention_advice = "建议复用常用类比复述概念，并保持隔日复测，巩固已经理解的内容。"
+    lines += ["", "## 学习节奏建议", "", f"- {understanding_advice}", f"- {retention_advice}"]
+    return lines
 
 
 def build_report(db, subject, since: date, until: date) -> dict:
@@ -139,6 +207,7 @@ def build_report(db, subject, since: date, until: date) -> dict:
     lines += [f"- {inline(p.name)}（{p.understanding_status}，累计错误 {p.wrong_count} 次）" for p in weak] or ["暂无符合条件的薄弱知识点。"]
     lines += ["", "## 练习记录", "", "| 知识点 | 题数 | 错误数 |", "| --- | --- | --- |"]
     lines += [f"| {inline(g['name'])} | {g['questions']} | {g['wrong']} |" for g in stats["practice_by_knowledge"]] or ["| 暂无练习记录 | 0 | 0 |"]
+    lines += report_plus_sections(db, subject, events, weak)
     lines += ["", "## 学习事件时间线", "", "最近 30 条学习事件。", "", "| 时间（北京时间） | 类型 | 摘要 |", "| --- | --- | --- |"]
     labels = {"lecture": "讲义", "practice": "练习", "chat": "对话", "note": "笔记", "summary": "小结"}
     for event in reversed(events[-30:]):
