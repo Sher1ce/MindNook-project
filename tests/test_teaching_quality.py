@@ -180,14 +180,25 @@ def test_rewrite_once_retains_difficulty_and_saves_result(monkeypatch):
     assert len(llm.calls) == 1
 
 
-def test_failed_replacement_does_not_cache_partial_teaching(client, block, monkeypatch):
+def test_failed_replacement_uses_insurance_question_and_caches(client, block, monkeypatch):
+    """Beta 1.18 契约：两轮改写仍可抄时用保险开放题兜底（200），不再 502。"""
     llm = QualityLLM([PAYLOAD, {"question": COPY_QUESTION}, {"question": COPY_QUESTION}])
     monkeypatch.setattr(teaching, "get_llm", lambda: llm)
     response = client.post(f"/api/learning/blocks/{block.id}/teach", json={"depth": "deep"})
-    assert response.status_code == 502
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["degraded"] is False
+    assert body["questions"], "保险题应至少返回一道题"
+    assert body["questions"][0]["type"] == "short_answer"
+    assert not any(key in body["questions"][0] for key in ("answer", "reason", "pitfall"))
     with db.SessionLocal() as session:
         stored = session.get(LectureBlock, block.id)
-        assert stored.questions == [] and stored.teaching_md == ""
+        assert stored.teaching_md
+        assert stored.questions
+        meta = stored.questions[0].get("meta") or {}
+        assert meta.get("self_check", {}).get("fallback_used") is True
+        # 保险题没有固定答案，不能被当作可抄题
+        assert not str(stored.questions[0].get("answer") or "").strip()
 
 
 def test_old_cache_is_checked_once_and_preserves_checkpoint_ids(client, block, db_session, monkeypatch):

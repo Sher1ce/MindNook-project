@@ -188,12 +188,20 @@ def test_teach_generates_caches_and_injects_assistant_and_profile(
     assert len(fake_llm.calls) == 1
 
 
-def test_teach_retries_invalid_json_and_does_not_cache_failure(client, setup, fake_llm):
+def test_teach_retries_invalid_json_and_degrades_instead_of_failing(client, setup, fake_llm):
+    """Beta 1.18 契约：单次生成失败改为修复重试 + 降级（200 + degraded），不再 502。"""
     blocks = make_blocks(client, setup)
     fake_llm.contents = ["这不是 JSON"]
-    failed = teach(client, blocks[0]["id"])
-    assert failed.status_code == 502
-    assert len(fake_llm.calls) == 2
+    degraded = teach(client, blocks[0]["id"])
+    assert degraded.status_code == 200, degraded.text
+    body = degraded.json()
+    assert body["degraded"] is True
+    assert body["lecture_md"].strip()
+    assert body["checkpoints"]
+    assert body["questions"] == []
+    # 至少发生一次生成 + 修复尝试，不能只调用一次就放弃
+    assert len(fake_llm.calls) >= 2
+    # 降级内容不回写缓存，后续可重新生成
     teaching_md, questions = stored_questions(blocks[0]["id"])
     assert teaching_md == "" and questions == []
 
@@ -202,7 +210,7 @@ def test_teach_retries_invalid_json_and_does_not_cache_failure(client, setup, fa
     retried = teach(client, blocks[0]["id"])
     assert retried.status_code == 200, retried.text
     assert retried.json()["cached"] is False
-    assert len(fake_llm.calls) == 2
+    assert retried.json()["degraded"] is False
 
 
 def test_teach_rejects_empty_block_and_cross_user(client, setup, db_session, monkeypatch):

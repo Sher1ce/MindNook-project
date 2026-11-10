@@ -688,7 +688,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.17"
+    version: str = "Beta 1.18"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -1148,6 +1148,8 @@ class BlockTeachOut(Output):
     depth: Literal["concise", "standard", "deep"] = "standard"
     checkpoints: list[CheckpointOut] = Field(default_factory=list)
     used_analogies: list[UsedAnalogyOut] = Field(default_factory=list)
+    # 模型生成失败时用原文摘录兜底；前端可提示“讲解暂时不可用，可重新生成”。
+    degraded: bool = False
 
 
 class LearningBlockSummary(Output):

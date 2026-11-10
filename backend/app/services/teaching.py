@@ -9,6 +9,7 @@
 """
 import json
 import re
+import time
 import unicodedata
 import uuid
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ from fastapi.responses import JSONResponse
 
 from ..llm import LLMError, get_llm
 from ..models import ASSISTANT_STYLE_DEFAULT
-from . import analogies, prompts
+from . import analogies
 from .adaptive import (
     MEDIUM_PLAN, DifficultyPlan, depth_for_block, normalize_difficulty, plan_for_block,
 )
@@ -29,6 +30,17 @@ MIN_LECTURE_CHARS = 80
 MAX_QUESTIONS = 2
 REASON_LIMIT = 40
 PITFALL_LIMIT = 40
+
+# 生成失败时的兜底：格式修复最多 2 次，模型服务失败按 1s/3s 退避重试 2 次。
+FORMAT_RETRY_LIMIT = 2
+SERVICE_RETRY_LIMIT = 2
+RETRY_BACKOFF_SECONDS = (1.0, 3.0)
+DEGRADED_EXCERPT_LIMIT = 1200
+DEGRADED_NOTICE = "以下是本节原文要点，AI 讲解暂时不可用"
+DEGRADED_TIP = "请先阅读原文，稍后可重新生成讲解"
+OPEN_QUESTION_REASON = "开放题：用自己的话解释核心概念，并给出本节之外的新例子。"
+OPEN_QUESTION_FEEDBACK = ("这是开放题，没有固定答案：已记录你的回答，"
+                           "请对照本节讲解检查解释是否清楚、例子是否来自本节之外。")
 
 DEPTH_RULES = {
     "concise": "只讲关键思路 + 1 个示例。",
@@ -170,6 +182,14 @@ def cached_teaching(block) -> dict | None:
     return {"lecture_md": block.teaching_md, "questions": questions}
 
 
+def is_open_question(question: dict) -> bool:
+    """自检降级出的保险开放题：无固定答案，只保留为待自评/人工反馈。"""
+    if not isinstance(question, dict):
+        return False
+    check = (question.get("meta") or {}).get("self_check") or {}
+    return bool(check.get("fallback_used")) and not str(question.get("answer") or "").strip()
+
+
 def question_out(question: dict, default_difficulty: str | None = None) -> dict:
     """对外给题面与难度；答案、判分依据与易错点在提交后才返回。"""
     difficulty = (normalize_difficulty(question.get("difficulty"))
@@ -212,6 +232,7 @@ def teaching_out(block, *, cached: bool, difficulty: str = "medium") -> dict:
         "depth": metadata.get("depth", "standard"),
         "checkpoints": [checkpoint_out(item) for item in metadata.get("checkpoints", [])],
         "used_analogies": metadata.get("used_analogies", []),
+        "degraded": False,
     })
 
 
@@ -464,9 +485,17 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
         if not (block.content_md or "").strip():
             raise HTTPException(422, "讲义块没有原文，无法生成讲解")
         available_analogies = analogies.teaching_analogies(db, block)
-        lecture_md, questions, checkpoints = _generate(
-            block, assistant, learner_profile, plan, depth, available_analogies,
-        )
+        try:
+            lecture_md, questions, checkpoints = _generate(
+                block, assistant, learner_profile, plan, depth, available_analogies,
+            )
+        except (LLMError, ValueError, TypeError, KeyError):
+            # 单次生成彻底失败不返回 502：用原文摘录兜底，学生至少能读、能自测。
+            lecture_md, questions, checkpoints = degraded_teaching(block)
+            return degraded_teaching_out(
+                block, depth=depth, difficulty=plan.difficulty,
+                lecture_md=lecture_md, checkpoints=checkpoints,
+            )
         questions = self_check_questions(block, lecture_md, questions)
     used_rows = []
     if not cache_hit or metadata.get("analogy_hit_version") != 1:
@@ -547,13 +576,45 @@ def _rewrite_question(block, lecture: str, question: dict, *, transfer: bool) ->
         return None
 
 
+def _core_concept(block, lecture: str) -> str:
+    """保险题里的“本节核心概念”：优先块标题，其次首个 Markdown 标题。"""
+    title = (getattr(block, "title", "") or "").strip()
+    if title:
+        return title
+    for line in (lecture or "").splitlines():
+        heading = re.match(r"^\s*#{1,6}\s+(.+?)\s*$", line)
+        if heading:
+            return heading.group(1)
+    first = re.split(r"[。！？!?\n]", (lecture or "").strip(), maxsplit=1)[0].strip()
+    return first[:30] or "本节核心概念"
+
+
+def _insurance_question(block, lecture: str, question: dict) -> dict:
+    """两轮改写仍可抄时的保险题：开放简答，无固定答案，难度沿用原题。"""
+    concept = _core_concept(block, lecture)
+    return {
+        **question,
+        "id": str(uuid.uuid4()),
+        "stem": f"用你自己的话解释：{concept}，并举一个本节没有出现的例子。",
+        "type": "short_answer",
+        "options": [],
+        "difficulty": normalize_difficulty(question.get("difficulty")) or "medium",
+        "answer": "",
+        "reason": OPEN_QUESTION_REASON,
+        "pitfall": "",
+    }
+
+
 def self_check_questions(block, lecture: str, questions: list[dict]) -> list[dict]:
-    """逐题校验，命中时重写一次，再命中则生成换例子/求判断替代题。"""
+    """逐题校验，命中时重写一次，再命中则用保险开放题兜底，不再中断教学。"""
     checked = []
     for original in questions:
         question = dict(original)
         meta = dict(question.get("meta") or {})
         previous = meta.get("self_check") or {}
+        if is_open_question(question):
+            checked.append(question)
+            continue
         matched = _answer_in_lecture(question, lecture)
         if previous.get("version") == 1 and previous.get("passed") and not matched:
             checked.append(question)
@@ -569,12 +630,82 @@ def self_check_questions(block, lecture: str, questions: list[dict]) -> list[dic
                 result["fallback_used"] = True
                 replacement = _rewrite_question(block, lecture, question, transfer=True)
                 if replacement is None or _answer_in_lecture(replacement, lecture):
-                    raise HTTPException(502, "配套题质量校验未通过，请重试")
-            question = replacement
+                    # 两轮改写都失败：不再 502，改用无固定答案的开放题保底。
+                    result["open_answer"] = True
+                    question = _insurance_question(block, lecture, question)
+                else:
+                    question = replacement
+            else:
+                question = replacement
+        meta = dict(question.get("meta") or {})
         meta["self_check"] = result
         question["meta"] = meta
         checked.append(question)
     return checked
+
+
+def _repair_message(error: Exception) -> dict:
+    """格式失败后的修复请求：把原始输出和报错一起回传，要求只返回修复后的 JSON。"""
+    detail = _clip(error, 200) or "返回内容无法解析为 JSON"
+    return {"role": "user", "content": (
+        "上面的输出无法解析或未通过校验，错误：" + detail + "。\n"
+        "请只返回修复后的严格 JSON 对象，不要 Markdown 代码块，不要解释文字；"
+        "保留原内容中正确的部分，补齐 lecture_md、questions（1-2 道）与 checkpoints（2-3 个）。"
+    )}
+
+
+def _chat_with_retry(llm, messages, **kwargs) -> str:
+    """模型服务异常按 1s/3s 退避重试 2 次，仍失败则交给上层降级。"""
+    for attempt in range(SERVICE_RETRY_LIMIT + 1):
+        try:
+            return llm.chat(messages, **kwargs)
+        except LLMError:
+            if attempt >= SERVICE_RETRY_LIMIT:
+                raise
+            time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+    raise AssertionError("unreachable")
+
+
+def _content_excerpt(content: str, limit: int = DEGRADED_EXCERPT_LIMIT) -> str:
+    """按空行分段摘录原文，整段优先，单段超长时截断，总长不超过 limit。"""
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", content or "") if part.strip()]
+    picked: list[str] = []
+    used = 0
+    for part in paragraphs:
+        addition = len(part) + (2 if picked else 0)
+        if used + addition > limit:
+            if not picked:
+                picked.append(part[:limit])
+            break
+        picked.append(part)
+        used += addition
+    return "\n\n".join(picked)
+
+
+def degraded_teaching(block) -> tuple[str, list[dict], list[dict]]:
+    """生成失败时用原文拼一份仍可学的降级讲义；不回写缓存，稍后可重新生成。"""
+    title = (getattr(block, "title", "") or "").strip() or "本节讲义"
+    excerpt = _content_excerpt(getattr(block, "content_md", "") or "")
+    lecture = "\n\n".join(part for part in (
+        f"## {title}", DEGRADED_NOTICE + "。", excerpt, DEGRADED_TIP + "。",
+    ) if part)
+    return lecture, [], normalize_checkpoints(None, lecture)
+
+
+def degraded_teaching_out(block, *, depth: str, difficulty: str,
+                          lecture_md: str, checkpoints: list[dict]) -> dict:
+    """降级响应：无模型题目时返回可读讲义与 2 个检查点，并标记 degraded。"""
+    return _TeachingResponse({
+        "block_id": block.id,
+        "lecture_md": lecture_md,
+        "questions": [],
+        "difficulty": normalize_difficulty(difficulty) or "medium",
+        "cached": False,
+        "depth": depth,
+        "checkpoints": [checkpoint_out(item) for item in checkpoints],
+        "used_analogies": [],
+        "degraded": True,
+    })
 
 
 def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
@@ -592,18 +723,30 @@ def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
         {"role": "user", "content": teaching_message(block)},
     ]
     llm = get_llm()
-    for attempt in range(2):
-        content = llm.chat(messages, json_mode=True, temperature=0.4,
-                           max_tokens=5000 if depth == "deep" else 3000)
+    last_error: Exception | None = None
+    for attempt in range(FORMAT_RETRY_LIMIT + 1):
+        content = _chat_with_retry(
+            llm, messages, json_mode=True, temperature=0.4,
+            max_tokens=5000 if depth == "deep" else 3000,
+        )
         try:
             lecture, questions = parse_teaching(content, plan)
+        except (ValueError, TypeError, KeyError) as exc:
+            last_error = exc
+            if attempt >= FORMAT_RETRY_LIMIT:
+                break
+            messages = messages + [
+                {"role": "assistant", "content": content},
+                _repair_message(exc),
+            ]
+            continue
+        # checkpoint 属于内容契约问题，不参与 JSON 修复重试，保持原有错误语义。
+        try:
             checkpoints = normalize_checkpoints(json.loads(content).get("checkpoints"), lecture)
-            return lecture, questions, checkpoints
-        except (ValueError, TypeError, KeyError):
-            if attempt == 1:
-                raise HTTPException(502, "模型返回的讲解或题目格式不正确，请重试")
-            messages.extend([{"role": "assistant", "content": content},
-                             prompts.retry_message()])
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(502, "模型返回的讲解或题目格式不正确，请重试") from exc
+        return lecture, questions, checkpoints
+    raise ValueError(f"模型输出修复失败：{_clip(last_error, 200)}")
 
 
 # ---------------------------------------------------------------------------
@@ -654,6 +797,9 @@ method 方法选择不当，calculation 运算、符号或数值计算错误。�
 def classify_remedy(question: dict | None, answer: str, correct: bool | None) -> dict:
     fallback = {"type": "unknown", "advice": "暂无法确定错因，请核对关键判断。",
                 "next_action": "回看对应讲义，补充作答依据后再试一次。"}
+    if is_open_question(question):
+        return {"type": "unknown", "advice": "开放题暂无固定答案，先对照本节讲解自评。",
+                "next_action": "补充自己的解释，并检查例子是否来自本节之外。"}
     if correct:
         return {"type": "unknown", "advice": "本次回答正确。",
                 "next_action": "继续下一块，并尝试独立应用本块思路。"}
@@ -712,6 +858,10 @@ def normalize_student_answer(question: dict, answer: str) -> str:
 
 
 def grade_teaching_question(question: dict, answer: str) -> Grade:
+    if is_open_question(question):
+        # 保险开放题没有固定答案：不判对错，保留为待自评/人工反馈。
+        return Grade(correct=None, credit=0.0,
+                     explanation="开放题暂无固定参考答案，请对照本节讲解自评解释与例子。")
     normalized = normalize_student_answer(question, answer)
     return grade_question(_question_ns(question), normalized, keyword_only=True)
 
@@ -731,6 +881,8 @@ def _feedback_difficulty(question: dict, difficulty) -> str:
 def teaching_feedback(question: dict, grade: Grade, *, difficulty=None,
                       block_title: str = "", used_hint: bool = False) -> str:
     """按难度与是否用提示调整措辞；只给错因与提示，参考答案仍放在 explanation。"""
+    if grade.correct is None:
+        return OPEN_QUESTION_FEEDBACK
     reason = _clip(question.get("reason") or "", REASON_LIMIT)
     pitfall = _clip(question.get("pitfall") or "", PITFALL_LIMIT)
     level = _feedback_difficulty(question, difficulty)
@@ -776,6 +928,8 @@ def teaching_feedback(question: dict, grade: Grade, *, difficulty=None,
 
 
 def teaching_explanation(question: dict, grade: Grade) -> str:
+    if is_open_question(question):
+        return "开放题暂无固定参考答案：请对照本节讲解自评解释与例子。"
     reference = str(question.get("answer") or "").strip()
     reason = _clip(question.get("reason") or "", REASON_LIMIT)
     lines = [f"参考答案：{reference}"]

@@ -104,7 +104,8 @@ def test_injects_analogy_returns_usage_and_preserves_asset(
     system = fake_llm.calls[0][0]["content"]
     assert "可用类比（优先使用，贴合生活）：" in system
     assert f"{row.concept}：{row.analogy}" in system
-    assert result["used_analogies"] == [{"id": row.id, "concept": row.concept}]
+    # Beta 1.18：used_analogies 元素新增 matched_by（verbatim/keyword），只校验身份字段
+    assert [(item["id"], item["concept"]) for item in result["used_analogies"]] == [(row.id, row.concept)]
     db_session.refresh(block)
     assert teaching.teaching_out(block, cached=True)["used_analogies"] == result["used_analogies"]
     events = usage_events(db_session)
@@ -285,8 +286,8 @@ def test_concurrent_generation_records_one_event(db_session, block, fake_llm, ad
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(lambda _: run(), range(2)))
-    assert all(result["used_analogies"] == [{"id": analogy_id, "concept": "变量"}]
-               for result in results)
+    assert all([(item["id"], item["concept"]) for item in result["used_analogies"]]
+               == [(analogy_id, "变量")] for result in results)
     assert len(usage_events(db_session)) == 1
 
 
