@@ -870,6 +870,7 @@ export interface LearningQuestion {
 }
 
 export type LearningDepth = "concise" | "standard" | "deep" | "auto";
+export type LearningStyle = "default" | "analogy_first" | "example_first" | "formal_first";
 
 export interface LearningCheckpoint {
   id: string;
@@ -897,6 +898,7 @@ export interface LearningTeach {
   lecture_md: string;
   questions: LearningQuestion[];
   depth?: LearningDepth;
+  style?: LearningStyle;
   checkpoints?: LearningCheckpoint[];
   used_analogies?: { id: string; concept: string }[];
 }
@@ -1120,4 +1122,48 @@ export interface LearningWeeklyReport {
   };
   highlights: string[];
   next_steps: string[];
+}
+
+/** 待复测题目；与 GET /retention/due 的返回一致。 */
+export interface RetentionDueItem {
+  event_id: string;
+  block_id: string;
+  question: string;
+  due_at: string;
+}
+
+/** 近 7 天未通过的复测记录。 */
+export interface RetentionFailedItem {
+  event_id: string;
+  question: string;
+  due_at: string | null;
+}
+
+export interface RetentionSummary {
+  due_today: number;
+  scheduled_total: number;
+  /** 近 7 天复测通过率（百分比，0–100）；没有已判定结果时为空。 */
+  passed_rate_7d: number | null;
+  failed_recent: RetentionFailedItem[];
+}
+
+export interface RetentionAnswer {
+  correct: boolean;
+  feedback: string;
+}
+
+export interface RetentionScheduleInput {
+  block_id: string;
+  question?: string;
+  question_id?: string;
+  knowledge_point_id?: string;
+  subject_id?: string;
+}
+
+/** 错题排期结果；缺少可复测的题目或讲义块时 scheduled=false。 */
+export interface RetentionScheduleResult {
+  scheduled: boolean;
+  reason: "missing_block" | "missing_question" | null;
+  event_id: string | null;
+  due_at: string | null;
 }

@@ -44,6 +44,7 @@ from .router_papers import router as papers
 from .router_courses import router as courses
 from .router_learning import router as learning
 from .router_retention import router as retention
+from .router_notes import router as notes
 from .services.websearch import SearchError, SearchNotConfigured
 from .services.limits import ResourceLimitError
 from .request_limits import UploadBudgetMiddleware
@@ -79,7 +80,7 @@ class SPAFiles(StaticFiles):
 
 
 def create_app(dist_dir=None) -> FastAPI:
-    application = FastAPI(title="AI-learner", version="Beta 1.18", lifespan=lifespan)
+    application = FastAPI(title="AI-learner", version="Beta 1.19", lifespan=lifespan)
     application.add_middleware(UploadBudgetMiddleware)
     application.add_middleware(
         CORSMiddleware,
@@ -89,7 +90,7 @@ def create_app(dist_dir=None) -> FastAPI:
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
-                   analogies, retention):
+                   analogies, retention, notes):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

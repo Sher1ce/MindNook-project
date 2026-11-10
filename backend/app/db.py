@@ -10,6 +10,22 @@ from sqlalchemy.pool import StaticPool
 from .config import get_settings
 from .models import Base, User
 
+# 列表/详情接口的高频访问路径。quizzes 只有 document_ids(JSON)，没有 document_id 列，
+# 因此用 questions(source_document_id) 覆盖“按资料取题”的查询。
+_REQUIRED_INDEXES = (
+    ("chunks", "ix_chunks_document_id", ("document_id",)),
+    ("chunks", "ix_chunks_document_ordinal", ("document_id", "ordinal")),
+    ("knowledge_points", "ix_knowledge_points_user_id", ("user_id",)),
+    ("knowledge_points", "ix_knowledge_points_subject_status",
+     ("subject_id", "understanding_status")),
+    ("questions", "ix_questions_quiz_id", ("quiz_id",)),
+    ("questions", "ix_questions_source_document_id", ("source_document_id",)),
+    ("learning_events", "ix_learning_events_subject_created", ("subject_id", "created_at")),
+    ("learning_events", "ix_learning_events_kind_created", ("kind", "created_at")),
+    ("review_items", "ix_review_items_due_at", ("due_at",)),
+    ("courses", "ix_courses_subject_id", ("subject_id",)),
+)
+
 
 def _sqlite_mastery(wrong, reviews, correct, activity):
     from .services.knowledge import mastery_of
@@ -40,6 +56,41 @@ def make_engine(url: str):
 
 engine = make_engine(get_settings().resolved_database_url())
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def indexed_columns(connection, table: str) -> set[tuple[str, ...]]:
+    """读取 PRAGMA index_list/index_info，返回现有(非部分)索引的列组合。"""
+    result = set()
+    for row in connection.execute(text(f"PRAGMA index_list({table})")):
+        # row: seq, name, unique, origin, partial
+        if len(row) > 4 and row[4]:
+            continue
+        columns = tuple(info[2] for info in connection.execute(
+            text(f"PRAGMA index_info({row[1]})")))
+        if columns:
+            result.add(columns)
+    return result
+
+
+def ensure_performance_indexes() -> None:
+    """幂等补齐性能索引：先查表、列、现有索引，缺什么建什么。"""
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as connection:
+        tables = {row[0] for row in connection.execute(
+            text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        for table, name, columns in _REQUIRED_INDEXES:
+            if table not in tables:
+                continue
+            present = {row[1] for row in connection.execute(
+                text(f"PRAGMA table_info({table})"))}
+            if not set(columns) <= present:
+                continue
+            if tuple(columns) in indexed_columns(connection, table):
+                continue
+            connection.execute(text(
+                f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({', '.join(columns)})"
+            ))
 
 
 def init_db() -> None:
@@ -124,6 +175,11 @@ def init_db() -> None:
             logging.getLogger(__name__).warning(
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
             )
+    # 列迁移完成后再补性能索引，避免引用尚未补上的 understanding_status 等列。
+    try:
+        ensure_performance_indexes()
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("性能索引迁移失败，请检查数据库", exc_info=True)
     with engine.begin() as connection:
         connection.execute(text(
             "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING "

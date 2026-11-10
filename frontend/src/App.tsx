@@ -19,6 +19,7 @@ import { EmptyState } from "./components/EmptyState";
 import { Link } from "react-router-dom";
 import { PracticePage } from "./pages/PracticePage";
 import { ToolsPage } from "./pages/ToolsPage";
+import { NotesArchivePage } from "./pages/NotesArchivePage";
 import { OnboardingProvider } from "./components/OnboardingGuide";
 export function App() {
   return (
@@ -31,6 +32,7 @@ export function App() {
         <Route path="papers/compare" element={<PaperComparePage />} />
         <Route path="practice" element={<PracticePage />} />
         <Route path="tools" element={<ToolsPage />} />
+        <Route path="notes/archive" element={<NotesArchivePage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="subjects/:subjectId" element={<SubjectDetailPage />} />
         <Route path="learning/:subjectId" element={<LearningPage />} />

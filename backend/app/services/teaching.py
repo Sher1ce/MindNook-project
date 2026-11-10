@@ -4,21 +4,23 @@
 本次难度方案 → 本块讲义。人设、契约与档案都是教学数据，不得覆盖安全规则、JSON 输出格式与
 “禁止编造”约束。难度方案由 services/adaptive.py 按学科薄弱点与近 7 天正确率计算。
 
-生成结果缓存在 `lecture_blocks.teaching_md` 与 `lecture_blocks.questions`，同深度重复调用
-返回缓存。深度与检查点元数据保存在首题的 `_teaching` 字段。
+当前讲解保存在 teaching_md/questions，首题 _teaching.teaching_variants JSON 按
+(depth, style) 保存各版本。旧数据在首次成功讲解时幂等补齐，无需新增数据库列。
 """
 import json
 import re
 import time
 import unicodedata
 import uuid
+from copy import deepcopy
 from types import SimpleNamespace
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from sqlalchemy import update
 
 from ..llm import LLMError, get_llm
-from ..models import ASSISTANT_STYLE_DEFAULT
+from ..models import ASSISTANT_STYLE_DEFAULT, LectureBlock
 from . import analogies
 from .adaptive import (
     MEDIUM_PLAN, DifficultyPlan, depth_for_block, normalize_difficulty, plan_for_block,
@@ -51,6 +53,13 @@ DEPTH_COUNT_RULE = ('lecture_md 按删除空白后的字符数计；concise 150�
                     'deep 900–1500；代码/公式密集块可上浮 20%，不得重复同一结论凑篇幅；'
                     '原文不足以展开时注明"原文未展开"')
 DEPTH_RULES = {depth: f"{rule}\n{DEPTH_COUNT_RULE}" for depth, rule in DEPTH_RULES.items()}
+
+STYLE_RULES = {
+    "default": "按默认教学顺序，先讲直觉再给定义与例题。",
+    "analogy_first": "先讲生活类比建立直觉，再给定义，说明类比与概念的对应关系和边界。",
+    "example_first": "先给一个具体例子或代码，从例子归纳概念，再总结定义与适用条件。",
+    "formal_first": "先给严格定义与推导，再举例，明确推导依据与适用条件，适合刷题和考试。",
+}
 
 DEFAULT_PERSONA = "耐心、对话式的中文主讲教练：多用“我们”“你”，先讲直觉再讲定义，一次只推进一个关键点。"
 
@@ -128,10 +137,10 @@ def _style_rules(style: dict) -> str:
 
 
 def teaching_system(assistant, learner_profile=None, plan: DifficultyPlan | None = None,
-                    depth: str = "standard") -> str:
+                    depth: str = "standard", style: str = "default") -> str:
     """拼系统提示：规则 → 人设 → 教法契约 → 学情 → 本次难度方案；配置项不能覆盖规则。"""
     plan = plan if plan is not None else MEDIUM_PLAN
-    persona, style, contract = _assistant_values(assistant)
+    persona, assistant_style, contract = _assistant_values(assistant)
     if hasattr(learner_profile, "model_dump"):
         profile = learner_profile.model_dump()
     elif isinstance(learner_profile, dict):
@@ -141,8 +150,8 @@ def teaching_system(assistant, learner_profile=None, plan: DifficultyPlan | None
     contract_parts = []
     if contract:
         contract_parts.append(f"[教法契约]\n{contract}")
-    contract_parts.append("[风格参数]\n" + json.dumps(style, ensure_ascii=False)
-                          + "\n" + _style_rules(style))
+    contract_parts.append("[风格参数]\n" + json.dumps(assistant_style, ensure_ascii=False)
+                          + "\n" + _style_rules(assistant_style))
     return "\n\n".join([
         TEACHING_SYSTEM,
         "[助教人设]\n" + (persona or DEFAULT_PERSONA)
@@ -155,6 +164,10 @@ def teaching_system(assistant, learner_profile=None, plan: DifficultyPlan | None
         + json.dumps(profile, ensure_ascii=False),
         plan.prompt_section(),
         f"[本次讲解深度]\ndepth={depth}\n{DEPTH_RULES[depth]}",
+        f"[本次讲解风格]\nstyle={style}\n{STYLE_RULES[style]}\n"
+        "本次风格决定呈现顺序，优先于默认顺序、人设、契约及深度中的顺序偏好。"
+        "可用假设性例子和生活类比辅助解释，明确其为示例，不补造原文事实。"
+        "深度只决定篇幅和展开程度，与风格独立；保持原文要点、题量、检查点及自检规则。",
     ])
 
 
@@ -230,6 +243,7 @@ def teaching_out(block, *, cached: bool, difficulty: str = "medium") -> dict:
         "difficulty": plan_difficulty,
         "cached": cached,
         "depth": metadata.get("depth", "standard"),
+        "style": metadata.get("style", "default"),
         "checkpoints": [checkpoint_out(item) for item in metadata.get("checkpoints", [])],
         "used_analogies": metadata.get("used_analogies", []),
         "degraded": False,
@@ -465,19 +479,65 @@ def _analogy_match(lecture: str, row) -> str | None:
     return None
 
 
+def teaching_variants(block) -> dict:
+    """沿用首题 JSON 存储各讲法；快照不含缓存本身，旧单版本数据自动纳入。"""
+    metadata = teaching_metadata(block)
+    variants = deepcopy(metadata.get("teaching_variants") or {})
+    current = cached_teaching(block)
+    if current is not None:
+        snapshot = deepcopy(current)
+        snapshot["questions"][0]["_teaching"] = deepcopy(metadata)
+        snapshot["questions"][0]["_teaching"].pop("teaching_variants", None)
+        key = f"{metadata.get('depth', 'standard')}:{metadata.get('style', 'default')}"
+        variants[key] = snapshot
+    return variants
+
+
+def _save_teaching_variant(db, block, depth, style, lecture_md, questions, used_rows, *, cache_hit):
+    """以块版本号合并 JSON，避免并发生成不同讲法时丢失其他缓存。"""
+    snapshot = {"lecture_md": lecture_md, "questions": deepcopy(questions)}
+    key = f"{depth}:{style}"
+    for _ in range(5):
+        db.refresh(block)
+        variants = teaching_variants(block)
+        # 同一版本并发首次生成时保留先写入的题目 ID，所有调用方均能继续作答。
+        if not cache_hit and key in variants:
+            snapshot = variants[key]
+            used_rows = []
+        variants[key] = snapshot
+        stored = deepcopy(snapshot["questions"])
+        stored[0]["_teaching"]["teaching_variants"] = variants
+        if block.teaching_md == snapshot["lecture_md"] and block.questions == stored:
+            return snapshot
+        statement = update(LectureBlock).where(
+            LectureBlock.id == block.id, LectureBlock.version == block.version,
+        ).values(teaching_md=snapshot["lecture_md"], questions=stored, version=block.version + 1)
+        changed = db.execute(statement.execution_options(synchronize_session=False))
+        if changed.rowcount:
+            analogies.record_teaching_usage(db, block, used_rows)
+            db.commit()
+            db.refresh(block)
+            return snapshot
+        db.rollback()
+    raise HTTPException(409, "讲解缓存更新冲突，请重试")
+
+
 def generate_block_teaching(db, block, assistant, learner_profile=None,
-                            plan: DifficultyPlan | None = None, depth: str = "auto") -> dict:
+                            plan: DifficultyPlan | None = None, depth: str = "auto",
+                            style: str = "default") -> dict:
     """生成或复用本块讲解与题目；缓存命中时不调用模型。"""
     plan = plan if plan is not None else plan_for_block(db, block)
     depth = depth_for_block(db, block) if depth == "auto" else depth
     if depth not in DEPTH_RULES:
         raise HTTPException(422, "无效的讲解深度")
-    cached = cached_teaching(block)
-    metadata = teaching_metadata(block)
-    cache_hit = cached is not None and metadata.get("depth", "standard") == depth
+    if style not in STYLE_RULES:
+        raise HTTPException(422, "无效的讲解风格")
+    cached = teaching_variants(block).get(f"{depth}:{style}")
+    metadata = teaching_metadata(SimpleNamespace(questions=cached["questions"])) if cached else {}
+    cache_hit = cached is not None
     if cache_hit:
-        lecture_md = block.teaching_md
-        questions = self_check_questions(block, block.teaching_md, cached["questions"])
+        lecture_md = cached["lecture_md"]
+        questions = self_check_questions(block, lecture_md, cached["questions"])
         checkpoints = metadata.get("checkpoints")
         if checkpoints is None:
             checkpoints = normalize_checkpoints(None, lecture_md)
@@ -487,13 +547,13 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
         available_analogies = analogies.teaching_analogies(db, block)
         try:
             lecture_md, questions, checkpoints = _generate(
-                block, assistant, learner_profile, plan, depth, available_analogies,
+                block, assistant, learner_profile, plan, depth, available_analogies, style=style,
             )
         except (LLMError, ValueError, TypeError, KeyError):
             # 单次生成彻底失败不返回 502：用原文摘录兜底，学生至少能读、能自测。
             lecture_md, questions, checkpoints = degraded_teaching(block)
             return degraded_teaching_out(
-                block, depth=depth, difficulty=plan.difficulty,
+                block, depth=depth, style=style, difficulty=plan.difficulty,
                 lecture_md=lecture_md, checkpoints=checkpoints,
             )
         questions = self_check_questions(block, lecture_md, questions)
@@ -512,12 +572,15 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
             ],
         }
         used_rows = [row for row, _ in hits]
-    if not cache_hit or questions != block.questions:
-        block.teaching_md = lecture_md
-        block.questions = questions
-        analogies.record_teaching_usage(db, block, used_rows)
-        db.commit()
-    return teaching_out(block, cached=cache_hit, difficulty=plan.difficulty)
+    questions[0]["_teaching"] = {
+        **(questions[0].get("_teaching") or {}),
+        "depth": depth, "style": style, "checkpoints": checkpoints,
+    }
+    saved = _save_teaching_variant(db, block, depth, style, lecture_md, questions, used_rows,
+                                  cache_hit=cache_hit)
+    # 返回本次请求的快照，其他请求可能已切换数据库中的当前讲法。
+    return teaching_out(SimpleNamespace(id=block.id, teaching_md=saved["lecture_md"], questions=saved["questions"]),
+                        cached=cache_hit, difficulty=plan.difficulty)
 
 
 def _answer_in_lecture(question: dict, lecture: str) -> bool:
@@ -693,7 +756,7 @@ def degraded_teaching(block) -> tuple[str, list[dict], list[dict]]:
 
 
 def degraded_teaching_out(block, *, depth: str, difficulty: str,
-                          lecture_md: str, checkpoints: list[dict]) -> dict:
+                          lecture_md: str, checkpoints: list[dict], style: str = "default") -> dict:
     """降级响应：无模型题目时返回可读讲义与 2 个检查点，并标记 degraded。"""
     return _TeachingResponse({
         "block_id": block.id,
@@ -702,6 +765,7 @@ def degraded_teaching_out(block, *, depth: str, difficulty: str,
         "difficulty": normalize_difficulty(difficulty) or "medium",
         "cached": False,
         "depth": depth,
+        "style": style,
         "checkpoints": [checkpoint_out(item) for item in checkpoints],
         "used_analogies": [],
         "degraded": True,
@@ -709,8 +773,8 @@ def degraded_teaching_out(block, *, depth: str, difficulty: str,
 
 
 def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
-              depth: str, available_analogies=()) -> tuple[str, list[dict], list[dict]]:
-    system = teaching_system(assistant, learner_profile, plan, depth)
+              depth: str, available_analogies=(), *, style: str = "default") -> tuple[str, list[dict], list[dict]]:
+    system = teaching_system(assistant, learner_profile, plan, depth, style)
     if available_analogies:
         system += "\n\n可用类比（优先使用，贴合生活）：\n" + "\n".join(
             f"{row.concept}：{row.analogy}" for row in available_analogies
@@ -731,6 +795,9 @@ def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
         )
         try:
             lecture, questions = parse_teaching(content, plan)
+            # checkpoint 也是生成契约的一部分：非法时同样回传修复，最终交给降级而非 502。
+            checkpoints = normalize_checkpoints(json.loads(content).get("checkpoints"), lecture)
+            return lecture, questions, checkpoints
         except (ValueError, TypeError, KeyError) as exc:
             last_error = exc
             if attempt >= FORMAT_RETRY_LIMIT:
@@ -739,13 +806,6 @@ def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
                 {"role": "assistant", "content": content},
                 _repair_message(exc),
             ]
-            continue
-        # checkpoint 属于内容契约问题，不参与 JSON 修复重试，保持原有错误语义。
-        try:
-            checkpoints = normalize_checkpoints(json.loads(content).get("checkpoints"), lecture)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise HTTPException(502, "模型返回的讲解或题目格式不正确，请重试") from exc
-        return lecture, questions, checkpoints
     raise ValueError(f"模型输出修复失败：{_clip(last_error, 200)}")
 
 

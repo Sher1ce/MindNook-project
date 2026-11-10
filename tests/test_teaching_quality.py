@@ -181,7 +181,7 @@ def test_rewrite_once_retains_difficulty_and_saves_result(monkeypatch):
 
 
 def test_failed_replacement_uses_insurance_question_and_caches(client, block, monkeypatch):
-    """Beta 1.18 契约：两轮改写仍可抄时用保险开放题兜底（200），不再 502。"""
+    """Beta 1.18：teach 不再因单次生成失败返回 502；两轮改写仍可抄时用保险开放题兜底。"""
     llm = QualityLLM([PAYLOAD, {"question": COPY_QUESTION}, {"question": COPY_QUESTION}])
     monkeypatch.setattr(teaching, "get_llm", lambda: llm)
     response = client.post(f"/api/learning/blocks/{block.id}/teach", json={"depth": "deep"})

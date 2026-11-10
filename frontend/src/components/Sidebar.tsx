@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, Settings, Menu, X, Search } from "lucide-react";
+import { Archive, Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, Settings, Menu, X, Search } from "lucide-react";
 import type { Health } from "../api/types";
 
-// 侧栏只保留 6 项主导航 + 底部设置；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
+// 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
 const groups = [
   { label: "导航", links: [
     ["/", "资料库", Library], ["/subjects", "学习", GraduationCap],
@@ -12,6 +12,7 @@ const groups = [
   ] },
   { label: "工具", links: [
     ["/tools", "识图", Wrench],
+    ["/notes/archive", "学习档案", Archive],
   ] },
 ] as const;
 
@@ -25,7 +26,7 @@ type NavigationProps = { health: Health | null; checked: boolean; onSearch: () =
 
 function Navigation({ health, checked, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
   const { pathname } = useLocation();
-  const version = health?.version ?? "Beta 1.18";
+  const version = health?.version ?? "Beta 1.19";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";

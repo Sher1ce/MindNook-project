@@ -70,8 +70,14 @@ import type {
   LearningSummarizeResult,
   LearningTeach,
   LearningDepth,
+  LearningStyle,
   LearningCheckpointResult,
   LearningWeeklyInsight,
+  RetentionAnswer,
+  RetentionDueItem,
+  RetentionScheduleInput,
+  RetentionScheduleResult,
+  RetentionSummary,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
@@ -841,8 +847,8 @@ export const api = {
     if (lessonId) query.set("lesson_id", lessonId);
     return request<LearningStart>(`/learning/start?${query}`);
   },
-  learningTeach: (blockId: string, depth?: LearningDepth) =>
-    request<LearningTeach>(`/learning/blocks/${id(blockId)}/teach`, json("POST", depth ? { depth } : {})),
+  learningTeach: (blockId: string, depth?: LearningDepth, style: LearningStyle = "default") =>
+    request<LearningTeach>(`/learning/blocks/${id(blockId)}/teach`, json("POST", { depth, style })),
   learningCheckpointAnswer: (blockId: string, checkpointId: string, answer: string) =>
     request<LearningCheckpointResult>(
       `/learning/blocks/${id(blockId)}/checkpoint/answer`,
@@ -850,8 +856,17 @@ export const api = {
     ),
   learningBlock: (blockId: string) =>
     request<LearningBlockDetail>(`/learning/blocks/${id(blockId)}`),
-  learningSubmit: (blockId: string, body: LearningSubmitInput) =>
-    request<LearningSubmitResult>(`/learning/blocks/${id(blockId)}/submit`, json("POST", body)),
+  learningSubmit: async (blockId: string, body: LearningSubmitInput) => {
+    const result = await request<LearningSubmitResult>(`/learning/blocks/${id(blockId)}/submit`, json("POST", body));
+    // 错题自动排复测：判分返回答错且题目可关联时，异步排一条 3 天后的复测。
+    // 失败不影响本次作答，后端按来源题+知识点幂等，重复答错只保留一条排期。
+    if (result.correct === false && body.question_id) {
+      void request<RetentionScheduleResult>("/retention/from-wrong", json("POST", {
+        block_id: blockId, question_id: body.question_id,
+      })).catch(() => undefined);
+    }
+    return result;
+  },
   search: (q: string, signal?: AbortSignal) =>
     request<{ results: SearchResult[] }>(`/search?${new URLSearchParams({ q })}`, { signal }),
   learningEvents: (subjectId: string, limit = 50, filters: LearningEventFilters = {}) => {
@@ -962,6 +977,21 @@ export const api = {
   reviewStats: () => request<ReviewStats>("/review/stats"),
   reviewSubjects: () => request<ReviewSubject[]>("/review/subjects"),
   reviewHistory: (key: string) => request<ReviewHistory[]>(`/review/items/${id(key)}/history`),
+  retentionSummary: (subjectId?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (subjectId) query.set("subject_id", subjectId);
+    return request<RetentionSummary>(`/retention/summary?${query}`, { signal });
+  },
+  retentionDue: (subjectId?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (subjectId) query.set("subject_id", subjectId);
+    return request<RetentionDueItem[]>(`/retention/due?${query}`, { signal });
+  },
+  answerRetention: (key: string, answer: string) =>
+    request<RetentionAnswer>(`/retention/${id(key)}/answer`, json("POST", { answer })),
+  /** 错题出现时调用：同一来源题+知识点只排一次 3 天后复测。 */
+  retentionFromWrong: (body: RetentionScheduleInput) =>
+    request<RetentionScheduleResult>("/retention/from-wrong", json("POST", body)),
   reviewQuota: (review_daily_quota: number) => request<{ review_daily_quota: number }>("/review/settings", json("PUT", { review_daily_quota })),
   deferReviews: (subject_id?: string) => request<{ ok: boolean }>("/review/defer", json("POST", { subject_id })),
   checkReview: (key: string, answer: string) => request<{ correct: boolean }>(`/review/items/${id(key)}/check`, json("POST", { answer })),

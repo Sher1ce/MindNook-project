@@ -287,10 +287,17 @@ def test_empty_checkpoint_answer_cannot_pass(client, block):
     {"after_paragraph": 99, "prompt": "问题", "expect": "要点", "hint": "提示"},
     {"after_paragraph": 1, "prompt": "问题", "expect": "要点", "hint": "提示"},
 ]])
-def test_invalid_generated_checkpoints_do_not_cache(client, block, fake_llm, invalid):
+def test_invalid_generated_checkpoints_degrade_without_cache(client, block, fake_llm, invalid):
     fake_llm.payload["checkpoints"] = invalid
     result = client.post(f"/api/learning/blocks/{block['id']}/teach")
-    assert result.status_code == 502
+    assert result.status_code == 200, result.text
+    body = result.json()
+    # Beta 1.18：teach 不再因单次生成失败返回 502。非法 checkpoints 走降级路径，
+    # 用原文补 2 个检查点；异常输入仍不写缓存，避免坏数据落库。
+    assert body["degraded"] is True
+    assert body["questions"] == []
+    assert len(body["checkpoints"]) == 2
+    assert teaching.DEGRADED_NOTICE in body["lecture_md"]
     with db.SessionLocal() as session:
         row = session.get(LectureBlock, block["id"])
         assert row.teaching_md == "" and row.questions == []

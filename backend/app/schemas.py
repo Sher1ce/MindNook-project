@@ -688,7 +688,7 @@ class EmbeddingHealth(Output):
 
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
-    version: str = "Beta 1.18"
+    version: str = "Beta 1.19"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -1108,10 +1108,12 @@ class TeachingQuestionOut(Output):
 
 
 TeachingDepth = Literal["concise", "standard", "deep", "auto"]
+TeachingStyle = Literal["default", "analogy_first", "example_first", "formal_first"]
 
 
 class BlockTeachIn(BaseModel):
     depth: TeachingDepth = "auto"
+    style: TeachingStyle = "default"
 
 
 class CheckpointOut(Output):
@@ -1146,6 +1148,7 @@ class BlockTeachOut(Output):
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     cached: bool
     depth: Literal["concise", "standard", "deep"] = "standard"
+    style: TeachingStyle = "default"
     checkpoints: list[CheckpointOut] = Field(default_factory=list)
     used_analogies: list[UsedAnalogyOut] = Field(default_factory=list)
     # 模型生成失败时用原文摘录兜底；前端可提示“讲解暂时不可用，可重新生成”。

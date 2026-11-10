@@ -1,11 +1,12 @@
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useId, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import type { Root, RootContent } from "mdast";
-import type { LearningCheckpoint } from "../../api/types";
+import type { LearningCheckpoint, LearningStyle } from "../../api/types";
+import { learningOptions } from "../../utils/learning";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { LearningCheckpointCard } from "./LearningCheckpointCard";
 import type { CheckpointState } from "./LearningCheckpointCard";
@@ -13,12 +14,53 @@ import type { CheckpointState } from "./LearningCheckpointCard";
 interface CheckpointContextValue {
   blockId: string;
   checkpoints: LearningCheckpoint[];
-  states?: Record<number, CheckpointState>;
-  onChange: (index: number, patch: Partial<CheckpointState>) => void;
+  states?: Record<string, CheckpointState>;
+  onChange: (key: string, patch: Partial<CheckpointState>) => void;
 }
 
 const CheckpointContext = createContext<CheckpointContextValue | null>(null);
 const EMPTY_STATE: CheckpointState = {};
+
+export const LEARNING_STYLE_KEY = "learning_style";
+const STYLES: { value: LearningStyle; label: string }[] = [
+  { value: "default", label: "默认" },
+  { value: "analogy_first", label: "类比优先" },
+  { value: "example_first", label: "例子优先" },
+  { value: "formal_first", label: "形式优先" },
+];
+
+export function readLearningStyle(): LearningStyle {
+  try {
+    return STYLES.find((item) => item.value === localStorage.getItem(LEARNING_STYLE_KEY))?.value ?? "default";
+  } catch {
+    return "default";
+  }
+}
+
+export function LearningStyleControl({ value, onChange, disabled = false }: {
+  value: LearningStyle;
+  onChange: (style: LearningStyle) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
+      <label htmlFor={id} className="text-sm text-muted">没听懂？换个讲法</label>
+      <select id={id} value={value} disabled={disabled}
+        onChange={(event) => onChange(event.target.value as LearningStyle)}
+        className="min-h-11 min-w-0 max-w-full rounded-control border border-control bg-ground px-3 py-2 text-base text-text hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50">
+        {STYLES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** 位置和服务端 ID 可变化，题干及选项相同才复用已答状态。 */
+export function checkpointContentKey(checkpoint: LearningCheckpoint): string {
+  const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
+  const options = learningOptions({ ...checkpoint, stem: checkpoint.prompt, type: "single_choice" });
+  return JSON.stringify([normalize(checkpoint.prompt), options.map((option) => [option.value, normalize(option.text)])]);
+}
 
 // 保持渲染组件身份稳定；输入时仅更新 context，避免 Markdown 重建卡片而丢失焦点。
 const lectureComponents: Components = {
@@ -28,8 +70,8 @@ const lectureComponents: Components = {
     const checkpoint = typeof index === "number" ? context?.checkpoints[index] : undefined;
     return context && checkpoint && typeof index === "number"
       ? <LearningCheckpointCard blockId={context.blockId} checkpoint={checkpoint}
-          state={context.states?.[index] ?? EMPTY_STATE}
-          onChange={(patch) => context.onChange(index, patch)} />
+          state={context.states?.[checkpointContentKey(checkpoint)] ?? EMPTY_STATE}
+          onChange={(patch) => context.onChange(checkpointContentKey(checkpoint), patch)} />
       : <div {...props}>{children}</div>;
   },
   a: ({ children, ...props }) => <a {...props} target="_blank" rel="noreferrer">{children}</a>,
@@ -74,8 +116,8 @@ export function LearningLecture({ content, checkpoints, blockId, hideLeadingHead
   checkpoints: LearningCheckpoint[];
   blockId: string;
   hideLeadingHeading?: boolean;
-  checkpointStates?: Record<number, CheckpointState>;
-  onCheckpointChange: (index: number, patch: Partial<CheckpointState>) => void;
+  checkpointStates?: Record<string, CheckpointState>;
+  onCheckpointChange: (key: string, patch: Partial<CheckpointState>) => void;
 }) {
   const { source, paragraphEnds } = useMemo(() => {
     const raw = content.replace(/\r\n?/g, "\n");

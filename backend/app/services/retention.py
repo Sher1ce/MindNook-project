@@ -5,13 +5,13 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from ..config import get_settings
 from ..llm import LLMError, get_llm
-from ..models import Course, LearningEvent, LectureBlock, Subject, now
+from ..models import Course, KnowledgePoint, LearningEvent, LectureBlock, Subject, now
 from .documents import owned
 
 
@@ -103,6 +103,82 @@ def schedule_check(db: Session, block_id: str, question: str, due_in_days: int =
     return {"event_id": event.id, "due_at": event.detail["due_at"]}
 
 
+def _match_question(block: LectureBlock, question_id: str | None) -> dict | None:
+    if not question_id:
+        return None
+    for item in block.questions or []:
+        if isinstance(item, dict) and str(item.get("id") or item.get("question_id") or "") == question_id:
+            return item
+    return None
+
+
+def _wrong_source(user_id: str, subject_id: str | None, block_id: str | None,
+                  question_id: str | None, knowledge_point_id: str | None) -> str:
+    """同来源题+知识点共用一个来源键，保证错题只排一次。"""
+    return _key("wrong", user_id, subject_id or "", block_id or "",
+                question_id or "", knowledge_point_id or "")
+
+
+def schedule_for_wrong_answer(db: Session, *, user_id: str, subject_id: str | None = None,
+                              question_id: str | None = None, block_id: str | None = None,
+                              knowledge_point_id: str | None = None, question_text: str | None = None,
+                              due_in_days: int = 3):
+    """错题自动排复测：写一条 3 天后的 check 事件，同一来源题+知识点只排一次。
+
+    供提交/判分侧的事件订阅调用；不改动 router_learning，外部可直接用
+    POST /api/retention/from-wrong 触发。缺少可复测的题目或讲义块时返回
+    scheduled=False，不影响原作答流程。
+    """
+    if type(due_in_days) is not int or not 0 <= due_in_days <= 36500:
+        raise HTTPException(422, "到期天数须为 0–36500 的整数")
+    if not block_id:
+        return {"scheduled": False, "reason": "missing_block", "event_id": None, "due_at": None}
+    block, course = _block(db, block_id, user_id)
+    matched = _match_question(block, question_id)
+    text = (question_text or "").strip()
+    if not text and matched is not None:
+        text = str(matched.get("stem") or matched.get("question") or "").strip()
+    if not text:
+        return {"scheduled": False, "reason": "missing_question", "event_id": None, "due_at": None}
+    if len(text) > 8000:
+        raise HTTPException(422, "题目不能为空且不超过 8000 字")
+
+    subject = course.subject_id
+    if subject_id is not None:
+        subject = db.scalar(select(Subject.id).where(
+            Subject.id == subject_id, Subject.user_id == user_id,
+        ))
+        if subject is None:
+            raise HTTPException(404, "未找到指定记录")
+    point_id = knowledge_point_id or (matched or {}).get("knowledge_point_id")
+    if point_id:
+        point_id = db.scalar(select(KnowledgePoint.id).where(
+            KnowledgePoint.id == point_id, KnowledgePoint.user_id == user_id,
+        ))
+    source = _wrong_source(user_id, subject, block.id, question_id, point_id)
+    previous = db.scalar(select(LearningEvent).where(
+        LearningEvent.user_id == user_id, LearningEvent.kind == "check",
+        LearningEvent.detail["source_key"].as_string() == source,
+    ).order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc()).limit(1))
+    if previous is not None and _completed(db, previous) is None:
+        # 待作答的旧排期（含已到期）直接复用，同来源题+知识点只保留一条。
+        due = _due_at(previous.detail)
+        return {"scheduled": True, "reason": None, "event_id": previous.id,
+                "due_at": _iso(due) if due is not None else None}
+    due = now() + timedelta(days=due_in_days)
+    event = _save(db, LearningEvent(
+        user_id=user_id, subject_id=subject, kind="check", block_id=block.id,
+        knowledge_point_id=point_id, question_id=question_id,
+        detail={"question": text, "answer": None, "correct": None, "due_at": _iso(due),
+                "block_id": block.id, "question_id": question_id,
+                "knowledge_point_id": point_id, "source": "wrong_answer",
+                "source_key": source},
+        idempotency_key=_key("wrong-check", source, previous.id if previous else ""),
+    ))
+    return {"scheduled": True, "reason": None, "event_id": event.id,
+            "due_at": event.detail["due_at"]}
+
+
 def due_retention(db: Session, subject_id: str | None = None):
     user_id = get_settings().default_user_id
     if subject_id is not None:
@@ -127,6 +203,42 @@ def due_retention(db: Session, subject_id: str | None = None):
             due_items.append({"event_id": event.id, "block_id": event.block_id,
                               "question": event.detail["question"], "due_at": _iso(due)})
     return sorted(due_items, key=lambda item: (item["due_at"], item["event_id"]))
+
+
+def summary(db: Session, subject_id: str | None = None):
+    """复测概览：到期数、排期总数、近 7 天通过率与最近未过题目。"""
+    user_id = get_settings().default_user_id
+    if subject_id is not None:
+        owned(db, Subject, subject_id)
+    base = [LearningEvent.user_id == user_id]
+    if subject_id is not None:
+        base.append(LearningEvent.subject_id == subject_id)
+    scheduled_total = db.scalar(select(func.count()).select_from(LearningEvent).where(
+        *base, LearningEvent.kind == "check",
+    )) or 0
+    since = now() - timedelta(days=7)
+    graded = list(db.scalars(select(LearningEvent).where(
+        *base, LearningEvent.kind == "retention",
+        LearningEvent.created_at >= since, LearningEvent.correct.is_not(None),
+    )))
+    passed_rate = round(sum(row.correct is True for row in graded) / len(graded) * 100, 1) if graded else None
+    failed = list(db.scalars(select(LearningEvent).where(
+        *base, LearningEvent.kind == "retention",
+        LearningEvent.created_at >= since, LearningEvent.correct.is_(False),
+    ).order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc()).limit(5)))
+    failed_recent = []
+    for row in failed:
+        detail = row.detail or {}
+        due = _due_at(detail)
+        failed_recent.append({
+            "event_id": row.id,
+            "question": detail.get("question") or "",
+            "due_at": _iso(due) if due is not None else None,
+        })
+    return {"due_today": len(due_retention(db, subject_id)),
+            "scheduled_total": scheduled_total,
+            "passed_rate_7d": passed_rate,
+            "failed_recent": failed_recent}
 
 
 def _result(event: LearningEvent):

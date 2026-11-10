@@ -31,7 +31,7 @@ from .models import (
 from .router_subjects import subject_out
 from .schemas import (
     AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachIn, BlockTeachOut,
-    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, TeachingDepth,
+    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, TeachingDepth, TeachingStyle,
     LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningDraftOut, LearningEventIn,
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
@@ -289,7 +289,8 @@ def get_block(block_id: str, db: Session = Depends(get_db)):
 
 @router.post("/learning/blocks/{block_id}/teach", response_model=BlockTeachOut)
 def teach_block(block_id: str, body: BlockTeachIn | None = None,
-                depth: TeachingDepth = "auto", db: Session = Depends(get_db)):
+                depth: TeachingDepth = "auto", style: TeachingStyle = "default",
+                db: Session = Depends(get_db)):
     """主讲教练讲解 + 配套题；难度按学科最近学情自适应，结果缓存在块上。"""
     block, course = owned_block(db, block_id)
     assistant = course_assistant(db, course, create=True)
@@ -297,6 +298,7 @@ def teach_block(block_id: str, body: BlockTeachIn | None = None,
     return teaching.generate_block_teaching(
         db, block, assistant, read_profile(db), plan=plan,
         depth=body.depth if body is not None else depth,
+        style=body.style if body is not None else style,
     )
 
 
@@ -312,6 +314,16 @@ def answer_checkpoint(block_id: str, body: CheckpointAnswerIn, db: Session = Dep
         return previous.detail["result"]
     checkpoints = teaching.teaching_metadata(block).get("checkpoints", [])
     checkpoint = match_question(checkpoints, body.checkpoint_id)
+    if checkpoint is None:
+        # 另一标签页可能切换过讲法，仍按提交时对应版本的正文与参考要点判定。
+        for variant in teaching.teaching_variants(block).values():
+            variant_block = SimpleNamespace(teaching_md=variant["lecture_md"], questions=variant["questions"])
+            variant_checkpoints = teaching.teaching_metadata(variant_block).get("checkpoints", [])
+            checkpoint = match_question(variant_checkpoints, body.checkpoint_id)
+            if checkpoint is not None:
+                block = SimpleNamespace(id=block.id, teaching_md=variant["lecture_md"])
+                checkpoints = variant_checkpoints
+                break
     if checkpoint is None:
         raise HTTPException(404, "未找到指定检查点")
     result = teaching.grade_checkpoint(block, checkpoint, body.answer)
@@ -485,6 +497,11 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
         if previous is not None:
             return submit_response(previous)
     question = match_question(block.questions, body.question_id)
+    if question is None:
+        for variant in teaching.teaching_variants(block).values():
+            question = match_question(variant["questions"], body.question_id)
+            if question is not None:
+                break
     graded = grade_block_answer(question, body.answer, block=block, used_hint=body.used_hint)
     remedy = teaching.classify_remedy(question, body.answer, graded.correct)
     following = following_block(db, block) if question is not None else None

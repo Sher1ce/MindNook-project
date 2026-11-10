@@ -1,6 +1,7 @@
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
+import { InstallPrompt } from "./components/InstallPrompt";
 import { ToastProvider } from "./components/Toast";
 import { PaperCompareProvider } from "./components/PaperComparePicker";
 import { QuickAskProvider } from "./components/quickAsk/QuickAskContext";
@@ -15,6 +16,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <PaperCompareProvider>
         <QuickAskProvider>
           <App />
+          <InstallPrompt />
           <QuickAskFab />
           <QuickAskPanel />
         </QuickAskProvider>

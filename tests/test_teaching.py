@@ -189,7 +189,7 @@ def test_teach_generates_caches_and_injects_assistant_and_profile(
 
 
 def test_teach_retries_invalid_json_and_degrades_instead_of_failing(client, setup, fake_llm):
-    """Beta 1.18 契约：单次生成失败改为修复重试 + 降级（200 + degraded），不再 502。"""
+    """Beta 1.18：teach 不再因单次生成失败返回 502（修复重试后仍失败则降级 200 + degraded）。"""
     blocks = make_blocks(client, setup)
     fake_llm.contents = ["这不是 JSON"]
     degraded = teach(client, blocks[0]["id"])

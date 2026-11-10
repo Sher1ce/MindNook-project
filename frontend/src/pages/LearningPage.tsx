@@ -30,6 +30,7 @@ import type {
   LearningSubmitResult,
   LearningTeach,
   LearningDepth,
+  LearningStyle,
   Subject,
 } from "../api/types";
 import { Badge } from "../components/Badge";
@@ -41,7 +42,7 @@ import { AssistantCard } from "../components/learning/AssistantCard";
 import { DailyInsightCard, useDailyInsight } from "../components/learning/InsightsCards";
 import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
 import { LearningDepthControl, LEARNING_DEPTH_KEY, readLearningDepth } from "../components/learning/LearningDepthControl";
-import { LearningLecture, normalizeCheckpoints } from "../components/learning/LearningLecture";
+import { LearningLecture, LearningStyleControl, LEARNING_STYLE_KEY, readLearningStyle, checkpointContentKey, normalizeCheckpoints } from "../components/learning/LearningLecture";
 import type { CheckpointState } from "../components/learning/LearningCheckpointCard";
 import { SummarizerPanel } from "../components/learning/SummarizerPanel";
 import { useToast } from "../components/Toast";
@@ -321,6 +322,7 @@ export function LearningPage() {
   const [activeBlockId, setActiveBlockId] = useState("");
   const [teach, setTeach] = useState<LearningTeach | null>(null);
   const [depth, setDepth] = useState<LearningDepth>(readLearningDepth);
+  const [style, setStyle] = useState<LearningStyle>(readLearningStyle);
   const [teachLoading, setTeachLoading] = useState(false);
   const [teachError, setTeachError] = useState("");
   const [teachUnavailable, setTeachUnavailable] = useState(false);
@@ -337,8 +339,8 @@ export function LearningPage() {
   const blockSince = useRef(new Date().toISOString());
   const submitLock = useRef(false);
   const [elapsedMs, setElapsedMs] = useState(0);
-  // 档位会重新请求讲义，checkpoint id 也可能变化；同一块按数组下标保留作答。
-  const [checkpointStates, setCheckpointStates] = useState<Record<string, Record<number, CheckpointState>>>({});
+  // 换讲法可能改变 ID 与顺序，按块及题目内容保留作答。
+  const [checkpointStates, setCheckpointStates] = useState<Record<string, Record<string, CheckpointState>>>({});
   const [questionErrors, setQuestionErrors] = useState<Record<string, string>>({});
   const [submittingQuestion, setSubmittingQuestion] = useState<string | null>(null);
   const [visitedIds, setVisitedIds] = useState<string[]>([]);
@@ -526,13 +528,14 @@ export function LearningPage() {
     setTeachLoading(true);
     async function loadTeach() {
       try {
-        const data = await api.learningTeach(activeBlockId, depth);
+        const data = await api.learningTeach(activeBlockId, depth, style);
         if (!live || current !== teachGeneration.current) return;
         setTeach({
           block_id: data.block_id || activeBlockId,
           lecture_md: typeof data.lecture_md === "string" ? data.lecture_md : "",
           questions: normalizeLearningQuestions(data.questions),
           depth: data.depth,
+          style: data.style,
           checkpoints: normalizeCheckpoints(data.checkpoints),
         });
         setTeachSource("api");
@@ -566,7 +569,7 @@ export function LearningPage() {
       live = false;
       teachGeneration.current += 1;
     };
-  }, [session, activeBlockId, teachNonce, depth]);
+  }, [session, activeBlockId, teachNonce, depth, style]);
 
   useEffect(() => {
     const marker = lectureEnd.current;
@@ -583,7 +586,7 @@ export function LearningPage() {
   }, [teach, teachLoading, finished]);
 
   const checkpointGeneration = loadGeneration.current;
-  const updateCheckpoint = useCallback((index: number, patch: Partial<CheckpointState>) => {
+  const updateCheckpoint = useCallback((key: string, patch: Partial<CheckpointState>) => {
     setCheckpointStates((previous) => {
       if (checkpointGeneration !== loadGeneration.current) return previous;
       const blockStates = previous[activeBlockId] ?? {};
@@ -591,11 +594,23 @@ export function LearningPage() {
         ...previous,
         [activeBlockId]: {
           ...blockStates,
-          [index]: { ...blockStates[index], ...patch },
+          [key]: { ...blockStates[key], ...patch },
         },
       };
     });
   }, [activeBlockId, checkpointGeneration]);
+
+  function changeStyle(value: LearningStyle) {
+    if (value === style) return;
+    setTeach(null);
+    setTeachLoading(true);
+    setStyle(value);
+    try {
+      localStorage.setItem(LEARNING_STYLE_KEY, value);
+    } catch {
+      // 存储不可用时，本次切换仍有效。
+    }
+  }
 
   function changeDepth(value: LearningDepth) {
     if (value === depth) return;
@@ -618,8 +633,8 @@ export function LearningPage() {
     (question) => results[`${activeBlockId}:${question.id}`],
   ).length;
   const unansweredCurrent = Math.max(0, questions.length - currentAnswerCount);
-  const checkpointsDone = (teach?.checkpoints ?? []).every((_, index) => {
-    const state = checkpointStates[activeBlockId]?.[index];
+  const checkpointsDone = (teach?.checkpoints ?? []).every((checkpoint) => {
+    const state = checkpointStates[activeBlockId]?.[checkpointContentKey(checkpoint)];
     return !state?.busy && Boolean(state?.result || state?.skipped);
   });
   const blockComplete = Boolean(teach && teach.block_id === activeBlockId && !teachLoading && !teachError
@@ -989,6 +1004,8 @@ export function LearningPage() {
                     {teachSource !== "api" && <Badge tone="warning">兼容讲义</Badge>}
                   </div>
                   <LearningDepthControl value={depth} onChange={changeDepth} />
+                  <LearningStyleControl value={style} onChange={changeStyle}
+                    disabled={session.compatibility || teachSource !== "api" || !!submittingQuestion || summarizingBlock} />
                   {depth === "auto" && teach?.depth && ["concise", "standard", "deep"].includes(teach.depth) && !teachLoading && (
                     <p className="mt-2 text-sm text-muted">本次自动选择：{teach.depth === "concise" ? "速览" : teach.depth === "deep" ? "深入" : "标准"}</p>
                   )}
@@ -1047,7 +1064,7 @@ export function LearningPage() {
                       {lectureMarkdown.trim() ? (
                         <article aria-label="讲义内容" className="min-w-0">
                           <LearningLecture
-                            key={`${activeBlockId}:${depth}:${teachNonce}`}
+                            key={`${activeBlockId}:${depth}:${style}:${teachNonce}`}
                             content={teach.checkpoints?.length ? teach.lecture_md : lectureMarkdown}
                             hideLeadingHeading={lectureMarkdown !== teach.lecture_md.replace(/\r\n/g, "\n").trimStart()}
                             checkpoints={teach.checkpoints ?? []}
