@@ -1,0 +1,106 @@
+{
+  "audit": "Beta 1.17 teaching v2 real-service comparison",
+  "captured_at": "2026-11-10T20:52:57.287384+08:00",
+  "base_url": "http://127.0.0.1:8000",
+  "method": "POST",
+  "path": "/api/learning/blocks/82999c58-2393-46c3-90f1-c219ef9d1b66/teach",
+  "request_body": {
+    "depth": "deep"
+  },
+  "http_status": 200,
+  "elapsed_s": 11.84,
+  "subject": {
+    "id": "0f42b423-9cc3-47ef-ad53-5f133c857093",
+    "name": "红岩 · Go 后端"
+  },
+  "course": {
+    "id": "37695c58-b04b-4b0b-b801-b4efa104f463",
+    "title": "红岩 · Go 后端：从 C 到 Go 的基础语法迁移",
+    "source_document_ids": [
+      "698ae42e-11d9-4ebe-8284-e0018f6bfadd"
+    ]
+  },
+  "lesson": {
+    "id": "2e35155a-2ea6-4c45-a67b-b86d0737cba0",
+    "title": "从 Hello World 看 C 与 Go 的语法差异",
+    "order_index": 1
+  },
+  "blocks_path": "/api/courses/37695c58-b04b-4b0b-b801-b4efa104f463/lessons/2e35155a-2ea6-4c45-a67b-b86d0737cba0/blocks",
+  "selected_response_array_index": 0,
+  "block_before_teach": {
+    "id": "82999c58-2393-46c3-90f1-c219ef9d1b66",
+    "course_id": "37695c58-b04b-4b0b-b801-b4efa104f463",
+    "lesson_id": "2e35155a-2ea6-4c45-a67b-b86d0737cba0",
+    "order_index": 0,
+    "title": "1. 两个版本的 Hello World",
+    "content_md": "C 版本：\n```c\n#include <stdio.h>\n\nint main(void) {\n    printf(\"hello world!\\n\");\n    return 0;\n}\n```\n\nGo 版本：\n```go\npackage main\n\nimport \"fmt\"\n\nfunc main() {\n    fmt.Printf(\"hello, world\\n\")\n}\n```",
+    "questions": [
+      {
+        "id": "613a4ea4-d5f2-43de-a6eb-abfc2b13584f",
+        "stem": "在原文的 Go 版本中，打印输出使用的是下面哪一种写法？",
+        "type": "single_choice",
+        "options": [
+          {
+            "key": "A",
+            "text": "printf(\"hello world!\\n\")"
+          },
+          {
+            "key": "B",
+            "text": "fmt.Printf(\"hello, world\\n\")"
+          },
+          {
+            "key": "C",
+            "text": "#include <stdio.h>"
+          },
+          {
+            "key": "D",
+            "text": "int main(void)"
+          }
+        ],
+        "difficulty": "easy",
+        "answer": "B",
+        "reason": "Go 版本通过 fmt 包调用 Printf 完成输出；其余选项属于 C 版本写",
+        "pitfall": "先定位代码块开头是 package main 还是 #include，再找打印那",
+        "_teaching": {
+          "depth": "standard",
+          "checkpoints": [
+            {
+              "id": "ff3ee151-1780-49bb-a14f-b5be3c862445",
+              "after_paragraph": 3,
+              "prompt": "你先想想：C 版本里 main 前面那个 int 和括号里的 void，各自在说明什么？",
+              "expect": "int 表示入口函数返回整数，void 表示不接收参数。",
+              "hint": "把返回类型和参数列表分开看，一个管“交回什么”，一个管“接收什么”。"
+            },
+            {
+              "id": "2f37aa8c-5bb5-48ab-8077-300085cbc6ac",
+              "after_paragraph": 5,
+              "prompt": "你先想想：Go 版本要使用打印功能，是先做了哪一步才调用 fmt.Printf 的？",
+              "expect": "先通过 import \"fmt\" 引入 fmt 包，之后才能用包名调用。",
+              "hint": "看看打印语句上面那几行，有没有“把东西拿进来”的语句。"
+            },
+            {
+              "id": "cf1f1778-4142-4e37-9b3d-cdbc1e6059f3",
+              "after_paragraph": 7,
+              "prompt": "你先想想：两段代码打印出来的字符串，从原文看是否完全一致？",
+              "expect": "不完全一致，一个是 hello world!，另一个是 hello, world。",
+              "hint": "逐字符对照两个引号里的内容，注意标点和感叹号。"
+            }
+          ]
+        }
+      }
+    ],
+    "source_doc_ids": [
+      "698ae42e-11d9-4ebe-8284-e0018f6bfadd"
+    ],
+    "version": 1,
+    "status": "ready",
+    "created_at": "2026-11-09T14:56:23.844171+00:00"
+  },
+  "setup": {
+    "course_generated_for_audit": false
+  },
+  "lecture_sha256": "350b6e7863d50154f6409409c8cf546cfe6d23aa00790cce5c2d29c08e09d9d0"
+}
+
+=== HTTP RESPONSE BODY (UTF-8, untruncated) ===
+{"block_id":"82999c58-2393-46c3-90f1-c219ef9d1b66","lecture_md":"## 一、先看整体：两个程序都在做同一件事\n\n我们这块要看的，是两个“Hello World”程序：一个用 C 写，一个用 Go 写。它们的目标完全一样——在屏幕上打印一句问候语，然后正常结束。（依据：原文两段代码的功能）\n\n但你会发现，两段代码的“外壳”差别不小。C 版本有 `#include`、`int main(void)`、`return 0`；Go 版本有 `package main`、`import \"fmt\"`、`func main()`。我们接下来就一层一层拆开看，每一层都问一句：这行代码在干什么？\n\n## 二、C 版本：从引入工具到返回结果\n\n### 1. 头文件：先借工具\n\n```c\n#include <stdio.h>\n```\n\n这一行的作用是告诉编译器：我要用到标准输入输出相关的功能。因为下面要调用 `printf` 来打印，所以得先把提供 `printf` 的“工具包”引进来。（依据：原文 C 代码中的 `#include <stdio.h>`）\n\n你可以把它理解成：动手之前先去仓库把要用的工具领出来。\n\n### 2. 主函数：程序的入口\n\n```c\nint main(void) {\n    ...\n}\n```\n\n`main` 是程序开始执行的地方。前面的 `int` 表示这个函数最后要交回一个整数；括号里的 `void` 表示它不接收参数。（依据：原文 C 代码中 `int main(void)` 的写法）\n\n这里有个常见误区：初学者容易把 `int main(void)` 里的 `int` 当成“声明一个变量”。不是的，它描述的是 `main` 这个函数的返回类型。\n\n### 3. 打印与返回\n\n```c\nprintf(\"hello world!\\n\");\nreturn 0;\n```\n\n`printf` 负责把引号里的内容输出到屏幕，`\\n` 表示换行。最后的 `return 0;` 把整数 0 交回给系统，通常表示程序正常结束。（依据：原文 C 代码中的 `printf` 与 `return 0;`）\n\n所以 C 版本的结构可以概括为：**引工具 → 进入口 → 打印 → 返回**。\n\n## 三、Go 版本：包、导入、函数\n\n### 1. 包声明：先说明“我属于谁”\n\n```go\npackage main\n```\n\nGo 程序以“包”为单位组织。`package main` 声明当前文件属于 main 包。（依据：原文 Go 代码中的 `package main`）\n\n注意它和 C 的 `#include` 位置相似但作用不同：`package` 说的是“归属”，不是“引入工具”。这是很容易混淆的一点。\n\n### 2. 导入：再借工具\n\n```go\nimport \"fmt\"\n```\n\n这一行才是“引入工具”的步骤：把 `fmt` 这个包引进来，后面才能用它里面的打印功能。（依据：原文 Go 代码中的 `import \"fmt\"`）\n\n### 3. 函数与打印\n\n```go\nfunc main() {\n    fmt.Printf(\"hello, world\\n\")\n}\n```\n\n`func` 是 Go 里定义函数的关键字，`main` 同样是程序入口。打印时写成 `fmt.Printf(...)`，也就是“包名.函数名”的形式，说明这个打印功能来自 `fmt` 包。（依据：原文 Go 代码中的 `func main()` 与 `fmt.Printf`）\n\n对比一下：C 里直接写 `printf`，Go 里要带上 `fmt.` 前缀。原因是 Go 通过包名来定位功能，而 C 通过头文件把名字直接引入当前作用域。\n\n## 四、两版对照：差异在哪里\n\n我们把关键差异列成对照来记：\n\n| 关注点 | C 版本 | Go 版本 |\n| --- | --- | --- |\n| 引入工具 | `#include <stdio.h>` | `import \"fmt\"` |\n| 入口写法 | `int main(void)` | `func main()` |\n| 打印调用 | `printf(...)` | `fmt.Printf(...)` |\n| 结束方式 | `return 0;` | 原文未写返回值 |\n\n（依据：原文两段代码逐行对照）\n\n这里要提醒一个常见误区：不要以为两个程序“长得不一样所以做的事不一样”。它们做的事是同一件——输出一句问候并换行。差别只在语言的组织方式和语法外壳上。\n\n## 五、小结\n\n这一块我们拆清了两个 Hello World 的骨架：C 靠头文件引入打印功能、用 `int main` 作入口并 `return 0` 结束；Go 靠 `package` 声明归属、用 `import` 引入 `fmt`、以 `func main` 作入口并用 `fmt.Printf` 打印。下一步，请你试着不看原文，自己说出两版在“引入工具”和“打印调用”上的写法差别。","questions":[{"id":"cb5a5a11-c43b-4a16-84b3-7def5a529dc0","stem":"在原文的 C 版本 Hello World 中，哪一行负责把 \"hello world!\" 输出到屏幕？","type":"single_choice","options":[{"key":"A","text":"#include <stdio.h>"},{"key":"B","text":"printf(\"hello world!\\n\");"},{"key":"C","text":"return 0;"},{"key":"D","text":"int main(void)"}],"difficulty":"easy"}],"difficulty":"easy","cached":false,"depth":"deep","checkpoints":[{"id":"17d60b7a-31a7-473e-a3a7-121815885e3f","after_paragraph":3,"prompt":"你先想想：C 版本第一行的 #include <stdio.h>，是在“声明程序入口”，还是在“准备后面要用的工具”？","expect":"是引入标准输入输出相关功能，为后面调用 printf 做准备，不是入口声明。","hint":"看看这一行和下面哪一句代码有配合关系。"},{"id":"0f3f1488-2e3a-4a7b-b80c-621302cd883c","after_paragraph":9,"prompt":"你先想想：Go 版本里 package main 和 import \"fmt\" 这两行，哪一行才相当于“把工具借进来”？","expect":"import \"fmt\" 才是引入包；package main 是声明当前文件所属的包。","hint":"比较两行里出现的不同关键字，一个说归属，一个说引入。"},{"id":"75096add-e5ec-4cce-b304-b3cba74a7823","after_paragraph":13,"prompt":"你先想想：两个程序打印时一个写 printf，一个写 fmt.Printf，这个前缀差别说明了什么？","expect":"Go 通过包名定位功能，所以带 fmt. 前缀；C 通过头文件把名字引入后可直接调用。","hint":"回想两版“引入工具”的方式有什么不同。"}]}

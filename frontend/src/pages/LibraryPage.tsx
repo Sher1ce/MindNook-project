@@ -1,7 +1,7 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { UploadCloud, Search, RotateCw, Trash2, Eye, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
@@ -30,10 +30,13 @@ import { useThemeCopy } from "../hooks/useTheme";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { PaperCompareActions } from "../components/PaperComparePicker";
+import { OnboardingGuide } from "../components/OnboardingGuide";
 const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
   const copy = useThemeCopy();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [showPacks, setShowPacks] = useState(false);
   const subjectFilters = useRef<HTMLDivElement>(null);
   const [moreSubjects, setMoreSubjects] = useState(false);
@@ -52,6 +55,7 @@ export function LibraryPage() {
   const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
   const visibleDocuments = (docs: Document[]) => docs.filter((doc) => !chapterId || doc.chapter_id === chapterId);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjectsLoaded, setSubjectsLoaded] = useState(false);
   function updateSubjectScroll() {
     const strip = subjectFilters.current;
     setMoreSubjects(!!strip && strip.scrollWidth - strip.scrollLeft - strip.clientWidth > 2);
@@ -107,6 +111,14 @@ export function LibraryPage() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const refresh = useCallback(() => setRefreshVersion((version) => version + 1), []);
   const [mode, setMode] = useState<ImportMode | null>(null);
+  useEffect(() => {
+    if (location.state?.onboardingImport !== true) return;
+    setMode("text");
+    // Consume the navigation intent so refresh/back never reopens the modal.
+    const state = { ...location.state };
+    delete state.onboardingImport;
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
+  }, [location, navigate]);
   const [preview, setPreview] = useState<DocumentDetail | null>(null);
   const requestedDocument = params.get("document");
   const [documentError, setDocumentError] = useState("");
@@ -159,6 +171,7 @@ export function LibraryPage() {
     try {
       setSubjects(await api.listSubjects());
       setSubjectsFailed(false);
+      setSubjectsLoaded(true);
     } catch (error) {
       setSubjectsFailed(true);
       toast(error);
@@ -286,6 +299,13 @@ export function LibraryPage() {
         <PaperCompareActions />
         <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
       </>} />
+      <OnboardingGuide
+        documentCount={stats?.documents ?? null}
+        subjectCount={subjectsLoaded ? subjects.length : null}
+        loading={loading || failed || subjectsFailed || !statsChecked}
+        onCreateSubject={() => setCreatingSubject(true)}
+        onImport={() => navigate("/library", { state: { onboardingImport: true } })}
+      />
       <QuoteStrip />
       <TodayTasksCard />
       <LearningSuggestionCard />

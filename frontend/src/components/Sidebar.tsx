@@ -121,7 +121,7 @@ export function Sidebar(props: NavigationProps) {
     <aside aria-label="应用侧栏" className="fixed inset-y-0 left-0 z-20 hidden w-16 flex-col border-r border-line bg-ground md:flex lg:w-60">
       <Navigation {...props} />
     </aside>
-    <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-line bg-ground px-2 md:hidden">
+    <header className="app-mobile-header sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-line bg-ground px-2 md:hidden">
       <button ref={trigger} type="button" aria-label="打开菜单" aria-haspopup="dialog" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-text">
         <Menu size={20} aria-hidden="true" />
       </button>
@@ -130,7 +130,7 @@ export function Sidebar(props: NavigationProps) {
         <Search size={20} aria-hidden="true" />
       </button>
     </header>
-    {open && <dialog ref={dialog} id="mobile-navigation" aria-label="应用导航" className="mobile-navigation m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 text-text backdrop:bg-black/30" onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
+    {open && <dialog ref={dialog} id="mobile-navigation" aria-label="应用导航" aria-modal="true" className="mobile-navigation m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 text-text backdrop:bg-black/30" onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
       <div className="h-full w-[calc(100%_-_24px)] animate-panel-in bg-ground pb-[env(safe-area-inset-bottom)]" >
         <Navigation {...props} mobile onNavigate={() => setOpen(false)} closeButton={<button ref={close} type="button" aria-label="关闭菜单" onClick={() => setOpen(false)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted"><X size={20} aria-hidden="true" /></button>} />
       </div>

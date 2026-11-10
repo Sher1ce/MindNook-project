@@ -19,8 +19,10 @@ import { EmptyState } from "./components/EmptyState";
 import { Link } from "react-router-dom";
 import { PracticePage } from "./pages/PracticePage";
 import { ToolsPage } from "./pages/ToolsPage";
+import { OnboardingProvider } from "./components/OnboardingGuide";
 export function App() {
   return (
+    <OnboardingProvider>
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<LibraryPage />} />
@@ -63,5 +65,6 @@ export function App() {
         />
       </Route>
     </Routes>
+    </OnboardingProvider>
   );
 }

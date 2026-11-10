@@ -59,7 +59,10 @@ import type {
   LearningBlockDetail,
   LearningDailyInsight,
   LearningDraft,
+  LearningEvent,
   LearningDraftDecision,
+  LearningDraftStatus,
+  LearningDraftsConfirmation,
   LearningStart,
   LearningSubmitInput,
   LearningSubmitResult,
@@ -853,13 +856,19 @@ export const api = {
     }
     return request<LearningEventsPage>(`/learning/events?${query}`);
   },
-  learningSummarize: (subjectId: string, since?: string) =>
+  recordLearningLecture: (subjectId: string, blockId: string, title: string) =>
+    request<LearningEvent>("/learning/events", json("POST", {
+      subject_id: subjectId, kind: "lecture", block_id: blockId, detail: { title },
+    })),
+  learningSummarize: (subjectId: string, since?: string, auto = false) =>
     request<LearningSummarizeResult>(
       "/learning/summarize",
-      json("POST", since ? { subject_id: subjectId, since } : { subject_id: subjectId }),
+      json("POST", { subject_id: subjectId, ...(since ? { since } : {}), auto }),
     ),
-  learningDrafts: (subjectId: string) =>
-    request<LearningDraft[]>(`/learning/drafts?${new URLSearchParams({ subject_id: subjectId })}`),
+  learningDrafts: (subjectId: string, status: LearningDraftStatus = "draft") =>
+    request<LearningDraft[]>(`/learning/drafts?${new URLSearchParams({ subject_id: subjectId, status })}`),
+  confirmAllLearningDrafts: (subjectId: string) =>
+    request<LearningDraftsConfirmation>("/learning/drafts/confirm-all", json("POST", { subject_id: subjectId })),
   confirmLearningDraft: (draftId: string) =>
     request<LearningDraftDecision>(`/learning/drafts/${id(draftId)}/confirm`, json("POST")),
   rejectLearningDraft: (draftId: string) =>

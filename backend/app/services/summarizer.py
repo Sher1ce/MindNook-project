@@ -200,7 +200,7 @@ def parse_summary(content: str, block_ids: set[str]) -> dict:
                        "pitfall": pitfall, "source_block_id": block_id})
         if len(drafts) >= MAX_DRAFTS:
             break
-    if not drafts:
+    if raw and not drafts:
         raise ValueError("没有可用的知识点草稿")
     note_md = _clip(data.get("note_md") or data.get("note"), NOTE_LIMIT, boundary=True)
     return {"drafts": drafts, "note_md": note_md}
@@ -208,7 +208,8 @@ def parse_summary(content: str, block_ids: set[str]) -> dict:
 
 def generate_summary(payload: dict, block_ids: set[str]) -> dict:
     messages = [
-        {"role": "system", "content": prompts.SUMMARIZE_SESSION},
+        {"role": "system", "content": prompts.SUMMARIZE_SESSION +
+         "\n若没有需要补充的知识点，允许 drafts 为空数组，仍可返回学习笔记。"},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
     llm = get_llm()
@@ -230,33 +231,38 @@ def draft_payload(draft: KnowledgeDraft) -> dict:
         "essence": draft.essence,
         "pitfall": draft.pitfall,
         "source_block_id": draft.source_block_id,
+        "status": draft.status,
     }
 
 
-def cached_batch(db, user_id: str, subject_id: str, key: str) -> dict | None:
+def cached_batch(db, user_id: str, subject_id: str, key: str,
+                 *, allow_drafts_only: bool = False) -> dict | None:
     note = db.scalar(select(KnowledgeNote).where(
         KnowledgeNote.user_id == user_id,
         KnowledgeNote.subject_id == subject_id,
         KnowledgeNote.batch_key == key,
     ))
-    if note is None:
+    if note is None and not allow_drafts_only:
         return None
     drafts = list(db.scalars(select(KnowledgeDraft).where(
         KnowledgeDraft.user_id == user_id,
         KnowledgeDraft.subject_id == subject_id,
         KnowledgeDraft.batch_key == key,
     ).order_by(KnowledgeDraft.created_at, KnowledgeDraft.id)))
+    if note is None and not drafts:
+        return None
     return {"drafts": [draft_payload(draft) for draft in drafts],
-            "note_md": note.note_md or "", "cached": True}
+            "note_md": note.note_md or "" if note is not None else "", "cached": True}
 
 
-def summarize_session(db, subject_id: str, since: datetime | None = None) -> dict:
+def summarize_session(db, subject_id: str, since: datetime | None = None,
+                      *, auto: bool = False) -> dict:
     """归纳一次学习；同一 subject + since（分钟粒度）重复调用返回同一批草稿。"""
     subject = owned_subject(db, subject_id)
     user_id, owned_subject_id = subject.user_id, subject.id
     resolved = resolve_since(since)
     key = batch_key(owned_subject_id, resolved)
-    cached = cached_batch(db, user_id, owned_subject_id, key)
+    cached = cached_batch(db, user_id, owned_subject_id, key, allow_drafts_only=auto)
     if cached is not None:
         return cached
 
@@ -274,6 +280,13 @@ def summarize_session(db, subject_id: str, since: datetime | None = None) -> dic
         user_id=user_id, subject_id=owned_subject_id, batch_key=key,
         note_md=generated["note_md"], draft_count=len(generated["drafts"]),
     ))
+    if generated["note_md"]:
+        # 同批次同事务写入记录 Tab；summary 不会再次成为归纳输入。
+        db.add(LearningEvent(
+            user_id=user_id, subject_id=owned_subject_id, kind="summary",
+            detail={"title": "归纳师笔记", "text": "归纳师笔记：" + generated["note_md"],
+                    "batch_key": key},
+        ))
     drafts: list[KnowledgeDraft] = []
     for item in generated["drafts"]:
         draft = KnowledgeDraft(
@@ -303,13 +316,15 @@ def summarize_session(db, subject_id: str, since: datetime | None = None) -> dic
             "note_md": generated["note_md"], "cached": False}
 
 
-def list_drafts(db, subject_id: str) -> list[KnowledgeDraft]:
-    """未确认草稿；按生成顺序返回，供前端逐条确认或拒绝。"""
+def list_drafts(db, subject_id: str, status: str = "draft") -> list[KnowledgeDraft]:
+    """按状态、生成顺序返回；省略 status 时兼容原来的待确认列表。"""
+    if status not in {"draft", "confirmed", "rejected"}:
+        raise HTTPException(422, "无效的草稿状态")
     subject = owned_subject(db, subject_id)
     return list(db.scalars(select(KnowledgeDraft).where(
         KnowledgeDraft.user_id == subject.user_id,
         KnowledgeDraft.subject_id == subject.id,
-        KnowledgeDraft.status == "draft",
+        KnowledgeDraft.status == status,
     ).order_by(KnowledgeDraft.created_at, KnowledgeDraft.id)))
 
 
@@ -325,7 +340,7 @@ def _existing_point(db, draft: KnowledgeDraft) -> KnowledgePoint | None:
     return next((point for point in rows if normalized_name(point.name) == key), None)
 
 
-def confirm_draft(db, draft: KnowledgeDraft) -> tuple[KnowledgePoint, bool]:
+def confirm_draft(db, draft: KnowledgeDraft, *, commit: bool = True) -> tuple[KnowledgePoint, bool]:
     """确认草稿：创建知识点并标记已确认；重复确认返回同一知识点。"""
     if draft.status == "rejected":
         raise HTTPException(409, "该草稿已被拒绝，不能确认")
@@ -345,8 +360,24 @@ def confirm_draft(db, draft: KnowledgeDraft) -> tuple[KnowledgePoint, bool]:
         db.flush()
     draft.status = "confirmed"
     draft.knowledge_point_id = point.id
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return point, created
+
+
+def confirm_all_drafts(db, subject_id: str) -> int:
+    """一笔事务确认该学科全部待处理草稿；重试时只统计本次确认数。"""
+    drafts = list_drafts(db, subject_id)
+    try:
+        for draft in drafts:
+            confirm_draft(db, draft, commit=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return len(drafts)
 
 
 def reject_draft(db, draft: KnowledgeDraft) -> KnowledgeDraft:

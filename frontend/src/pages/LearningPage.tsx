@@ -275,6 +275,12 @@ function LearningSummary({
         <Button variant="secondary" onClick={onBack}>回到讲义</Button>
         {nextBlock && <Button onClick={onNext}>继续下一块</Button>}
         <Link
+          to={`/subjects/${encodeURIComponent(session.subject.id)}?tab=records`}
+          className="button-secondary inline-flex min-h-11 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
+        >
+          查看记录
+        </Link>
+        <Link
           to={`/subjects/${encodeURIComponent(session.subject.id)}`}
           className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
         >
@@ -321,6 +327,8 @@ export function LearningPage() {
   const [serverNext, setServerNext] = useState<Record<string, string>>({});
   const [finished, setFinished] = useState(false);
   const [summarizerOpen, setSummarizerOpen] = useState(false);
+  const [sessionSince, setSessionSince] = useState(() => new Date().toISOString());
+  const lectureRecords = useRef(new Map<string, Promise<unknown>>());
   const [reloadKey, setReloadKey] = useState(0);
   const [generating, setGenerating] = useState(false);
   const loadGeneration = useRef(0);
@@ -355,6 +363,8 @@ export function LearningPage() {
     setServerNext({});
     setFinished(false);
     setSummarizerOpen(false);
+    setSessionSince(new Date().toISOString());
+    lectureRecords.current.clear();
 
     async function load() {
       try {
@@ -628,10 +638,27 @@ export function LearningPage() {
     window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
   }
 
+  const prepareSummary = useCallback(async () => {
+    // 先写入实际浏览过的讲义事实，仅读讲义也能归纳；同一会话重开不重复记录。
+    const records = session?.compatibility ? [] : (session?.blocks ?? [])
+      .filter((block) => visitedIds.includes(block.id))
+      .map((block) => {
+        let record = lectureRecords.current.get(block.id);
+        if (!record) {
+          record = api.recordLearningLecture(subjectId, block.id, block.title).catch((cause) => {
+            lectureRecords.current.delete(block.id);
+            throw cause;
+          });
+          lectureRecords.current.set(block.id, record);
+        }
+        return record;
+      });
+    await Promise.all(records);
+  }, [session, visitedIds, subjectId]);
+
   function goNext() {
     if (!nextBlock) {
-      setFinished(true);
-      scrollToTop();
+      finish();
       return;
     }
     setFinished(false);
@@ -1114,6 +1141,8 @@ export function LearningPage() {
       {summarizerOpen && (
         <SummarizerPanel
           subjectId={session.subject.id || subjectId}
+          since={sessionSince}
+          preparation={prepareSummary}
           onClose={() => setSummarizerOpen(false)}
         />
       )}

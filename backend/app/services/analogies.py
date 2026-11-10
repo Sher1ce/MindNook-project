@@ -1,4 +1,6 @@
 """Reusable teaching analogies, scoped to the current user and subject."""
+import hashlib
+import json
 from typing import Annotated
 
 from fastapi import HTTPException
@@ -7,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..config import get_settings
-from ..models import Analogy, Chunk, Document, KnowledgePoint, Subject
+from ..models import (
+    Analogy, Chunk, Course, CourseLesson, Document, KnowledgePoint, LearningEvent, Subject,
+)
 from .documents import owned
 from .knowledge import normalized_name
 from .summarize import generate_object, parse_object
@@ -97,6 +101,59 @@ def relevant_analogies(db, knowledge_point_id):
                                     and (concept in name or name in concept)))):
             result.append(row)
     return result
+
+
+def teaching_analogies(db, block):
+    """同一用户、课时所属学科内，知识点命中优先，再按最近顺序补足三条。"""
+    user_id = get_settings().default_user_id
+    course = db.scalar(select(Course).join(
+        CourseLesson, CourseLesson.course_id == Course.id,
+    ).where(
+        Course.id == block.course_id, CourseLesson.id == block.lesson_id,
+        Course.user_id == user_id, CourseLesson.user_id == user_id,
+    ))
+    if course is None or course.subject_id is None:
+        return []
+    rows = list_analogies(db, course.subject_id)
+    if not rows:
+        return []
+    # 旧块没有直接的知识点字段，兼容题目关联，并从本块名称/原文识别知识点。
+    linked_ids = {question.get("knowledge_point_id") for question in (block.questions or [])
+                  if isinstance(question, dict)}
+    linked_ids.add(getattr(block, "knowledge_point_id", None))
+    text = normalized_name(f"{block.title or ''}\n{block.content_md or ''}")
+    point_ids = {point.id for point in subject_points(db, course.subject_id)
+                 if point.id in linked_ids or (
+                     normalized_name(point.name) and normalized_name(point.name) in text)}
+    # 稳定排序保留列表原有的创建时间倒序。
+    rows.sort(key=lambda row: row.knowledge_point_id not in point_ids)
+    return rows[:3]
+
+
+def record_teaching_usage(db, block, rows):
+    """记录已使用的类比，与讲解共用事务，唯一键抵御重试和并发。"""
+    user_id = get_settings().default_user_id
+    for row in rows:
+        key_data = json.dumps([user_id, block.id, row.id], ensure_ascii=False)
+        key = "teaching-analogy:" + hashlib.sha256(key_data.encode("utf-8")).hexdigest()
+        existing = db.scalar(select(LearningEvent.id).where(
+            LearningEvent.user_id == user_id, LearningEvent.idempotency_key == key,
+        ))
+        if existing is not None:
+            continue
+        try:
+            with db.begin_nested():
+                db.add(LearningEvent(
+                    user_id=user_id, subject_id=row.subject_id, kind="note", block_id=block.id,
+                    detail={"analogy_id": row.id, "block_id": block.id}, idempotency_key=key,
+                ))
+                db.flush()
+        except IntegrityError:
+            duplicate = db.scalar(select(LearningEvent.id).where(
+                LearningEvent.user_id == user_id, LearningEvent.idempotency_key == key,
+            ))
+            if duplicate is None:
+                raise
 
 
 def source_batches(db, subject_id):

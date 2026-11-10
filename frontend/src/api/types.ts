@@ -948,12 +948,20 @@ export interface LearningEvent {
 }
 
 /** 归纳师草稿：确认前只存在于待整理面板，不写入知识点。 */
+export type LearningDraftStatus = "draft" | "confirmed" | "rejected";
+
 export interface LearningDraft {
   id: string;
   name: string;
   essence: string;
   pitfall: string;
   source_block_id: string | null;
+  status?: LearningDraftStatus;
+  created_at?: string;
+}
+
+export interface LearningDraftsConfirmation {
+  confirmed: number;
 }
 
 export interface LearningSummarizeResult {

@@ -126,7 +126,7 @@
 }
 
 @layer base {
-  html { -webkit-text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-block: 64px 24px; }
   body {
     @apply m-0 bg-ground font-sans text-sm text-text antialiased;
     font-synthesis-weight: none;
@@ -144,11 +144,6 @@
   }
   textarea { @apply rounded-row; }
   input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
-  button:focus-visible, a:focus-visible, [role="button"]:focus-visible,
-  input:focus-visible, select:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
   ::selection { background: color-mix(in srgb, var(--accent) 18%, white); color: var(--text); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -160,6 +155,8 @@
   .page-heading { @apply mb-6 flex flex-wrap items-center justify-between gap-3; }
   .page-subtitle { @apply mt-1 text-[13px] text-muted; }
   .page-content { overflow-wrap: anywhere; }
+  .page-heading-actions > * { min-width: 0; max-width: 100%; }
+  .page-heading-actions :is(a, button) { white-space: normal; height: auto; min-height: 2.75rem; }
   .num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
   .markdown { @apply break-words text-sm leading-7 text-text; }
   .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote { @apply my-3; }
@@ -338,6 +335,28 @@
 .mobile-navigation::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 
+/* The whole dialog fits the visible viewport; only its body scrolls. */
+.app-modal[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-width: calc(100% - 2rem);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.skip-link {
+  position: fixed;
+  top: calc(.5rem + env(safe-area-inset-top, 0px));
+  left: .5rem;
+  z-index: 50;
+  transform: translateY(-200%);
+  padding: .75rem 1rem;
+  background: var(--ground);
+  color: var(--text);
+  border: 1px solid var(--accent);
+}
+.skip-link:focus { transform: translateY(0); }
+
 /* 课程生成等长任务的不确定进度：只用 accent token，无阴影；在轨道内往返，任何时刻都可见。 */
 .progress-indeterminate > span { animation: progress-indeterminate 1.2s var(--ease-inout) infinite alternate; }
 @keyframes progress-indeterminate {
@@ -346,6 +365,11 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 }
 
 @media (max-width: 767px) {
+  .app-mobile-header { height: calc(48px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+  /* A fixed chat height let the wrapping composer squeeze messages to zero. */
+  .chat-page { height: auto; min-height: calc(100dvh - 96px); }
+  .chat-page > .page-heading { flex-shrink: 0; }
+  .chat-page [aria-label="对话消息"] { min-height: 16rem; max-height: 60dvh; }
   button, a, [role="button"] { touch-action: manipulation; }
   button { min-height: 44px; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { min-height: 44px; font-size: 16px; }
@@ -418,7 +442,8 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .animate-spin, .animate-pulse, .animate-bounce, .animate-ping { animation: none !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
   .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop { animation-name: fade-in; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
@@ -430,12 +455,16 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 }
 
 /* 深色侧栏（night 主题）：仅桌面侧栏换肤，移动端抽屉保持浅色 */
+/* Keep this outside the base layer so outline-none utilities on inputs cannot
+   erase the keyboard indicator. Also covers summary and focusable regions. */
+:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 3px; }
 aside[aria-label="应用侧栏"] { background: var(--sidebar); border-color: var(--sidebar-border); }
 aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { background: var(--sidebar-active); color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .nav-link[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
+aside[aria-label="应用侧栏"] :focus-visible { outline-color: var(--sidebar-accent) !important; }
 aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stroke: var(--sidebar-accent); }
 
 /* 内容区（Markdown/助教）标题保持正文无衬线，避免衬线合成粗体失真 */

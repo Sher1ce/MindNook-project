@@ -3,24 +3,21 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
-  Loader2,
   RefreshCw,
   Sparkles,
   X,
   XCircle,
 } from "lucide-react";
 import { api } from "../../api/client";
-import type { LearningDraft } from "../../api/types";
+import type { LearningDraft, LearningDraftStatus } from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Modal } from "../Modal";
 import { Skeleton } from "../Skeleton";
 
-type DraftStatus = "draft" | "confirmed" | "rejected";
-
 interface DraftRow extends LearningDraft {
-  status: DraftStatus;
+  status: LearningDraftStatus;
   busy: boolean;
   error: string;
 }
@@ -39,7 +36,7 @@ function normalizeDrafts(raw: LearningDraft[] | undefined): DraftRow[] {
       essence: typeof draft.essence === "string" ? draft.essence : "",
       pitfall: typeof draft.pitfall === "string" ? draft.pitfall : "",
       source_block_id: draft.source_block_id ?? null,
-      status: "draft" as const,
+      status: draft.status ?? "draft",
       busy: false,
       error: "",
     }];
@@ -53,10 +50,12 @@ function normalizeDrafts(raw: LearningDraft[] | undefined): DraftRow[] {
 export function SummarizerPanel({
   subjectId,
   since,
+  preparation,
   onClose,
 }: {
   subjectId: string;
   since?: string;
+  preparation?: () => Promise<void>;
   onClose: () => void;
 }) {
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
@@ -65,6 +64,10 @@ export function SummarizerPanel({
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [cached, setCached] = useState(false);
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  const [bulkError, setBulkError] = useState("");
+  const actionLock = useRef(false);
+  const requestRef = useRef<{ key: string; promise: ReturnType<typeof api.learningSummarize> }>();
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -81,10 +84,21 @@ export function SummarizerPanel({
     setDrafts([]);
     setNote("");
     setCached(false);
-    api.learningSummarize(subjectId, since)
-      .then((result) => {
+    const key = JSON.stringify([subjectId, since, reloadKey]);
+    if (requestRef.current?.key !== key) {
+      requestRef.current = {
+        key,
+        promise: Promise.resolve().then(() => preparation?.()).then(() => api.learningSummarize(subjectId, since, true)),
+      };
+    }
+    requestRef.current.promise
+      .then(async (result) => {
+        const pendingDrafts = await api.learningDrafts(subjectId);
         if (!live) return;
-        setDrafts(normalizeDrafts(result?.drafts));
+        setDrafts(normalizeDrafts([
+          ...pendingDrafts,
+          ...result.drafts.filter((draft) => draft.status && draft.status !== "draft"),
+        ]));
         setNote(typeof result?.note_md === "string" ? result.note_md : "");
         setCached(result?.cached === true);
       })
@@ -98,7 +112,7 @@ export function SummarizerPanel({
     return () => {
       live = false;
     };
-  }, [subjectId, since, reloadKey]);
+  }, [subjectId, since, reloadKey, preparation]);
 
   const pending = drafts.filter((draft) => draft.status === "draft").length;
   const confirmed = drafts.filter((draft) => draft.status === "confirmed").length;
@@ -115,7 +129,9 @@ export function SummarizerPanel({
   }
 
   async function decide(draft: DraftRow, action: "confirm" | "reject") {
-    if (draft.busy || draft.status !== "draft") return;
+    if (actionLock.current || draft.busy || draft.status !== "draft") return;
+    actionLock.current = true;
+    setBulkError("");
     updateDraft(draft.id, (item) => ({ ...item, busy: true, error: "" }));
     try {
       if (action === "confirm") await api.confirmLearningDraft(draft.id);
@@ -133,6 +149,26 @@ export function SummarizerPanel({
         busy: false,
         error: errorMessage(cause, action === "confirm" ? "确认失败，请重试。" : "忽略失败，请重试。"),
       }));
+    } finally {
+      actionLock.current = false;
+    }
+  }
+
+  async function confirmAll() {
+    if (actionLock.current || pending === 0) return;
+    actionLock.current = true;
+    setConfirmingAll(true);
+    setBulkError("");
+    try {
+      await api.confirmAllLearningDrafts(subjectId);
+      if (!mounted.current) return;
+      setDrafts((previous) => previous.map((draft) => draft.status === "draft"
+        ? { ...draft, status: "confirmed", error: "" } : draft));
+    } catch (cause) {
+      if (mounted.current) setBulkError(errorMessage(cause, "批量确认失败，请重试。"));
+    } finally {
+      actionLock.current = false;
+      if (mounted.current) setConfirmingAll(false);
     }
   }
 
@@ -142,7 +178,7 @@ export function SummarizerPanel({
         <p className="flex min-w-0 items-start gap-2 text-[13px] leading-6 text-muted">
           <Sparkles size={16} aria-hidden="true" className="mt-1 shrink-0 text-accent" />
           <span className="min-w-0 break-words">
-            归纳师已把今天学过、做过的内容整理成知识点草稿。确认后才会入库，忽略的草稿不会写入知识点。
+            归纳师整理本节学过、做过的内容。以下草稿确认后才会入库。
           </span>
         </p>
         {!loading && !error && drafts.length > 0 && (
@@ -155,8 +191,7 @@ export function SummarizerPanel({
       {loading && (
         <div className="mt-5" role="status" aria-label="归纳师正在整理">
           <div className="mb-4 flex items-center gap-2 text-sm text-text">
-            <Loader2 size={16} aria-hidden="true" className="animate-spin text-accent" />
-            归纳师正在整理今天的讲义与作答…
+            归纳师整理中…
           </div>
           <Skeleton rows={2} rowClassName="h-32" label="正在整理知识点草稿" />
         </div>
@@ -186,9 +221,9 @@ export function SummarizerPanel({
       {!loading && !error && drafts.length === 0 && (
         <div className="mt-5 rounded-panel border border-dashed border-line bg-surface px-5 py-8 text-center">
           <CheckCircle2 size={26} aria-hidden="true" className="mx-auto text-muted" />
-          <p className="mt-3 text-sm font-medium text-text">今天还没有可整理的新内容</p>
+          <p className="mt-3 text-sm font-medium text-text">本节内容已足够，暂无新知识点</p>
           <p className="mx-auto mt-1 max-w-[44ch] text-[13px] leading-6 text-muted">
-            学过一块讲义或提交过练习后，再点「完成本节」，归纳师会把它们整理成可确认的知识点。
+            可以继续学习；归纳笔记会保留在学科的「记录」中。
           </p>
           <Button className="mt-4 min-h-11" variant="secondary" onClick={onClose}>
             回到学习小结
@@ -214,7 +249,7 @@ export function SummarizerPanel({
             <p className="num text-[12px] text-muted">
               {confirmed + rejected} / {drafts.length} 条已处理
             </p>
-            {cached && <span className="text-[12px] text-muted">沿用今天已生成的整理批次</span>}
+            {cached && <span className="text-[12px] text-muted">沿用本节已生成的整理批次</span>}
           </div>
 
           <ul className="mt-3 space-y-3">
@@ -263,7 +298,7 @@ export function SummarizerPanel({
                     <Button
                       className="min-h-11"
                       busy={draft.busy}
-                      disabled={draft.busy}
+                      disabled={confirmingAll || drafts.some((item) => item.busy)}
                       onClick={() => void decide(draft, "confirm")}
                     >
                       <Check size={15} aria-hidden="true" />
@@ -272,7 +307,7 @@ export function SummarizerPanel({
                     <Button
                       className="min-h-11"
                       variant="secondary"
-                      disabled={draft.busy}
+                      disabled={confirmingAll || drafts.some((item) => item.busy)}
                       onClick={() => void decide(draft, "reject")}
                     >
                       <X size={15} aria-hidden="true" />
@@ -303,8 +338,14 @@ export function SummarizerPanel({
         </>
       )}
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+      {bulkError && <p role="alert" className="mt-4 text-sm text-negative">{bulkError}</p>}
+      <div className="sticky bottom-0 mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-ground pt-4">
         <p className="text-[12px] leading-5 text-muted">草稿确认后才会出现在学科知识点里。</p>
+        {!loading && !error && pending > 0 && (
+          <Button className="min-h-11" disabled={confirmingAll || drafts.some((draft) => draft.busy)} onClick={() => void confirmAll()}>
+            {confirmingAll ? "正在确认入库…" : "全部确认入库"}
+          </Button>
+        )}
         <Button className="min-h-11" variant={allProcessed ? "primary" : "secondary"} onClick={onClose}>
           {allProcessed ? "完成" : "稍后处理"}
         </Button>

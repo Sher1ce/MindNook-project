@@ -12,10 +12,12 @@ import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from types import SimpleNamespace
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,7 +32,7 @@ from .router_subjects import subject_out
 from .schemas import (
     AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachIn, BlockTeachOut,
     CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, TeachingDepth,
-    LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningEventIn,
+    LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningDraftOut, LearningEventIn,
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
 )
@@ -560,8 +562,12 @@ def list_events(subject_id: str | None = None,
     return LearningEventsOut(items=[LearningEventOut.model_validate(item) for item in items], total=total)
 
 
+class LearningSessionEventIn(LearningEventIn):
+    kind: Literal["note", "summary", "lecture"]
+
+
 @router.post("/learning/events", response_model=LearningEventOut)
-def create_event(body: LearningEventIn, db: Session = Depends(get_db)):
+def create_event(body: LearningSessionEventIn, db: Session = Depends(get_db)):
     subject = owned(db, Subject, body.subject_id)
     if body.block_id is not None:
         owned_block(db, body.block_id)
@@ -582,16 +588,40 @@ def create_event(body: LearningEventIn, db: Session = Depends(get_db)):
 # 归纳师：把一次学习整理成待确认的知识点草稿
 # ---------------------------------------------------------------------------
 
-@router.post("/learning/summarize", response_model=LearningSummarizeOut)
-def summarize_learning(body: LearningSummarizeIn, db: Session = Depends(get_db)):
+class AutoSummarizeIn(LearningSummarizeIn):
+    auto: bool = False
+
+
+class SummarizedDraft(LearningDraftOut):
+    status: Literal["draft", "confirmed", "rejected"]
+
+
+class AutoSummarizeOut(LearningSummarizeOut):
+    drafts: list[SummarizedDraft]
+
+
+class ConfirmAllDraftsIn(BaseModel):
+    subject_id: str = Field(min_length=1)
+
+
+@router.post("/learning/summarize", response_model=AutoSummarizeOut)
+def summarize_learning(body: AutoSummarizeIn, db: Session = Depends(get_db),
+                       auto: bool = Query(False)):
     """同一 subject + since（分钟粒度）重复调用返回同一批草稿，不重复生成。"""
-    return summarizer.summarize_session(db, body.subject_id, body.since)
+    return summarizer.summarize_session(db, body.subject_id, body.since,
+                                        auto=body.auto or auto)
 
 
 @router.get("/learning/drafts", response_model=list[LearningDraftDetail])
 def list_learning_drafts(subject_id: str = Query(..., min_length=1),
-                         db: Session = Depends(get_db)):
-    return summarizer.list_drafts(db, subject_id)
+                         db: Session = Depends(get_db),
+                         status: Literal["draft", "confirmed", "rejected"] = "draft"):
+    return summarizer.list_drafts(db, subject_id, status)
+
+
+@router.post("/learning/drafts/confirm-all")
+def confirm_all_learning_drafts(body: ConfirmAllDraftsIn, db: Session = Depends(get_db)):
+    return {"confirmed": summarizer.confirm_all_drafts(db, body.subject_id)}
 
 
 @router.post("/learning/drafts/{draft_id}/confirm", response_model=LearningDraftDecisionOut)
