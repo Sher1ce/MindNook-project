@@ -1134,6 +1134,11 @@ class CheckpointAnswerOut(Output):
     next_checkpoint: CheckpointOut | None = None
 
 
+class UsedAnalogyOut(Output):
+    id: str
+    concept: str
+
+
 class BlockTeachOut(Output):
     block_id: str
     lecture_md: str
@@ -1142,6 +1147,7 @@ class BlockTeachOut(Output):
     cached: bool
     depth: Literal["concise", "standard", "deep"] = "standard"
     checkpoints: list[CheckpointOut] = Field(default_factory=list)
+    used_analogies: list[UsedAnalogyOut] = Field(default_factory=list)
 
 
 class LearningBlockSummary(Output):

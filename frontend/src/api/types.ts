@@ -898,6 +898,7 @@ export interface LearningTeach {
   questions: LearningQuestion[];
   depth?: LearningDepth;
   checkpoints?: LearningCheckpoint[];
+  used_analogies?: { id: string; concept: string }[];
 }
 
 /** 旧版讲义块接口，teach 暂不可用时用于读取已生成内容。 */
