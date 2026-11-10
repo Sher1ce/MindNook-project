@@ -1,4 +1,7 @@
+import { useCallback, useLayoutEffect, useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
+import { CommandPalette } from "./components/CommandPalette";
+import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PaperAnalysisPage } from "./pages/PaperAnalysisPage";
@@ -10,8 +13,10 @@ import { CoursesPage } from "./pages/CoursesPage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { LessonPage } from "./pages/LessonPage";
 import { LearningPage } from "./pages/LearningPage";
+import { TeachingSessionPage } from "./pages/TeachingSessionPage";
 import { OcrPage } from "./pages/OcrPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
+import KnowledgeHeatmapPage from "./pages/KnowledgeHeatmapPage";
 import { EnglishPage } from "./pages/EnglishPage";
 import { CardsPage } from "./pages/CardsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -22,10 +27,44 @@ import { ToolsPage } from "./pages/ToolsPage";
 import { NotesArchivePage } from "./pages/NotesArchivePage";
 import { OnboardingProvider } from "./components/OnboardingGuide";
 export function App() {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocus, setSearchFocus] = useState(0);
+  const [searchHelp, setSearchHelp] = useState(false);
+  const { setOpen: setQuickAskOpen, toggle: toggleQuickAsk } = useQuickAsk();
+  const openSearch = useCallback((help = false) => {
+    setQuickAskOpen(false);
+    setSearchHelp(help);
+    setSearchOpen(true);
+    setSearchFocus(value => value + 1);
+  }, [setQuickAskOpen]);
+
+  // Register before QuickAskProvider's passive effect so search owns Ctrl+K.
+  useLayoutEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && (key === "k" || (key === "j" && !event.shiftKey))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.repeat) return;
+        if (key === "k") openSearch();
+        else { setSearchOpen(false); toggleQuickAsk(); }
+      } else if (key === "?" && !event.ctrlKey && !event.metaKey && !event.repeat) {
+        const target = event.target;
+        if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        event.preventDefault();
+        openSearch(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [openSearch, toggleQuickAsk]);
+
   return (
     <OnboardingProvider>
+    {searchOpen && <CommandPalette focusRequest={searchFocus} showHelp={searchHelp} onClose={() => setSearchOpen(false)} />}
     <Routes>
-      <Route element={<Layout />}>
+      <Route element={<Layout onSearch={openSearch} />}>
         <Route index element={<LibraryPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="papers" element={<PaperAnalysisPage />} />
@@ -36,7 +75,9 @@ export function App() {
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="subjects/:subjectId" element={<SubjectDetailPage />} />
         <Route path="learning/:subjectId" element={<LearningPage />} />
+        <Route path="teaching/:sessionId" element={<TeachingSessionPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
+        <Route path="knowledge/heatmap" element={<KnowledgeHeatmapPage />} />
         <Route path="courses" element={<CoursesPage />} />
         <Route path="courses/:courseId" element={<CourseDetailPage />} />
         <Route path="courses/:courseId/lessons/:lessonId" element={<LessonPage />} />

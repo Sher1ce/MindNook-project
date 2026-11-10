@@ -1,11 +1,120 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import type { Root } from "mdast";
 import type { Citation } from "../api/types";
 import { CitationList } from "./CitationList";
+import { Modal } from "./Modal";
+
+// Import the engine and the two supported diagrams only when a Mermaid fence is mounted.
+function loadMermaid() {
+  return Promise.all([
+    import("mermaid/slim"),
+    import("@mermaid-js/diagram-flowchart"),
+    import("@mermaid-js/diagram-sequence"),
+  ]).then(([{ createMermaid }, { flowchart }, { sequence }]) =>
+    createMermaid({ diagrams: [flowchart, sequence] }));
+}
+
+function MermaidDiagram({ source }: { source: string }) {
+  const id = useId().replace(/:/g, "");
+  const [image, setImage] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let revision = 0;
+    async function render() {
+      const current = ++revision;
+      setImage(null);
+      setFailed(false);
+      try {
+        const root = document.documentElement;
+        const style = getComputedStyle(root);
+        const color = (name: string) => style.getPropertyValue(name).trim();
+        const ground = color("--ground");
+        const rgb = ground.match(/[a-f\d]{2}/gi)?.map((part) => parseInt(part, 16));
+        const dark = rgb?.length === 3 && rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 < 128;
+        const mermaid = await loadMermaid();
+        const { svg } = await mermaid.render(`diagram-${id}`, source, {
+          config: {
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme: "base",
+            fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+            themeVariables: {
+              darkMode: dark,
+              background: ground,
+              primaryColor: color("--active"),
+              primaryTextColor: color("--text"),
+              primaryBorderColor: color("--accent"),
+              secondaryColor: color("--surface"),
+              tertiaryColor: ground,
+              lineColor: color("--muted"),
+              textColor: color("--text"),
+              actorBkg: color("--active"),
+              actorBorder: color("--accent"),
+              actorTextColor: color("--text"),
+              signalColor: color("--muted"),
+              signalTextColor: color("--text"),
+              noteBkgColor: color("--surface"),
+              noteTextColor: color("--text"),
+            },
+          },
+        });
+        // An image keeps generated SVG isolated from the application's DOM and styles.
+        if (active && current === revision) setImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+      } catch {
+        if (active && current === revision) setFailed(true);
+      }
+    }
+    void render();
+    const observer = new MutationObserver(() => { void render(); });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    return () => { active = false; observer.disconnect(); };
+  }, [id, source]);
+
+  if (failed) return (
+    <div>
+      <p role="status" className="text-sm text-muted">图渲染失败</p>
+      <pre><code className="language-mermaid">{source}</code></pre>
+    </div>
+  );
+  return (
+    <>
+      <details open className="my-4 min-w-0 rounded-row border border-line bg-ground p-3">
+        <summary className="min-h-11 cursor-pointer text-sm text-muted">图示</summary>
+        {image ? (
+          <button type="button" className="block w-full overflow-auto rounded-row p-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            aria-label="放大查看图示" onClick={() => setExpanded(true)}>
+            <img src={image} alt="讲解图示" className="mx-auto h-auto max-w-full" onError={() => setFailed(true)} />
+            <span className="mt-2 block text-center text-sm text-muted">点击放大</span>
+          </button>
+        ) : <p role="status" className="text-sm text-muted">图示加载中…</p>}
+      </details>
+      {expanded && image && <Modal title="讲解图示" onClose={() => setExpanded(false)}>
+        <img src={image} alt="放大的讲解图示" className="h-auto w-[1200px] max-w-none" style={{ minWidth: "100%" }} />
+      </Modal>}
+    </>
+  );
+}
+
+// Override the pre wrapper so a diagram never becomes a div nested inside a pre.
+export const mermaidComponents: Components = {
+  pre: ({ node, children, ...props }) => {
+    const code = node?.children[0];
+    const classes = code?.type === "element" ? code.properties.className : undefined;
+    if (code?.type === "element" && code.tagName === "code" && Array.isArray(classes) && classes.includes("language-mermaid")) {
+      const source = code.children.map((child) => child.type === "text" ? child.value : "").join("");
+      return <MermaidDiagram source={source} />;
+    }
+    return <pre {...props}>{children}</pre>;
+  },
+};
 interface MarkdownNode {
   type: string;
   value?: string;
@@ -78,6 +187,7 @@ export function MarkdownAnswer({
             throwOnError: false, strict: "ignore", trust: false, maxExpand: 1000, maxSize: 20,
           }]]}
           components={{
+            ...mermaidComponents,
             a: ({ href, children }) =>
               href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (
                 <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 num align-super text-[13px] font-bold text-accent" onClick={() => setSelected(Number(href.slice(10)))}>

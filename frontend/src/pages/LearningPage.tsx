@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRight,
   BookOpen,
@@ -45,6 +45,7 @@ import { LearningDepthControl, LEARNING_DEPTH_KEY, readLearningDepth } from "../
 import { LearningLecture, LearningStyleControl, LEARNING_STYLE_KEY, readLearningStyle, checkpointContentKey, normalizeCheckpoints } from "../components/learning/LearningLecture";
 import type { CheckpointState } from "../components/learning/LearningCheckpointCard";
 import { SummarizerPanel } from "../components/learning/SummarizerPanel";
+import { saveContext, teachingApi, text as teachingText } from "../components/teaching/api";
 import { useToast } from "../components/Toast";
 import { ProgressBar } from "../components/ProgressBar";
 import { Skeleton } from "../components/Skeleton";
@@ -302,6 +303,10 @@ function LearningSummary({
 }
 
 export function LearningPage() {
+  const navigate = useNavigate();
+  const [creatingTeaching, setCreatingTeaching] = useState(false);
+  const [teachingError, setTeachingError] = useState("");
+  const teachingLock = useRef(false);
   const { subjectId = "" } = useParams<{ subjectId: string }>();
   const { state } = useLocation();
   const suggested = state?.learningSuggestion as LearningSuggestion | undefined;
@@ -460,6 +465,24 @@ export function LearningPage() {
     ? session.blocks.findIndex((block) => block.id === activeBlockId)
     : -1;
   const activeBlock = session && activeIndex >= 0 ? session.blocks[activeIndex] : null;
+  async function startTeaching() {
+    if (!session || !activeBlock || teachingLock.current) return;
+    teachingLock.current = true;
+    setCreatingTeaching(true);
+    setTeachingError("");
+    try {
+      const result = await teachingApi.create(subjectId, activeBlock.id);
+      const id = teachingText(result.session_id ?? result.id);
+      if (!id) throw new Error("创建响应缺少会话编号，请稍后重试。");
+      saveContext(id, { subjectId, blockId: activeBlock.id, title: activeBlock.title, since: new Date().toISOString() });
+      navigate(`/teaching/${encodeURIComponent(id)}`, { state: { teachingSession: result } });
+    } catch (cause) {
+      setTeachingError(errorMessage(cause, "教学会话创建失败，请重试。"));
+    } finally {
+      teachingLock.current = false;
+      setCreatingTeaching(false);
+    }
+  }
   const activeLesson = session
     ? (session.compatibility
         ? session.course?.lessons?.find((lesson) => `lesson:${lesson.id}` === activeBlockId)
@@ -943,6 +966,10 @@ export function LearningPage() {
             {finished ? "学习小结" : activeLesson?.title || activeBlock?.title || "学习"}
           </h1>
         </div>
+        <div className="flex flex-wrap gap-2">
+        {!finished && <Button className="min-h-11" busy={creatingTeaching} disabled={!activeBlock} onClick={() => void startTeaching()}>
+          开始学习<ArrowRight size={16} aria-hidden="true" />
+        </Button>}
         <Button
           className="min-h-11 w-full shrink-0 sm:w-auto md:mt-1"
           variant="secondary"
@@ -954,7 +981,10 @@ export function LearningPage() {
           <GraduationCap size={16} aria-hidden="true" />
           和助教确定教法
         </Button>
+        </div>
       </header>
+
+      {teachingError && <p role="alert" className="mb-5 rounded-row border border-line bg-ground p-4 text-sm text-negative">{teachingError}</p>}
 
       <DailyInsightCard
         className="mb-5"

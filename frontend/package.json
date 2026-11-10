@@ -9,9 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@mermaid-js/diagram-flowchart": "13.0.0-alpha.2",
+    "@mermaid-js/diagram-sequence": "13.0.0-alpha.2",
     "clsx": "2.1.1",
     "katex": "0.16.47",
     "lucide-react": "0.468.0",
+    "mermaid": "13.0.0-alpha.2",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-markdown": "9.0.1",

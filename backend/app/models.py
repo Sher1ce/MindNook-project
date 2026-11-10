@@ -710,3 +710,40 @@ class KnowledgeDraft(Base):
         ForeignKey("knowledge_points.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class TeachingSession(Identity, Owned, Created, Base):
+    """Beta 1.20: immutable, versioned question bank and durable controller state."""
+
+    __tablename__ = "teaching_sessions"
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'paused', 'interrupted', 'done')"),
+        CheckConstraint("phase IN ('diagnose', 'teach', 'checkpoint', 'practice', 'error_remedy', 'variant', 'summarize', 'retest')"),
+        CheckConstraint("hint_level BETWEEN 0 AND 3"),
+    )
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    block_id: Mapped[str] = mapped_column(ForeignKey("lecture_blocks.id", ondelete="CASCADE"), index=True)
+    phase: Mapped[str] = mapped_column(String(20), default="diagnose")
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    goal: Mapped[str] = mapped_column(Text)
+    hint_level: Mapped[int] = mapped_column(Integer, default=0)
+    reveal_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    rubric: Mapped[dict] = mapped_column(JSON)
+    # A revision guards different simultaneous submissions, including reveal/finish.
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    __mapper_args__ = {"version_id_col": version}
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class SessionTurn(Identity, Created, Base):
+    __tablename__ = "session_turns"
+    __table_args__ = (
+        UniqueConstraint("session_id", "idx", name="uq_session_turns_idx"),
+        CheckConstraint("role IN ('teacher', 'student', 'system')"),
+        CheckConstraint("kind IN ('diagnose', 'teach', 'checkpoint', 'practice', 'remedy', 'variant', 'summary', 'reveal')"),
+    )
+    session_id: Mapped[str] = mapped_column(ForeignKey("teaching_sessions.id", ondelete="CASCADE"), index=True)
+    idx: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str] = mapped_column(String(10))
+    kind: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)

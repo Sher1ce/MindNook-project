@@ -1,0 +1,146 @@
+{
+  "mocked": true,
+  "backendMutations": 0,
+  "results": [
+    {
+      "test": "learning entry renders",
+      "passed": true
+    },
+    {
+      "test": "create error remains on learning page",
+      "passed": true
+    },
+    {
+      "test": "create sends subject and block then navigates",
+      "passed": true
+    },
+    {
+      "test": "resume called on entry",
+      "passed": true
+    },
+    {
+      "test": "network failure preserves answer and permits retry",
+      "passed": true
+    },
+    {
+      "test": "wrong shows first error and level one without blocking retry",
+      "passed": true
+    },
+    {
+      "test": "dependent verdict and progressively disclosed second hint",
+      "passed": true
+    },
+    {
+      "test": "refresh restores question hint level and feedback",
+      "passed": true
+    },
+    {
+      "test": "correction does not mark unvisited phases completed",
+      "passed": true
+    },
+    {
+      "test": "reveal requires explicit second confirmation",
+      "passed": true
+    },
+    {
+      "test": "reveal failure stays in confirmation for retry",
+      "passed": true
+    },
+    {
+      "test": "reveal displays explanation after confirmation",
+      "passed": true
+    },
+    {
+      "test": "revealed answer cannot be labeled independent",
+      "passed": true
+    },
+    {
+      "test": "next question clears prior hints and accepts prompt alias",
+      "passed": true
+    },
+    {
+      "test": "independent verdict appears green with stage action",
+      "passed": true
+    },
+    {
+      "test": "finish displays server summary and summarizer entry",
+      "passed": true
+    },
+    {
+      "test": "summarizer opens using subject metadata",
+      "passed": true
+    },
+    {
+      "test": "finished session remains summary after refresh",
+      "passed": true
+    },
+    {
+      "test": "paper 1440px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "paper 390px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "sunny 1440px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "sunny 390px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "night 1440px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "night 390px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "mist 1440px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "mist 390px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "cartoon 1440px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "cartoon 390px: no overflow, current task and enabled composer",
+      "passed": true
+    },
+    {
+      "test": "missing fields render recoverable empty task",
+      "passed": true
+    },
+    {
+      "test": "flat detail response recovers context",
+      "passed": true
+    },
+    {
+      "test": "detail failure preserves resumed task with timeline warning",
+      "passed": true
+    },
+    {
+      "test": "object options render labeled radio controls",
+      "passed": true
+    },
+    {
+      "test": "choice selection submits the option key",
+      "passed": true
+    },
+    {
+      "test": "synchronizing same question preserves draft",
+      "passed": true
+    },
+    {
+      "test": "rapid double submit sends one answer request",
+      "passed": true
+    }
+  ]
+}

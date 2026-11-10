@@ -7,7 +7,7 @@ import rehypeKatex from "rehype-katex";
 import type { Root, RootContent } from "mdast";
 import type { LearningCheckpoint, LearningStyle } from "../../api/types";
 import { learningOptions } from "../../utils/learning";
-import { MarkdownAnswer } from "../MarkdownAnswer";
+import { MarkdownAnswer, mermaidComponents } from "../MarkdownAnswer";
 import { LearningCheckpointCard } from "./LearningCheckpointCard";
 import type { CheckpointState } from "./LearningCheckpointCard";
 
@@ -64,6 +64,7 @@ export function checkpointContentKey(checkpoint: LearningCheckpoint): string {
 
 // 保持渲染组件身份稳定；输入时仅更新 context，避免 Markdown 重建卡片而丢失焦点。
 const lectureComponents: Components = {
+  ...mermaidComponents,
   div: function CheckpointSlot({ node, children, ...props }) {
     const context = useContext(CheckpointContext);
     const index = node?.properties["data-checkpoint-index"];

@@ -4,14 +4,12 @@ import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskCon
 import { api } from "../api/client";
 import type { Health } from "../api/types";
 import { Sidebar } from "./Sidebar";
-import { CommandPalette } from "./CommandPalette";
-export function Layout() {
+export function Layout({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   // 所有页面登记基础上下文，页面和详情组件可补充具体对象。
   useQuickAskRegister(pageContextFromPath(pathname), 0);
   const [health, setHealth] = useState<Health | null>(null);
   const [checked, setChecked] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const [hasHeading, setHasHeading] = useState(false);
   // Loading, empty and error branches may not render a PageHeader. Observe the
@@ -30,16 +28,6 @@ export function Layout() {
     : pathname.startsWith("/chat") ? "对话"
     : pathname.startsWith("/practice") ? "练习"
     : pathname === "/" || pathname === "/library" ? "资料库" : "学习工作台";
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        if (!event.repeat) setSearchOpen(value => !value);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
   useEffect(() => {
     let live = true;
     const check = () =>
@@ -64,8 +52,7 @@ export function Layout() {
   return (
     <>
       <a href="#page-main" className="skip-link">跳到主要内容</a>
-      <Sidebar health={health} checked={checked} onSearch={() => setSearchOpen(true)} />
-      {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
+      <Sidebar health={health} checked={checked} onSearch={onSearch} />
       <main id="page-main" tabIndex={-1} className="min-h-[calc(100dvh-48px)] min-w-0 bg-canvas md:min-h-screen md:pl-16 lg:pl-60">
         <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,64px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8">
           {!hasHeading && <h1 className="sr-only" data-page-fallback>{fallbackTitle}</h1>}

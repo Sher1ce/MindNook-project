@@ -446,6 +446,44 @@ export interface ArxivResult {
   published: string;
 }
 export type UnderstandingStatus = "未接触" | "初步理解" | "掌握中" | "基本掌握" | "熟练掌握";
+export interface MasteryMapSubject {
+  id: string | null;
+  name: string;
+  total: number;
+  levels: Record<UnderstandingStatus, number>;
+}
+export interface MasteryMapPoint {
+  id: string;
+  name: string;
+  subject_id: string | null;
+  subject_name: string;
+  status: UnderstandingStatus;
+  evidence_count: number;
+  wrong_count: number;
+  last_activity_at: string | null;
+  heat: 0 | 1 | 2 | 3 | 4;
+}
+export interface MasteryMapWeakPoint {
+  id: string;
+  name: string;
+  subject_name: string;
+  status: UnderstandingStatus;
+  wrong_count: number;
+  reason: string;
+}
+export interface MasteryMap {
+  subjects: MasteryMapSubject[];
+  points: MasteryMapPoint[];
+  weak: MasteryMapWeakPoint[];
+  summary: {
+    total: number;
+    mastered: number;
+    learning: number;
+    untouched: number;
+    /** Percentage (0–100), null when no graded evidence exists in the last 7 days. */
+    accuracy_7d: number | null;
+  };
+}
 export interface EvidenceContext {
   used_hint?: boolean;
   used_answer?: boolean;

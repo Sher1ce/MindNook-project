@@ -1,6 +1,6 @@
 import type {
   GoodQuestion, GoodQuestionCategory, GoodQuestionScan,
-  UnderstandingStatus, KnowledgeEvidence, EvidenceContext,
+  UnderstandingStatus, KnowledgeEvidence, EvidenceContext, MasteryMap,
   PaperAnalysis, PaperChecks, PaperComparison,
   TodaySummary,
   LearnerProfile, ProfileInsights,
@@ -816,6 +816,7 @@ export const api = {
       cached: data.cached === true,
     } satisfies WordExamplesResult;
   },
+  getMasteryMap: (subjectId?: string) => request<MasteryMap>(`/mastery/map${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; understanding_status?: UnderstandingStatus } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });

@@ -27,6 +27,7 @@ from .router_search import router as search
 from .router_system import router as system
 from .router_subjects import router as subjects
 from .router_knowledge import router as knowledge
+from .router_mastery import router as mastery
 from .router_mistakes import router as mistakes
 from .router_good_questions import router as good_questions
 from .router_cram import router as cram
@@ -43,6 +44,7 @@ from .router_today import router as today
 from .router_papers import router as papers
 from .router_courses import router as courses
 from .router_learning import router as learning
+from .router_teaching_session import router as teaching_sessions
 from .router_retention import router as retention
 from .router_notes import router as notes
 from .services.websearch import SearchError, SearchNotConfigured
@@ -90,7 +92,7 @@ def create_app(dist_dir=None) -> FastAPI:
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
-                   analogies, retention, notes):
+                   analogies, retention, notes, teaching_sessions, mastery):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)
