@@ -157,7 +157,8 @@ def test_report_beijing_bounds_and_latest_thirty(client, db_session, report_data
 
 
 def test_report_normal_submit_entry_and_top_five(client, db_session, report_data, monkeypatch):
-    monkeypatch.setattr(insights, "today", lambda: "2026-11-09")
+    # 时间无关：报告区间覆盖到"今天"，避免测试在跨天后失败（旧写法固定 2026-11-09 会漏掉新事件）。
+    monkeypatch.setattr(insights, "today", lambda: datetime.now().date().isoformat())
     subject, point, block = report_data
     block.questions = [{"id": "objective", "type": "single_choice", "stem": "变量是什么？",
                         "options": ["标签", "盒子"], "answer": "A", "knowledge_point_id": point.id}]
