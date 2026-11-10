@@ -36,6 +36,7 @@ import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { EmptyState } from "../components/EmptyState";
+import { Modal } from "../components/Modal";
 import { AssistantCard } from "../components/learning/AssistantCard";
 import { DailyInsightCard, useDailyInsight } from "../components/learning/InsightsCards";
 import { LearningQuestionCard } from "../components/learning/LearningQuestionCard";
@@ -201,18 +202,24 @@ function LearningSummary({
   session,
   visitedIds,
   results,
+  elapsedMs,
+  onSummarize,
+  allCompleted,
   onBack,
   nextBlock,
   onNext,
 }: {
   session: LearningSessionState;
   visitedIds: string[];
-  results: Record<string, LearningSubmitResult>;
+  results: LearningSubmitResult[];
+  elapsedMs: number;
+  onSummarize: () => void;
+  allCompleted: boolean;
   onBack: () => void;
   nextBlock: LearningBlockSummary | null;
   onNext: () => void;
 }) {
-  const answers = Object.values(results);
+  const answers = results;
   const correct = answers.filter((item) => item.correct === true).length;
   const wrong = answers.filter((item) => item.correct === false).length;
   const pending = answers.filter((item) => item.correct === null).length;
@@ -230,18 +237,19 @@ function LearningSummary({
             {session.lesson?.title || "这一段学习完成了"}
           </h2>
           <p className="mt-2 text-[13px] leading-6 text-muted">
-            走过 {learnedBlocks.length} 块，交出了 {answers.length} 道题的作答。
+            学完 {learnedBlocks.length} 块，提交了 {answers.length} 次作答。
             {answers.length > 0 ? "作答已经写入学科学习档案。" : "还没有提交练习，记录里只会保留已提交的作答。"}
           </p>
         </div>
-        <Badge tone="positive">已完成</Badge>
+        <Badge tone={allCompleted ? "positive" : "neutral"}>{allCompleted ? "全部块完成" : "本次结束"}</Badge>
       </div>
 
-      <dl className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
+      <dl className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {[
+          { label: "学了几块", value: learnedBlocks.length, tone: "text-text" },
           { label: "答对", value: correct, tone: "text-positive" },
           { label: "答错", value: wrong, tone: "text-negative" },
-          { label: "待批改", value: pending, tone: "text-warning" },
+          { label: "用时", value: `${Math.floor(elapsedMs / 60000)}分${Math.floor(elapsedMs / 1000) % 60}秒`, tone: "text-text" },
         ].map((item) => (
           <div key={item.label} className="min-w-0 rounded-row bg-surface px-3 py-4 text-center">
             <dt className="text-[12px] text-muted">{item.label}</dt>
@@ -251,9 +259,10 @@ function LearningSummary({
           </div>
         ))}
       </dl>
+      {pending > 0 && <p className="mt-3 text-[13px] text-muted">另有 {pending} 次作答待批改。</p>}
 
       <section aria-labelledby="learned-blocks-title" className="mt-6">
-        <h3 id="learned-blocks-title" className="text-sm font-medium text-text">学过的块</h3>
+        <h3 id="learned-blocks-title" className="text-sm font-medium text-text">学完的块</h3>
         {learnedBlocks.length ? (
           <ol className="mt-2 space-y-2">
             {learnedBlocks.map((block) => (
@@ -273,21 +282,17 @@ function LearningSummary({
       </section>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={onBack}>回到讲义</Button>
-        {nextBlock && <Button onClick={onNext}>继续下一块</Button>}
+        <Button className="min-h-11" onClick={onSummarize}>让归纳师整理本次</Button>
         <Link
           to={`/subjects/${encodeURIComponent(session.subject.id)}?tab=records`}
           className="button-secondary inline-flex min-h-11 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
         >
-          查看记录
+          去记录页看学情
         </Link>
-        <Link
-          to={`/subjects/${encodeURIComponent(session.subject.id)}`}
-          className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text"
-        >
-          返回学科
-        </Link>
+        <Button className="min-h-11" variant="ghost" onClick={onBack}>回到讲义</Button>
+        {nextBlock && <Button className="min-h-11" variant="secondary" onClick={onNext}>继续下一块</Button>}
       </div>
+      <p className="mt-6 rounded-row bg-surface px-4 py-3 text-sm text-muted">明天学情师会给建议</p>
       <p className="num mt-4 text-[12px] text-muted">
         课时进度：服务器记录 {session.progress.done} / {session.progress.total} 课时
       </p>
@@ -322,6 +327,16 @@ export function LearningPage() {
   const [teachSource, setTeachSource] = useState<TeachSource>("api");
   const [teachNonce, setTeachNonce] = useState(0);
   const [results, setResults] = useState<Record<string, LearningSubmitResult>>({});
+  const [attempts, setAttempts] = useState<{ blockId: string; result: LearningSubmitResult }[]>([]);
+  const [completedIds, setCompletedIds] = useState<string[]>([]);
+  const [lectureRead, setLectureRead] = useState(false);
+  const lectureEnd = useRef<HTMLDivElement>(null);
+  const [confirmDepth, setConfirmDepth] = useState<LearningDepth | null>(null);
+  const [summarizingBlock, setSummarizingBlock] = useState(false);
+  const blockSummaryLock = useRef(false);
+  const blockSince = useRef(new Date().toISOString());
+  const submitLock = useRef(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
   // 档位会重新请求讲义，checkpoint id 也可能变化；同一块按数组下标保留作答。
   const [checkpointStates, setCheckpointStates] = useState<Record<string, Record<number, CheckpointState>>>({});
   const [questionErrors, setQuestionErrors] = useState<Record<string, string>>({});
@@ -361,6 +376,11 @@ export function LearningPage() {
     setTeachError("");
     setTeachUnavailable(false);
     setResults({});
+    setAttempts([]);
+    setCompletedIds([]);
+    setLectureRead(false);
+    setConfirmDepth(null);
+    setElapsedMs(0);
     setCheckpointStates({});
     setQuestionErrors({});
     setVisitedIds([]);
@@ -467,6 +487,7 @@ export function LearningPage() {
 
   useEffect(() => {
     if (!activeBlockId) return;
+    blockSince.current = new Date().toISOString();
     setVisitedIds((previous) => (
       previous.includes(activeBlockId) ? previous : [...previous, activeBlockId]
     ));
@@ -481,6 +502,7 @@ export function LearningPage() {
     const current = ++teachGeneration.current;
     let live = true;
     setTeach(null);
+    setLectureRead(false);
     setTeachError("");
     setTeachUnavailable(false);
     setTeachSource("api");
@@ -546,6 +568,20 @@ export function LearningPage() {
     };
   }, [session, activeBlockId, teachNonce, depth]);
 
+  useEffect(() => {
+    const marker = lectureEnd.current;
+    if (!marker || teachLoading || !teach || finished) return;
+    const generation = teachGeneration.current;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && generation === teachGeneration.current) {
+        setLectureRead(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [teach, teachLoading, finished]);
+
   const checkpointGeneration = loadGeneration.current;
   const updateCheckpoint = useCallback((index: number, patch: Partial<CheckpointState>) => {
     setCheckpointStates((previous) => {
@@ -582,11 +618,32 @@ export function LearningPage() {
     (question) => results[`${activeBlockId}:${question.id}`],
   ).length;
   const unansweredCurrent = Math.max(0, questions.length - currentAnswerCount);
+  const checkpointsDone = (teach?.checkpoints ?? []).every((_, index) => {
+    const state = checkpointStates[activeBlockId]?.[index];
+    return !state?.busy && Boolean(state?.result || state?.skipped);
+  });
+  const blockComplete = Boolean(teach && teach.block_id === activeBlockId && !teachLoading && !teachError
+    && lectureRead && checkpointsDone && unansweredCurrent === 0 && !submittingQuestion);
+  const allCompleted = Boolean(session && session.blocks.every((block) => (
+    block.id === activeBlockId ? blockComplete : completedIds.includes(block.id)
+  )));
+  const wrongAttempts = attempts.filter((attempt) => (
+    attempt.blockId === activeBlockId && attempt.result.correct === false
+  )).length;
+  const effectiveDepth = depth === "auto" ? teach?.depth : depth;
+  const alternateDepth = effectiveDepth === "deep" ? "concise" : "deep";
+
+  useEffect(() => {
+    if (!teach || teach.block_id !== activeBlockId || teachLoading) return;
+    setCompletedIds((previous) => blockComplete
+      ? previous.includes(activeBlockId) ? previous : [...previous, activeBlockId]
+      : previous.filter((id) => id !== activeBlockId));
+  }, [activeBlockId, blockComplete, teach, teachLoading]);
   const positionPercent = session?.blocks.length
     ? ((activeIndex + 1) / session.blocks.length) * 100
     : 0;
-  const visitedPercent = session?.blocks.length
-    ? (Math.min(visitedIds.length, session.blocks.length) / session.blocks.length) * 100
+  const completedPercent = session?.blocks.length
+    ? (Math.min(completedIds.length, session.blocks.length) / session.blocks.length) * 100
     : 0;
 
   function askWithContext(label: string, prompt?: string) {
@@ -606,9 +663,11 @@ export function LearningPage() {
     usedHint: boolean,
     durationMs: number,
   ) {
-    if (!activeBlockId || submittingQuestion) return;
+    if (!activeBlockId || submitLock.current) return;
     const resultKey = `${activeBlockId}:${question.id}`;
     if (results[resultKey]) return;
+    submitLock.current = true;
+    const generation = loadGeneration.current;
     const key = idempotencyKeys.current[resultKey] ?? newIdempotencyKey();
     idempotencyKeys.current[resultKey] = key;
     setSubmittingQuestion(resultKey);
@@ -622,19 +681,23 @@ export function LearningPage() {
         idempotency_key: key,
       })
       .then((result) => {
+        if (generation !== loadGeneration.current) return;
         delete idempotencyKeys.current[resultKey];
         setResults((previous) => ({ ...previous, [resultKey]: result }));
+        setAttempts((previous) => [...previous, { blockId: activeBlockId, result }]);
         if (result.next_block_id) {
           setServerNext((previous) => ({ ...previous, [activeBlockId]: result.next_block_id! }));
         }
       })
       .catch((cause) => {
+        if (generation !== loadGeneration.current) return;
         setQuestionErrors((previous) => ({
           ...previous,
           [resultKey]: errorMessage(cause, "提交失败，请稍后重试。"),
         }));
       })
       .finally(() => {
+        submitLock.current = false;
         setSubmittingQuestion((current) => current === resultKey ? null : current);
       });
   }
@@ -675,6 +738,33 @@ export function LearningPage() {
     await Promise.all(records);
   }, [session, visitedIds, subjectId]);
 
+  async function summarizeBlock() {
+    if (!session || !activeBlock || blockSummaryLock.current) return;
+    const since = blockSince.current;
+    blockSummaryLock.current = true;
+    setSummarizingBlock(true);
+    try {
+      if (!session.compatibility) {
+        let record = lectureRecords.current.get(activeBlockId);
+        if (!record) {
+          record = api.recordLearningLecture(subjectId, activeBlockId, activeBlock.title).catch((cause) => {
+            lectureRecords.current.delete(activeBlockId);
+            throw cause;
+          });
+          lectureRecords.current.set(activeBlockId, record);
+        }
+        await record;
+      }
+      await api.learningSummarize(subjectId, since);
+      notify("归纳师已整理这块", "success");
+    } catch (cause) {
+      notify(errorMessage(cause, "整理失败，请稍后重试。"), "error");
+    } finally {
+      blockSummaryLock.current = false;
+      setSummarizingBlock(false);
+    }
+  }
+
   function goNext() {
     if (!nextBlock) {
       finish();
@@ -687,16 +777,18 @@ export function LearningPage() {
 
   function finish() {
     setFinished(true);
-    // 先打开面板，由面板请求归纳师；请求期间显示明确的整理中状态。
-    setSummarizerOpen(true);
+    setElapsedMs(Math.max(0, Date.now() - Date.parse(sessionSince)));
     scrollToTop();
   }
 
   const summary = session && finished ? (
     <LearningSummary
       session={session}
-      visitedIds={visitedIds}
-      results={results}
+      visitedIds={completedIds}
+      results={attempts.map((attempt) => attempt.result)}
+      elapsedMs={elapsedMs}
+      allCompleted={allCompleted}
+      onSummarize={() => setSummarizerOpen(true)}
       onBack={() => setFinished(false)}
       nextBlock={nextBlock}
       onNext={goNext}
@@ -861,7 +953,7 @@ export function LearningPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="num text-sm font-medium text-text">
             {finished
-              ? `本次学习完成 · 已走 ${Math.min(visitedIds.length, session.blocks.length)} / 共 ${session.blocks.length} 块`
+              ? `本次学习结束 · 学完 ${completedIds.length} / 共 ${session.blocks.length} 块`
               : `第 ${activeIndex + 1} / 共 ${session.blocks.length} 块`}
           </p>
           <p className="num text-[12px] text-muted">
@@ -872,9 +964,9 @@ export function LearningPage() {
         </div>
         <ProgressBar
           className="mt-2.5"
-          value={finished ? visitedPercent : positionPercent}
+          value={finished ? completedPercent : positionPercent}
           label={finished
-            ? `本次学习完成，已走 ${Math.min(visitedIds.length, session.blocks.length)} 块，共 ${session.blocks.length} 块`
+            ? `本次学习结束，学完 ${completedIds.length} 块，共 ${session.blocks.length} 块`
             : `学习进度：第 ${activeIndex + 1} 块，共 ${session.blocks.length} 块`}
         />
       </div>
@@ -963,6 +1055,7 @@ export function LearningPage() {
                             checkpointStates={checkpointStates[activeBlockId]}
                             onCheckpointChange={updateCheckpoint}
                           />
+                          <div ref={lectureEnd} className="h-1" aria-hidden="true" />
                         </article>
                       ) : (
                         <div className="rounded-row bg-surface px-4 py-8 text-center">
@@ -1049,51 +1142,105 @@ export function LearningPage() {
                 </section>
               )}
 
-              <Card>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-text">
-                      {nextBlock ? "学完这一块，继续往下走" : "这是本节的最后一块"}
-                    </p>
-                    <p className="mt-1 text-[13px] leading-5 text-muted">
-                      {questions.length
-                        ? unansweredCurrent
-                          ? `本块还有 ${unansweredCurrent} 题未提交，随时可以提交后再走。`
-                          : "本块题目已全部提交。"
-                        : "可以随时结束，查看本次学习小结。"}
-                      {nextBlock ? ` 下一块：${nextBlock.title}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      className="min-h-11"
-                      variant="secondary"
-                      disabled={!!submittingQuestion}
-                      onClick={finish}
-                    >
-                      完成本节
+              {wrongAttempts >= 2 && !teachLoading && (
+                <div role="status" className="flex flex-col gap-3 rounded-panel bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm text-text">建议换 deep 档再听一遍</p>
+                  <Button
+                    variant="secondary"
+                    className="min-h-11 shrink-0"
+                    disabled={!!submittingQuestion || summarizingBlock}
+                    onClick={() => {
+                      if (depth === "deep") {
+                        setTeach(null);
+                        setTeachLoading(true);
+                        setTeachNonce((value) => value + 1);
+                      } else {
+                        changeDepth("deep");
+                      }
+                      scrollToTop();
+                    }}
+                  >
+                    {effectiveDepth === "deep" ? "再听一遍 deep 讲解" : "切换 deep 档"}
+                  </Button>
+                </div>
+              )}
+
+              {blockComplete ? (
+                <Card>
+                  <p role="status" className="flex items-center gap-2 text-sm font-medium text-text">
+                    <CheckCircle2 size={18} aria-hidden="true" className="shrink-0 text-positive" />
+                    本块完成
+                  </p>
+                  <p className="mt-2 break-words text-[13px] text-muted">
+                    {nextBlock ? `下一块 · ${nextBlock.title}` : allCompleted ? "全部块已完成，看看本次学了什么。" : "本节已到最后一块，可以查看本次小结。"}
+                  </p>
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    <Button className="min-h-11" disabled={summarizingBlock} onClick={goNext}>
+                      {nextBlock ? "下一块" : "查看小结"}
+                      <ArrowRight size={15} aria-hidden="true" />
                     </Button>
-                    {nextBlock ? (
+                    {teachSource === "api" && (
                       <Button
                         className="min-h-11"
-                        disabled={!!submittingQuestion}
-                        onClick={goNext}
+                        variant="secondary"
+                        disabled={summarizingBlock}
+                        onClick={() => setConfirmDepth(alternateDepth)}
                       >
-                        下一块
-                        <ArrowRight size={15} aria-hidden="true" />
+                        {effectiveDepth === "deep" ? "换浅一点" : "再讲深一点"}
                       </Button>
-                    ) : (
+                    )}
+                    <Button className="min-h-11" variant="secondary" busy={summarizingBlock} onClick={() => void summarizeBlock()}>
+                      {summarizingBlock ? "归纳师整理中…" : "让归纳师整理这块"}
+                    </Button>
+                  </div>
+                </Card>
+              ) : (
+                <Card>
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-text">
+                        {nextBlock ? "学完这一块，继续往下走" : "这是本节的最后一块"}
+                      </p>
+                      <p className="mt-1 text-[13px] leading-5 text-muted">
+                        {teachLoading ? "讲义准备中…" : questions.length
+                          ? unansweredCurrent
+                            ? `本块还有 ${unansweredCurrent} 题未提交，随时可以提交后再走。`
+                            : "本块题目已全部提交。"
+                          : "可以随时结束，查看本次学习小结。"}
+                        {nextBlock ? ` 下一块：${nextBlock.title}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         className="min-h-11"
+                        variant="secondary"
                         disabled={!!submittingQuestion}
                         onClick={finish}
                       >
-                        查看小结
+                        完成本节
                       </Button>
-                    )}
+                      {nextBlock ? (
+                        <Button
+                          className="min-h-11"
+                          disabled={!!submittingQuestion}
+                          onClick={goNext}
+                        >
+                          下一块
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </Button>
+                      ) : (
+                        <Button
+                          className="min-h-11"
+                          disabled={!!submittingQuestion}
+                          onClick={finish}
+                        >
+                          查看小结
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </Card>
+                </Card>
+              )}
             </>
           )}
         </div>
@@ -1158,6 +1305,22 @@ export function LearningPage() {
           </Card>
         </aside>
       </div>
+
+      {confirmDepth && (
+        <Modal title={confirmDepth === "deep" ? "再讲深一点" : "换浅一点"} compact onClose={() => setConfirmDepth(null)}>
+          <p className="text-sm leading-6 text-text">
+            将切换到{confirmDepth === "deep" ? "深入" : "速览"}档并重新生成本块讲义和配套题，请重新阅读。确认继续吗？
+          </p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button className="min-h-11" variant="secondary" onClick={() => setConfirmDepth(null)}>取消</Button>
+            <Button className="min-h-11" onClick={() => {
+              changeDepth(confirmDepth);
+              setConfirmDepth(null);
+              scrollToTop();
+            }}>确认并重新生成</Button>
+          </div>
+        </Modal>
+      )}
 
       {summarizerOpen && (
         <SummarizerPanel

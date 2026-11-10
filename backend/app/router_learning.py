@@ -55,6 +55,11 @@ def get_learning_suggestion(db: Session = Depends(get_db)):
     return {"suggestion": suggest_learning(db, get_settings().default_user_id)}
 
 
+@router.get("/learning/insights/weekly-report")
+def get_weekly_report(subject_id: str | None = None, db: Session = Depends(get_db)):
+    return insights.weekly_report(db, subject_id)
+
+
 @router.get("/learning/report")
 def get_learning_report(subject_id: str = Query(..., min_length=1),
                         since: str | None = None, until: str | None = None,

@@ -1,22 +1,65 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import type { LearningSuggestion } from "../api/types";
+import type { LearningSuggestion, LearningWeeklyReport } from "../api/types";
 import { Button } from "./Button";
-import { useWeeklyInsight } from "./learning/InsightsCards";
+import { MarkdownAnswer } from "./MarkdownAnswer";
+import { Modal } from "./Modal";
 import { Skeleton } from "./Skeleton";
 
-function WeeklyLine({ subjectId }: { subjectId: string }) {
-  const weekly = useWeeklyInsight(subjectId);
-  if (weekly.loading) return <p className="mt-2 text-[13px] text-muted">正在汇总本周学情…</p>;
-  if (weekly.error || !weekly.data) return null;
-  const data = weekly.data;
-  const accuracy = Number.isFinite(data.accuracy) && data.events > 0 ? `${Math.round(data.accuracy * 100)}%` : "—";
+function WeeklyLine({ suggestion }: { suggestion: LearningSuggestion | null }) {
+  const [report, setReport] = useState<LearningWeeklyReport | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    void api.learningWeeklyReport(undefined, controller.signal).then((data) => {
+      if (!controller.signal.aborted) setReport(data);
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "请稍后重试");
+    });
+    return () => controller.abort();
+  }, [revision]);
+
+  const stats = report?.stats;
   return (
-    <p className="mt-2 break-words text-[13px] text-muted">
-      本周：学习 <span className="num text-text">{data.days_active}</span> 天 · 学习记录 <span className="num text-text">{data.events}</span> 条 · 正确率 <span className="num text-text">{accuracy}</span>
-      {data.summary ? ` · ${data.summary}` : ""}
-    </p>
+    <div className="mt-4 border-t border-line pt-4">
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 break-words text-sm text-negative">周报加载失败，{error}</p>
+          <Button variant="secondary" className="!h-11" onClick={() => setRevision((value) => value + 1)}>重试周报</Button>
+        </div>
+      ) : !stats ? (
+        <p role="status" className="text-sm text-muted">正在汇总本周学情…</p>
+      ) : !stats.has_records ? (
+        <p className="text-sm text-muted">本周还没有学习记录</p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 break-words text-sm text-muted">
+            本周：学习 <span className="num text-text">{stats.learning_days}</span> 天 · 讲义 <span className="num text-text">{stats.learned_blocks}</span> 块 · 作答 <span className="num text-text">{stats.answered}</span> 次 · 正确率 <span className="num text-text">{stats.accuracy === null ? "暂无" : `${stats.accuracy}%`}</span>
+          </p>
+          <Button variant="secondary" className="!h-11 shrink-0" onClick={() => setOpen(true)}>查看周报</Button>
+        </div>
+      )}
+      {open && report && (
+        <Modal title="学情师周报" onClose={() => setOpen(false)}>
+          <MarkdownAnswer content={report.markdown} />
+          <div className="mt-6 flex justify-end border-t border-line pt-4">
+            <Link
+              to={suggestion ? `/learning/${suggestion.subject_id}` : "/subjects"}
+              state={suggestion ? { learningSuggestion: suggestion } : undefined}
+              onClick={() => setOpen(false)}
+              className="button-primary inline-flex min-h-11 items-center justify-center rounded-control px-4 py-2 text-sm font-medium"
+            >
+              去学习
+            </Link>
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -55,7 +98,6 @@ export function LearningSuggestionCard() {
           <div className="min-w-0">
             <p className="break-words text-base font-medium text-text">{suggestion?.reason ?? "先选一个学科"}</p>
             {suggestion && <p className="mt-1 break-words text-sm text-muted">{suggestion.subject_name} · {suggestion.lesson_title}</p>}
-            {suggestion && <WeeklyLine subjectId={suggestion.subject_id} />}
           </div>
           <Link
             to={suggestion ? `/learning/${suggestion.subject_id}` : "/subjects"}
@@ -66,6 +108,7 @@ export function LearningSuggestionCard() {
           </Link>
         </div>
       )}
+      <WeeklyLine suggestion={suggestion} />
     </section>
   );
 }

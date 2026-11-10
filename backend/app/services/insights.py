@@ -10,7 +10,10 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from ..config import get_settings
-from ..models import KnowledgeEvidence, KnowledgePoint, LearningEvent, Subject, now
+from ..models import (
+    BlockAttempt, Course, KnowledgeEvidence, KnowledgePoint, LearningEvent, LectureBlock,
+    Subject, now,
+)
 from .knowledge import mastery_of
 
 BEIJING_OFFSET = timedelta(hours=8)
@@ -281,3 +284,161 @@ def weekly_summary(db, subject_id: str) -> dict:
         "summary": summary,
         "suggestion": suggestion,
     }
+
+
+def _weekly_rate(correct: int, graded: int) -> float | None:
+    return round(correct / graded * 100, 1) if graded else None
+
+
+def _weekly_stats(events, evidence, legacy, points) -> dict:
+    """Rates use percentages; pending grades never enter the denominator."""
+    practice = [event for event in events if event.kind == "practice"]
+    answers = [*practice, *legacy]
+    correct = sum(row.correct is True for row in answers)
+    wrong = sum(row.correct is False for row in answers)
+    days = {beijing_date(row.created_at) for row in [*events, *evidence, *legacy]}
+    stats = {
+        "has_records": bool(days), "learning_days": len(days),
+        "learned_blocks": len({event.block_id for event in events
+                               if event.kind == "lecture" and event.block_id}),
+        "answered": len(answers), "correct": correct, "wrong": wrong,
+        "pending": len(answers) - correct - wrong,
+        "accuracy": _weekly_rate(correct, correct + wrong),
+    }
+    for kind in ("check", "retention"):
+        rows = [event for event in events if event.kind == kind]
+        graded = sum(row.correct is not None for row in rows)
+        passed = sum(row.correct is True for row in rows)
+        stats.update({f"{kind}_count": len(rows), f"{kind}_graded": graded,
+                      f"{kind}_passed": passed,
+                      f"{kind}_pass_rate": _weekly_rate(passed, graded)})
+    wrong_by_point: dict[str, int] = {}
+    for row in [*events, *evidence]:
+        if row.correct is False and row.knowledge_point_id in points:
+            key = row.knowledge_point_id
+            wrong_by_point[key] = wrong_by_point.get(key, 0) + 1
+    weak = [{"knowledge_point_id": key, "subject_id": points[key].subject_id,
+             "name": points[key].name, "wrong": count,
+             "understanding_status": points[key].understanding_status or STATUS_ORDER[0],
+             "mastery": mastery_of(points[key])} for key, count in wrong_by_point.items()]
+    weak.sort(key=lambda item: (-item["wrong"], _status_rank(item["understanding_status"]),
+                                item["mastery"], item["name"], item["knowledge_point_id"]))
+    stats["weak_points"] = weak[:MAX_WEAK]
+    return stats
+
+
+def weekly_report(db, subject_id: str | None = None) -> dict:
+    """Read-only seven Beijing-day report, optionally grouped across owned subjects."""
+    subjects = ([owned_subject(db, subject_id)] if subject_id else list(db.scalars(
+        select(Subject).where(Subject.user_id == get_settings().default_user_id)
+        .order_by(Subject.name, Subject.id))))
+    user_id = get_settings().default_user_id
+    subject_ids = [subject.id for subject in subjects]
+    until = today()
+    since = (date.fromisoformat(until) - timedelta(days=WEEK_DAYS - 1)).isoformat()
+    start, _ = day_bounds(since)
+    _, end = day_bounds(until)
+    previous_start = start - timedelta(days=WEEK_DAYS)
+    points = {point.id: point for point in db.scalars(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == user_id, KnowledgePoint.subject_id.in_(subject_ids),
+    ))}
+    all_events = list(db.scalars(select(LearningEvent).where(
+        LearningEvent.user_id == user_id, LearningEvent.subject_id.in_(subject_ids),
+        LearningEvent.created_at >= previous_start, LearningEvent.created_at < end,
+    ).order_by(LearningEvent.created_at, LearningEvent.id)))
+    evidence = list(db.scalars(select(KnowledgeEvidence).where(
+        KnowledgeEvidence.user_id == user_id,
+        KnowledgeEvidence.knowledge_point_id.in_(points),
+        KnowledgeEvidence.created_at >= start, KnowledgeEvidence.created_at < end,
+    )))
+    # Legacy block attempts count once; canonical events also preserve pending grades.
+    attempts = list(db.execute(select(BlockAttempt, Course.subject_id).join(
+        LectureBlock, BlockAttempt.block_id == LectureBlock.id,
+    ).join(Course, LectureBlock.course_id == Course.id).where(
+        BlockAttempt.user_id == user_id, Course.user_id == user_id,
+        Course.subject_id.in_(subject_ids), BlockAttempt.created_at >= previous_start,
+        BlockAttempt.created_at < end,
+    )))
+    linked = set(db.scalars(select(LearningEvent.detail["attempt_id"].as_string()).where(
+        LearningEvent.user_id == user_id, LearningEvent.kind == "practice",
+        LearningEvent.detail["attempt_id"].as_string().in_([row.id for row, _ in attempts]),
+    ))) if attempts else set()
+    legacy = [(row, sid) for row, sid in attempts if row.id not in linked]
+    events = [row for row in all_events if row.created_at >= start]
+    current_legacy = [(row, sid) for row, sid in legacy if row.created_at >= start]
+    stats = _weekly_stats(events, evidence, [row for row, _ in current_legacy], points)
+    previous = _weekly_stats([row for row in all_events if row.created_at < start], [],
+                             [row for row, _ in legacy if row.created_at < start], points)
+    stats.update({"since": since, "until": until, "previous_accuracy": previous["accuracy"],
+                  "accuracy_change": (round(stats["accuracy"] - previous["accuracy"], 1)
+                                      if stats["accuracy"] is not None
+                                      and previous["accuracy"] is not None else None)})
+    stats["subjects"] = [{
+        "subject_id": subject.id, "subject_name": subject.name,
+        **_weekly_stats([row for row in events if row.subject_id == subject.id],
+                        [row for row in evidence if points[row.knowledge_point_id].subject_id == subject.id],
+                        [row for row, sid in current_legacy if sid == subject.id], points),
+    } for subject in subjects]
+
+    if not stats["has_records"]:
+        highlights = ["本周还没有学习记录。", "完成一次学习后，这里会展示本周进展。"]
+    else:
+        progress = (f"本周通过了 {stats['retention_passed']} 次复测，已学内容得到巩固。"
+                    if stats["retention_passed"] else
+                    f"本周学习了 {stats['learning_days']} 天，完成 {stats['learned_blocks']} 个讲义块。")
+        change = stats["accuracy_change"]
+        if change is not None:
+            trend = (f"作答正确率较前 7 天{'提升' if change > 0 else '下降'} {abs(change):g} 个百分点。"
+                     if change else "作答正确率与前 7 天持平。")
+        elif stats["accuracy"] is not None:
+            trend = f"本周作答正确率 {stats['accuracy']:g}%；前 7 天暂无已判分作答可供比较。"
+        else:
+            trend = "本周暂无已判分作答，完成配套练习后再看正确率变化。"
+        highlights = [progress, trend]
+    weak = stats["weak_points"]
+    if weak:
+        first_step = f"优先复习「{weak[0]['name']}」，回看讲解后独立做 1 道同类题。"
+    elif stats["check_pass_rate"] is not None and stats["check_pass_rate"] < 60:
+        first_step = "理解检查通过率偏低，先重听薄弱讲义块，再用自己的话回答检查问题。"
+    else:
+        first_step = "从「今天先学这个」继续一个讲义块，并完成配套练习和理解检查。"
+    second_step = ("复测通过率偏低，缩短复习间隔，回看错题对应讲义后再复测。"
+                   if stats["retention_pass_rate"] is not None and stats["retention_pass_rate"] < 60
+                   else "为已学内容安排隔日复测，检查能否独立作答。")
+    next_steps = [first_step, second_step]
+
+    # Local import avoids the existing learning_report -> insights dependency cycle.
+    from .learning_report import inline
+
+    def rate_text(value):
+        return f"{value:g}%" if value is not None else "暂无"
+
+    def overview(item):
+        return [f"- 学习天数：{item['learning_days']} 天；讲义块：{item['learned_blocks']} 个。",
+                f"- 作答：{item['answered']} 次，答对 {item['correct']} 次，待批改 {item['pending']} 次；"
+                f"正确率：{rate_text(item['accuracy'])}。",
+                f"- 理解检查：{item['check_count']} 次，已判定 {item['check_graded']} 次；"
+                f"通过率：{rate_text(item['check_pass_rate'])}。",
+                f"- 复测：{item['retention_count']} 次，已判定 {item['retention_graded']} 次；"
+                f"通过率：{rate_text(item['retention_pass_rate'])}。"]
+
+    name = subjects[0].name if subject_id else "全部学科"
+    lines = [f"# {inline(name)} · 学情师周报", "", f"{since} 至 {until}（北京时间）", ""]
+    if not stats["has_records"]:
+        lines += ["本周还没有学习记录。", ""]
+    lines += ["## 本周概览", "", *overview(stats), "", "## 本周亮点", ""]
+    lines += [f"- {inline(text)}" for text in highlights]
+    lines += ["", "## 薄弱知识点 Top 3", ""]
+    subject_names = {subject.id: subject.name for subject in subjects}
+    lines += [f"- {inline(item['name'])}（{inline(subject_names[item['subject_id']])}）："
+              f"本周错误 {item['wrong']} 次。" for item in weak] or ["暂无薄弱知识点记录。"]
+    if not subject_id:
+        lines += ["", "## 按学科分组", ""]
+        for item in stats["subjects"]:
+            lines += [f"### {inline(item['subject_name'])}", "", *overview(item), ""]
+    lines += ["", "## 下一步建议", "", *[f"- {inline(text)}" for text in next_steps], "",
+              "统计口径：作答包含练习事件和未关联事件的历史块作答；学习天数合并学习事件、"
+              "掌握证据与历史块作答的日期。讲义块仅统计讲解记录，同一块去重。"
+              "正确率和通过率只计已判定结果；暂无不等于 0%。"]
+    return {"markdown": "\n".join(lines), "stats": stats,
+            "highlights": highlights, "next_steps": next_steps}

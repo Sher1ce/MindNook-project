@@ -55,6 +55,7 @@ import type {
   QuoteFavoriteResult,
   LearningAssistant,
   LearningReport,
+  LearningWeeklyReport,
   LearningSuggestion,
   LearningBlockDetail,
   LearningDailyInsight,
@@ -696,6 +697,11 @@ export async function documentContent(id: string): Promise<{ text: string; char_
 }
 
 export const api = {
+  learningWeeklyReport: (subjectId?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (subjectId) query.set("subject_id", subjectId);
+    return request<LearningWeeklyReport>(`/learning/insights/weekly-report?${query}`, { signal });
+  },
   learningSuggest: (signal?: AbortSignal) => request<{ suggestion: LearningSuggestion | null }>("/learning/suggest", { signal }),
   learningReport: (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ subject_id: subjectId, since, until });

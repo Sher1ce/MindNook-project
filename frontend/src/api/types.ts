@@ -1088,3 +1088,36 @@ export interface LearningSuggestion {
   reason: string;
   kind: "weak_point" | "continue" | "new";
 }
+
+export interface WeeklyReportStats {
+  has_records: boolean;
+  learning_days: number;
+  learned_blocks: number;
+  answered: number;
+  correct: number;
+  wrong: number;
+  pending: number;
+  accuracy: number | null;
+  check_count: number;
+  check_graded: number;
+  check_passed: number;
+  check_pass_rate: number | null;
+  retention_count: number;
+  retention_graded: number;
+  retention_passed: number;
+  retention_pass_rate: number | null;
+  weak_points: (LearningWeakPoint & { subject_id: string })[];
+}
+
+export interface LearningWeeklyReport {
+  markdown: string;
+  stats: WeeklyReportStats & {
+    since: string;
+    until: string;
+    previous_accuracy: number | null;
+    accuracy_change: number | null;
+    subjects: (WeeklyReportStats & { subject_id: string; subject_name: string })[];
+  };
+  highlights: string[];
+  next_steps: string[];
+}

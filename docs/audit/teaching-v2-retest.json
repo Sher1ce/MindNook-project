@@ -1,0 +1,794 @@
+{
+  "audit_version": "Beta 1.18",
+  "manual_review": [
+    "**基线有效性：**本轮 3 块 × 3 档共 9 次请求，5 次成功、4 次 HTTP 502，首轮成功率 55.6%；未重试，保留真实失败。失败档位不能当作零字数或已通过。本轮是 Beta 1.17 服务的观测基线，相关磁盘源码在采集中变化，不能认定为冻结代码的受控实验。",
+    "**三档单调性：**仅“基数与最大符号”完成三档，去空白字数 346→453→695、汉字 258→327→477 严格递增；checkpoint 始终 2 个，配套题始终 1 道 easy。另两块缺档，无法判定全样本单调性。按当前磁盘规则的去空白预算，首块 concise 346 超过 300，deep 695 与第三块 deep 880 低于 900；这只作预算偏离提示，不能证明运行进程加载了当前规则。",
+    "**deep 仍有重复扩写：是。**人工读完整正文后，首块的定义、十六进制例子、误区说明、单行对照表、小结反复说明 R 与 R−1、F=15 而非 16；表格只有同一个十六进制例子，新增独立情境有限。第三块 deep 在直觉、展开、误区、小结重复 F=15，但也补充了权重方向错误和漏乘权重两种诊断，应区分必要回顾和纯重复。相似句自动筛查均为 0，对同义重复存在漏检。",
+    "**可抄比例：**简单子串检测 0/5（0%），三档分别为 0/1、0/2、0/2；随档位加深没有进一步下降，三个比例均为零，且样本不齐。与旧报告人工判定 6/6（100%）相比，表面上下降，但样本和方法不同，不能认定为量化改善。同一首块 deep 的正确选项“基数为 16，最大符号为 F（即 15）”虽未整串命中，正文却完整提供这三个事实，仍可拼接作答，说明 0% 不代表消除了可抄题。",
+    "**接口与类比：**成功的 5 组共 10 个 checkpoint 全部不含 expect，满足本轮已观测样本的隔离要求；5 道题均 easy，答案来自逐次只读数据库快照，未提交答题。used_analogies 全部为空，但首块 deep 正文使用了“从 0 号发苹果”的比喻，不能把登记为零解释成没有类比。当前课程实际是数据表示内容，结论不能外推到软件工程的需求分析、UML 或敏捷开发。"
+  ],
+  "started_at": "2026-11-10T13:51:32+00:00",
+  "base_url": "http://127.0.0.1:8000",
+  "subject": "软件工程导论",
+  "requested_blocks": 3,
+  "blocks": [
+    {
+      "id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+      "course_id": "2ca55d72-20a5-4955-ac33-2d4df0c6e319",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "order_index": 0,
+      "title": "基数与最大符号",
+      "content_md": "在 R 进制中，**基数**是 R，表示有 R 个不同的数字符号。**最大符号**是 R-1。例如十六进制基数为 16，最大符号为 F（即 15）。注意：F 表示 15，不是 16。",
+      "questions": [
+        {
+          "id": "83ac94a2-855b-45df-a6fd-a3c9506ec5e6",
+          "stem": "某进位制的基数记为 R。若把该进制中可用的全部数字符号按从小到大排列，并把这些符号分别看作从 0 开始的连续整数，那么该进制中最大符号对应的整数值与 R 的关系是什么？",
+          "type": "single_choice",
+          "options": [
+            {
+              "key": "A",
+              "text": "最大符号对应的整数值等于 R，因为基数就是符号总数"
+            },
+            {
+              "key": "B",
+              "text": "最大符号对应的整数值等于 R-1，因为符号从 0 开始连续编号"
+            },
+            {
+              "key": "C",
+              "text": "最大符号对应的整数值等于 R+1，因为最大符号比基数多一位"
+            },
+            {
+              "key": "D",
+              "text": "最大符号对应的整数值等于 2R，因为符号范围要覆盖两倍基数"
+            }
+          ],
+          "difficulty": "easy"
+        }
+      ],
+      "source_doc_ids": [
+        "7038b916-bae5-4690-9fe0-00be58ce7a34",
+        "7035e390-9d3c-47e6-9a4e-e22e5ce4433e",
+        "a6b63f3e-a689-4b8f-9cd6-f782b0713637"
+      ],
+      "version": 1,
+      "status": "ready",
+      "created_at": "2026-11-10T12:52:22.367323+00:00",
+      "lesson_title": "数制转换与位权：基数、最大符号与 bit/Byte"
+    },
+    {
+      "id": "bad388c4-dccd-4a32-b969-1d3ffcc79499",
+      "course_id": "2ca55d72-20a5-4955-ac33-2d4df0c6e319",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "order_index": 1,
+      "title": "位权",
+      "content_md": "每个数字所在的位置对应一个**位权**，位权是基数的幂。最右位的编号为 0，位权为 $R^0=1$；向左依次为 $R^1, R^2, \\dots$。例如十进制数 123 的位权展开为：\n$$123 = 1 \\times 10^2 + 2 \\times 10^1 + 3 \\times 10^0$$",
+      "questions": [],
+      "source_doc_ids": [
+        "7038b916-bae5-4690-9fe0-00be58ce7a34",
+        "7035e390-9d3c-47e6-9a4e-e22e5ce4433e",
+        "a6b63f3e-a689-4b8f-9cd6-f782b0713637"
+      ],
+      "version": 1,
+      "status": "ready",
+      "created_at": "2026-11-10T12:52:22.367324+00:00",
+      "lesson_title": "数制转换与位权：基数、最大符号与 bit/Byte"
+    },
+    {
+      "id": "4cfb6b98-c763-470a-a026-f31781c2e9ee",
+      "course_id": "2ca55d72-20a5-4955-ac33-2d4df0c6e319",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "order_index": 2,
+      "title": "数制转换示例",
+      "content_md": "将十六进制数 $2F$ 转换为十进制：\n$$2F_{16} = 2 \\times 16^1 + 15 \\times 16^0 = 32 + 15 = 47_{10}$$\n注意字母 F 代表 15。",
+      "questions": [],
+      "source_doc_ids": [
+        "7038b916-bae5-4690-9fe0-00be58ce7a34",
+        "7035e390-9d3c-47e6-9a4e-e22e5ce4433e",
+        "a6b63f3e-a689-4b8f-9cd6-f782b0713637"
+      ],
+      "version": 1,
+      "status": "ready",
+      "created_at": "2026-11-10T12:52:22.367835+00:00",
+      "lesson_title": "数制转换与位权：基数、最大符号与 bit/Byte"
+    }
+  ],
+  "results": [
+    {
+      "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+      "block_title": "基数与最大符号",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "concise",
+      "started_at": "2026-11-10T13:51:33+00:00",
+      "response": {
+        "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+        "lecture_md": "## 基数与最大符号\n\n先抓住一个直觉：所谓“R 进制”，就是这套计数系统里一共准备了 R 个不同的数字符号可用（依据：原文定义）。这个 R 就叫**基数**。比如十六进制，基数就是 16，意思是它一共有 16 个不同的符号。\n\n那么符号从哪开始、到哪结束？符号是从 0 开始编号的，所以 16 个符号依次是 0 到 15。也就是说，能出现的**最大符号**是 R-1（依据：原文定义）。十六进制里最大的那个符号写作 F，它代表的值就是 15。\n\n这里最容易踩的坑：看到“十六进制基数为 16”，就顺手把最大符号也当成 16。其实 F 表示的是 15，不是 16（依据：原文定义）。基数说的是“一共有几个符号”，最大符号说的是“最后一个符号的值”，两者差 1。\n\n一句话小结：R 进制有 R 个符号、最大符号为 R-1；下一步我们用这个关系去判断具体进制下的符号取值。",
+        "questions": [
+          {
+            "id": "da652b0e-089d-4a71-ba95-5dd288d37985",
+            "stem": "某进制一共有 8 个不同的数字符号，那么它的基数和最大符号分别是多少？",
+            "type": "single_choice",
+            "options": [
+              {
+                "key": "A",
+                "text": "基数为 8，最大符号为 7"
+              },
+              {
+                "key": "B",
+                "text": "基数为 8，最大符号为 8"
+              },
+              {
+                "key": "C",
+                "text": "基数为 7，最大符号为 8"
+              },
+              {
+                "key": "D",
+                "text": "基数为 7，最大符号为 7"
+              }
+            ],
+            "difficulty": "easy"
+          }
+        ],
+        "difficulty": "easy",
+        "cached": false,
+        "depth": "concise",
+        "checkpoints": [
+          {
+            "id": "62d29d36-cc83-430c-9d56-b35e72315f91",
+            "after_paragraph": 2,
+            "prompt": "你先想想：为什么十六进制里最大的符号 F 代表 15，而不是 16？",
+            "hint": "数一数 16 个符号从哪个值开始排。"
+          },
+          {
+            "id": "7c730e48-5038-4b07-92c9-75b14d1409fa",
+            "after_paragraph": 3,
+            "prompt": "你先想想：基数和最大符号之间差的那个 1，是从哪里来的？",
+            "hint": "观察符号编号的起点是 0 还是 1。"
+          }
+        ],
+        "used_analogies": []
+      },
+      "status": "ok",
+      "chars_raw": 384,
+      "chars_no_whitespace": 346,
+      "han_chars": 258,
+      "lecture_sha256": "3bb19d3a7044a78a9eb494651c0ad9cc5c0f45bc040c07a91a115519a5dc5d42",
+      "checkpoint_count": 2,
+      "checkpoints_have_expect": false,
+      "question_count": 1,
+      "difficulty": "easy",
+      "questions": [
+        {
+          "id": "da652b0e-089d-4a71-ba95-5dd288d37985",
+          "stem": "某进制一共有 8 个不同的数字符号，那么它的基数和最大符号分别是多少？",
+          "type": "single_choice",
+          "difficulty": "easy",
+          "answer_source": "sqlite_readonly",
+          "answer": "A",
+          "self_check": {
+            "version": 1,
+            "initial_match": false,
+            "rewrite_attempted": false,
+            "rewrite_match": null,
+            "fallback_used": false,
+            "passed": true
+          },
+          "answer_text": "基数为 8，最大符号为 7",
+          "copyable": false,
+          "label": "未命中",
+          "match_excerpt": null
+        }
+      ],
+      "used_analogies": [],
+      "cached": false,
+      "repetition_candidates": [],
+      "elapsed_seconds": 4.75,
+      "finished_at": "2026-11-10T13:51:38+00:00"
+    },
+    {
+      "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+      "block_title": "基数与最大符号",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "standard",
+      "started_at": "2026-11-10T13:51:38+00:00",
+      "response": {
+        "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+        "lecture_md": "## 基数与最大符号\n\n### 先建立直觉\n\n我们平时数数，十进制里能用的数字符号只有 0 到 9，一共 10 个。换到别的进制，能用的符号个数会变，但“能用的符号有多少个”这件事，就是这一块要讲的核心。\n\n### 定义：基数\n\n在 R 进制中，**基数**就是 R，它表示这个进制里一共有 R 个不同的数字符号（依据：原文定义）。比如十进制 R=10，就有 10 个符号；十六进制 R=16，就有 16 个符号。\n\n### 定义：最大符号\n\n既然符号从 0 开始编号，一共 R 个符号，那么最大的那个符号就是 R-1（依据：原文定义）。原文给的例子是：十六进制基数为 16，最大符号为 F，即 15（依据：原文举例）。\n\n### 一个容易踩的坑\n\n原文特意提醒：F 表示 15，不是 16（依据：原文提醒）。也就是说，基数 16 说的是“符号的总个数”，而单个符号 F 的数值是 15，两者不是一回事。基数回答“有多少个符号”，最大符号回答“最大的那个符号数值是多少”。\n\n### 小结\n\n这一块我们学了：R 进制的基数是 R，最大符号是 R-1，并要分清“符号个数”和“最大符号数值”。下一步用一道基础题练一练这个直接判断。",
+        "questions": [
+          {
+            "id": "780c6d05-60cc-48f0-8d47-f60a31136eef",
+            "stem": "某进制的基数为 8，那么该进制中最大的数字符号的数值是多少？",
+            "type": "single_choice",
+            "options": [
+              {
+                "key": "A",
+                "text": "7"
+              },
+              {
+                "key": "B",
+                "text": "8"
+              },
+              {
+                "key": "C",
+                "text": "9"
+              },
+              {
+                "key": "D",
+                "text": "0"
+              }
+            ],
+            "difficulty": "easy"
+          }
+        ],
+        "difficulty": "easy",
+        "cached": false,
+        "depth": "standard",
+        "checkpoints": [
+          {
+            "id": "4c4e0974-968c-465e-b020-2064afba1813",
+            "after_paragraph": 2,
+            "prompt": "你先想想：如果一个进制里一共有 R 个不同的数字符号，那么“基数”指的是哪个量？",
+            "hint": "把注意力放在“符号一共有多少个”上，而不是某个符号的数值。"
+          },
+          {
+            "id": "f7425d84-a1cf-439f-a799-fd287f3194f2",
+            "after_paragraph": 4,
+            "prompt": "你先想想：为什么原文说十六进制里 F 表示 15，而不是 16？",
+            "hint": "观察符号是从哪个数开始编号的，再数到最后一个。"
+          }
+        ],
+        "used_analogies": []
+      },
+      "status": "ok",
+      "chars_raw": 514,
+      "chars_no_whitespace": 453,
+      "han_chars": 327,
+      "lecture_sha256": "ac9169b19bd6bdcdda70cdfcbd665328a11ee9399f38b33f2365117ea08d84e4",
+      "checkpoint_count": 2,
+      "checkpoints_have_expect": false,
+      "question_count": 1,
+      "difficulty": "easy",
+      "questions": [
+        {
+          "id": "780c6d05-60cc-48f0-8d47-f60a31136eef",
+          "stem": "某进制的基数为 8，那么该进制中最大的数字符号的数值是多少？",
+          "type": "single_choice",
+          "difficulty": "easy",
+          "answer_source": "sqlite_readonly",
+          "answer": "A",
+          "self_check": {
+            "version": 1,
+            "initial_match": false,
+            "rewrite_attempted": false,
+            "rewrite_match": null,
+            "fallback_used": false,
+            "passed": true
+          },
+          "answer_text": "7",
+          "copyable": false,
+          "label": "未命中",
+          "match_excerpt": null
+        }
+      ],
+      "used_analogies": [],
+      "cached": false,
+      "repetition_candidates": [],
+      "elapsed_seconds": 5.75,
+      "finished_at": "2026-11-10T13:51:44+00:00"
+    },
+    {
+      "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+      "block_title": "基数与最大符号",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "deep",
+      "started_at": "2026-11-10T13:51:44+00:00",
+      "response": {
+        "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+        "lecture_md": "## 基数与最大符号\n\n### 一、先抓住两个词：基数、最大符号\n\n我们先把这一块最核心的两个概念摆出来。在 R 进制里，**基数就是 R**，它表示这个进制一共有 R 个不同的数字符号可用（依据：原文定义）。\n\n那“最大符号”是什么呢？原文给得很直接：**最大符号是 R-1**（依据：原文定义）。\n\n你可以这样理解：既然一共有 R 个符号，而且符号是从 0 开始编号的，那么最后一个符号的编号自然就比 R 少 1。就像发苹果，从 0 号开始发，一共 R 个苹果，最后一个人拿到的编号是 R-1。\n\n### 二、用十六进制把两个概念对上号\n\n原文给的例子是十六进制。我们一步步拆：\n\n- 十六进制的基数是 16，意思是它有 16 个不同的数字符号（依据：原文定义）。\n- 那么最大符号就是 16-1 = 15，而 15 在十六进制里写作 F（依据：原文示例）。\n\n所以十六进制里，符号从 0、1、2……一直到 F，一共 16 个，F 是其中最大的那个。\n\n### 三、最容易踩的坑：F 表示 15，不是 16\n\n原文特意提醒了一句：**F 表示 15，不是 16**（依据：原文定义）。\n\n这是初学者最常混的地方。为什么会混？因为“十六进制”这个名字里带着 16，很容易让人顺手把 F 也当成 16。但 16 是**基数**，是这个进制符号的**总个数**；F 是**最大符号**，是这些符号里编号最大的那一个。两者差 1，不能划等号。\n\n对比一下就更清楚了：\n\n| 进制 | 基数 R | 最大符号 R-1 |\n| --- | --- | --- |\n| 十六进制 | 16 | 15（即 F） |\n\n### 四、小结\n\n这一块我们学了：R 进制的基数是 R，最大符号是 R-1，十六进制中最大符号 F 对应数值 15 而不是 16。下一步，请你练一道基础题，检验自己能不能把“基数”和“最大符号”这两个概念区分开。",
+        "questions": [
+          {
+            "id": "6200ccd4-2112-46da-9508-2c20a3180212",
+            "stem": "在十六进制中，下列哪一项正确描述了它的基数与最大符号？",
+            "type": "single_choice",
+            "options": [
+              {
+                "key": "A",
+                "text": "基数为 16，最大符号为 F（即 15）"
+              },
+              {
+                "key": "B",
+                "text": "基数为 15，最大符号为 F（即 16）"
+              },
+              {
+                "key": "C",
+                "text": "基数为 16，最大符号为 16"
+              },
+              {
+                "key": "D",
+                "text": "基数为 F，最大符号为 16"
+              }
+            ],
+            "difficulty": "easy"
+          }
+        ],
+        "difficulty": "easy",
+        "cached": false,
+        "depth": "deep",
+        "checkpoints": [
+          {
+            "id": "f8ee0788-0ce2-4b74-b751-865629f168d8",
+            "after_paragraph": 2,
+            "prompt": "你先想想：如果一个进制一共有 R 个不同的数字符号，那么符号的编号是从几开始的？这会影响最大符号和 R 的关系吗？",
+            "hint": "观察符号编号的起点，而不是符号的总个数。"
+          },
+          {
+            "id": "7d54647e-b852-44fd-a023-5f63a5fd468b",
+            "after_paragraph": 4,
+            "prompt": "你先想想：为什么十六进制里最大符号 F 对应的是 15，而不是 16？这两个数分别对应哪个概念？",
+            "hint": "把“符号总数”和“最大符号编号”分开看。"
+          }
+        ],
+        "used_analogies": []
+      },
+      "status": "ok",
+      "chars_raw": 810,
+      "chars_no_whitespace": 695,
+      "han_chars": 477,
+      "lecture_sha256": "a47ed0e0b6dd5ce8dbab9430f0c124e86021255aeffefbd8f8c7b9ca8c11f120",
+      "checkpoint_count": 2,
+      "checkpoints_have_expect": false,
+      "question_count": 1,
+      "difficulty": "easy",
+      "questions": [
+        {
+          "id": "6200ccd4-2112-46da-9508-2c20a3180212",
+          "stem": "在十六进制中，下列哪一项正确描述了它的基数与最大符号？",
+          "type": "single_choice",
+          "difficulty": "easy",
+          "answer_source": "sqlite_readonly",
+          "answer": "A",
+          "self_check": {
+            "version": 1,
+            "initial_match": false,
+            "rewrite_attempted": false,
+            "rewrite_match": null,
+            "fallback_used": false,
+            "passed": true
+          },
+          "answer_text": "基数为 16，最大符号为 F（即 15）",
+          "copyable": false,
+          "label": "未命中",
+          "match_excerpt": null
+        }
+      ],
+      "used_analogies": [],
+      "cached": false,
+      "repetition_candidates": [],
+      "elapsed_seconds": 6.719,
+      "finished_at": "2026-11-10T13:51:50+00:00"
+    },
+    {
+      "block_id": "bad388c4-dccd-4a32-b969-1d3ffcc79499",
+      "block_title": "位权",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "concise",
+      "started_at": "2026-11-10T13:51:50+00:00",
+      "status": "error",
+      "error": "RuntimeError: HTTP 502: {\"detail\":\"模型返回的讲解或题目格式不正确，请重试\"}",
+      "elapsed_seconds": 7.703,
+      "finished_at": "2026-11-10T13:51:58+00:00"
+    },
+    {
+      "block_id": "bad388c4-dccd-4a32-b969-1d3ffcc79499",
+      "block_title": "位权",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "standard",
+      "started_at": "2026-11-10T13:51:58+00:00",
+      "response": {
+        "block_id": "bad388c4-dccd-4a32-b969-1d3ffcc79499",
+        "lecture_md": "## 位权：数字的“座位价值”\n\n我们先从一个直觉出发。你写下一个多位数，比如 123，每个数字并不是“平等”的：同样是数字 3，放在最右边表示 3 个一，放在中间就表示 3 个十。数字本身没变，变的是它坐的位置。这个“位置值多少钱”，就是位权。（依据：原文定义）\n\n### 位权的定义\n\n每个数字所在的位置对应一个**位权**，位权是基数的幂。（依据：原文定义）也就是说，先看这个数用的是什么进制，那个进制数就是基数 $R$；再看这个位置从右往左排第几，位权就是 $R$ 的这个次幂。\n\n### 位置怎么编号\n\n原文规定：最右位的编号为 0，位权为 $R^0=1$；向左依次为 $R^1, R^2, \\dots$。（依据：原文定义）\n\n这里有个容易踩的点：编号是从 0 开始、从右往左数的。最右边那一位不是第 1 位，而是第 0 位。你可以把它想成楼层编号——最底层是 0 层，往上才是 1 层、2 层。\n\n### 一个十进制例子\n\n以十进制数 123 为例，基数是 10。从右往左看：最右的 3 在第 0 位，位权 $10^0=1$；中间的 2 在第 1 位，位权 $10^1=10$；最左的 1 在第 2 位，位权 $10^2=100$。于是有：\n\n$$123 = 1 \\times 10^2 + 2 \\times 10^1 + 3 \\times 10^0$$\n\n（依据：原文示例）\n\n注意这个式子的结构：每一位上的数字，乘以它所在位置的位权，再把各项加起来。这就是“位权展开”。它把“一个数”翻译成了“每位数字 × 该位权重”的和。\n\n### 小结\n\n这一块我们学了位权的含义、位权是基数的幂、位置从右往左从 0 编号，以及如何把一个数按位权展开。下一步，请你自己动手对另一个数做一次位权展开，检验是否真的掌握了“编号从 0 起、从右往左”这个规则。",
+        "questions": [
+          {
+            "id": "734f8bbb-8563-4152-83b1-dd3f2c72ef4e",
+            "stem": "在十进制数 456 中，数字 5 所在位置的位权是多少？",
+            "type": "single_choice",
+            "options": [
+              {
+                "key": "A",
+                "text": "$10^0$"
+              },
+              {
+                "key": "B",
+                "text": "$10^1$"
+              },
+              {
+                "key": "C",
+                "text": "$10^2$"
+              },
+              {
+                "key": "D",
+                "text": "$5$"
+              }
+            ],
+            "difficulty": "easy"
+          }
+        ],
+        "difficulty": "easy",
+        "cached": false,
+        "depth": "standard",
+        "checkpoints": [
+          {
+            "id": "282f81d5-4568-428e-b2fb-4a16421c69c5",
+            "after_paragraph": 4,
+            "prompt": "你先想想：为什么最右边那一位的位权是 $R^0$，而不是 $R^1$？",
+            "hint": "观察原文对最右位编号的规定。"
+          },
+          {
+            "id": "3373890b-ac23-4a06-82c5-c9321fb196cc",
+            "after_paragraph": 6,
+            "prompt": "你先想想：在 123 的位权展开式里，每一项的“数字”和“位权”分别对应什么？",
+            "hint": "对照展开式，看每个乘号两边各是什么。"
+          }
+        ],
+        "used_analogies": []
+      },
+      "status": "ok",
+      "chars_raw": 779,
+      "chars_no_whitespace": 687,
+      "han_chars": 461,
+      "lecture_sha256": "13233e056afe64c569fe59ceac8e3cf7362db672843e8e13c0238a40df8d8685",
+      "checkpoint_count": 2,
+      "checkpoints_have_expect": false,
+      "question_count": 1,
+      "difficulty": "easy",
+      "questions": [
+        {
+          "id": "734f8bbb-8563-4152-83b1-dd3f2c72ef4e",
+          "stem": "在十进制数 456 中，数字 5 所在位置的位权是多少？",
+          "type": "single_choice",
+          "difficulty": "easy",
+          "answer_source": "sqlite_readonly",
+          "answer": "B",
+          "self_check": {
+            "version": 1,
+            "initial_match": false,
+            "rewrite_attempted": false,
+            "rewrite_match": null,
+            "fallback_used": false,
+            "passed": true
+          },
+          "answer_text": "$10^1$",
+          "copyable": false,
+          "label": "未命中",
+          "match_excerpt": null
+        }
+      ],
+      "used_analogies": [],
+      "cached": false,
+      "repetition_candidates": [],
+      "elapsed_seconds": 6.891,
+      "finished_at": "2026-11-10T13:52:05+00:00"
+    },
+    {
+      "block_id": "bad388c4-dccd-4a32-b969-1d3ffcc79499",
+      "block_title": "位权",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "deep",
+      "started_at": "2026-11-10T13:52:05+00:00",
+      "status": "error",
+      "error": "RuntimeError: HTTP 502: {\"detail\":\"配套题质量校验未通过，请重试\"}",
+      "elapsed_seconds": 140.516,
+      "finished_at": "2026-11-10T13:54:25+00:00"
+    },
+    {
+      "block_id": "4cfb6b98-c763-470a-a026-f31781c2e9ee",
+      "block_title": "数制转换示例",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "concise",
+      "started_at": "2026-11-10T13:54:25+00:00",
+      "status": "error",
+      "error": "RuntimeError: HTTP 502: {\"detail\":\"模型服务调用失败，请稍后重试\"}",
+      "elapsed_seconds": 35.89,
+      "finished_at": "2026-11-10T13:55:01+00:00"
+    },
+    {
+      "block_id": "4cfb6b98-c763-470a-a026-f31781c2e9ee",
+      "block_title": "数制转换示例",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "standard",
+      "started_at": "2026-11-10T13:55:01+00:00",
+      "status": "error",
+      "error": "RuntimeError: HTTP 502: {\"detail\":\"模型服务调用失败，请稍后重试\"}",
+      "elapsed_seconds": 36.766,
+      "finished_at": "2026-11-10T13:55:38+00:00"
+    },
+    {
+      "block_id": "4cfb6b98-c763-470a-a026-f31781c2e9ee",
+      "block_title": "数制转换示例",
+      "lesson_id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+      "requested_depth": "deep",
+      "started_at": "2026-11-10T13:55:38+00:00",
+      "response": {
+        "block_id": "4cfb6b98-c763-470a-a026-f31781c2e9ee",
+        "lecture_md": "## 数制转换示例：把十六进制 $2F$ 变成十进制\n\n### 先看一个直觉\n\n我们平时数数用的是十进制，每一位“满十进一”。十六进制则是“满十六进一”，所以每一位能表示 0 到 15 共 16 种状态。问题是：0 到 9 只有十个符号，10 到 15 这六个值怎么表示？原文给出的做法是用字母顶上：其中 **F 代表 15**（依据：原文“注意字母 F 代表 15”）。\n\n### 按位展开：位置决定权重\n\n把一个十六进制数转成十进制，核心思路和十进制读数是同一套逻辑：每一位的值 = 该位上的数字 × 这一位的权重。十六进制从右往左，第 0 位权重是 $16^0$，第 1 位权重是 $16^1$，依此类推（依据：原文展开式 $2 \\times 16^1 + 15 \\times 16^0$）。\n\n以 $2F_{16}$ 为例，我们从右往左拆：\n\n- 最右边一位是 F，它代表 15，权重是 $16^0 = 1$，贡献 $15 \\times 1 = 15$；\n- 左边一位是 2，权重是 $16^1 = 16$，贡献 $2 \\times 16 = 32$。\n\n把两部分加起来：\n\n$$\n2F_{16} = 2 \\times 16^1 + 15 \\times 16^0 = 32 + 15 = 47_{10}\n$$\n\n所以 $2F_{16}$ 对应的十进制数是 47（依据：原文计算式）。\n\n### 常见误区对比\n\n**误区一：把 F 当成 16。** 十六进制一位的最大值是 15，不是 16；一旦某位出现 16，就说明该进位了。所以 F 只能读作 15（依据：原文“字母 F 代表 15”）。\n\n**误区二：把权重方向搞反。** 有人会从左往右按 $16^0, 16^1$ 排，那样 2 就变成权重 1、F 变成权重 16，结果完全不同。正确做法是**从右往左**数位次，最右位才是 $16^0$（依据：原文展开式中 2 对应 $16^1$、F 对应 $16^0$）。\n\n**误区三：只加数字不看权重。** 直接把 2 和 15 相加得 17，这是漏掉了“位置”这一层信息。数制转换的本质是“数字 × 权重再求和”，不是简单相加。\n\n### 小结\n\n这一块我们学了：十六进制转十进制时，先把字母还原成数值（F = 15），再从右往左按 $16$ 的幂次展开求和。下一步，你可以用同样的方法处理一个位数更多的十六进制数，检验自己是否真的掌握了“位置决定权重”这一步。",
+        "questions": [
+          {
+            "id": "05edbde0-3724-405c-b7cc-a4fb29e21ced",
+            "stem": "十六进制数 $3A_{16}$ 中，字母 A 表示十进制数 10。按“数字 × 位权再求和”的方法，下列哪一个式子正确表达了它转换为十进制的过程？",
+            "type": "single_choice",
+            "options": [
+              {
+                "key": "A",
+                "text": "$3 \\times 16^0 + 10 \\times 16^1$"
+              },
+              {
+                "key": "B",
+                "text": "$3 \\times 16^1 + 10 \\times 16^0$"
+              },
+              {
+                "key": "C",
+                "text": "$3 \\times 10^1 + 10 \\times 10^0$"
+              },
+              {
+                "key": "D",
+                "text": "$3 + 10$"
+              }
+            ],
+            "difficulty": "easy"
+          }
+        ],
+        "difficulty": "easy",
+        "cached": false,
+        "depth": "deep",
+        "checkpoints": [
+          {
+            "id": "58c256c2-3336-49ab-8e10-72ff8c218abd",
+            "after_paragraph": 2,
+            "prompt": "你先想想：十六进制里为什么需要字母来帮忙表示某些位？",
+            "hint": "观察一位十六进制能取多少个不同的值，再对比手头有几个数字符号。"
+          },
+          {
+            "id": "d9319915-7e39-4570-8cf2-b0caaccc1557",
+            "after_paragraph": 4,
+            "prompt": "你先想想：在 $2F_{16}$ 里，为什么 2 乘的是 $16^1$ 而不是 $16^0$？",
+            "hint": "从最右边那位开始数位次，看看 2 排在第几位。"
+          }
+        ],
+        "used_analogies": []
+      },
+      "status": "ok",
+      "chars_raw": 1035,
+      "chars_no_whitespace": 880,
+      "han_chars": 508,
+      "lecture_sha256": "cb2a088c61d2fc9df88a592a4a050fcfce62cc2d9080dacb0f9c2a7f31b7b6a1",
+      "checkpoint_count": 2,
+      "checkpoints_have_expect": false,
+      "question_count": 1,
+      "difficulty": "easy",
+      "questions": [
+        {
+          "id": "05edbde0-3724-405c-b7cc-a4fb29e21ced",
+          "stem": "十六进制数 $3A_{16}$ 中，字母 A 表示十进制数 10。按“数字 × 位权再求和”的方法，下列哪一个式子正确表达了它转换为十进制的过程？",
+          "type": "single_choice",
+          "difficulty": "easy",
+          "answer_source": "sqlite_readonly",
+          "answer": "B",
+          "self_check": {
+            "version": 1,
+            "initial_match": true,
+            "rewrite_attempted": true,
+            "rewrite_match": false,
+            "fallback_used": false,
+            "passed": true
+          },
+          "answer_text": "$3 \\times 16^1 + 10 \\times 16^0$",
+          "copyable": false,
+          "label": "未命中",
+          "match_excerpt": null
+        }
+      ],
+      "used_analogies": [],
+      "cached": false,
+      "repetition_candidates": [],
+      "elapsed_seconds": 15.875,
+      "finished_at": "2026-11-10T13:55:54+00:00"
+    }
+  ],
+  "source_start": {
+    "git_head": "ac0d79c5770f5eeee488bffab1dfb97066ceda97",
+    "source_sha256": {
+      "backend/app/services/teaching.py": "d44337f20f3b0764bcff339efcdf8a43c26470e846366841e610580d100e1653",
+      "backend/app/schemas.py": "46369a400bef2da6522b1f42942d001e3f6735055829c180fcff1dac6a54efde",
+      "backend/app/router_learning.py": "4463efabe5b47db2d9b155b29ada5363d3a4719eb2d58e24fbdd5f8b4a6a5791"
+    }
+  },
+  "server_version": "Beta 1.17",
+  "subject_id": "210d60c7-7c38-4d89-be97-f78fdc6b8a76",
+  "course": {
+    "stable_version": 1,
+    "progress": {
+      "stable_version": 1,
+      "course_id": "2ca55d72-20a5-4955-ac33-2d4df0c6e319",
+      "total": 4,
+      "completed": 0,
+      "in_progress": 0,
+      "not_started": 4,
+      "needs_review": 0,
+      "percent": 0.0,
+      "next_lesson": {
+        "id": "a862ca07-d0cc-4e17-8a48-1583d901906f",
+        "order_index": 1,
+        "title": "数制转换与位权：基数、最大符号与 bit/Byte",
+        "status": "not_started"
+      },
+      "status": "draft"
+    },
+    "id": "2ca55d72-20a5-4955-ac33-2d4df0c6e319",
+    "title": "软件工程导论：数据表示基础四讲",
+    "description": "本课程面向已学习数制转换、机器数与浮点数基础的学习者，围绕计算机底层数据表示的核心概念展开。课程从数制与位权出发，梳理基数与最大符号的区别；进而讲解原码、反码、补码的转换方法，重点训练「找 1 法」并辨析机器数与真值；随后讨论补码的取值范围与溢出判断，用水表模型建立直觉；最后解析 IEEE 754 单精度浮点数的结构与正逆转换。每课以生活化类比建立直觉，再推导规则，配合对比练习巩固易混术语。",
+    "subject_id": "210d60c7-7c38-4d89-be97-f78fdc6b8a76",
+    "subject_name": "软件工程导论",
+    "source_document_ids": [
+      "7038b916-bae5-4690-9fe0-00be58ce7a34",
+      "7035e390-9d3c-47e6-9a4e-e22e5ce4433e",
+      "a6b63f3e-a689-4b8f-9cd6-f782b0713637"
+    ],
+    "goal": null,
+    "total_lessons": 4,
+    "completed_lessons": 0,
+    "percent": 0.0,
+    "status": "draft",
+    "created_at": "2026-11-10T12:52:22.350146+00:00",
+    "updated_at": "2026-11-10T12:52:22.350145+00:00"
+  },
+  "summary": {
+    "successful_requests": 5,
+    "failed_requests": 4,
+    "expect_leak_samples": 0,
+    "checkpoint_total": 10,
+    "cached_samples": 0,
+    "by_depth": {
+      "concise": {
+        "samples": 1,
+        "non_whitespace_chars": [
+          346
+        ],
+        "han_chars": [
+          258
+        ],
+        "question_count": 1,
+        "checked_answers": 1,
+        "copyable_questions": 0,
+        "copyable_ratio": 0.0
+      },
+      "standard": {
+        "samples": 2,
+        "non_whitespace_chars": [
+          453,
+          687
+        ],
+        "han_chars": [
+          327,
+          461
+        ],
+        "question_count": 2,
+        "checked_answers": 2,
+        "copyable_questions": 0,
+        "copyable_ratio": 0.0
+      },
+      "deep": {
+        "samples": 2,
+        "non_whitespace_chars": [
+          695,
+          880
+        ],
+        "han_chars": [
+          477,
+          508
+        ],
+        "question_count": 2,
+        "checked_answers": 2,
+        "copyable_questions": 0,
+        "copyable_ratio": 0.0
+      }
+    },
+    "blocks": [
+      {
+        "block_id": "98ae0866-01aa-4840-954d-345f2c87c61b",
+        "complete": true,
+        "chars_no_whitespace": {
+          "values": [
+            346,
+            453,
+            695
+          ],
+          "strictly_increasing": true,
+          "nondecreasing": true
+        },
+        "han_chars": {
+          "values": [
+            258,
+            327,
+            477
+          ],
+          "strictly_increasing": true,
+          "nondecreasing": true
+        },
+        "checkpoint_count": {
+          "values": [
+            2,
+            2,
+            2
+          ],
+          "strictly_increasing": false,
+          "nondecreasing": true
+        },
+        "question_count": {
+          "values": [
+            1,
+            1,
+            1
+          ],
+          "strictly_increasing": false,
+          "nondecreasing": true
+        }
+      },
+      {
+        "block_id": "bad388c4-dccd-4a32-b969-1d3ffcc79499",
+        "complete": false,
+        "chars_no_whitespace": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        },
+        "han_chars": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        },
+        "checkpoint_count": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        },
+        "question_count": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        }
+      },
+      {
+        "block_id": "4cfb6b98-c763-470a-a026-f31781c2e9ee",
+        "complete": false,
+        "chars_no_whitespace": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        },
+        "han_chars": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        },
+        "checkpoint_count": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        },
+        "question_count": {
+          "values": [],
+          "strictly_increasing": null,
+          "nondecreasing": null
+        }
+      }
+    ]
+  },
+  "finished_at": "2026-11-10T13:55:54+00:00",
+  "source_end": {
+    "git_head": "ac0d79c5770f5eeee488bffab1dfb97066ceda97",
+    "source_sha256": {
+      "backend/app/services/teaching.py": "8c1b4e719a1c2e2060f1e6fcce5b54ea953dbcaa1fd53cebfacb4732a041a0b4",
+      "backend/app/schemas.py": "46369a400bef2da6522b1f42942d001e3f6735055829c180fcff1dac6a54efde",
+      "backend/app/router_learning.py": "4463efabe5b47db2d9b155b29ada5363d3a4719eb2d58e24fbdd5f8b4a6a5791"
+    }
+  }
+}
