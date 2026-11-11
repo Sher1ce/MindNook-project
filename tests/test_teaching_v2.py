@@ -356,3 +356,98 @@ def test_correct_and_unmatched_submit_have_unknown_remedy_without_model(client, 
         result = client.post(path, json={"question_id": question_id, "answer": text})
         assert result.status_code == 200 and result.json()["remedy"]["type"] == "unknown"
     assert len(fake_llm.calls) == 1
+
+
+@pytest.mark.parametrize("depth", ["concise", "standard", "deep"])
+def test_numeric_representation_checklist_reaches_model(client, block, fake_llm, db_session, depth):
+    lecture = (
+        "## 补码的范围\n\n"
+        "我们以八位补码为例，范围是 -128 到 127。符号位为 0 的半边是非负数，"
+        "包含 0 到 127；其中正数从 1 开始，0 既不是正数也不是负数。（依据：补码定义。）\n\n"
+        "符号位为 1 的半边表示 -128 到 -1。固定八位相加保留低八位，"
+        "但截断后的结果是否溢出还要单独判断，不能只看最高位进位。（依据：补码运算规则。）"
+    )
+    row = db_session.get(LectureBlock, block["id"])
+    row.title, row.content_md = "补码", lecture
+    db_session.commit()
+    fake_llm.payload["lecture_md"] = lecture
+    fake_llm.payload["checkpoints"][1]["after_paragraph"] = 3
+    result = teach(client, block, json={"depth": depth})
+    assert result["degraded"] is False and result["lecture_md"] == lecture
+    system = fake_llm.calls[0][0]["content"]
+    for rule in (
+        "计算机数值表示事实核对清单", "-2^(n-1) ~ 2^(n-1)-1",
+        "0 既不是正数也不是负数", "非负数范围为 0..2^(n-1)-1",
+        "正数范围为 1..2^(n-1)-1", "负数为 -1..-2^(n-1)",
+        "符号位 1 为负、0 为非负", "同号相加而结果异号", "保留低 n 位",
+        "原码", "反码", "先自检再输出",
+        "checkpoint 只能放在概念/结论段落之后，不得放在代码块内或代码块之间",
+    ):
+        assert rule in system
+
+
+CODE_PARAGRAPHS = ["```python\nx = 1", "# still code\nx += 1", "print(x)\n```"]
+
+
+@pytest.mark.parametrize("position", ["start", "middle", "end"])
+@pytest.mark.parametrize("code_offset", [0, 1, 2])
+def test_checkpoint_code_index_moves_to_prose(position, code_offset):
+    before = [] if position == "start" else ["概念说明。"]
+    after = [] if position == "end" else ["结论说明。"]
+    paragraphs = before + CODE_PARAGRAPHS + after
+    index = len(before) + code_offset + 1
+    raw = [{**item, "after_paragraph": index} for item in PAYLOAD["checkpoints"]]
+    result = teaching.normalize_checkpoints(raw, "\n\n".join(paragraphs))
+    expected = len(paragraphs) if after else 1
+    assert [item["after_paragraph"] for item in result] == [expected, expected]
+    assert [item["prompt"] for item in result] == [item["prompt"] for item in raw]
+
+
+@pytest.mark.parametrize("position", ["start", "middle", "end"])
+def test_default_checkpoints_skip_code(position):
+    paragraphs = (["概念说明。"] if position != "start" else []) + CODE_PARAGRAPHS
+    paragraphs += ["结论说明。"] if position != "end" else []
+    result = teaching.normalize_checkpoints(None, "\n\n".join(paragraphs))
+    prose_indices = [i for i, part in enumerate(paragraphs, 1) if part.endswith("说明。")]
+    assert [item["after_paragraph"] for item in result] == [prose_indices[0], prose_indices[-1]]
+    assert all(item["expect"] in {"概念说明。", "结论说明。"} for item in result)
+
+
+@pytest.mark.parametrize("index", [0, -1, 6, True, "2"])
+def test_checkpoint_invalid_index_still_errors(index):
+    raw = [{**item, "after_paragraph": index} for item in PAYLOAD["checkpoints"]]
+    with pytest.raises(ValueError, match="段落越界"):
+        teaching.normalize_checkpoints(raw, "概念。\n\n" + "\n\n".join(CODE_PARAGRAPHS))
+
+
+@pytest.mark.parametrize("lecture", ["", "```python\nx = 1\n```", "\n\n".join(CODE_PARAGRAPHS)])
+@pytest.mark.parametrize("use_default", [False, True])
+def test_checkpoint_without_non_code_paragraph_errors(lecture, use_default):
+    raw = None if use_default else [{**item, "after_paragraph": 1} for item in PAYLOAD["checkpoints"]]
+    with pytest.raises(ValueError, match="段落越界"):
+        teaching.normalize_checkpoints(raw, lecture)
+
+
+@pytest.mark.parametrize("lecture,index,expected", [
+    ("概念。\n\n```py\nx = 1\n```\n\n```py\ny = 2\n```\n\n结论。", 2, 4),
+    ("概念。\n\n```py\nx = 1\n\n未闭合代码", 3, 1),
+    ("概念。\n\n````markdown\n```py\n\nx = 1\n\n```\n````\n\n结论。", 3, 5),
+    ("概念。\n\n```mermaid\nflowchart LR\n\nA --> B\n```\n\n结论。", 3, 4),
+    ("概念。\n\n~~~python\nx = 1\n\ny = 2\n~~~\n\n结论。", 3, 4),
+    ("概念。\n\n行内 ```code``` 不属于围栏。\n\n结论。", 2, 2),
+])
+def test_checkpoint_fence_boundaries(lecture, index, expected):
+    raw = [{**item, "after_paragraph": index} for item in PAYLOAD["checkpoints"]]
+    result = teaching.normalize_checkpoints(raw, lecture)
+    assert [item["after_paragraph"] for item in result] == [expected, expected]
+
+
+def test_generated_code_checkpoints_are_repaired_and_cached(client, block, fake_llm):
+    fake_llm.payload["lecture_md"] = LECTURE + "\n\n" + "\n\n".join(CODE_PARAGRAPHS)
+    fake_llm.payload["checkpoints"][0]["after_paragraph"] = 5
+    fake_llm.payload["checkpoints"][1]["after_paragraph"] = 6
+    result = teach(client, block)
+    assert result["degraded"] is False
+    assert [item["after_paragraph"] for item in result["checkpoints"]] == [4, 4]
+    assert teach(client, block) == {**result, "cached": True}
+    assert len(fake_llm.calls) == 1

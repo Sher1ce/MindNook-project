@@ -40,3 +40,5 @@ data/*.db-shm
 
 # 设计方向抽签临时目录
 .taste-skill/
+data/材料库/
+data/材料库.zip

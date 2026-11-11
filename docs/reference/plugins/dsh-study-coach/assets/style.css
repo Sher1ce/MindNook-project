@@ -1,0 +1,1574 @@
+/* ══ 学习教练 · 面板样式 ═══════════════════════════════════════════════════
+   罗德岛终端：近黑冷灰打底、白字，一条信号青只指「当前项 / 动作 / 进度」，
+   黄只留给警示与斜纹。方角、细规、切角、大写索引字——造型上的事情都在文件末尾
+   那一节「方舟层」里，配色与字体在这里定。
+   两套配色走同一个变量表：:root = 深色（默认），html[data-theme="light"] 覆盖成浅色一档。
+   版式两种模式：browser 是「两栏各摞各的」，sidebar 是「折起来只看一行」。
+   层次靠 1px 细边、角包与面与面的明度差，不靠阴影；不留艳色、不留渐变堆砌。
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/* ── 显示字体：Rajdhani（SIL OFL 1.1，许可全文见 assets/fonts/OFL.txt）。
+      只带拉丁子集，汉字照旧落回系统字族——这三个文件里一个汉字都没有。 ────── */
+@font-face {
+  font-family: "Rajdhani";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/rajdhani-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Rajdhani";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/rajdhani-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Rajdhani";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/rajdhani-700.woff2") format("woff2");
+}
+
+:root {
+  /* 配色 —— 深色（默认）「罗德岛终端」。值是照官方站生产 CSS 那套来的：近黑面板、
+     纯白正文、一条信号青只指「当前项 / 动作 / 进度」，酸绿只给成功与警示斜纹。
+     容易犯的错：青去描静态卡片的边、给中文加字距、把胶囊当标签——都别做。 */
+  --bg: #1b1b1b;                    /* 画面布：官方站就是 #1b1b1b */
+  --card: #141618;                  /* 卡片 / 抬升面：比画面布更深一点，冷调 */
+  --card-2: #1f2224;                /* 卡内区块：列表行、计时面、标签底 */
+  --line: rgba(255, 255, 255, .22); /* 默认细规与分隔线 */
+  --line-2: rgba(255, 255, 255, .38); /* 强调细规：卡片外沿、输入框、浮层 */
+  --input: #101214;
+
+  /* 文字四级：正文 → 最高强调 → 次级 → 最弱。前三档取自官方站。 */
+  --text: #d2d2d2;
+  --ink: #ffffff;
+  --dim: #999999;
+  --faint: #6e7276;
+
+  /* 信号青：只给动作、当前项、进度条。官方站主按钮就是这个值配纯黑文字。 */
+  --accent: #18d1ff;
+  --accent-hover: #4cd9ff;
+  --accent-soft: rgba(24, 209, 255, .12);
+  --on-accent: #000000;
+
+  --ok: #c8eb21;                    /* 酸绿：成功、已掌握 */
+  --bad: #e33b3b;
+  --bad-text: #ff8f8f;
+  --danger-bg: rgba(227, 59, 59, .14);
+  --warn: #f1c644;                  /* 琥珀：待办、斜纹 */
+  --hl: rgba(24, 209, 255, .14);
+  --hl-text: #a8e9ff;
+  --toast-bg: #181818;
+  --scrim: rgba(0, 0, 0, .72);
+
+  /* 层次靠细规和面与面的明度差。抬升用「零模糊硬偏移」，不用高斯投影——
+     唯一允许的模糊阴影是官方站那种小标签，这里不用。 */
+  --shadow: none;
+  --shadow-sm: none;
+  --shadow-pop: .35rem .35rem 0 color-mix(in srgb, var(--accent) 30%, transparent);
+  --shadow-modal: .5rem .5rem 0 rgba(0, 0, 0, .55);
+
+  /* 圆角刻度：方舟风就一个值——零。胶囊（999px）是别家家族的，不许出现。 */
+  --radius: 0px;
+  --radius-sm: 0px;
+  --radius-lg: 0px;
+  --radius-pill: 0px;
+
+  /* 间距刻度：只用这八个数 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+
+  /* 字族与字号刻度。--font 管正文和汉字；--font-display 管标题、数字、编号。
+     官方那三支（Novecento Sans Wide / Trajan / Bender）都不能随包发，Rajdhani
+     是免费里最接近基建那支八角工业体的；汉字照旧落回系统字族。 */
+  --font: system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-display: "Rajdhani", "Arial Narrow", "Roboto Condensed", system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+  --fs-hero: 30px;      /* 页面大标题 / 大数字 */
+  --fs-title: 17px;     /* 卡头 h2 */
+  --fs-sub: 14px;       /* 小节 h3 */
+  --fs-body: 14px;      /* 正文 */
+  --fs-sm: 13px;        /* 次要正文 */
+  --fs-label: 12px;     /* 标签 / 元信息 */
+  --fs-micro: 11.5px;   /* 计数、路径 */
+  --lh-body: 1.7;
+  --lh-title: 1.4;
+
+  /* 六档配色：深底上「越靠后越亮」，倒数第二档进信号青、最后一档进酸绿。
+     档位名会拿它当文字色用，每一档都得压在近黑底上看得清。 */
+  --stage-1: #6e7276;
+  --stage-2: #93a0a6;
+  --stage-3: #b9c2c7;
+  --stage-4: #7fe0ff;
+  --stage-5: #18d1ff;
+  --stage-6: #c8eb21;
+}
+
+html[data-theme="light"] {
+  /* 配色 —— 浅色那一档：官方站的纸白 token（#f4f6f6）打底，信号青压深到能在白底
+     上读出来。浅底上别用信号青写长正文，中性面要占七成以上。 */
+  --bg: #f4f6f6;
+  --card: #ffffff;
+  --card-2: #eceeed;
+  --line: rgba(0, 0, 0, .16);
+  --line-2: rgba(0, 0, 0, .3);
+  --input: #ffffff;
+
+  --text: #26302f;
+  --ink: #0b0e0f;
+  --dim: #5f6968;
+  --faint: #8b9493;
+
+  --accent: #0b7e9e;
+  --accent-hover: #096a86;
+  --accent-soft: rgba(11, 126, 158, .1);
+  --on-accent: #ffffff;
+
+  --ok: #4e7a0b;
+  --bad: #c0392b;
+  --bad-text: #9e2f23;
+  --danger-bg: rgba(192, 57, 43, .1);
+  --warn: #8a6a0a;
+  --hl: rgba(11, 126, 158, .1);
+  --hl-text: #0b5a73;
+  --toast-bg: #ffffff;
+  --scrim: rgba(11, 14, 15, .42);
+
+  --shadow: none;
+  --shadow-sm: none;
+  --shadow-pop: .35rem .35rem 0 color-mix(in srgb, var(--accent) 26%, transparent);
+  --shadow-modal: .5rem .5rem 0 rgba(11, 14, 15, .22);
+
+  --stage-1: #9aa3a4;
+  --stage-2: #77898c;
+  --stage-3: #4e7c88;
+  --stage-4: #1e8aa8;
+  --stage-5: #0b7e9e;
+  --stage-6: #7a6a08;
+}
+
+/* html 上也会带 data-theme，别让老页面写法失配 */
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 版心 900：再宽一行就超过 60 个字符，中文读起来会左右摇头 */
+#app { max-width: 900px; margin: 0 auto; padding: 0 var(--sp-6) 72px; }
+#app.loading { color: var(--dim); padding-top: var(--sp-12); text-align: center; }
+
+/* ── 顶栏：钉在上面，滚多远都知道现在在哪、今天是哪一天 ───────────────────
+   通栏靠 sticky 自己撑满，不用负边距——负边距会让页面比视口宽，右边被切。 */
+.top {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap;
+  margin: 0 0 var(--sp-5); padding: var(--sp-3) 0;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 名字现在是 <a>：去掉链接那套下划线，只留字形 */
+.brand {
+  font-size: 15px; font-weight: 600; letter-spacing: .2px;
+  color: var(--ink); text-decoration: none; flex: none;
+}
+.brand::before { content: "◆"; color: var(--accent); font-size: 9px; margin-right: 7px; vertical-align: 2px; }
+.brand:hover { color: var(--accent); }
+
+/* ── 顶栏导航：文字条目，当前页一条信号青下划线 ─────────────────────────
+   窄的时候（侧栏）横向滚，别撑爆顶栏。 */
+.nav {
+  display: flex; align-items: center; gap: 2px;
+  overflow-x: auto; overflow-y: hidden;
+  max-width: 100%; flex: 0 1 auto; min-width: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.nav::-webkit-scrollbar { display: none; }
+.nav-item {
+  flex: none; white-space: nowrap;
+  font-size: 13px; font-weight: 500; color: var(--dim); text-decoration: none;
+  padding: 5px 10px 6px;
+  border-bottom: 2px solid transparent;
+  transition: color .13s, border-color .13s, background .13s;
+}
+.nav-item:hover { color: var(--text); background: var(--card-2); }
+.nav-item.on {
+  color: var(--ink); font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.top-right { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+
+/* 顶栏里那几颗状态小药丸 */
+.pill {
+  font-size: 12px; color: var(--dim); background: var(--card-2);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 2px 10px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pill.hot {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: var(--accent-soft);
+}
+html[data-theme="dark"] .pill.hot { color: var(--hl-text); }
+
+/* ── 主页面 · 头图 ────────────────────────────────────────────────────── */
+/* 不用满屏大标题：这是一本每天翻的册子，抬头只要「哪一天 + 一句状态」。 */
+.hero { padding: var(--sp-8) 0 var(--sp-6); }
+.hero .eyebrow {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-label); font-weight: 500; letter-spacing: .04em;
+  color: var(--dim); font-variant-numeric: tabular-nums;
+}
+.hero h1 {
+  margin: 0 0 var(--sp-3);
+  font-size: clamp(26px, 5vw, var(--fs-hero));
+  line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--ink);
+}
+.hero .lede {
+  margin: 0; max-width: 60ch;
+  font-size: 15px; line-height: 1.7; color: var(--dim);
+}
+.hero-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-5); }
+
+/* 文字按钮 / 链接按钮（<a class="btn">）。button.primary 那套是给 <button> 的。
+   高度 40、圆角 8、字重 500/600——这三条就是「按钮」在这套设计里的定义。 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px;
+  font-size: var(--fs-body); font-weight: 500; text-decoration: none; cursor: pointer;
+  color: var(--text); background: var(--card);
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+  padding: 0 16px;
+  transition: border-color .13s, background .13s, color .13s, transform .13s;
+}
+.btn:hover { border-color: var(--accent); color: var(--ink); }
+.btn:active { transform: translateY(1px); }
+.btn.primary {
+  background: var(--accent); border-color: var(--accent);
+  color: var(--on-accent); font-weight: 600;
+}
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--dim); }
+.btn.ghost:hover { border-color: transparent; background: var(--card-2); color: var(--text); transform: none; }
+.btn .sub { font-size: var(--fs-micro); color: inherit; opacity: .75; }
+
+/* ── 主页面 · 四个数字块 ──────────────────────────────────────────────── */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-5); }
+.stats .stat {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: var(--sp-4);
+}
+.stats .stat b {
+  font-size: var(--fs-hero); font-weight: 600; line-height: 1.1;
+  letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.stats .k { font-size: var(--fs-micro); color: var(--dim); }
+.stats .v { font-size: 17px; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: var(--fs-label); color: var(--dim); font-weight: 500; }
+.stat-sub { font-size: var(--fs-micro); color: var(--dim); overflow-wrap: anywhere; }
+
+/* ── 主页面 · 入口卡 ──────────────────────────────────────────────────── */
+.entries {
+  display: grid; gap: var(--sp-3); margin-bottom: var(--sp-5);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.entry {
+  display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: var(--sp-4) var(--sp-5) 18px;
+  text-decoration: none; color: var(--text);
+  transition: border-color .14s, background .14s;
+}
+/* hover 只换边框和一点点底色，不位移、不加阴影——一屏六七张卡一起浮起来会很脏 */
+.entry:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 40%, var(--card)); }
+.entry-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.entry-title { font-size: 15px; font-weight: 600; letter-spacing: .1px; color: var(--ink); overflow-wrap: anywhere; }
+.entry-count {
+  flex: none; font-size: var(--fs-micro); color: var(--dim);
+  background: var(--card-2); border: 1px solid var(--line);
+  border-radius: var(--radius-pill); padding: 2px 9px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.entry-hint { font-size: var(--fs-sm); line-height: 1.6; color: var(--dim); overflow-wrap: anywhere; }
+
+/* ── 卡片 ─────────────────────────────────────────────────────────────── */
+/* 卡片和画布之间已经有「画布 → 卡片」的明度差 + 一条边线，再加阴影就是脏。
+   所以 box-shadow 默认是 none（--shadow 就是 none），层次全交给边框和角包。 */
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--sp-4) var(--sp-5);
+  margin-bottom: var(--sp-3);
+  box-shadow: var(--shadow);
+}
+.card.error { border-color: var(--bad); color: var(--bad); }
+
+/* ── 体检卡 ───────────────────────────────────────────────────────────────
+   三档用「左边一条竖线」区分，不靠底色块堆；每档的标题旁挂计数与一句说明。 */
+.card.health { padding-bottom: var(--sp-3); }
+.hd-sec + .hd-sec { margin-top: var(--sp-3); }
+.hd-sec > h3 {
+  display: flex; align-items: baseline; gap: var(--sp-2);
+  margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600;
+}
+.hd-sec > h3 > .dim { font-weight: 500; font-variant-numeric: tabular-nums; }
+.hd-sec > h3 > em { margin-left: auto; font-style: normal; font-size: var(--fs-label); font-weight: 400; color: var(--dim); }
+.hd-sec.bad > h3 { color: var(--bad); }
+.hd-sec.warn > h3 { color: var(--warn); }
+.hd-sec.ok > h3 { color: var(--ok); }
+.hd-list li { align-items: flex-start; gap: var(--sp-2); }
+.hd-list li .mat-main { min-width: 0; }
+.hd-list li .dim { margin: 4px 0 0; font-size: var(--fs-sm); line-height: 1.65; }
+.hd-sec.bad .hd-list li { border-left: 2px solid var(--bad); padding-left: 10px; }
+.hd-sec.warn .hd-list li { border-left: 2px solid var(--warn); padding-left: 10px; }
+.hd-sec.ok .hd-list li { border-left: 2px solid var(--line-2); padding-left: 10px; }
+html[data-mode="sidebar"] .hd-sec > h3 > em { display: none; }
+
+.card-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.card-head h2 {
+  font-size: var(--fs-title); font-weight: 600; margin: 0; flex: 1;
+  line-height: var(--lh-title); color: var(--ink); letter-spacing: -.005em;
+  display: flex; align-items: center; gap: var(--sp-2);
+}
+.card-head h2::before {
+  content: ""; width: 3px; height: 14px; border-radius: var(--radius-sm);
+  background: var(--accent); flex: none;
+}
+.card-head .dim { flex: none; }
+
+.dim { color: var(--dim); font-size: var(--fs-sm); }
+.dim.over { color: var(--warn); }
+
+/* ── 控件 ─────────────────────────────────────────────────────────────── */
+button {
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  padding: 6px 13px;
+  cursor: pointer;
+  transition: border-color .13s, background .13s, color .13s;
+}
+button:hover { border-color: var(--accent); color: var(--ink); background: var(--card); }
+button:active { transform: translateY(1px); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary:hover { filter: brightness(1.08); background: var(--accent); color: var(--on-accent); }
+button.ghost { background: transparent; border-color: transparent; color: var(--dim); }
+button.ghost:hover { border-color: transparent; background: var(--card-2); color: var(--text); }
+
+input, select, textarea {
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text);
+  background: var(--input);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  min-height: 40px;
+  padding: 8px 12px;
+  width: 100%;
+}
+textarea { resize: vertical; min-height: 64px; line-height: 1.65; }
+::placeholder { color: var(--faint); opacity: 1; }
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.form { display: grid; gap: var(--sp-2); margin-top: var(--sp-1); }
+.form label { display: grid; gap: 4px; font-size: var(--fs-label); font-weight: 500; color: var(--dim); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.goal { display: grid; gap: 8px; }
+.goal-line { display: flex; gap: 10px; flex-wrap: wrap; }
+.goal-line .k { color: var(--dim); width: 84px; flex: none; font-size: 13px; }
+.goal-line .v { flex: 1 1 140px; }
+
+/* ── 知识点列表 ───────────────────────────────────────────────────────── */
+.module { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.module-head { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.module-head b { font-size: 14px; }
+.module-head:hover b { color: var(--accent); }
+
+.points { list-style: none; margin: 6px 0 0; padding: 0; }
+.point { border-radius: var(--radius-sm); }
+.point.open { background: var(--card-2); }
+.point-head { display: flex; align-items: center; gap: 8px; padding: 6px 9px; cursor: pointer; border-radius: var(--radius-sm); }
+.point-head:hover { background: var(--card-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.stage-tag { font-size: 12px; margin-left: auto; flex: none; }
+.src { font-size: 12px; }
+
+.rate { padding: 4px 9px 11px; display: grid; gap: 8px; }
+.stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.stage-btn { border-color: var(--line); font-size: 12px; padding: 3px 10px; }
+.stage-btn.on { border-color: var(--c); color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+
+.bar { display: flex; height: 8px; border-radius: var(--radius-sm); overflow: hidden; background: var(--card-2); margin: 2px 0 8px; }
+/* 进度条的一段。**别写成 `.seg` 裸选择器**——「两种模式」那个开关按钮也叫
+   `.seg`，裸写会让进度条段吃到按钮的内边距、字号，并且被下面那条
+   `.seg + .seg` 在每两段之间画一根 1px 竖线（`panel.js` 的能力条、大类条、
+   七天条都是紧挨着的多段）。两边都带上父级，互不干扰。 */
+.bar .seg { height: 100%; }
+
+/* ── 列表 ─────────────────────────────────────────────────────────────── */
+.list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.list li { display: flex; align-items: center; gap: 9px; background: var(--card-2); border-radius: var(--radius-sm); padding: 8px 12px; }
+/*
+ * flex / grid 子项的 min-width 默认是 auto —— 内容不肯缩，整页就被撑出横向滚动条。
+ * 侧栏只有三四百像素宽，这一条必须钉死：格子里的东西一律允许缩、允许在任意位置断行。
+ */
+.list li > *, .card-head > *, .top > *, .goal-line > * { min-width: 0; }
+.list li .dim, .list li .check span, .check span, .goal-line .v { overflow-wrap: anywhere; }
+.list.tasks li { flex-wrap: wrap; align-items: flex-start; }
+/*
+ * 侧栏窄：任务标题必须独占一行。
+ * 不这么写的话，标题（flex:1，基准 0）会被右边那串「练习 · 15 分 · 单元名」按内容宽度
+ * 挤成一条十几个像素宽的柱子，中文就变成一个字一行。
+ */
+html[data-mode="sidebar"] .list.tasks li > .check { flex: 1 1 100%; }
+html[data-mode="sidebar"] .list.tasks li > .dim { flex: 1 1 auto; }
+.list.tight { gap: 4px; }
+.list.tight li { padding: 5px 9px; font-size: 13px; }
+.list li.active { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.list li.editing { display: block; }
+.list li.confirming { background: var(--danger-bg); border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.check { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; }
+.check input { width: auto; accent-color: var(--accent); }
+.tasks li.done span { text-decoration: line-through; color: var(--dim); }
+
+/*
+ * ── 今日任务：照「今日复盘图」那张图的版式来 ──────────────────────────────
+ * 眉标（索引字）→ 大标题 + 右上状态 → 日期 · 周X → 一条细规 + 进度量尺。
+ * 复盘图是服务端拼的 SVG，这一页是同一个版式的 DOM 版，两边看着得是一家。
+ */
+.day-hero {
+  position: relative;
+  padding-bottom: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  border-bottom: 1px solid var(--line-2);
+}
+.day-hero .eyebrow { margin: 0 0 6px; font-size: var(--fs-micro); font-weight: 500; color: var(--dim); }
+.day-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.day-title { margin: 0; font-size: var(--fs-hero); line-height: 1.2; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+/* 状态是方角的，不是胶囊；数字等宽，扫一眼就能比 */
+.day-pill {
+  flex: none; padding: 3px 9px;
+  font-size: var(--fs-micro); color: var(--dim);
+  background: var(--card-2); border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.day-pill.over { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.day-sub { margin: 4px 0 var(--sp-3); font-size: var(--fs-micro); color: var(--dim); font-variant-numeric: tabular-nums; }
+.day-gauge { height: 7px; background: color-mix(in srgb, var(--line-2) 55%, transparent); }
+.day-gauge > i { display: block; height: 100%; background: var(--accent); }
+.day-gauge.over > i { background: var(--warn); }
+
+/* ── 学习页（资料图谱）：一份材料自己的目录，摊成 大类 → 模块 → 最小单元 ──
+ * 抬头整块复用 .day-hero（跟今日任务、复盘图是一家）；下面四样是自己攒的：
+ * 材料选择条、一行小工具（几个大类 / 几条内容 / 能折起来）、三级清单、末尾那块
+ * 「还没挂到单元上」的催办。
+ * 形状是服务端摊好的（GET /study/api/material/tree），这里只画不重算。
+ * 每一个最小单元右侧挂着链接：原文件（PDF 那一页 / 那段视频）+ 前几页的页图。
+ * 材料一律写全名，别退回 A/B/C——一串字母看不出是哪本。
+ * 量尺一条都不许渐变；没挂到单元的写灰，别用红——那不是错，是还没标。
+ */
+.atlas .chips { margin: 0 0 var(--sp-2); align-items: center; }
+.atlas .mini.on { border-color: var(--accent); color: var(--accent); }
+/* 材料筹码：名字可能很长（最多 26em），截断的是名字那一截 */
+.atlas-pick .mini { display: inline-flex; align-items: center; max-width: 26em; }
+.atlas-pick .mini-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 工具那行：左边一句账，右边一句怎么用 */
+.atlas-mode { align-items: center; margin-top: calc(-1 * var(--sp-1)); }
+.atlas-mode .atlas-mlabel { align-self: center; margin-right: 2px; font-size: var(--fs-micro); letter-spacing: .06em; color: var(--faint); }
+/* 三级：大类和模块那两行都能点着折起来 */
+.atlas-group { padding: var(--sp-3) 0 var(--sp-1); border-top: 1px solid var(--line-2); }
+.atlas-group:first-of-type { border-top: 0; padding-top: 0; }
+.atlas-group-head,
+.atlas-mod-head { cursor: pointer; }
+.atlas-group-head { display: flex; align-items: baseline; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.atlas-group-head:hover,
+.atlas-mod-head:hover { background: var(--card-2); }
+.atlas-caret { flex: none; width: 10px; color: var(--faint); font-size: var(--fs-micro); }
+.atlas-gname { font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
+.atlas-mod { margin: 0 0 var(--sp-3) var(--sp-2); padding-left: var(--sp-3); border-left: 1px solid var(--line-2); }
+.atlas-mod-head { display: flex; align-items: baseline; gap: var(--sp-1); padding: 2px 0; font-size: var(--fs-label); }
+/* 只到两层的材料：模块自己就是最小单元，那行不许有指针手型（点了也没东西可折） */
+.atlas-mod.leaf > .atlas-mod-head { cursor: default; }
+.atlas-mod.leaf > .atlas-mod-head:hover { background: transparent; }
+.atlas-mod.leaf > .atlas-mod-head .atlas-links { margin-left: auto; }
+/* 来源那行：自动摊 / 教练写的，右边挂着「让教练核一遍」 */
+.atlas-src { align-items: center; margin-top: calc(-1 * var(--sp-1)); }
+.atlas-src .mini { line-height: 16px; }
+.atlas-mtitle { flex: 1 1 auto; min-width: 0; color: var(--text); }
+.atlas-mid { flex: none; font-family: var(--font-display); font-size: var(--fs-label); letter-spacing: .04em; color: var(--dim); }
+/* 页码 / 页数一律等宽，扫一列的时候对得齐 */
+.atlas-range { flex: none; font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--faint); font-variant-numeric: tabular-nums; }
+.atlas-units { margin: 0; }
+.atlas-units li.atlas-unit {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 4px var(--sp-2);
+  padding: 5px var(--sp-2); background: transparent; border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.atlas-units li.atlas-unit:last-child { border-bottom: 0; }
+.atlas-label { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.atlas-id { flex: none; max-width: 100%; font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--dim); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 一句说明最多两行：它是目录里的那截小结，宁可换行也别只剩「专题一…」 */
+.atlas-name {
+  min-width: 0; font-style: normal; font-size: var(--fs-micro); color: var(--faint);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.atlas-unit.miss .atlas-id { color: var(--faint); }
+/* 右边那一串（类型 / 页码 / 链接）只占自己需要的宽度；`max-width: 100%` 就够——
+   写 `62%` 会让它在 auto 轨道里按自身 max-content 打个折，于是一行视频被折成两行（踩过）。 */
+.atlas-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: flex-end; max-width: 100%; }
+.atlas-kind { flex: none; padding: 0 5px; line-height: 16px; font-size: var(--fs-micro); color: var(--faint); border: 1px solid var(--line); }
+/* 挂了知识地图单元的 id 筹码：名字是人话，id 是它归到哪儿，两样都得看得见 */
+.atlas-point { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.atlas-links { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.atlas-links .mini { line-height: 16px; }
+.atlas-pg-none { font-size: var(--fs-micro); }
+.atlas-blank { margin-top: var(--sp-3); padding: var(--sp-3); background: var(--card-2); border-left: 2px solid var(--warn); }
+.atlas-blank > b { display: block; margin-bottom: 6px; color: var(--ink); }
+.atlas-blank .hint { margin: 0 0 var(--sp-2); }
+html[data-mode="sidebar"] .atlas-units li.atlas-unit { grid-template-columns: minmax(0, 1fr); }
+/* 侧栏里一行放不下「名字 + 链接」两栏，链接挪到下面一整行 */
+html[data-mode="sidebar"] .atlas-units li.atlas-unit > .atlas-meta { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
+html[data-mode="sidebar"] .atlas-group-head { flex-wrap: wrap; }
+/*
+ * 任务行：序号索引字 | 勾 + 标题 | 元信息 |（换行）备注 |（换行）操作。
+ * 左边一道 2px 信号条——「现在该做的那条」是青的，做过的压暗，一屏只给一条青。
+ */
+.list.tasks li.task-item {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "ord title meta"
+    "ord note  note"
+    "ord act   act";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+  padding: 9px 12px 9px 10px;
+  border-left: 2px solid var(--line-2);
+}
+.list.tasks li.task-item.is-next { border-left-color: var(--accent); }
+.list.tasks li.task-item.done { border-left-color: var(--line); }
+.task-ord { grid-area: ord; font-family: var(--font-display); font-size: 15px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.task-item.is-next > .task-ord { color: var(--accent); }
+.task-item > .check { grid-area: title; }
+.task-item > .task-meta { grid-area: meta; text-align: right; font-size: var(--fs-label); }
+.task-item > .task-note { grid-area: note; font-size: var(--fs-label); }
+.task-item > .task-actions { grid-area: act; }
+/* 侧栏窄：元信息与操作各占一行，序号那列留着 */
+html[data-mode="sidebar"] .list.tasks li.task-item {
+  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-areas:
+    "ord title"
+    "ord meta"
+    "ord note"
+    "ord act";
+  row-gap: 4px;
+}
+html[data-mode="sidebar"] .list.tasks li.task-item > .task-meta { text-align: left; }
+
+.tag { font-size: var(--fs-micro); color: var(--dim); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px 6px; flex: none; }
+.badge { font-size: 12px; border-radius: var(--radius-sm); padding: 1px 7px; border: 1px solid var(--line); color: var(--dim); }
+.badge.confirmed { color: var(--ok); border-color: var(--ok); }
+.path { font-size: 12px; color: var(--dim); word-break: break-all; }
+
+/* 材料那段长说明：默认压成三行，想看全文再点开 */
+.mat-main { flex: 1; min-width: 0; }
+.mat-note {
+  margin: 3px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mat-note.open { display: block; -webkit-line-clamp: unset; }
+
+/* ── 吐司 ─────────────────────────────────────────────────────────────── */
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(8px);
+  background: var(--toast-bg); border: 1px solid var(--line); color: var(--text);
+  padding: 9px 17px; border-radius: var(--radius-sm); font-size: 13px;
+  box-shadow: var(--shadow-pop);
+  opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; z-index: 60;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.bad { border-color: var(--bad); color: var(--bad-text); }
+
+/* ── 教练的指引 ───────────────────────────────────────────────────────── */
+.guide { border-left: 3px solid var(--line); }
+.guide.on { border-left-color: var(--accent); background: var(--hl); }
+.guide-text { font-size: 15px; line-height: 1.6; font-weight: 500; }
+.guide.on .guide-text { color: var(--hl-text); }
+.guide .dim { margin-top: 5px; }
+
+/* ── 知识图谱 ─────────────────────────────────────────────────────────── */
+.graph-host { margin: 10px 0 2px; overflow-x: auto; }
+.graph-host svg { display: block; width: 100%; height: auto; }
+
+/* 简报条：一行拉丁微标 + 四个数 + 六档色带 + 图例，图的抬头。
+   只用手法里的「细规」（上下两条 1px），别在这儿再叠角包。 */
+.map-brief { margin: 10px 0 12px; }
+.map-brief-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.map-kicker { font-family: var(--font-display); font-size: var(--fs-micro); letter-spacing: .18em; color: var(--faint); }
+.map-overall { display: inline-flex; align-items: baseline; gap: 7px; font-family: var(--font-display); font-size: 24px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.map-overall em { font-family: var(--font); font-size: var(--fs-micro); font-style: normal; color: var(--faint); }
+.map-stats { display: flex; flex-wrap: wrap; margin: 8px 0 10px; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.map-stat { flex: 1 1 0; min-width: 72px; padding: 7px 10px 7px 0; font-size: var(--fs-micro); color: var(--dim); }
+.map-stat + .map-stat { padding-left: 12px; border-left: 1px solid var(--line); }
+.map-stat b { display: block; font-family: var(--font-display); font-size: 19px; line-height: 1.15; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.map-brief .bar { margin: 0 0 9px; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; font-size: var(--fs-micro); color: var(--dim); }
+.map-legend .lg { display: inline-flex; align-items: center; gap: 5px; }
+/* 档位是菱形：方角转 45°，跟图上那个点一个形状。 */
+.map-legend .lg-dot { width: 6px; height: 6px; border-radius: 0; transform: rotate(45deg); flex: none; }
+.map-brief .dim { margin: 0; }
+
+.group-head {
+  display: flex; align-items: center; gap: 8px;
+  margin: 14px 0 6px; padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; letter-spacing: .3px;
+  cursor: pointer;
+}
+.group-head:hover { border-bottom-color: var(--line-2); }
+.group-head .dim { font-size: var(--fs-micro); font-weight: 400; flex: none; }
+.gc-caret { flex: none; width: 11px; color: var(--dim); font-size: var(--fs-micro); }
+.gc-name { flex: none; }
+.gc-bar {
+  flex: 1; height: 6px; min-width: 40px; border-radius: var(--radius-sm);
+  background: var(--card-2); overflow: hidden; align-self: center;
+  display: inline-block; width: 90px;
+}
+.gc-bar i { display: block; height: 100%; background: var(--accent); }
+.gc-bar.sm { width: 64px; }
+.gc-pct { flex: none; font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* 四层掌握度：大类、模块这一级是一条色带（一段一档，宽度按底下单元数分），
+   最小单元那一级是四格灯（亮到它自己那一档，越亮越稳）。两样都只靠深浅说话，
+   具体数字在悬停的 title 里——三个层级都摆一份，扫一眼就知道哪一层在拖后腿。 */
+.band-strip {
+  flex: none; display: inline-flex; width: 72px; height: 6px; align-self: center;
+  border-radius: var(--radius-sm); overflow: hidden; background: var(--card-2);
+}
+.band-strip i { display: block; height: 100%; }
+.band-cells { flex: none; display: inline-flex; gap: 2px; align-items: center; }
+.band-cells i { width: 4px; height: 11px; background: var(--card-2); border: 1px solid var(--line); }
+.band-cells i.on { background: var(--c); border-color: var(--c); }
+
+/* ── 掌握度那张卡：饼图 + 四档图例 + 大类细账（地图页「知识图谱」下面那一节） ──
+   饼图是纯 SVG（stroke-dasharray 画弧），颜色只取档位色板那四个 token，别写死色值。 */
+.mastery {
+  display: grid; grid-template-columns: 172px minmax(0, 1fr);
+  gap: var(--sp-5); align-items: center; margin: 0 0 var(--sp-4);
+}
+.pie-wrap { position: relative; width: 172px; height: 172px; }
+.pie { display: block; width: 100%; height: 100%; }
+.pie-slice { stroke-linecap: butt; }
+.pie-center {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  pointer-events: none;
+}
+.pie-center b {
+  font-family: var(--font-display); font-size: 26px; font-weight: 600; line-height: 1;
+  color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .02em;
+}
+.pie-center em { font-style: normal; font-size: var(--fs-micro); color: var(--dim); letter-spacing: .04em; }
+.pie-side { min-width: 0; }
+.pie-legend { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: 5px; }
+.pie-legend li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.pie-legend .lg { display: inline-flex; align-items: center; gap: 6px; min-width: 84px; color: var(--text); }
+.pie-legend .lg-dot {
+  width: 8px; height: 8px; border-radius: 0; transform: rotate(45deg); flex: none;
+  border: 1px solid var(--line-2);
+}
+.pie-pct {
+  font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--ink);
+  font-variant-numeric: tabular-nums; letter-spacing: .04em; min-width: 44px;
+}
+/* 图例右边那串「N 个单元」跟着走，别让长短不一的数字把列拽歪 */
+.pie-legend .dim { font-size: var(--fs-micro); }
+.pie-side .stats { margin-bottom: var(--sp-3); }
+.pie-side > p.dim { margin: 0; font-size: var(--fs-micro); line-height: 1.7; }
+.grouped { margin-top: 2px; }
+html[data-mode="sidebar"] .mastery { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+html[data-mode="sidebar"] .pie-side { width: 100%; }
+
+/* ── 任务行后面的按钮 ─────────────────────────────────────────────────── */
+.open-link {
+  flex: none; font-size: 12px; color: var(--accent);
+  text-decoration: none; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px 10px;
+  transition: border-color .13s, background .13s;
+}
+.open-link:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.open-link.alt { color: var(--text); }
+.tasks li .task-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; }
+
+/* 行内小按钮。带 a 是因为书架里那些「打开这份卷」是链接——
+   不加这一条，它就会退成浏览器默认的下划线蓝绿字，跟旁边一排 .mini 不是一路。 */
+button.mini, a.mini { font-size: 12px; padding: 2px 9px; border-radius: var(--radius-sm); flex: none; }
+a.mini {
+  display: inline-flex; align-items: center; text-decoration: none; cursor: pointer;
+  color: var(--text); background: var(--card); border: 1px solid var(--line-2);
+}
+a.mini:hover { border-color: var(--accent); color: var(--ink); }
+button.mini.danger, a.mini.danger { border-color: var(--bad); color: var(--bad); }
+button.mini.danger:hover, a.mini.danger:hover { background: var(--danger-bg); }
+.mini-actions { display: flex; gap: 6px; flex: none; align-items: center; }
+
+/* ── 总体能力 ─────────────────────────────────────────────────────────── */
+/* 这张卡的 .stats 用的是「<b class="v"> 数字 + <span class="k"> 标签」写法，排成一行几组 */
+.card.ability .stats { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: baseline; }
+.card.ability .stats .k { font-size: var(--fs-label); }
+.card.ability .stats .v { font-size: 17px; margin-right: 5px; }
+.judgement {
+  border-left: 3px solid var(--accent); background: var(--hl);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0; padding: 9px 13px; margin: 6px 0 10px; line-height: 1.6;
+}
+
+/* 学生档案（综合那张卡）：一条四层带子 + 四个数字横着排。
+   带子比别处粗一点、长一点——这张卡上它是要被细看的东西。 */
+.who-bands { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin: 8px 0 2px; }
+.who-bands > .band-strip { width: 132px; height: 8px; }
+.who-bands .pie-legend { margin: 0; grid-auto-flow: column; grid-auto-columns: max-content; gap: 14px; }
+.who-bands .pie-legend li { font-size: var(--fs-micro); }
+.who-bands .pie-legend .lg { min-width: 0; }
+.who .judgement { margin-top: 4px; }
+.who .stats { margin-bottom: 2px; }
+
+/* 七天柱状图：panel.js 出的是 <i style="height:总分钟占比%"><b style="height:做完占比%"></b></i>，
+   外层是当天总量的浅色轨道，内层是已完成的部分。两处别各写各的。 */
+.pace { display: flex; gap: 6px; align-items: flex-end; height: 54px; margin: 8px 0 4px; }
+.pace-day { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; height: 100%; justify-content: flex-end; }
+.pace-day > i {
+  display: block; width: 100%; min-height: 3px; background: var(--card-2);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0; position: relative; overflow: hidden;
+}
+.pace-day > i > b { display: block; background: var(--accent); width: 100%; position: absolute; bottom: 0; }
+.pace-day > span { font-size: var(--fs-micro); color: var(--dim); }
+
+h3.sub { font-size: var(--fs-label); font-weight: 600; margin: 14px 0 4px; color: var(--dim); letter-spacing: .3px; }
+h3.sub span.dim { margin-left: 6px; font-weight: 500; }
+h3.sub:first-child { margin-top: 2px; }
+
+/* ── 行内小表单 ───────────────────────────────────────────────────────── */
+.inline-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; }
+.inline-form input, .inline-form select { width: auto; flex: 1; min-width: 90px; }
+.form .two { display: flex; gap: 8px; }
+.form .two label { flex: 1; }
+
+/* ── 档案弹层 ─────────────────────────────────────────────────────────── */
+.modal-bg {
+  position: fixed; inset: 0; background: var(--scrim);
+  display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40;
+}
+.modal {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  width: 100%; max-width: 660px; max-height: 82vh; display: flex; flex-direction: column;
+  box-shadow: var(--shadow-modal);
+}
+.modal-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+.modal-head h2 { font-size: var(--fs-title); font-weight: 600; color: var(--ink); margin: 0; flex: 1; }
+.modal-body { padding: var(--sp-3) var(--sp-4) var(--sp-5); overflow: auto; }
+
+/* ── 两种模式 ─────────────────────────────────────────────────────────── */
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-pill); overflow: hidden; flex: none; }
+.segmented .seg { border: 0; border-radius: 0; background: transparent; padding: 3px 11px; font-size: 12px; color: var(--dim); }
+.segmented .seg:hover { background: var(--card-2); }
+.segmented .seg.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.segmented .seg + .seg { border-left: 1px solid var(--line); }
+
+.seg-icon { padding: 3px 9px; font-size: 13px; line-height: 1.35; flex: none; }
+
+/*
+   浏览器模式：主栏 + 边栏，各摞各的。
+   不用 waterfall 那套 column-count——它是全局平衡的，一张宽卡横跨两栏就会在上一行留下大洞；
+   两个独立竖列谁高谁矮互不影响，只可能在最底下差一截。
+*/
+html[data-mode="browser"] #app { max-width: 1160px; }
+html[data-mode="browser"] .cards { display: grid; gap: 0 14px; align-items: start; }
+/* 只有真的两栏都排了卡才分栏；单栏的页（今天 / 地图 / 能力）整幅铺开 */
+html[data-mode="browser"] .cards.two { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+html[data-mode="browser"] .cards .col { min-width: 0; }
+
+/* ── 侧栏模式：折起来 ─────────────────────────────────────────────────── */
+.fold {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); text-align: left; font-size: var(--fs-sm);
+}
+.fold:hover { border-color: var(--accent); }
+.fold .fold-arrow { color: var(--accent); font-size: var(--fs-micro); }
+.fold .fold-label { font-weight: 600; }
+
+html[data-mode="sidebar"] #app { max-width: 100%; padding: 0 var(--sp-3) 40px; }
+html[data-mode="sidebar"] body { font-size: var(--fs-sm); }
+html[data-mode="sidebar"] .top { margin: 0 0 var(--sp-3); padding: var(--sp-2) 0; gap: var(--sp-2); }
+html[data-mode="sidebar"] .brand { font-size: 15px; }
+/* 侧栏顶栏别撑爆：导航只让滚，模式开关缩到最小 */
+html[data-mode="sidebar"] .nav { flex: 1 1 100%; order: 3; margin-top: 2px; }
+html[data-mode="sidebar"] .nav-item { font-size: var(--fs-label); padding: 4px 8px 5px; }
+html[data-mode="sidebar"] .top-right { gap: 8px; flex: 1 1 auto; }
+html[data-mode="sidebar"] .segmented .seg { padding: 3px 8px; font-size: var(--fs-micro); }
+html[data-mode="sidebar"] .seg-icon { padding: 3px 7px; }
+html[data-mode="sidebar"] .card { margin-bottom: 8px; padding: 12px 13px; border-radius: var(--radius-sm); }
+html[data-mode="sidebar"] .card-head { margin-bottom: 9px; }
+html[data-mode="sidebar"] .cards > .card:not(.open) { display: none; }
+html[data-mode="sidebar"] .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+html[data-mode="sidebar"] .stats .stat { padding: 10px 12px; }
+html[data-mode="sidebar"] .stats .stat b { font-size: 1.35rem; }
+html[data-mode="sidebar"] .hero { padding: 24px 0 20px; }
+html[data-mode="sidebar"] .hero h1 { font-size: 1.7rem; }
+html[data-mode="sidebar"] .hero .lede { font-size: 14px; }
+html[data-mode="sidebar"] .entries { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+html[data-mode="sidebar"] .goal-line .k { width: 66px; font-size: 12px; }
+html[data-mode="sidebar"] .goal-line { gap: 8px; }
+html[data-mode="sidebar"] .entry { padding: 12px 13px; border-radius: var(--radius); }
+html[data-mode="sidebar"] .form .two { flex-direction: column; gap: 6px; }
+html[data-mode="sidebar"] .judgement { font-size: 13px; }
+
+/* 科目筛选：多门课并学时，一眼只看一门 */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chip { border-radius: var(--radius-pill); padding: 3px 11px; font-size: 12px; color: var(--dim); }
+.chip:hover { border-color: var(--accent); color: var(--text); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+.group-line { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 13px; }
+.group-line:first-child { margin-top: 0; }
+
+/* ── 滚动条 ───────────────────────────────────────────────────────────── */
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: var(--radius-sm); border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--dim); }
+
+/* ── 窄屏：一栏到底 ───────────────────────────────────────────────────── */
+@media (max-width: 820px) {
+  html[data-mode="browser"] .cards { grid-template-columns: minmax(0, 1fr); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero { padding: 40px 0 32px; }
+}
+
+/* 卡片窄到一两百像素时（侧栏被拖得很小），标签让到上一行，别把值挤成一字一行 */
+@media (max-width: 480px) {
+  .goal-line .k { width: 100%; }
+  .goal-line .v { flex: 1 1 100%; }
+}
+
+/* ── 对话 ───────────────────────────────────────────────────────────────
+   同一套气泡两种用法：整页（/study/coach）和右下角那个悬浮小窗（哪一页都能开）。
+   学生的话靠右、教练的话靠左；工具调用收成中间的小胶囊，免得十几条 read/edit
+   把正文顶出屏幕。小窗只是把这套标记的字号和留白收一档。 */
+.chat-pick { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.chat-pick label { font-size: 13px; }
+.chat-pick select { flex: 1; min-width: 0; }
+/* 只有一个会话时不给下拉，直接写「当前会话是哪个」——省一颗点不动的控件 */
+.pick-now { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 悬浮窗里那一行收一档 */
+.float .chat-pick { margin: 8px 12px 0; gap: 6px; }
+.float .chat-pick label, .float .chat-pick select, .float .pick-now { font-size: 12px; }
+/* 「只看学习模式」贴到右边：下拉拉满宽度之后它是最后一项，不推一下会挤着选区 */
+.chat-only { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.float .chat-only { font-size: 11px; }
+/* 「＋ 新建」永远贴右边：前面有「只看学习模式」那一句时，让那句吃掉空隙就行。 */
+.chat-new { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.chat-only + .chat-new { margin-left: 0; }
+.float .chat-new { font-size: 11px; }
+/* 消息里的表情包（`[表情: 描述]`，服务端 /study/api/meme 出图）：方角、细边、别撑破气泡。
+   加载不出来时浏览器会显示 `alt`（就是那句描述），所以不会留一块破图。 */
+.chat-meme { display: block; max-width: 220px; max-height: 220px; margin: 2px 0; border: 1px solid var(--line-2); border-radius: 0; }
+.float .chat-meme { max-width: 160px; max-height: 160px; }
+
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding: 4px 2px 10px;
+  scroll-behavior: smooth;
+}
+
+.chat-msg { display: flex; flex-direction: column; gap: 3px; max-width: min(86%, 660px); }
+.chat-msg.user { align-self: flex-end; align-items: flex-end; }
+.chat-msg.bot { align-self: flex-start; }
+
+.chat-text {
+  /* 不再是 pre-wrap：正文现在由 assets/md.js 渲成块级元素，而它吐的 HTML 块之间带换行，
+     pre-wrap 会把那些换行当空行画出来。段落内的单换行由 md.js 自己转 <br>。 */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+}
+/* 自己说的话用淡绿面 + 深墨字，而不是一整块实心绿：
+   气泡是一大片面积，铺满主色就等于把「动作色」当底色用了。 */
+.chat-msg.user .chat-text {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-bottom-right-radius: var(--radius-sm);
+}
+.chat-msg.bot .chat-text {
+  background: var(--card-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: var(--radius-sm);
+}
+
+/* 气泡里的 markdown。面板的话现在由 assets/md.js 渲（粗体 / 列表 / 引用 / 代码 / 表格 / 数学），
+   这里的活儿只是把块级元素的外边距收进气泡里，别让一圈 8px 的气泡变成一大片空白。 */
+.chat-text .md-p { margin: 0 0 var(--sp-2); line-height: inherit; }
+.chat-text > *:last-child, .chat-text .md-p:last-child { margin-bottom: 0; }
+.chat-text .md-p b, .chat-text .md-list b { color: var(--ink); font-weight: 600; }
+.chat-text .md-list { margin: 0 0 var(--sp-2); padding-left: 1.3em; }
+.chat-text .md-list ol, .chat-text .md-list ul { margin: 0; padding-left: 1.1em; }
+.chat-text .md-list li { margin-bottom: 2px; }
+.chat-text .md-list li.md-sub { color: var(--dim); }
+.chat-text .md-quote {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-left: 2px solid var(--accent-soft);
+  background: var(--card);
+  color: var(--dim);
+  white-space: pre-wrap;
+}
+.chat-text .md-hr { border: none; border-top: 1px solid var(--line); margin: var(--sp-2) 0; }
+.chat-text .md-code {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2);
+  background: var(--input);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+}
+.chat-text .md-code code, .chat-text .md-p code, .chat-text .md-list code, .chat-text .md-table code {
+  font-family: var(--font-mono);
+  font-size: .92em;
+  background: var(--input);
+  padding: 1px 4px;
+}
+.chat-text .md-code code { display: block; background: none; padding: 0; white-space: pre; }
+.chat-text .md-table-wrap { margin: 0 0 var(--sp-2); overflow-x: auto; }
+.chat-text .md-table { border-collapse: collapse; font-size: var(--fs-micro); }
+.chat-text .md-table th, .chat-text .md-table td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.chat-text .md-table th { background: var(--card); color: var(--ink); font-weight: 600; }
+/* 标题在气泡里不放大：气泡本身的字号就是这一层该有的字号，标题只靠颜色与粗细区分。 */
+.chat-text h1, .chat-text h2, .chat-text h3, .chat-text h4, .chat-text h5, .chat-text h6 {
+  margin: var(--sp-2) 0 var(--sp-1);
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--ink);
+}
+.chat-text .md-answer {
+  margin: var(--sp-2) 0;
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 0 var(--sp-2);
+}
+.chat-text .md-answer > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+}
+
+/* 数学：md.js 把 `$…$` / `$$…$$` 交给 KaTeX（assets/vendor/katex/），装不上时退回一段等宽源码。
+   这三条不属于对话页——面板 / 读卷页 / 做题页共用同一份渲染器，所以放在这里而不是各页的 css 里。 */
+.md-math {
+  font-family: var(--font-mono);
+  font-size: .95em;
+  background: var(--input);
+  padding: 1px 4px;
+  white-space: normal;
+}
+.md-block-math { margin: var(--sp-3) 0; overflow-x: auto; }
+.md-block-math .katex-display { margin: 0; }
+.katex { font-size: 1.05em; color: inherit; }
+/* KaTeX 的 `throwOnError: false` 会把认不出的公式标成它自己的红（内联样式 #cc0000），
+   在近黑底上跟这套配色打架 —— 只有深色系里才需要 !important 去压内联样式。 */
+.katex-error { color: var(--bad) !important; }
+
+.chat-time, .chat-used { font-size: var(--fs-micro); color: var(--dim); }
+
+.chat-step {
+  align-self: center;
+  font-size: var(--fs-micro);
+  color: var(--dim);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+}
+.chat-step.bad { color: var(--bad-text); background: var(--danger-bg); border-color: var(--bad); }
+
+.chat-empty { padding: 6px 0 10px; }
+.chat-form { margin-top: 4px; }
+.chat-form textarea { resize: vertical; }
+
+/* 整页那一版：卡片撑到视口高，气泡区吃掉剩下的空间，输入框永远钉在底下。
+   侧栏模式不这样——那边卡片本来就得矮，撑满会顶破折叠的版式。 */
+html[data-mode="browser"] .chat-page .card {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 136px);
+  min-height: 380px;
+}
+.chat-page .chat-log { flex: 1 1 auto; min-height: 0; max-height: none; }
+.chat-page .chat-form { margin-top: 10px; }
+
+/* 右下角：一颗切角方块，点开是简化版聊天窗。收起、展开两态都能拖，所以两态都要 `touch-action` */
+.fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 20px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: var(--shadow-pop);
+}
+.fab:hover { filter: brightness(1.06); }
+.fab:active { cursor: grabbing; }
+.fab .fab-ico { display: block; }
+/* 被拖过：位置由行内样式说了算，别让 right/bottom 再把它拽回角落。 */
+.fab.moved { right: auto; bottom: auto; }
+
+.float {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  width: min(372px, calc(100vw - 24px));
+  height: min(540px, calc(100vh - 32px));
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+}
+/* 被拖过：位置由行内样式说了算，别让 right/bottom 再把它拽回角落。 */
+.float.moved { right: auto; bottom: auto; }
+.float-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card-2);
+  /* 按住这一条能把窗子拖走；拖的时候别顺手把文字选上、别让触屏去滚页面。 */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.float-head:active { cursor: grabbing; }
+.float-head b { font-size: 13px; }
+.float-head .spread { flex: 1; }
+.float-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 12px;
+  scroll-behavior: smooth;
+}
+.float .chat-msg { max-width: 92%; }
+.float .chat-text { font-size: var(--fs-label); padding: 7px 10px; border-radius: var(--radius); }
+.float-off { padding: 14px; }
+.float-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 10px;
+  border-top: 1px solid var(--line);
+}
+.float-form textarea { flex: 1; min-height: 40px; max-height: 132px; resize: none; }
+
+@media (max-width: 560px) {
+  .fab { right: 14px; bottom: 14px; }
+  .float {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100vw - 16px);
+    height: min(72vh, 520px);
+  }
+}
+
+/* ── 错题本 ───────────────────────────────────────────────────────────────
+ * 状态标签在这张卡里排在最左边，所以要把 .stage-tag 那个 margin-left:auto 压掉，
+ * 不然「待验证」会被顶到行的右端，跟正文对不上。
+ */
+.mistakes .list.tight li > .stage-tag {
+  margin-left: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid currentColor;
+  line-height: 1.6;
+}
+.stage-tag.ms-todo { color: var(--warn); }
+.stage-tag.ms-fixed { color: var(--accent); }
+.stage-tag.ms-done { color: var(--ok); }
+.mistakes .chips .mini.on { border-color: var(--accent); color: var(--accent); }
+.mistakes .list.tight li { align-items: flex-start; }
+
+/* ── 今日复盘图 ───────────────────────────────────────────────────────────
+ * SVG 自带 2048×1180 的 width/height，得压成跟着卡片走，不然会撑破版心。
+ * 图里字号是按 2048 宽定的，缩到 1100 宽左右还在能看清的范围；再窄就横着滑。
+ */
+.review-stage {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--card-2);
+  margin: var(--sp-1) 0 var(--sp-2);
+}
+.review-stage svg { display: block; width: 100%; height: auto; }
+/* 侧栏里版心只有四百来像素，缩到 100% 字就看不清了。给个下限，横着滑着看。 */
+html[data-mode="sidebar"] .review-stage { overflow-x: auto; }
+html[data-mode="sidebar"] .review-stage svg { width: 820px; }
+
+/* ── 资料页：书架与导入 ───────────────────────────────────────────────────
+ * 一本书一行，行里再摊开页级归类。页按钮故意做得小：一段区间常常十几页，
+ * 大了这一栏就成按钮墙了。
+ */
+/* 只认书架这一层：写 `.shelf li` 会把摊开之后里头的 li 也变成竖排。 */
+.shelf > li { align-items: stretch; flex-direction: column; }
+.shelf > li + li { margin-top: 2px; }
+.shelf-head { display: flex; align-items: center; gap: 9px; width: 100%; }
+.shelf-head > * { min-width: 0; }
+.shelf-row .bar { margin: 7px 0 4px; }
+.shelf-row .bar i { display: block; height: 100%; background: var(--accent); }
+.shelf-row .row-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.shelf-row .stage-tag {
+  margin-left: 0;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid currentColor;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.stage-tag.ok { color: var(--ok); }
+.stage-tag.hot { color: var(--warn); }
+.stage-tag.bad { color: var(--bad); }
+.shelf-body { width: 100%; margin-top: 9px; border-top: 1px solid var(--line); padding-top: 9px; }
+.shelf-body .list.tight li { align-items: flex-start; }
+
+/* 一段区间下面那排页码。拆出来的页给链接，没拆的是灰的，不给人点空。 */
+.pg-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pg-btn {
+  min-width: 30px;
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  color: var(--accent);
+  background: var(--card);
+}
+.pg-btn:hover { border-color: var(--accent); }
+.pg-btn.off { color: var(--dim); border-style: dashed; cursor: default; }
+
+/* 上传入口：做得像个能拖东西进来的框，别跟普通按钮混在一起 */
+.file-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--radius-sm);
+  color: var(--dim);
+  cursor: pointer;
+  text-align: center;
+}
+.file-drop:hover { border-color: var(--accent); color: var(--accent); }
+.file-drop input { display: none; }
+.import-log {
+  margin-top: 8px;
+  font-size: var(--fs-label);
+  color: var(--dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.import-log:empty { display: none; }
+.preview { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+
+/* ── 工具栏目 ──────────────────────────────────────────────────────────────
+ * 一格二级菜单横在两栏上面，下面才是选中的那个小工具。
+ * 这一页是少数几个「学生自己动手」的地方，按钮要显眼，别做成一眼看不出的链接。
+ */
+.sub-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.sub-title { font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--dim); margin-right: 4px; }
+.sub-item {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 13px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  background: var(--card-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.sub-item:hover { border-color: var(--accent); }
+.sub-item.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.sub-hint { margin-left: auto; font-size: var(--fs-label); color: var(--dim); }
+
+/* 番茄钟那一面 */
+.focus-face {
+  margin: 4px 0 14px;
+  padding: 20px 18px 16px;
+  border-radius: var(--radius);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.focus-face[data-phase="break"] { background: color-mix(in srgb, var(--ok) 12%, var(--card-2)); }
+.focus-phase { font-size: var(--fs-label); font-weight: 600; letter-spacing: .14em; color: var(--dim); }
+.focus-clock {
+  display: block;
+  margin: 6px 0 2px;
+  font-size: 54px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  line-height: 1.1;
+}
+/* 轨道要跟底下的 .focus-face 拉开：两个都是 --card-2 的话，看不见还剩多少。 */
+.focus-bar { margin: 12px auto 0; max-width: 420px; height: 10px; background: var(--line); }
+.focus-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s linear; }
+.focus-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.focus-set label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.focus-set .grow { flex: 1 1 220px; }
+.focus-set input[type="number"] { width: 62px; font: inherit; padding: 4px 6px; }
+.focus-set select { font: inherit; padding: 4px 6px; max-width: 100%; flex: 1 1 auto; min-width: 0; }
+.focus-log li { align-items: flex-start; }
+.focus-log .tag { margin-left: 0; padding: 1px 7px; border-radius: var(--radius-pill); border: 1px solid var(--line-2); color: var(--dim); line-height: 1.6; }
+
+/* 清单 */
+.todo-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.todo-form input[name="text"] { flex: 1 1 220px; min-width: 0; font: inherit; padding: 7px 9px; }
+.todo-form .due-in { font: inherit; padding: 6px 8px; }
+.todos-list li { align-items: center; gap: 9px; }
+.todos-list li.done b { color: var(--dim); text-decoration: line-through; }
+.todos-list .mat-main { min-width: 0; }
+.todos-list .spread { cursor: pointer; font-size: 15px; opacity: .55; flex: none; padding: 0 2px; }
+.todos-list .spread:hover { opacity: 1; }
+.tick {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--input);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.tick:hover { border-color: var(--accent); }
+.tick.on { background: var(--ok); border-color: var(--ok); }
+
+/* 记忆卡 */
+.mem-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+  text-align: center;
+}
+.mem-label { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--dim); }
+.mem-front { font-size: 26px; line-height: 1.35; word-break: break-word; }
+html[data-mode="sidebar"] .mem-front { font-size: 21px; }
+.mem-back {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-2);
+  width: 100%;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text);
+  word-break: break-word;
+}
+.mem-grades { margin-top: 2px; }
+/* 四档自评按「记得多牢」深浅排开，像一把尺子：
+   别只给「记住 / 秒答」上底色——四个人一起看，两颗实心的会被当成已经选中了。
+   这里只动字色和边框，四颗一律不填充。 */
+.mem-grades .btn.grade { background: var(--card); }
+.mem-grades .btn.grade[data-grade="忘了"] { color: var(--bad-text, var(--bad)); border-color: var(--bad); }
+.mem-grades .btn.grade[data-grade="模糊"] { color: var(--warn); border-color: var(--warn); }
+.mem-grades .btn.grade[data-grade="记住"] { color: var(--accent); border-color: var(--accent); }
+.mem-grades .btn.grade[data-grade="秒答"] { color: var(--ok); border-color: var(--ok); }
+.mem-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.mem-form input { flex: 1 1 190px; min-width: 0; font: inherit; padding: 7px 9px; }
+/* 两个下拉并排占一行：竖着摞三行会把这张卡拉得太长，填的时候还得上下找。 */
+.mem-form select { flex: 1 1 150px; min-width: 0; font: inherit; padding: 6px 8px; max-width: 100%; }
+.mem-list li { align-items: flex-start; gap: 9px; }
+.mem-list .mat-main { min-width: 0; }
+
+/* ── AI 出的卷子 ────────────────────────────────────────────────────────
+   它在书架上跟教辅平级，所以别做得像「次级附属」：只给一道细的 accent 边和
+   一个对得上的标签，让人一眼看出这不是哪本教辅。
+   ───────────────────────────────────────────────────────────────────── */
+.shelf-row.ai { border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.shelf-row.ai .tag { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.hit.ai { border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); padding-left: 10px; }
+.hit.ai .tag { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* 出题卡那张表：类型药丸、单元、要求，一路竖着排 */
+.card.ai .chips { margin-bottom: 2px; }
+.card.ai textarea { font: inherit; padding: 7px 9px; resize: vertical; min-height: 44px; }
+.card.ai .mini.on { border-color: var(--accent); color: var(--accent); }
+
+/* 侧栏里那一格菜单横不下，让它换行，别把页面撑宽 */
+html[data-mode="sidebar"] .sub-nav { padding: 7px 9px; }
+html[data-mode="sidebar"] .sub-hint { display: none; }
+html[data-mode="sidebar"] .focus-clock { font-size: 42px; }
+html[data-mode="sidebar"] .mem-form input { flex: 1 1 100%; }
+
+/* ══ 方舟层 ═════════════════════════════════════════════════════════════
+   造型全在这一节：方角、细规、切角、大写索引字、零模糊硬偏移抬升。
+   配色与字体在上面 :root 里就定好了。这里只动长相，不动布局、不动交互。
+
+   三条克制的规矩（照官方站那套反模式写的，别越界）：
+   ① 信号青只给当前项、动作、进度；不给静态面板描边，也不加辉光；
+   ② 一个物件只切一个角，一张图只有一条斜纹；不许每个容器都切一刀；
+   ③ 中文正文与中文标签不加字距——加字距的只有拉丁编号、数字、路径。
+   ════════════════════════════════════════════════════════════════════ */
+
+/* ── 1 · 画面：近黑底上一层很淡的青雾 + 一层网点 ─────────────────────── */
+body {
+  background-image:
+    radial-gradient(1100px 540px at 50% -16%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 72%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--line-2) 28%, transparent) 1px, transparent 0);
+  background-size: auto, 24px 24px;
+  background-repeat: no-repeat, repeat;
+}
+::selection { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+/* 键盘走查看得见：一条青边，不要那一圈糊光 */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── 2 · 索引字：只给拉丁编号、数字、路径上显示字体与字距 ────────────── */
+.hero .eyebrow, .stat-label {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+}
+.stats .stat b, .stats .v, .entry-count, .pill, .gc-pct, .focus-clock,
+.chat-time, .chat-used, .path, .pg-btn, .hd-sec > h3 > .dim {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+.gc-pct, .chat-time, .chat-used, .path { letter-spacing: .06em; }
+.card-head h2, .card h2, .modal-head h2, .hero h1, .entry-title, .shelf-head b,
+.mem-front, h3.sub {
+  font-family: var(--font-display);
+}
+
+/* ── 3 · 顶栏：一条斜纹 + 名字左边那道信号条 ─────────────────────────── */
+.top { border-bottom-color: var(--line-2); }
+.top::after {
+  content: "";
+  position: absolute; left: 0; right: 0; bottom: -1px; height: 3px;
+  background-image: repeating-linear-gradient(115deg, var(--warn) 0 5px, transparent 5px 12px);
+  opacity: .32;
+  pointer-events: none;
+}
+/* 名字前那个 ◆ 换成一道竖条：官方站章节标题旁边就是这条 */
+.brand {
+  display: inline-flex; align-items: center;
+  font-family: var(--font-display); text-transform: uppercase; letter-spacing: .1em;
+}
+.brand::before {
+  content: ""; display: inline-block;
+  width: 3px; height: 14px; margin-right: 9px;
+  background: var(--accent);
+}
+.nav-item.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* ── 4 · 抬头：大标题底下拉一条细规出去（官方 hero 那条白线） ────────── */
+.hero h1::after {
+  content: ""; display: block;
+  height: 1px; margin-top: var(--sp-3);
+  background: linear-gradient(90deg, var(--line-2), transparent);
+}
+.hero .lede { color: var(--dim); }
+
+/* ── 5 · 面：卡片 / 列表行 / 统计块。外沿收到强调细规，左上角一个角包 ── */
+.card, .entry, .stats .stat { border-color: var(--line-2); }
+.card { position: relative; }
+.entry { position: relative; }
+.stats .stat { position: relative; }
+/* 只钉一个角。四角都加就成了「复古科技边框」，官方站明说不要 */
+.card::before, .stats .stat::before {
+  content: "";
+  position: absolute; top: -1px; left: -1px;
+  width: 12px; height: 12px;
+  border-top: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+  pointer-events: none;
+}
+.stats .stat::before { width: 9px; height: 9px; }
+/* 列表行不进 `.card` 那套：一点淡底 + 一条细规，整行 hover 时右端冒一个角包 */
+.list li { border: 1px solid transparent; }
+.entry:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.entry::after, .list li::after {
+  content: "";
+  position: absolute; right: 0; bottom: 0;
+  width: 10px; height: 10px;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  opacity: 0;
+  transition: opacity .18s ease;
+  pointer-events: none;
+}
+.list li { position: relative; }
+.entry:hover::after, .list li:hover::after { opacity: 1; }
+
+/* ── 6 · 控件：方角按钮 + 主按钮左侧那条信号条（hover 变三角） ────────── */
+.btn, button { font-family: var(--font-display); letter-spacing: .04em; }
+.btn.primary, button.primary { position: relative; }
+.btn.primary:not(.mini), button.primary:not(.mini) { padding-left: 28px; overflow: hidden; }
+.btn.primary:not(.mini)::before, button.primary:not(.mini)::before {
+  content: "";
+  position: absolute; left: 10px; top: 22%;
+  width: 7px; height: 56%;
+  background: var(--on-accent);
+  clip-path: polygon(0 0, 45% 0, 45% 100%, 0 100%);
+  transition: clip-path .24s cubic-bezier(.22, .8, .2, 1), transform .24s cubic-bezier(.22, .8, .2, 1);
+}
+.btn.primary:not(.mini):hover::before, button.primary:not(.mini):hover::before {
+  clip-path: polygon(0 18%, 100% 50%, 0 82%);
+  transform: translateX(2px);
+}
+/* ghost 按官方站那套：不描边，只留一条底细规 */
+button.ghost, .btn.ghost { border-bottom: 1px solid var(--line-2); }
+button.ghost:hover, .btn.ghost:hover { border-bottom-color: var(--accent); }
+/* 输入框：焦点那条青边就够了，不加光圈 */
+input:focus, select:focus, textarea:focus { box-shadow: none; }
+input, select, textarea { border-color: var(--line-2); }
+
+/* ── 7 · 进度：轨道压暗、填充信号青、分段之间留 1px 的缝 ─────────────── */
+.bar { gap: 1px; background: color-mix(in srgb, var(--line-2) 55%, transparent); }
+.gc-bar { background: color-mix(in srgb, var(--line-2) 55%, transparent); }
+.focus-bar { position: relative; background: color-mix(in srgb, var(--line-2) 45%, transparent); }
+/* 计时条按十格断开，一眼看得出还剩几成 */
+.focus-bar::after {
+  content: "";
+  position: absolute; inset: 0;
+  background-image: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), var(--card) calc(10% - 2px) 10%);
+  pointer-events: none;
+}
+.pace-day > i { background: color-mix(in srgb, var(--line-2) 35%, transparent); }
+
+/* ── 8 · 标签、气泡、浮层 ─────────────────────────────────────────────── */
+/* 方角标签：一块淡底 + 一条细规，不描四边 */
+.badge, .tag { background: var(--card-2); }
+.stage-tag { padding: 1px 7px; border: 1px solid var(--line-2); }
+/* 教练说的话左边一条青；学生的话右边一条淡青。用 inset 阴影，不动边框宽度 */
+.chat-msg.bot .chat-text { box-shadow: inset 2px 0 0 var(--accent); }
+.chat-msg.user .chat-text { box-shadow: inset -2px 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+.chat-step { background: var(--card-2); }
+.toast { border-left: 3px solid var(--accent); }
+.toast.bad { border-left-color: var(--bad); }
+.float { box-shadow: var(--shadow-pop); }
+.float-head { border-bottom-color: var(--line-2); }
+.modal { border-color: var(--line-2); }
+.modal::before {
+  content: ""; display: block;
+  height: 3px; background: var(--accent);
+}
+.modal-head { background: var(--card-2); }
+/* 右下角那颗球换成切了右上角的方块——官方站切角就切一个，永远右上 */
+.fab {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+}
+
+/* ── 9 · 小图形：档位圆点改成菱形（官方站就是这么做的） ───────────────── */
+.dot { border-radius: 0; transform: rotate(45deg); }
+.hd-sec > h3 { font-family: var(--font-display); letter-spacing: .02em; }
+.judgement { border-left: 3px solid var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

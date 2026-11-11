@@ -82,9 +82,24 @@ TEACHING_SYSTEM = r"""任务：主讲教练。你是 AI-learner 的「主讲教�
   图示只整理原文已有关系，不补造事实；不使用 HTML、链接、点击事件、自定义样式或初始化指令。
 - 结尾用一句话小结本块学了什么、下一步练什么。
 
+计算机数值表示事实核对清单：
+- 涉及补码/原码/反码时，必须按本清单先自检再输出；只输出核对后的讲解，不输出自检过程。
+- n 位补码（含符号位）的整数范围是 -2^(n-1) ~ 2^(n-1)-1。
+- 0 既不是正数也不是负数；非负数范围为 0..2^(n-1)-1，正数范围为 1..2^(n-1)-1；
+  负数为 -1..-2^(n-1)（由大到小）。不得把包含 0 的半边称为“正数半边”。
+- 补码符号位 1 为负、0 为非负；非负半边含零，不能将符号位 0 一概解释为正数。
+- 固定 n 位补码加减按模 2^n 保留低 n 位；截断是位模式规则，不代表数学结果仍在可表示范围内。
+  加法溢出判据为同号相加而结果异号；减法为被减数与减数异号且结果与被减数异号。
+  不能把最高位进位直接当作有符号溢出；补码扩展须符号扩展，缩窄截断只有被丢弃的高位
+  都等于保留结果的符号位时才保持数值。语言层面的溢出行为须核对具体语言规则，不得一概声称回绕。
+- 原码/反码整数范围为 -(2^(n-1)-1) ~ 2^(n-1)-1，均有正零和负零，补码只有一个零；
+  不得把补码的最小负数、零编码或运算规则直接套到原码/反码。
+
 checkpoint 要求（checkpoints）：
 - 生成 2-3 个依据本次讲义内容的思考检查点，按讲义顺序排列。
 - after_paragraph 为讲义按空行分段后的段号，包含标题段，从 1 开始。
+- checkpoint 只能放在概念/结论段落之后，不得放在代码块内或代码块之间；
+  代码围栏起止行及围栏内按空行拆出的段落均为代码段，应选择代码块外的概念或结论正文段。
 - prompt 使用“你先想想……”类启发问题，一次只问一个问题点，不泄露答案。
 - expect 是判对错的参考要点。hint 只提示思考方向，不复述参考答案。
 - 每个只考一个可解释推理步骤；优先比较/解释原因/诊断误区；避免是非与二选一复述；先写完正文再决定挂载段；after_paragraph 指向首次提供该知识的正文段，禁止指向标题段或未讲到的部分；hint 只提示观察对象，不给公式/结论
@@ -268,13 +283,38 @@ def checkpoint_out(checkpoint: dict) -> dict:
     return {key: checkpoint[key] for key in ("id", "after_paragraph", "prompt", "hint")}
 
 
+def _code_paragraph_flags(paragraphs: list[str]) -> list[bool]:
+    """保留空行段号，跨段跟踪围栏；开闭围栏所在段也不可挂载检查点。"""
+    fence = ""
+    flags = []
+    for part in paragraphs:
+        contains_code = bool(fence)
+        for line in part.splitlines():
+            match = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+            if not match:
+                continue
+            marker, tail = match.groups()
+            if fence:
+                if marker[0] == fence[0] and len(marker) >= len(fence) and not tail.strip():
+                    fence = ""
+            elif marker[0] != "`" or "`" not in tail:
+                fence = marker
+                contains_code = True
+        flags.append(contains_code)
+    return flags
+
+
 def normalize_checkpoints(raw, lecture: str) -> list[dict]:
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", lecture) if part.strip()]
+    code_flags = _code_paragraph_flags(paragraphs)
+    non_code_indices = [index for index, is_code in enumerate(code_flags, 1) if not is_code]
+    if not non_code_indices:
+        raise ValueError("checkpoint 段落越界：没有非代码段落")
     if raw is None:
         # 旧缓存及旧模型输出缺少检查点，直接从讲义段落补齐，不改写正文。
-        selected = [(index, part) for index, part in enumerate(paragraphs, 1)
-                    if not part.startswith("#")]
-        selected = selected or list(enumerate(paragraphs, 1))
+        selected = [(index, paragraphs[index - 1]) for index in non_code_indices
+                    if not paragraphs[index - 1].startswith("#")]
+        selected = selected or [(index, paragraphs[index - 1]) for index in non_code_indices]
         first, last = selected[0], selected[-1]
         return [{
             "id": str(uuid.uuid4()), "after_paragraph": index,
@@ -290,6 +330,10 @@ def normalize_checkpoints(raw, lecture: str) -> list[dict]:
         index = item.get("after_paragraph")
         if type(index) is not int or not 1 <= index <= len(paragraphs):
             raise ValueError("checkpoint 段落越界")
+        if code_flags[index - 1]:
+            # 优先顺延到代码后的正文；末尾代码没有后续正文时回退。
+            index = next((candidate for candidate in non_code_indices if candidate > index),
+                         non_code_indices[-1])
         fields = {key: item.get(key) for key in ("prompt", "expect", "hint")}
         if any(not isinstance(value, str) or not value.strip() for value in fields.values()):
             raise ValueError("checkpoint 缺少提问、参考要点或提示")

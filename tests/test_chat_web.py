@@ -243,9 +243,11 @@ def test_zero_hits_without_config_answers_normally(client, chat_path):
 
 
 def test_search_once_with_eight_second_timeout_and_server_citations(
-    client, chat_path, configured_search, captured_llm, db_session,
+    client, chat_path, configured_search, captured_llm, db_session, monkeypatch,
 ):
-    before = datetime.now(timezone.utc)
+    # 固定服务端时钟，避免墙钟微秒回拨导致范围断言偶发失败。
+    fetched_at = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(router_chat, "now", lambda: fetched_at.replace(tzinfo=None))
     # 不采信提供商或模型自报的引用元数据。
     configured_search[0][0].update(index=999, domain="forged.invalid", fetched_at="1900-01-01")
     result = send(client, chat_path)
@@ -263,7 +265,7 @@ def test_search_once_with_eight_second_timeout_and_server_citations(
     assert citations[0]["title"] == "网页标题"
     for citation in citations:
         assert set(citation) == {"index", "title", "url", "domain", "fetched_at"}
-        assert before <= datetime.fromisoformat(citation["fetched_at"]) <= datetime.now(timezone.utc)
+        assert datetime.fromisoformat(citation["fetched_at"]) == fetched_at
     assert result["assistant_message"]["content"] == "网页结论[W1][W2]，伪造资料编号。"
     assert result["assistant_message"]["citations"] == []
     assert result["user_message"]["web_citations"] == []
