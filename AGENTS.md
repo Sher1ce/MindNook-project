@@ -59,3 +59,16 @@
 | 2 | 两个插件（study-coach + course-assistant）带去和 Codex 讨论 | Codex（Lead 主持） | 待发令 |
 | 3 | 发布 Beta 1.20（安静重跑全量 + 修审校 2 个问题） | Lead 验收 + Codex 修 | 待发令 |
 | 4 | 六档掌握度 + 证据门禁（M1） | Codex | 待讨论结论 |
+
+## 八、留档机制（应对上下文压缩）
+
+上下文被压缩或长时间暂停后，**恢复顺序**：
+1. `docs/PROJECT-CHARTER.md`（初衷/铁律/关键决策，防止跑偏）
+2. `docs/STATUS.md`（当前版本/未发布工作/测试基线/已知问题/待办）
+3. `docs/checkpoints/` 最新检查点（详细恢复步骤）
+4. 最新 `docs/AI-learner-BetaX.Y-开发日志.md`
+
+**每次必须更新 STATUS 的时机**：每批任务完成、每次暂停收工、每次发版。
+**每次长时间暂停**：写一份 `docs/checkpoints/YYYY-MM-DD-*.md`，含"已停止的任务 / 工作区状态 / 恢复步骤"。
+**决策**：影响产品方向的决定写进 CHARTER 第六节；执行细节写进开发日志。
+不把状态塞进对话记忆里——对话会被压缩，文件不会。
