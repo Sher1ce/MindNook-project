@@ -167,7 +167,12 @@ export function CategoryTreePanel({
   }
 
   const unassigned = subjects.filter((subject) => !subject.category_id);
+  // 根节点要覆盖全部学科/资料；未分类学科不在任何分类的聚合计数里，单独补上。
   const totals = rootCounts(categories);
+  for (const subject of unassigned) {
+    totals.subjects += 1;
+    totals.documents += subject.document_count;
+  }
   const menuSubjects = menu ? subjects.filter((subject) => subject.category_id === menu.node.id) : [];
   const blockedDelete = Boolean(menu && (menu.node.children.length || menu.node.has_children || menuSubjects.length));
 

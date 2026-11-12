@@ -478,6 +478,8 @@ try {
   check('menu 移出 clears the subject category', unassignedSubject && !unassignedSubject.category_id, JSON.stringify(unassignedSubject));
   await waitFor(unassignedPage, `document.body.innerText.includes('未分类学科（1）')`);
   check('unassigned area shows the moved-out subject', true);
+  const rootTotals = await audit(unassignedPage, `document.querySelector('aside[aria-label="分类导航"]').innerText`);
+  check('全部资料 total still includes the unassigned subject', rootTotals.includes('7 学科 · 49 资料'), rootTotals.slice(0, 120));
   await unassignedPage.eval(() => document.querySelector('button[aria-label="把「计算机网络」移动到分类"]').click());
   await waitFor(unassignedPage, `!!document.querySelector('dialog[open] select[aria-label="目标分类"]')`);
   await setSelect(unassignedPage, 'dialog[open] select[aria-label="目标分类"]', network.category_id);
