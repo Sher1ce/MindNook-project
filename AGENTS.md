@@ -72,3 +72,11 @@
 **每次长时间暂停**：写一份 `docs/checkpoints/YYYY-MM-DD-*.md`，含"已停止的任务 / 工作区状态 / 恢复步骤"。
 **决策**：影响产品方向的决定写进 CHARTER 第六节；执行细节写进开发日志。
 不把状态塞进对话记忆里——对话会被压缩，文件不会。
+
+## 九、代码治理规则（S0）
+
+- 每批任务完成必须在仓库根目录运行 `python scripts/quality_gate.py`，保留 PASS/FAIL 和失败详情；开发中可用 `--fast`（lint、tsc、行数）或 `--no-tests`，二者不替代完整批次验收。门禁失败须如实记录，不得以已有问题为由声称通过。
+- 新文件必须明确归属教、知、复、资、入、聊或 shared 域；新增或删除 router/service 时同步更新 `docs/ARCHITECTURE.md`，运行 `python scripts/check_architecture.py` 核对覆盖。跨域公共能力归 shared，不复制另一域的实现。
+- 共享文件 `backend/app/models.py`、`backend/app/schemas.py`、`frontend/src/api/types.ts`、`frontend/src/api/client.ts` 改动，必须在提交信息注明文件、影响域及兼容性；同一文件同一时间只允许一个执行者。本条不授权提交，仍遵守当前任务的禁止提交约束。
+- 单文件超过 600 行必须在 `docs/QUALITY-EXEMPTIONS.md` 登记文件、当前行数、责任人、复核期限和上限；超过 900 行默认阻断。有效的存量豁免只允许在登记上限内保留，到期或增长超过上限即失败；禁止为通过门禁自动抬高上限。扫描范围和排除项以门禁及豁免文档为准。
+- S0 仅建立门禁和归属地图，不授权批量格式化、修改业务源码或实施文档中的迁移/deprecated 方向。
