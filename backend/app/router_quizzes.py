@@ -232,6 +232,24 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
                     "answer": answers.get(question.id, ""), "question_summary": question.stem},
             **metadata,
         )
+    # T41：已判分的错答统一挂到错题三态；未批改（pending）不造错题。
+    from .services.mistake_states import record_wrong_answer, subject_id_for_question
+    user_id = get_settings().default_user_id
+    references = {item.question_id: item.correct_answer for item in results}
+    for question, result in zip(questions, results):
+        if result.grading_status != "graded" or result.correct:
+            continue
+        context = contexts.get(question.id)
+        flags = context.model_dump(exclude={"question_id", "answer"}) if context else {}
+        record_wrong_answer(
+            db, user_id=user_id, kind="quiz_attempt", ref_id=attempt.id, question=question,
+            answer=answers.get(question.id, ""), graded=True, correct=False,
+            independent=None if context is None else (
+                not flags.get("used_hint") and not flags.get("used_answer")),
+            subject_id=subject_id_for_question(db, question),
+            occurred_at=attempt.submitted_at, source=source,
+            reference_answer=references.get(question.id),
+        )
     attempt.results = saved_results
     db.commit()
     auto_suggest_questions(db, [question.id for question in wrong])

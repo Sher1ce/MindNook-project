@@ -31,7 +31,9 @@ from .models import (
 from .router_subjects import subject_out
 from .schemas import (
     AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachIn, BlockTeachOut,
-    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, TeachingDepth, TeachingStyle,
+    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, DailyPlanOut,
+    PlanTaskCompleteIn, PlanTaskCompleteOut,
+    TeachingDepth, TeachingStyle,
     LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningDraftOut, LearningEventIn,
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
@@ -54,6 +56,34 @@ def get_learning_suggestion(db: Session = Depends(get_db)):
     from .services.learning_suggest import suggest_learning
 
     return {"suggestion": suggest_learning(db, get_settings().default_user_id)}
+
+
+# ---------------------------------------------------------------------------
+# T41 / B2：每日计划（只读预览 + 完成记账）
+# ---------------------------------------------------------------------------
+
+@router.get("/learning/plan", response_model=DailyPlanOut)
+def get_daily_plan(day: date | None = Query(None), subject_id: str | None = None,
+                   course_id: str | None = None, db: Session = Depends(get_db)):
+    """只读预览：不写任务、不写证据、不推进课程、不重复消耗预算。"""
+    from .services.daily_plan import build_daily_plan
+
+    return build_daily_plan(
+        db, user_id=get_settings().default_user_id, day=day,
+        subject_id=subject_id, course_id=course_id,
+    )
+
+
+@router.post("/learning/plan/tasks/{task_id}/complete", response_model=PlanTaskCompleteOut)
+def complete_plan_task(task_id: str, body: PlanTaskCompleteIn,
+                       db: Session = Depends(get_db)):
+    """按签名令牌记账；分钟数只能来自服务端令牌，客户端不能自报。"""
+    from .services.daily_plan import complete_task
+
+    return complete_task(
+        db, user_id=get_settings().default_user_id, task_id=task_id,
+        task_token=body.task_token, idempotency_key=body.idempotency_key,
+    )
 
 
 @router.get("/learning/insights/weekly-report")
@@ -524,7 +554,8 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
         score=graded.score, duration_ms=body.duration_ms,
         detail={
             "attempt_id": attempt.id, "answer": body.answer,
-            "used_hint": body.used_hint, "feedback": graded.feedback,
+            "used_hint": body.used_hint, "used_answer": body.used_answer,
+            "feedback": graded.feedback,
             "explanation": graded.explanation, "reason": graded.reason,
             "pitfall": graded.pitfall,
             "next_block_id": following.id if following is not None else None,
@@ -536,6 +567,20 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
     db.add(event)
     try:
         record_learning_event(db, event)
+        if graded.correct is False:
+            # T41：块题只有已判错才进三态；未批改（correct=None）不造错题。
+            from .services.mistake_states import record_wrong_answer
+            record_wrong_answer(
+                db, user_id=user_id, kind="learning_event", ref_id=event.id,
+                block_id=block.id, question_key=body.question_id,
+                answer=body.answer, graded=True, correct=False,
+                independent=not body.used_hint and not body.used_answer,
+                point_ids=[knowledge_point_id] if (
+                    knowledge_point_id and db.get(KnowledgePoint, knowledge_point_id)) else [],
+                subject_id=course.subject_id, occurred_at=event.created_at,
+                source="block", reference_answer=str((question or {}).get("answer") or ""),
+                explanation=str((question or {}).get("explanation") or ""),
+            )
         db.commit()
     except IntegrityError:
         db.rollback()

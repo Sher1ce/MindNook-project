@@ -18,6 +18,8 @@
   --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
   --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
   --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
+  /* 错题三态：待验证用警示色、已订正用中性蓝、已复做对用正向绿；各皮肤按自己的色系覆盖。 */
+  --status-corrected: #3d6f9e;
   /* 六档掌握度：灰 → 浅蓝 → 蓝 → 绿 → 深绿 → 金。只用 ink，底色在组件里按皮肤 ground 混出。 */
   --mastery-0-ink: #67675f; --mastery-1-ink: #376d8c; --mastery-2-ink: #2b6c9e;
   --mastery-3-ink: #2a7347; --mastery-4-ink: #1b5a38; --mastery-5-ink: #855900;
@@ -52,6 +54,7 @@
   --text: #0f2536; --muted: #46617c; --accent: #0b63c4; --accent-ink: #ffffff;
   --active: #d9ecff;
   --status-positive: #14804a; --status-negative: #c0342c; --status-warning: #a25c07;
+  --status-corrected: #0b63c4;
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --radius-panel: 24px; --radius-row: 14px;
   /* 晴日：明快圆润的彩色插画，描边稍厚。 */
@@ -71,6 +74,7 @@
   --text: #12161a; --muted: #5b6672; --accent: #1565e0; --accent-ink: #ffffff;
   --active: #e6ecf5;
   --status-positive: #1c7a4d; --status-negative: #c23b3b; --status-warning: #9a6a10;
+  --status-corrected: #1565e0;
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
@@ -95,6 +99,7 @@
   --text: #1c2a30; --muted: #54656e; --accent: #2e6e72; --accent-ink: #ffffff;
   --active: #e7eef0;
   --status-positive: #2f7d4f; --status-negative: #ab4a4a; --status-warning: #8a6a24;
+  --status-corrected: #2e6e72;
   --radius-panel: 16px; --radius-row: 8px;
   /* 薄雾：低饱和、细线的插画。 */
   --illus-outline: #52646d; --illus-paper: #fbfcfd; --illus-shine: #ffffff;
@@ -113,6 +118,7 @@
   --text: #1f241b; --muted: #556349; --accent: #14801b; --accent-ink: #ffffff;
   --active: #dcf3c6;
   --status-positive: #237a2c; --status-negative: #c0392b; --status-warning: #9a6a10;
+  --status-corrected: #2f7fe8;
   --subject-blue: #2f7fe8; --subject-purple: #8b5cf6; --subject-teal: #10a394;
   --subject-ochre: #f0a202; --subject-rose: #f25c8a; --subject-slate: #4d6f8f;
   --border-strong: #1c2117; --ring-track: #dcebc4; --star: #ffc800;
@@ -234,6 +240,7 @@
   .cartoon-medal { background: var(--star); color: var(--xp-ink); border: 2px solid var(--illus-outline); }
   /* 六档徽章在卡通皮肤下加粗描边，保持与 B 版粗描边语言一致。 */
   :root[data-theme="cartoon"] .mastery-badge { border-width: 2px; font-weight: 700; }
+  :root[data-theme="cartoon"] .mistake-status-badge { border-width: 2px; font-weight: 700; }
   :root[data-theme="cartoon"] .mastery-calibration { border-width: 2px; }
 }
 

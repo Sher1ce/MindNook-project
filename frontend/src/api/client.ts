@@ -78,6 +78,18 @@ import type {
   RetentionScheduleInput,
   RetentionScheduleResult,
   RetentionSummary,
+  MistakeState,
+  MistakeStateList,
+  MistakeStatus,
+  MistakeTransition,
+  MistakeCorrectionInput,
+  MistakeCorrectionResult,
+  MistakeRedoVerificationInput,
+  MistakeRedoVerificationResult,
+  DailyPlan,
+  DailyPlanTask,
+  SourceRef,
+  AttemptRef,
 } from "./types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../utils/courses";
 import { normalizeUserWord, normalizeWordEntry, normalizeWordExamples } from "../utils/words";
@@ -112,10 +124,17 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     );
   }
   if (!response.ok) {
-    const detail =
-      data && typeof data === "object" && "detail" in data && typeof data.detail === "string"
-        ? data.detail
-        : `请求失败（${response.status}）`;
+    // B2 新接口的错误体为 {detail:{code,message}}；旧接口仍是 {detail:"..."}。
+    let detail = `请求失败（${response.status}）`;
+    if (data && typeof data === "object" && "detail" in data) {
+      const raw = (data as { detail: unknown }).detail;
+      if (typeof raw === "string" && raw.trim()) detail = raw;
+      else if (raw && typeof raw === "object") {
+        const record = raw as Record<string, unknown>;
+        if (typeof record.message === "string" && record.message.trim()) detail = record.message;
+        else if (typeof record.code === "string" && record.code.trim()) detail = `请求失败（${record.code}）`;
+      }
+    }
     throw new ApiError(detail, response.status);
   }
   if (data === null || typeof data !== "object") {
@@ -702,6 +721,212 @@ export async function documentContent(id: string): Promise<{ text: string; char_
   return request(`/documents/${id}/content`);
 }
 
+/* ---------------- B2：错题三态 / 每日计划 归一化 ---------------- *
+ * 接口由后端并行实现，前端只依赖契约字段；缺失字段保留 undefined，
+ * 未知结构尽量降级成可渲染对象，不因单个字段缺失打断整页。 */
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function textValue(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function numberValue(value: unknown): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isFinite(number) ? number : null;
+}
+
+function booleanValue(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+function normalizeSourceRef(value: unknown): SourceRef | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const source: SourceRef = {
+    doc_id: textValue(record.doc_id),
+    doc_title: textValue(record.doc_title) ?? textValue(record.document_title),
+    chunk_id: textValue(record.chunk_id),
+    page_no: numberValue(record.page_no),
+    url: textValue(record.url) ?? textValue(record.href),
+    label: textValue(record.label),
+  };
+  return Object.values(source).some((item) => item !== null && item !== undefined) ? source : null;
+}
+
+function normalizeAttemptRef(value: unknown): AttemptRef | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const ref: AttemptRef = {
+    kind: textValue(record.kind),
+    id: textValue(record.id),
+    question_key: textValue(record.question_key),
+  };
+  return ref.kind || ref.id ? ref : null;
+}
+
+function normalizeMistakeTransition(value: unknown): MistakeTransition | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  return {
+    id: textValue(record.id),
+    from: textValue(record.from) ?? textValue(record.from_status),
+    to: textValue(record.to),
+    at: textValue(record.at) ?? textValue(record.created_at),
+    created_at: textValue(record.created_at),
+    cause: textValue(record.cause),
+    fix: textValue(record.fix),
+    note: textValue(record.note),
+    rejection_reason: textValue(record.rejection_reason),
+  };
+}
+
+function normalizeMistakeState(value: unknown, fallbackId = ""): MistakeState | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = textValue(record.id) ?? textValue(record.item_key) ?? fallbackId;
+  if (!id) return null;
+  const snapshotRecord = asRecord(record.origin_snapshot);
+  const snapshot = snapshotRecord ? {
+    stem: textValue(snapshotRecord.stem),
+    answer: textValue(snapshotRecord.answer),
+    reference_answer: textValue(snapshotRecord.reference_answer),
+    explanation: textValue(snapshotRecord.explanation),
+    graded: booleanValue(snapshotRecord.graded),
+    correct: booleanValue(snapshotRecord.correct),
+    independent: booleanValue(snapshotRecord.independent),
+    source: textValue(snapshotRecord.source),
+    occurred_at: textValue(snapshotRecord.occurred_at),
+    attempt_key: textValue(snapshotRecord.attempt_key),
+  } : null;
+  const transitions = Array.isArray(record.transitions)
+    ? record.transitions.map(normalizeMistakeTransition).filter((item): item is MistakeTransition => item !== null)
+    : undefined;
+  return {
+    id,
+    item_key: textValue(record.item_key) ?? undefined,
+    status: textValue(record.status) ?? undefined,
+    question_id: textValue(record.question_id),
+    block_id: textValue(record.block_id),
+    question_key: textValue(record.question_key),
+    subject_id: textValue(record.subject_id),
+    subject_name: textValue(record.subject_name),
+    point_ids: stringList(record.point_ids),
+    point_names: stringList(record.point_names),
+    stem: textValue(record.stem),
+    cause: textValue(record.cause),
+    fix: textValue(record.fix),
+    cycle: numberValue(record.cycle),
+    version: numberValue(record.version),
+    origin_ref: normalizeAttemptRef(record.origin_ref),
+    last_attempt_ref: normalizeAttemptRef(record.last_attempt_ref),
+    last_wrong_ref: normalizeAttemptRef(record.last_wrong_ref),
+    last_wrong_at: textValue(record.last_wrong_at),
+    source: normalizeSourceRef(record.source),
+    origin_snapshot: snapshot,
+    corrected_at: textValue(record.corrected_at),
+    redo_at: textValue(record.redo_at),
+    redone_at: textValue(record.redone_at),
+    calibration_reason: textValue(record.calibration_reason),
+    transitions,
+    created_at: textValue(record.created_at),
+    updated_at: textValue(record.updated_at),
+  };
+}
+
+function normalizeMistakeList(value: unknown): MistakeStateList {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => normalizeMistakeState(item)).filter((item): item is MistakeState => item !== null);
+    return { items, total: items.length };
+  }
+  const record = asRecord(value);
+  const rows = Array.isArray(record?.items) ? record.items
+    : Array.isArray(record?.mistakes) ? record.mistakes
+    : [];
+  const items = rows.map((item) => normalizeMistakeState(item)).filter((item): item is MistakeState => item !== null);
+  return { items, total: numberValue(record?.total) ?? items.length };
+}
+
+function normalizeDailyPlanTask(value: unknown): DailyPlanTask | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = textValue(record.id) ?? textValue(record.task_id);
+  if (!id) return null;
+  const rawKind = textValue(record.kind);
+  const kind: DailyPlanTask["kind"] = rawKind === "watch" || rawKind === "practice" || rawKind === "review" || rawKind === "redo"
+    ? rawKind
+    : "practice";
+  const refs = Array.isArray(record.question_refs)
+    ? record.question_refs.map(normalizeAttemptRef).filter((item): item is AttemptRef => item !== null)
+    : undefined;
+  return {
+    id,
+    kind,
+    pair_id: textValue(record.pair_id),
+    reason: textValue(record.reason),
+    source: normalizeSourceRef(record.source),
+    target_point: textValue(record.target_point) ?? textValue(record.target_point_id),
+    target_point_name: textValue(record.target_point_name) ?? textValue(record.point_name),
+    point_name: textValue(record.point_name),
+    minutes: numberValue(record.minutes),
+    course_id: textValue(record.course_id),
+    lesson_id: textValue(record.lesson_id),
+    block_id: textValue(record.block_id),
+    subject_id: textValue(record.subject_id),
+    question_refs: refs,
+    level: textValue(record.level),
+    due_at: textValue(record.due_at),
+    prerequisite_point_ids: stringList(record.prerequisite_point_ids),
+    task_token: textValue(record.task_token),
+    status: textValue(record.status) ?? undefined,
+    completed: booleanValue(record.completed) ?? undefined,
+    stage: textValue(record.stage),
+    current_stage: textValue(record.current_stage),
+    target_stage: textValue(record.target_stage),
+    stage_warning: typeof record.stage_warning === "string" || typeof record.stage_warning === "boolean" ? record.stage_warning : null,
+    over_stage: booleanValue(record.over_stage),
+    stage_exceeded: booleanValue(record.stage_exceeded),
+    completed_minutes: numberValue(record.completed_minutes),
+  };
+}
+
+function normalizeDailyPlan(value: unknown): DailyPlan {
+  const record = asRecord(value) ?? {};
+  const wrapped = asRecord(record.plan) ?? record;
+  const rows = Array.isArray(wrapped.tasks) ? wrapped.tasks
+    : Array.isArray(wrapped.items) ? wrapped.items
+    : [];
+  const tasks = rows.map(normalizeDailyPlanTask).filter((item): item is DailyPlanTask => item !== null);
+  const deferredRows = Array.isArray(wrapped.deferred) ? wrapped.deferred : [];
+  const deferred = deferredRows.map((row) => {
+    const item = asRecord(row);
+    if (!item) return null;
+    return {
+      candidate_id: textValue(item.candidate_id),
+      reason_code: textValue(item.reason_code),
+      required_minutes: numberValue(item.required_minutes),
+      reason: textValue(item.reason),
+    };
+  }).filter((item): item is NonNullable<typeof item> => item !== null);
+  return {
+    day: textValue(wrapped.day),
+    timezone: textValue(wrapped.timezone),
+    minutes_budget: numberValue(wrapped.minutes_budget),
+    total_minutes: numberValue(wrapped.total_minutes),
+    completed_minutes: numberValue(wrapped.completed_minutes),
+    remaining_minutes: numberValue(wrapped.remaining_minutes),
+    tasks,
+    deferred,
+  };
+}
+
 export const api = {
   learningWeeklyReport: (subjectId?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams();
@@ -709,6 +934,46 @@ export const api = {
     return request<LearningWeeklyReport>(`/learning/insights/weekly-report?${query}`, { signal });
   },
   learningSuggest: (signal?: AbortSignal) => request<{ suggestion: LearningSuggestion | null }>("/learning/suggest", { signal }),
+  /** B2：只读预览每日计划；reason/source/minutes 由服务端调度生成。 */
+  learningPlan: async (params: { day?: string; subjectId?: string; courseId?: string } = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params.day) query.set("day", params.day);
+    if (params.subjectId) query.set("subject_id", params.subjectId);
+    if (params.courseId) query.set("course_id", params.courseId);
+    const suffix = query.toString();
+    return normalizeDailyPlan(await request<unknown>(`/learning/plan${suffix ? `?${suffix}` : ""}`, { signal }));
+  },
+  /** B2：错题三态列表。筛选交给页面本地完成，便于同时显示三态计数。 */
+  listMistakeStates: async (params: { status?: MistakeStatus; subjectId?: string; offset?: number; limit?: number } = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.subjectId) query.set("subject_id", params.subjectId);
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    query.set("limit", String(params.limit ?? 200));
+    return normalizeMistakeList(await request<unknown>(`/mistakes?${query}`, { signal }));
+  },
+  getMistakeState: async (key: string, signal?: AbortSignal) => {
+    const mistake = normalizeMistakeState(await request<unknown>(`/mistakes/${id(key)}`, { signal }), key);
+    if (!mistake) throw new ApiError("错题详情返回格式异常，请稍后重试。", 200);
+    return mistake;
+  },
+  correctMistake: async (key: string, body: MistakeCorrectionInput): Promise<MistakeCorrectionResult> => {
+    const data = asRecord(await request<unknown>(`/mistakes/${id(key)}/correction`, json("POST", body)));
+    const mistake = normalizeMistakeState(data?.mistake ?? data, key);
+    if (!mistake) throw new ApiError("订正结果返回格式异常，请稍后重试。", 200);
+    return { mistake, transition_id: textValue(data?.transition_id) };
+  },
+  verifyMistakeRedo: async (key: string, body: MistakeRedoVerificationInput): Promise<MistakeRedoVerificationResult> => {
+    const data = asRecord(await request<unknown>(`/mistakes/${id(key)}/redo-verification`, json("POST", body)));
+    const mistake = normalizeMistakeState(data?.mistake ?? data, key);
+    if (!mistake) throw new ApiError("复做核验结果返回格式异常，请稍后重试。", 200);
+    return {
+      mistake,
+      verified: data?.verified === true,
+      rejection_reason: textValue(data?.rejection_reason),
+      evidence_ids: stringList(data?.evidence_ids),
+    };
+  },
   learningReport: (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ subject_id: subjectId, since, until });
     return request<LearningReport>(`/learning/report?${query}`, { signal });

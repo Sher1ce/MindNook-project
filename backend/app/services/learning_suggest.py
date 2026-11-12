@@ -1,4 +1,9 @@
-"""Beta 1.14 的确定性学习建议，所有关联都限制在当前用户内。"""
+"""Beta 1.14 的确定性学习建议，所有关联都限制在当前用户内。
+
+T41 / B2：这里同时是「当前该学哪一课」的唯一解析器——`/learning/suggest` 与
+`/learning/plan` 都调用 `resolve_learning_target`，避免各造一套顺序。
+"""
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import case, func, select, union_all
@@ -10,7 +15,20 @@ from ..models import (
 )
 
 
-def suggest_learning(db: Session, user_id: str) -> dict | None:
+@dataclass
+class LearningTarget:
+    """当前课时候选；block_id 为空表示整课重讲（新授从第一块开始）。"""
+
+    subject: Subject
+    course: Course
+    lesson: CourseLesson
+    block_id: str | None
+    kind: str
+    reason: str
+    point: KnowledgePoint | None = None
+
+
+def resolve_learning_target(db: Session, user_id: str) -> LearningTarget | None:
     lessons = select(Subject, Course, CourseLesson).join(
         Course, Course.subject_id == Subject.id,
     ).join(CourseLesson, CourseLesson.course_id == Course.id).where(
@@ -65,8 +83,8 @@ def suggest_learning(db: Session, user_id: str) -> dict | None:
                LectureBlock.id).limit(1)).first()
     if continuation:
         subject, course, lesson, block_id = continuation
-        return suggestion(subject, course, lesson, block_id, "continue",
-                          f"继续上次的《{lesson.title}》")
+        return LearningTarget(subject, course, lesson, block_id, "continue",
+                              f"继续上次的《{lesson.title}》")
 
     weak = db.execute(lessons.add_columns(KnowledgePoint).join(
         KnowledgePoint, KnowledgePoint.subject_id == Subject.id,
@@ -82,8 +100,8 @@ def suggest_learning(db: Session, user_id: str) -> dict | None:
     ).limit(1)).first()
     if weak:
         subject, course, lesson, point = weak
-        return suggestion(subject, course, lesson, None, "weak_point",
-                          f"你在《{point.name}》上还薄弱")
+        return LearningTarget(subject, course, lesson, None, "weak_point",
+                              f"你在《{point.name}》上还薄弱", point)
 
     started_lesson = select(CourseLesson.id).where(
         CourseLesson.course_id == Course.id, CourseLesson.user_id == user_id,
@@ -102,15 +120,20 @@ def suggest_learning(db: Session, user_id: str) -> dict | None:
     ).order_by(*lesson_order).limit(1)).first()
     if fresh:
         subject, course, lesson = fresh
-        return suggestion(subject, course, lesson, None, "new",
-                          f"还没开始《{course.title}》")
+        return LearningTarget(subject, course, lesson, None, "new",
+                              f"还没开始《{course.title}》")
     return None
 
 
-def suggestion(subject: Subject, course: Course, lesson: CourseLesson,
-               block_id: str | None, kind: str, reason: str) -> dict:
+def suggest_learning(db: Session, user_id: str) -> dict | None:
+    target = resolve_learning_target(db, user_id)
+    return suggestion(target) if target is not None else None
+
+
+def suggestion(target: LearningTarget) -> dict:
     return {
-        "subject_id": subject.id, "subject_name": subject.name,
-        "course_id": course.id, "lesson_id": lesson.id, "lesson_title": lesson.title,
-        "block_id": block_id, "reason": reason, "kind": kind,
+        "subject_id": target.subject.id, "subject_name": target.subject.name,
+        "course_id": target.course.id, "lesson_id": target.lesson.id,
+        "lesson_title": target.lesson.title, "block_id": target.block_id,
+        "reason": target.reason, "kind": target.kind,
     }

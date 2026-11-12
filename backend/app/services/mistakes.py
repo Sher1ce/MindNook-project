@@ -94,6 +94,15 @@ def create_mistake(db, payload) -> dict:
     item = ReviewItem(user_id=user_id, question_id=question.id, document_id=document_id,
                       wrong_count=1, interval_days=0, due_at=now() - timedelta(minutes=1))
     db.add(item)
+    # T41：手录错题进入三态 pending；原始 answer 记 my_answer，独立性未知（自报不算独立作答）。
+    from .mistake_states import mistake_out, record_wrong_answer
+    state = record_wrong_answer(
+        db, user_id=user_id, kind="manual", ref_id=question.id, question=question,
+        answer=payload.get("my_answer") or "", graded=None, correct=None, independent=None,
+        point_ids=[point.id for point in points], subject_id=payload.get("subject_id"),
+        source="manual", reference_answer=question.answer,
+        explanation=result.explanation, occurred_at=now(),
+    )
     db.commit()
     suggestion = auto_suggest_questions(db, [question.id])
     return MistakeOut(
@@ -104,4 +113,5 @@ def create_mistake(db, payload) -> dict:
         candidates=classification.get("candidates") if classification else None,
         knowledge_points=[point_out(db, kp) for kp in points],
         review_item=MistakeReview.model_validate(item),
+        mistake=mistake_out(db, state) if state is not None else None,
     ).model_dump()

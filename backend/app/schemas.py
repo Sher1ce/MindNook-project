@@ -874,6 +874,8 @@ class MistakeOut(Output):
     question: MistakeQuestion
     knowledge_points: list[KnowledgePointOut]
     review_item: MistakeReview
+    # T41：手录错题同样进入三态 pending，返回体追加错题状态。
+    mistake: "MistakeStateOut | None" = None
 
 
 class Example(Output):
@@ -1099,6 +1101,8 @@ class BlockSubmitIn(BaseModel):
     answer: str
     question_id: str | None = Field(default=None, max_length=36)
     used_hint: bool = False
+    # T41：独立性必须显式记录；缺省 False 与旧客户端行为一致，不影响既有判分。
+    used_answer: bool = False
     duration_ms: int = Field(default=0, ge=0)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
@@ -1291,3 +1295,166 @@ class WeeklyInsightOut(Output):
     weak_points: list[LearningWeakPointOut]
     summary: str
     suggestion: str
+
+
+# ---------------------------------------------------------------------------
+# T41 / B2：错题三态与每日任务理由链
+# ---------------------------------------------------------------------------
+
+MistakeStatus = Literal["pending", "corrected", "redo_passed"]
+PlanTaskKind = Literal["watch", "practice", "review", "redo"]
+PlanLevel = Literal["basic", "guided", "variant", "mixed"]
+
+
+class AttemptRef(Output):
+    """题源引用；kind=manual/quiz_attempt/review_history/learning_event/block_attempt。"""
+
+    kind: str
+    id: str | None = None
+    question_key: str | None = None
+
+
+class SourceRef(Output):
+    """资料定位：doc + chunk 或物理页（1 起）；三项至少一项可定位。"""
+
+    doc_id: str | None = None
+    chunk_id: str | None = None
+    page_no: int | None = None
+    doc_title: str | None = None
+    label: str | None = None
+    url: str | None = None
+
+
+class MistakeTransition(Output):
+    id: str
+    from_status: str | None = Field(default=None, alias="from")
+    to: str | None = None
+    at: Timestamp | None = None
+    cause: str | None = None
+    fix: str | None = None
+    rejection_reason: str | None = None
+    version: int | None = None
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+class MistakeStateOut(Output):
+    id: str
+    item_key: str
+    status: MistakeStatus
+    question_id: str | None = None
+    block_id: str | None = None
+    question_key: str | None = None
+    subject_id: str | None = None
+    subject_name: str | None = None
+    point_ids: list[str] = Field(default_factory=list)
+    point_names: list[str] = Field(default_factory=list)
+    stem: str | None = None
+    cause: str | None = None
+    fix: str | None = None
+    cycle: int = 1
+    version: int = 1
+    origin_ref: AttemptRef | None = None
+    last_wrong_ref: AttemptRef | None = None
+    last_attempt_ref: AttemptRef | None = None
+    last_wrong_at: Timestamp | None = None
+    source: SourceRef | None = None
+    origin_snapshot: dict | None = None
+    corrected_at: Timestamp | None = None
+    redo_at: Timestamp | None = None
+    redone_at: Timestamp | None = None
+    redo_evidence_id: str | None = None
+    calibration_reason: str | None = None
+    transitions: list[MistakeTransition] = Field(default_factory=list)
+    created_at: Timestamp
+    updated_at: Timestamp | None = None
+
+
+class MistakeListOut(Output):
+    items: list[MistakeStateOut]
+    total: int
+
+
+class MistakeCorrectionIn(BaseModel):
+    """订正：cause/fix 长度与空值由服务端统一校验，保证错误码可读。"""
+
+    cause: str = ""
+    fix: str = ""
+    version: int = Field(default=0, ge=0)
+    idempotency_key: str = ""
+
+
+class MistakeCorrectionResult(Output):
+    mistake: MistakeStateOut
+    transition_id: str
+
+
+class MistakeRedoVerificationIn(BaseModel):
+    attempt_ref: AttemptRef
+    version: int = Field(default=0, ge=0)
+    idempotency_key: str = ""
+
+
+class MistakeRedoVerificationResult(Output):
+    mistake: MistakeStateOut
+    verified: bool
+    rejection_reason: str | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class DailyPlanTask(Output):
+    id: str
+    kind: PlanTaskKind
+    pair_id: str | None = None
+    reason: str
+    source: SourceRef | None = None
+    target_point: str
+    target_point_name: str | None = None
+    minutes: int = Field(ge=1)
+    course_id: str | None = None
+    lesson_id: str | None = None
+    block_id: str | None = None
+    subject_id: str | None = None
+    question_refs: list[AttemptRef] = Field(default_factory=list)
+    level: PlanLevel = "basic"
+    due_at: Timestamp | None = None
+    prerequisite_point_ids: list[str] = Field(default_factory=list)
+    task_token: str | None = None
+    status: Literal["pending", "completed"] = "pending"
+    stage: str | None = None
+    target_stage: str | None = None
+    stage_warning: str | None = None
+    completed_minutes: int | None = None
+
+
+class DailyPlanDeferred(Output):
+    candidate_id: str
+    reason_code: Literal["budget", "source_missing", "point_unmapped", "prerequisite", "stage", "quota"]
+    required_minutes: int | None = None
+    reason: str | None = None
+
+
+class DailyPlanOut(Output):
+    day: str
+    timezone: str = "Asia/Shanghai"
+    minutes_budget: int
+    total_minutes: int
+    completed_minutes: int
+    remaining_minutes: int
+    tasks: list[DailyPlanTask] = Field(default_factory=list)
+    deferred: list[DailyPlanDeferred] = Field(default_factory=list)
+
+
+class PlanTaskCompleteIn(BaseModel):
+    task_token: str = ""
+    idempotency_key: str = ""
+
+
+class PlanTaskCompleteOut(Output):
+    task_id: str
+    completed_minutes: int
+    remaining_minutes: int
+
+
+# MistakeOut 在文件前部，三态模型定义在后；导入期统一重建一次前向引用。
+MistakeOut.model_rebuild()

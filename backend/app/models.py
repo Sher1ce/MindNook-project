@@ -721,6 +721,82 @@ class KnowledgeDraft(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class LessonPoint(Identity, Base):
+    """课时 → 知识点映射；课程顺序解析的唯一结构化依据（T41 B2）。"""
+
+    __tablename__ = "lesson_points"
+    __table_args__ = (
+        UniqueConstraint("lesson_id", "point_id"),
+        Index("ix_lesson_points_lesson_order", "lesson_id", "order_index"),
+    )
+    lesson_id: Mapped[str] = mapped_column(
+        ForeignKey("course_lessons.id", ondelete="CASCADE"), index=True
+    )
+    point_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"), index=True
+    )
+    order_index: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MistakeState(Identity, Owned, Created, Base):
+    """错题三态：待验证 / 已订正 / 已复做对。
+
+    独立于 review_items.status（复习调度状态）与 questions，避免把调度状态
+    误当作答证据；原始作答快照与转态审计分开保存，历史不被覆盖。
+    """
+
+    __tablename__ = "mistake_states"
+    __table_args__ = (
+        UniqueConstraint("user_id", "item_key", name="uq_mistake_states_user_item"),
+        CheckConstraint("status IN ('pending', 'corrected', 'redo_passed')"),
+        CheckConstraint("cycle >= 1"),
+        Index("ix_mistake_states_user_status_redo", "user_id", "status", "redo_at"),
+        Index("ix_mistake_states_user_question", "user_id", "question_id"),
+    )
+    # `question:{question_id}` 或 `block:{block_id}:{question_key}`；不按题干模糊合并。
+    item_key: Mapped[str] = mapped_column(String(200))
+    question_id: Mapped[str | None] = mapped_column(
+        ForeignKey("questions.id", ondelete="SET NULL"))
+    block_id: Mapped[str | None] = mapped_column(
+        ForeignKey("lecture_blocks.id", ondelete="SET NULL"))
+    question_key: Mapped[str | None] = mapped_column(String(200))
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="SET NULL"), index=True)
+    point_ids: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    cause: Mapped[str | None] = mapped_column(Text)
+    fix: Mapped[str | None] = mapped_column(Text)
+    cycle: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # 手写乐观锁：冲突时由服务端回 409，不依赖 SQLAlchemy 的隐式版本异常。
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    origin_ref: Mapped[dict | None] = mapped_column(JSON)
+    last_wrong_ref: Mapped[dict | None] = mapped_column(JSON)
+    corrected_at: Mapped[datetime | None] = mapped_column(DateTime)
+    redo_at: Mapped[datetime | None] = mapped_column(DateTime)
+    redone_at: Mapped[datetime | None] = mapped_column(DateTime)
+    redo_evidence_id: Mapped[str | None] = mapped_column(
+        ForeignKey("knowledge_evidence.id", ondelete="SET NULL"))
+    calibration_reason: Mapped[str | None] = mapped_column(Text)
+    origin_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class DailyTaskCompletion(Base):
+    """每日任务完成记账；复合主键让重复完成同一条任务天然幂等。"""
+
+    __tablename__ = "daily_task_completions"
+    __table_args__ = (
+        Index("ix_daily_task_completions_user_day", "user_id", "day"),
+        CheckConstraint("minutes > 0"),
+    )
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    minutes: Mapped[int] = mapped_column(Integer)
+    task_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class TeachingSession(Identity, Owned, Created, Base):
     """Beta 1.20: immutable, versioned question bank and durable controller state."""
 

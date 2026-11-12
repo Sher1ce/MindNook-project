@@ -12,6 +12,7 @@ import { Skeleton } from "../components/Skeleton";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 import { MistakeModal } from "../components/MistakeModal";
+import { MistakeStateBoard } from "../components/MistakeStateBoard";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { KnowledgeChips } from "../components/KnowledgeDetails";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
@@ -44,6 +45,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
   const [completed, setCompleted] = useState(0);
   const [batchRemaining, setBatchRemaining] = useState<number | null>(null);
   const [recording, setRecording] = useState(false);
+  const [mistakeRevision, setMistakeRevision] = useState(0);
   const [catalog, setCatalog] = useState<ReviewItem[] | null>(null);
   const [historyItem, setHistoryItem] = useState<string | null>(null);
   const [history, setHistory] = useState<ReviewHistory[]>([]);
@@ -181,6 +183,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
           <Button disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
           <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>刷新待复习</Button>
         </div>}
+      {!onCompleted && <MistakeStateBoard refreshToken={mistakeRevision} />}
       <section aria-label="今日复习进度" className="mb-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-medium">今日 {total} 题 · 预计 {due * 3} 分钟</h2>
@@ -262,7 +265,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
           </ul>
         </section>}
       </>}
-      {recording && <MistakeModal onClose={() => setRecording(false)} onSaved={() => void load()} />}
+      {recording && <MistakeModal onClose={() => setRecording(false)} onSaved={() => { setMistakeRevision((value) => value + 1); void load(); }} />}
     </>
   );
 }

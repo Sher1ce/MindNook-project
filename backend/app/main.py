@@ -98,6 +98,10 @@ def create_app(dist_dir=None) -> FastAPI:
     @application.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
         translations = {404: "未找到指定资源", 405: "请求方法不支持"}
+        # T41 新接口使用结构化错误体 {detail:{code,message}}；旧接口仍是字符串 detail。
+        if isinstance(exc.detail, (dict, list)):
+            return JSONResponse(status_code=exc.status_code,
+                                content={"detail": exc.detail}, headers=exc.headers)
         detail = str(exc.detail)
         if detail in {"Not Found", "Method Not Allowed"}:
             detail = translations.get(exc.status_code, "请求失败")

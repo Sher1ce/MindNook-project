@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/study.db"
     default_user_id: str = "local"
     answer_key_threshold: float = Field(default=0.55, ge=0, le=1)
+    # B2 每日任务完成令牌的签名密钥；为空时使用内置常量（本地单用户足够，
+    # 多用户部署应在 .env 配置独立随机值）。
+    task_token_secret: str = ""
 
     def resolved_database_url(self) -> str:
         url = make_url(self.database_url)

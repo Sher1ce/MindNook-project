@@ -1238,3 +1238,174 @@ export interface RetentionScheduleResult {
   event_id: string | null;
   due_at: string | null;
 }
+
+/* ------------------------------------------------------------------ *
+ * B2：错题三态（pending / corrected / redo_passed）
+ * 接口由后端并行开发，状态字段一律按可选处理，缺字段时前端降级展示。
+ * ------------------------------------------------------------------ */
+
+export type MistakeStatus = "pending" | "corrected" | "redo_passed";
+
+/** 资料定位：doc + chunk 或物理页；后端提供 url 时前端直接跳转。 */
+export interface SourceRef {
+  doc_id?: string | null;
+  doc_title?: string | null;
+  chunk_id?: string | null;
+  /** 1 起物理页。 */
+  page_no?: number | null;
+  url?: string | null;
+  label?: string | null;
+}
+
+/** 题源引用；kind=manual / quiz_attempt / review_history / learning_event。 */
+export interface AttemptRef {
+  kind?: string | null;
+  id?: string | null;
+  question_key?: string | null;
+}
+
+export interface MistakeOriginSnapshot {
+  stem?: string | null;
+  /** 用户原始作答；手录错题时为 my_answer。 */
+  answer?: string | null;
+  reference_answer?: string | null;
+  explanation?: string | null;
+  graded?: boolean | null;
+  correct?: boolean | null;
+  independent?: boolean | null;
+  source?: string | null;
+  occurred_at?: string | null;
+  attempt_key?: string | null;
+}
+
+export interface MistakeTransition {
+  id?: string | null;
+  from?: string | null;
+  to?: string | null;
+  at?: string | null;
+  created_at?: string | null;
+  cause?: string | null;
+  fix?: string | null;
+  note?: string | null;
+  rejection_reason?: string | null;
+}
+
+export interface MistakeState {
+  id: string;
+  item_key?: string;
+  status?: MistakeStatus | string;
+  question_id?: string | null;
+  block_id?: string | null;
+  question_key?: string | null;
+  subject_id?: string | null;
+  subject_name?: string | null;
+  point_ids?: string[] | null;
+  point_names?: string[] | null;
+  stem?: string | null;
+  cause?: string | null;
+  fix?: string | null;
+  cycle?: number | null;
+  version?: number | null;
+  origin_ref?: AttemptRef | null;
+  last_attempt_ref?: AttemptRef | null;
+  last_wrong_ref?: AttemptRef | null;
+  last_wrong_at?: string | null;
+  source?: SourceRef | null;
+  origin_snapshot?: MistakeOriginSnapshot | null;
+  corrected_at?: string | null;
+  redo_at?: string | null;
+  redone_at?: string | null;
+  calibration_reason?: string | null;
+  transitions?: MistakeTransition[] | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface MistakeStateList {
+  items: MistakeState[];
+  total: number;
+}
+
+export interface MistakeCorrectionInput {
+  cause: string;
+  fix: string;
+  version: number;
+  idempotency_key: string;
+}
+
+export interface MistakeCorrectionResult {
+  mistake: MistakeState;
+  transition_id?: string | null;
+}
+
+export interface MistakeRedoVerificationInput {
+  attempt_ref: AttemptRef;
+  version: number;
+  idempotency_key: string;
+}
+
+export interface MistakeRedoVerificationResult {
+  mistake: MistakeState;
+  verified: boolean;
+  rejection_reason?: string | null;
+  evidence_ids?: string[] | null;
+}
+
+/* ------------------------------------------------------------------ *
+ * B2：每日任务理由链（GET /learning/plan）
+ * 每条任务必须能解释为什么选它；预算与配对字段可能尚未就绪，全部可选。
+ * ------------------------------------------------------------------ */
+
+export type PlanTaskKind = "watch" | "practice" | "review" | "redo";
+
+export interface DailyPlanTask {
+  id: string;
+  kind: PlanTaskKind;
+  pair_id?: string | null;
+  /** 一句话说明证据缺口 / 到期原因 / 为什么选这份材料这段。 */
+  reason?: string | null;
+  source?: SourceRef | null;
+  target_point?: string | null;
+  target_point_name?: string | null;
+  point_name?: string | null;
+  minutes?: number | null;
+  course_id?: string | null;
+  lesson_id?: string | null;
+  block_id?: string | null;
+  subject_id?: string | null;
+  question_refs?: AttemptRef[] | null;
+  /** basic / guided / variant / mixed。 */
+  level?: string | null;
+  due_at?: string | null;
+  prerequisite_point_ids?: string[] | null;
+  task_token?: string | null;
+  status?: "pending" | "completed" | string;
+  completed?: boolean;
+  /** 知识点当前掌握档位（六档）。 */
+  stage?: string | null;
+  current_stage?: string | null;
+  target_stage?: string | null;
+  /** 后端标注的越档提示；字符串为具体原因，true 为通用提示。 */
+  stage_warning?: string | boolean | null;
+  over_stage?: boolean | null;
+  stage_exceeded?: boolean | null;
+  completed_minutes?: number | null;
+}
+
+export interface DailyPlanDeferred {
+  candidate_id?: string | null;
+  reason_code?: string | null;
+  required_minutes?: number | null;
+  reason?: string | null;
+}
+
+export interface DailyPlan {
+  day?: string | null;
+  timezone?: string | null;
+  minutes_budget?: number | null;
+  total_minutes?: number | null;
+  completed_minutes?: number | null;
+  remaining_minutes?: number | null;
+  tasks?: DailyPlanTask[];
+  deferred?: DailyPlanDeferred[];
+}

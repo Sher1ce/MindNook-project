@@ -273,6 +273,36 @@ def init_db() -> None:
             ))
     except SQLAlchemyError:
         logging.getLogger(__name__).warning("学习闭环迁移失败，请检查数据库", exc_info=True)
+    # T41 / B2 错题三态、每日任务记账与课时知识点映射；建表由 create_all 完成，
+    # 这里只幂等补索引。历史错答回填走 services.mistake_migration（显式 dry-run）。
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_mistake_states_user_item "
+                "ON mistake_states (user_id, item_key)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_mistake_states_user_status_redo "
+                "ON mistake_states (user_id, status, redo_at)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_mistake_states_user_question "
+                "ON mistake_states (user_id, question_id)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_daily_task_completions_user_day "
+                "ON daily_task_completions (user_id, day)"
+            ))
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_lesson_points_lesson_point "
+                "ON lesson_points (lesson_id, point_id)"
+            ))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_lesson_points_lesson_order "
+                "ON lesson_points (lesson_id, order_index)"
+            ))
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("B2 错题/计划迁移失败，请检查数据库", exc_info=True)
     with SessionLocal() as session:
         user_id = get_settings().default_user_id
         if session.get(User, user_id) is None:

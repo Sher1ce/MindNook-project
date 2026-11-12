@@ -1,6 +1,7 @@
 """Teaching controller replay, persistence, isolation and private-field boundaries."""
 import copy
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -34,6 +35,9 @@ class FakeLLM(BaseFakeLLM):
         self.safe = True
         self.barrier = None
         self.rejected_generations = 0
+        self.generation_error = None
+        self.check_error = None
+        self.check_raw = None
         self.result = {"anchor": "correct_reasoning", "confidence": 0.95,
                        "evidence": "自写依据", "conclusion": True, "reasoning": True, "conditions": True}
 
@@ -41,11 +45,17 @@ class FakeLLM(BaseFakeLLM):
         self.calls.append(copy.deepcopy(messages))
         task = messages[0]["content"]
         if "冻结题库" in task:
+            if self.generation_error:
+                raise self.generation_error
             if self.rejected_generations:
                 self.rejected_generations -= 1
                 return '{"questions": []}'
             return json.dumps(self.bank, ensure_ascii=False)
         if "隔离核验" in task:
+            if self.check_error:
+                raise self.check_error
+            if self.check_raw is not None:
+                return self.check_raw
             return json.dumps({"safe": self.safe})
         if self.barrier:
             self.barrier.wait(timeout=10)
@@ -113,6 +123,8 @@ def test_create_diagnose_frozen_versioned_rubric(client, block, fake):
     path, created = start(client, block)
     assert created["phase"] == "diagnose"
     assert created["question"]["id"] == "diagnose:0"
+    assert created["bank_quality"] == "model"
+    assert client.get(path).json()["bank_quality"] == "model"
     assert_private_absent(created, fake)
     with db.SessionLocal() as session:
         row = session.get(TeachingSession, created["session_id"])
@@ -304,6 +316,25 @@ def test_structured_model_feedback_cannot_echo_private_prose(client, block, fake
     assert grading_payload["frozen_rubric"]["anchors"] == bank()["questions"][0]["anchors"]
 
 
+def test_correct_model_grade_with_null_error_type_can_advance(client, block, fake):
+    path, _ = start(client, block)
+    fake.result["error_type"] = None
+    fake.result["first_error_step"] = None
+    response = submit(client, path, "自写依据：给出结论、推理与适用条件")
+    assert response["verdict"] == "independent"
+    assert response["next_phase"] == "teach"
+    assert machine.Grade.model_validate(fake.result).error_type == "step"
+
+
+def test_misconception_with_null_error_type_stays_unknown(client, block, fake):
+    path, _ = start(client, block)
+    fake.result.update(anchor="misconception", error_type=None, first_error_step=1)
+    response = submit(client, path, "自写依据：这是需要识别具体错误类别的作答")
+    assert response["verdict"] == "unknown"
+    assert response["next_phase"] == "diagnose"
+    assert response["feedback"]["first_error_step"] is None
+
+
 def test_reported_hint_usage_disqualifies_independence(client, block):
     path, _ = start(client, block)
     result = submit(client, path, anchor(path), hint_level_used=2)
@@ -348,14 +379,18 @@ def test_exhausted_assisted_questions_pause_instead_of_advancing(client, block):
     assert client.get(path).json()["status"] == "paused"
 
 
-@pytest.mark.parametrize("unsafe", ["answer_in_prompt", "cross_question", "template", "semantic", "missing_phase", "duplicate", "empty"])
-def test_bad_generated_bank_rejected_without_partial_session(client, block, fake, unsafe):
+@pytest.mark.parametrize("unsafe", ["answer_in_prompt", "cross_question", "template", "fixed_feedback", "combined_feedback", "semantic", "missing_phase", "duplicate", "empty"])
+def test_bad_generated_bank_uses_safe_template_without_partial_session(client, block, fake, unsafe):
     if unsafe == "answer_in_prompt":
         fake.bank["questions"][0]["prompt"] += fake.bank["questions"][0]["answer"]
     elif unsafe == "cross_question":
         fake.bank["questions"][1]["prompt"] += fake.bank["questions"][0]["answer"]
     elif unsafe == "template":
         fake.bank["questions"][0]["answer"] = machine.HINTS[0]
+    elif unsafe == "fixed_feedback":
+        fake.bank["questions"][0]["answer"] = machine.PUBLIC_FEEDBACK["unknown"]
+    elif unsafe == "combined_feedback":
+        fake.bank["questions"][0]["answer"] = machine.ERRORS["condition"] + machine.HINTS[0]
     elif unsafe == "semantic":
         fake.safe = False
     elif unsafe == "missing_phase":
@@ -364,17 +399,154 @@ def test_bad_generated_bank_rejected_without_partial_session(client, block, fake
         fake.bank["questions"][1]["prompt"] = fake.bank["questions"][0]["prompt"]
     else:
         fake.bank = {"questions": []}
-    result = client.post("/api/teaching/sessions", json=block)
-    assert result.status_code == 502
+    path, result = start(client, block)
+    assert result["bank_quality"] == "template"
+    assert client.get(path).json()["bank_quality"] == "template"
     with db.SessionLocal() as session:
-        assert session.scalar(select(func.count()).select_from(TeachingSession)) == 0
+        assert session.scalar(select(func.count()).select_from(TeachingSession)) == 1
+        row = session.get(TeachingSession, result["session_id"])
+        assert len(row.rubric["questions"]) == 14
+        assert row.rubric["bank_quality"] == "template"
+        machine._check_public_surface(row.rubric["questions"])
+        for phase in machine.PHASES:
+            first, second = [row.rubric["questions"][f"{phase}:{i}"] for i in range(2)]
+            assert first["prompt"] != second["prompt"]
+            assert first["anchors"]["correct_reasoning"] != second["anchors"]["correct_reasoning"]
+            assert "赋值只改变名字指向的对象" in first["anchors"]["correct_reasoning"]
+            assert "赋值只改变名字指向的对象" not in first["prompt"]
 
 
 def test_rejected_bank_regenerated_at_most_twice(client, block, fake):
     fake.rejected_generations = 2
-    start(client, block)
-    assert len(fake.calls) == 4  # Three generation attempts plus one safety check.
+    _, created = start(client, block)
+    assert created["bank_quality"] == "template"
+    assert len(fake.calls) == 2  # At most two candidates, then deterministic fallback.
     assert json.loads(fake.calls[1][1]["content"])["validation_feedback"]
+
+
+def test_rejected_first_candidate_can_recover_model_bank(client, block, fake):
+    fake.rejected_generations = 1
+    _, created = start(client, block)
+    assert created["bank_quality"] == "model"
+    assert len(fake.calls) == 3  # Two generations and one semantic check.
+    feedback = json.loads(fake.calls[1][1]["content"])["validation_feedback"]
+    assert "丢弃整批" in feedback
+    assert "第二题须更换条件或情境" in feedback
+
+
+@pytest.mark.parametrize("failure,category", [
+    ("unsafe", "semantic_unsafe"),
+    ("literal", "literal_leak"),
+    ("generation_error", "llm_error"),
+    ("check_error", "llm_error"),
+    ("bad_bank_json", "json_parse_error"),
+    ("bad_check_json", "json_parse_error"),
+    ("bad_check_shape", "json_parse_error"),
+])
+def test_bank_failures_logged_by_category_and_fall_back(client, block, fake, caplog, failure, category):
+    if failure == "unsafe":
+        fake.safe = False
+    elif failure == "literal":
+        fake.bank["questions"][0]["prompt"] += fake.bank["questions"][0]["answer"]
+    elif failure == "generation_error":
+        fake.generation_error = LLMError("private provider data must never be logged")
+    elif failure == "check_error":
+        fake.check_error = TimeoutError("private provider data must never be logged")
+    elif failure == "bad_bank_json":
+        fake.bank = "not a bank"
+    elif failure == "bad_check_json":
+        fake.check_raw = "not JSON"
+    else:
+        fake.check_raw = '{"safe": "true"}'
+    with caplog.at_level(logging.WARNING):
+        _, created = start(client, block)
+    assert created["bank_quality"] == "template"
+    records = [record for record in caplog.records if record.msg.startswith("teaching_bank_rejected")]
+    failures = 1 if failure in {"check_error", "bad_check_json", "bad_check_shape"} else 2
+    assert [record.category for record in records] == [category] * failures
+    assert [record.attempt for record in records] == list(range(1, failures + 1))
+    assert all(record.block_id == block["block_id"] for record in records)
+    assert "private provider data" not in caplog.text
+    assert "赋值只改变" not in caplog.text
+    generation_calls = [call for call in fake.calls if "冻结题库" in call[0]["content"]]
+    assert len(generation_calls) == failures
+
+
+def test_empty_source_returns_422_without_model_calls_or_partial_session(client, block, fake):
+    with db.SessionLocal() as session:
+        session.get(LectureBlock, block["block_id"]).content_md = " \n\t "
+        session.commit()
+    response = client.post("/api/teaching/sessions", json=block)
+    assert response.status_code == 422
+    assert not fake.calls
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(TeachingSession)) == 0
+
+
+def test_old_rubric_without_quality_remains_readable_and_answerable(client, block):
+    path, created = start(client, block)
+    with db.SessionLocal() as session:
+        row = session.get(TeachingSession, created["session_id"])
+        old = copy.deepcopy(row.rubric)
+        old.pop("bank_quality")
+        old["version"] = "teaching-session/1.20.1"
+        row.rubric = old
+        session.commit()
+    assert client.get(path).json()["bank_quality"] == "model"
+    assert client.post(path + "/resume").json()["question"] == created["question"]
+    assert submit(client, path, anchor(path))["next_phase"] == "teach"
+    with db.SessionLocal() as session:
+        assert session.get(TeachingSession, created["session_id"]).rubric == old
+
+
+def test_template_bank_deterministic_content_grounded_and_full_state_machine(client, block, fake):
+    fake.safe = False
+    path, created = start(client, block)
+    with db.SessionLocal() as session:
+        source = session.get(LectureBlock, block["block_id"])
+        first = machine._template_bank(source)
+        assert first == machine._template_bank(source)
+        for question in first["questions"].values():
+            machine.FrozenQuestion.model_validate({"phase": "diagnose", **question})
+        source.content_md = "物体所受合外力为零时，其速度保持不变。"
+        assert first != machine._template_bank(source)
+    # Template anchors are grading criteria, never shortcut evidence of learning.
+    assert submit(client, path, anchor(path))["verdict"] == "unknown"
+    assert client.get(path).json()["phase"] == "diagnose"
+    # This mock checks controller compatibility with structured model grading.
+    for phase in machine.PHASES:
+        assert client.get(path).json()["phase"] == phase
+        assert submit(client, path, f"自写依据：为{phase}构造具体情境并说明全部必要条件")["verdict"] == "independent"
+    assert client.get(path).json()["status"] == "done"
+    assert client.get(path).json()["bank_quality"] == "template"
+
+
+def test_template_retry_requires_different_task_and_keeps_reveal_boundary(client, block, fake):
+    fake.safe = False
+    path, created = start(client, block)
+    first_correct = anchor(path)
+    client.post(path + "/reveal", json={})
+    response = submit(client, path, "自写依据：先构造满足条件的新情境并解释规则")
+    assert response["verdict"] == "hint_dependent"
+    assert response["next_question"]["id"] == "diagnose:1"
+    assert response["next_question"]["prompt"] != created["question"]["prompt"]
+    assert anchor(path) != first_correct
+    assert "改变某个前提" in response["next_question"]["prompt"]
+    assert submit(client, path, first_correct)["verdict"] == "unknown"
+    assert submit(client, path, "自写依据：改变必要前提后重新判断并解释边界")["next_phase"] == "teach"
+
+
+@pytest.mark.parametrize("field", ["correct_reasoning", "conclusion_only", "misconception", "answer", "explanation"])
+def test_template_criteria_replay_never_bypasses_real_grading(client, block, fake, field):
+    fake.safe = False
+    path, created = start(client, block)
+    with db.SessionLocal() as session:
+        _, question = machine.current(session, session.get(TeachingSession, created["session_id"]))
+        text = question[field] if field in {"answer", "explanation"} else question["anchors"][field]
+    calls = len(fake.calls)
+    assert submit(client, path, text)["verdict"] == "unknown"
+    assert len(fake.calls) == calls
+    assert client.get(path).json()["phase"] == "diagnose"
 
 
 def test_simultaneous_different_answers_only_one_transition(client, block, fake):

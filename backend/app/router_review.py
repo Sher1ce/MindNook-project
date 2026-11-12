@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import Question, ReviewHistory, ReviewItem, UserSettings, now
+from .models import LearningEvent, Question, ReviewHistory, ReviewItem, UserSettings, now
 from .schemas import (AttemptIn, AttemptOut, OK, ReviewDeferIn, ReviewHistoryOut, ReviewOut,
                       ReviewSettingsIn, ReviewStats, ReviewSubject)
 from .services.documents import owned
@@ -52,8 +52,30 @@ def check_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db)):
     item = owned(db, ReviewItem, item_id)
     question = owned(db, Question, item.question_id)
     grade = grade_question(question, body.answer)
+    # T41：/check 会展示参考答案，必须留下服务端标记，防止随后声称 used_answer=false。
+    db.add(LearningEvent(
+        user_id=item.user_id, subject_id=None, kind="note",
+        detail={"event_type": "answer_revealed", "review_item_id": item.id,
+                "question_id": question.id},
+    ))
+    db.commit()
     return {"correct": grade.correct, "correct_answer": question.answer,
             "explanation": question.explanation, "kp_analysis": question.kp_analysis}
+
+
+def answer_revealed_today(db: Session, user_id: str, item_id: str) -> bool:
+    """今天是否在复习预览里看过这道题的答案（北京时间学习日）。"""
+    day = review_date(now())
+    start = datetime.combine(day, datetime.min.time()) - timedelta(hours=8)
+    rows = db.scalars(select(LearningEvent).where(
+        LearningEvent.user_id == user_id, LearningEvent.kind == "note",
+        LearningEvent.created_at >= start,
+    ))
+    for row in rows:
+        detail = row.detail or {}
+        if detail.get("event_type") == "answer_revealed" and detail.get("review_item_id") == item_id:
+            return True
+    return False
 
 
 @router.post("/items/{item_id}/attempt", response_model=AttemptOut)
@@ -62,6 +84,7 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
     question = owned(db, Question, item.question_id)
     if item.last_review_date == review_date(now()) and item.reviews_today >= 2:
         raise HTTPException(409, "这道题今天已复习两次，请明天继续")
+    revealed = answer_revealed_today(db, item.user_id, item.id)
     # Release the read transaction while grading. The version check protects the subsequent write.
     db.commit()
     grade = grade_question(question, body.answer)
@@ -75,13 +98,26 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
     )
     db.add(history)
     db.flush()
+    used_answer = body.used_answer or revealed
     record_question_evidence(
         db, question, source="review", correct=grade.correct,
         dedupe_key="review:" + history.id, created_at=history.created_at,
         detail={"origin_table": "review_history", "origin_id": history.id,
                 "answer": body.answer, "question_summary": question.stem},
-        **body.model_dump(exclude={"answer", "quality"}),
+        **body.model_copy(update={"used_answer": used_answer}).model_dump(
+            exclude={"answer", "quality"}),
     )
+    if not grade.correct:
+        # T41：复习答错同样进入错题三态；独立性沿用本次作答的服务端记录。
+        from .services.mistake_states import record_wrong_answer, subject_id_for_question
+        record_wrong_answer(
+            db, user_id=item.user_id, kind="review_history", ref_id=history.id,
+            question=question, answer=body.answer, graded=True, correct=False,
+            independent=not body.used_hint and not used_answer,
+            subject_id=subject_id_for_question(db, question),
+            occurred_at=history.created_at, source="review",
+            reference_answer=question.answer, explanation=question.explanation,
+        )
     db.commit()
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,
