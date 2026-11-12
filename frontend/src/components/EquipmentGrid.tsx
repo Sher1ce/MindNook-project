@@ -121,7 +121,7 @@ export function EquipmentGrid({ subjects, courses, knowledgePoints }: EquipmentG
         <span className="text-[13px] text-muted">选一门，一键开始</span>
       </div>
       {cards.length ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="library-equipment-grid grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {cards}
         </div>
       ) : (

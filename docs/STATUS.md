@@ -1,7 +1,23 @@
 # AI-learner 当前状态看板
 
 > 更新规则：**每批完成 / 每次暂停 / 每次发版**必须更新本文件。压缩上下文后先读 `PROJECT-CHARTER.md` 再读这里。
-> 最后更新：2026-11-12 19:58（Beta 1.20.1 发布）
+> 最后更新：2026-11-12 20:24（S2后端全量通过；随后并行前端改动导致当前行数门禁FAIL，未提交、未发布）
+
+## S2 未发布工作（2026-11-12）
+
+| 任务 | 状态 | 验收证据 |
+|---|---|---|
+| 分类树后端 | 已实现邻接表、CRUD、分页/懒加载、递归计数、学科归类、防环/越权/深度与节点预算 | `tests/test_categories.py`：49 passed；并发移动、同名竞争、跨用户404均覆盖 |
+| 迁移与回滚 | preview 只读规则建议；apply 同事务保存分类、归属与快照，proposal 幂等；rollback 精确反向操作，后续结构编辑冲突409 | 应用→回滚→新预览→再应用、失败原子性、旧ID/外键保留回归通过 |
+| S2冻结快照完整门禁 | **PASS**；全量 **2335 passed**（基线2286+新增49），1条依赖弃用警告，562.63秒 | `docs/audit/s2-quality-gate.txt`；Ruff、TypeScript、行数PASS；ESLint缺配置SKIP |
+| 随后当前工作区快速门禁 | **FAIL**（并行前端改动）；后端未变，未重复pytest | `docs/audit/s2-final-fast-gate.txt`；client.ts 1299>1275、types.ts 1444>1411，行数豁免零增长失败；Ruff/TypeScript仍PASS |
+| 架构与独立评审 | **94/94 PASS**；独立静态复审无阻塞项 | `python scripts/check_architecture.py`；协议 `docs/design/s2-categories.md` |
+
+未提交、本批执行者未修改前端、未重启8000、未应用真实数据迁移；运行服务仍为 Beta 1.20.1。`backend/app/models.py` 仅新增可空 Subject.category_id，保持834行原预算；共享 schemas.py 未改，旧响应兼容增加 category_id。完整门禁结束后，另一个写入方新增了 frontend/src/api/types.ts 和 client.ts 的变更；已原样保留，未修正或抬高预算，也未将旧快照PASS宣称为当前工作区PASS。
+
+**限制/待决策**：分类写入仅支持SQLite；旧 subjects/chapters 字段保留并标 legacy/deprecated，分类/迁移入口永久不改旧字段，旧业务写API仍保留，是否全局封禁已向用户澄清但未获答复。回滚遇后续相关编辑返回409，不覆盖新数据。preview为本地规则建议，置信度不是校准概率。
+
+另有来源未确认的并行文档 `docs/design/category-migration-proposal.md`，已保留、未修改，未将其作为本批实现或验收证据。
 
 ## 一、版本与提交
 
@@ -38,7 +54,7 @@
 
 | 项 | 结果 |
 |---|---|
-| 全量 pytest | **2286 passed**，0 失败（2026-11-12 19:5x） |
+| 全量 pytest | 未发布S2工作区 **2335 passed**，0失败（2026-11-12 20:21）；发布基线2286 passed |
 | quality_gate（ruff/tsc/行数） | **PASS**（ESLint 未配置，降级 SKIP） |
 | 前端 tsc/build | 通过，产物输出 frontend/dist |
 | 教学会话真实链路（8010 副本） | 3/3 model，作答推进 normal |
@@ -70,7 +86,7 @@
 
 | # | 任务 | 说明 |
 |---|---|---|
-| 1 | **S2 分类树** | 邻接表 + 保留 subject/chapter 原 ID 映射；任意层级；迁移现有结构（结果先确认）；旧结构永久只读 |
+| 1 | **S2 分类树** | 后端已验收、未发布；前端接入与真实数据预览确认尚未执行，旧业务写API是否封禁待用户确认；详见顶部未发布工作 |
 | 2 | 资料治理 | 导入后自动整理流水线（低风险自动/高风险确认）；识别校验（内容+结构）；重复仅关联 |
 | 3 | S3 导入管线 + orchestrator | 复用 archive 租约；先编排出题；角色白名单、限轮次/超时 |
 | 4 | S4 IA/视觉 | PageHeader 单主操作、右侧上下文面板、Tab 收敛、章末习题、知识地图多视图、生成笔记 |

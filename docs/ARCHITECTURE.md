@@ -9,16 +9,16 @@
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| Router 源文件 | 32 | 与任务预期一致，每个文件只归一域 |
-| APIRouter 定义 / main 注册对象 | 33 / 33 | `router_quizzes.py` 另定义 `variants_router`，不是第 33 个源文件 |
-| Service 目录 Python 文件 | 59 | 与任务预期一致，包含以下非普通服务模块 |
-| 非包标记模块 | 58 | 57 常规服务 + 1 离线迁移 |
-| 常规服务 | 57 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Router 源文件 | 33 | 含 S2 分类树，每个文件只归一域 |
+| APIRouter 定义 / main 注册对象 | 34 / 34 | `router_quizzes.py` 另定义 `variants_router` |
+| Service 目录 Python 文件 | 61 | 含 S2 分类树和迁移服务 |
+| 非包标记模块 | 60 | 59 常规服务 + 1 离线迁移 |
+| 常规服务 | 59 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 91 | 32 router + 59 service 目录文件，无漏项/重复 |
+| 完整映射 | 94 | 33 router + 61 service 目录文件，无漏项/重复 |
 
-`models.py`、`schemas.py`、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属本次 91 项清单，但仍是跨域公共耦合面，未来拆包应连同模型/契约划分。测试、前端、缓存和字节码不计数。
+`models.py`、`schemas.py`、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单，但仍是跨域公共耦合面，未来拆包应连同模型/契约划分。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。测试、前端、缓存和字节码不计数。
 
 ## 域边界
 
@@ -44,6 +44,7 @@
 | `backend/app/router_analogies.py` | 教 | router | 类比 CRUD、材料抽取及关联检索 |
 | `backend/app/router_archive.py` | 资 | router | 归档任务创建、状态、下载与删除 |
 | `backend/app/router_cards.py` | 教 | router | 按检索片段生成/列出/删除记忆卡，不负责 SRS |
+| `backend/app/router_categories.py` | 资 | router | 分类树 CRUD、学科归类与显式确认的迁移/回滚 |
 | `backend/app/router_chapters.py` | 资 | router | 章节 CRUD 与材料、题目关联 |
 | `backend/app/router_chat.py` | 聊 | router | 会话/消息、同步与 SSE 答疑、上下文及保存 |
 | `backend/app/router_classify.py` | 入 | router | 学科/章节/知识点分类建议 |
@@ -79,6 +80,8 @@
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |
 | `backend/app/services/archive.py` | 资 | service | 租约/心跳保护的归档任务、批摘要与版本失效检查，生成物重新入库 |
 | `backend/app/services/arxiv.py` | 资 | service | arXiv Atom 检索与论文元数据，不直接落库 |
+| `backend/app/services/categories.py` | 资 | service | 用户隔离的邻接树、防环与深度校验、有界树查询及串行写事务 |
+| `backend/app/services/category_migration.py` | 资 | service | 只读分类建议、幂等应用与持久快照的保守反向回滚 |
 | `backend/app/services/chapters.py` | 资 | service | 章节规范化/验证/移除及从文档知识点推断章节 |
 | `backend/app/services/chat_context.py` | 聊 | service | 所有权校验后的页面上下文，仅进入 user 消息 |
 | `backend/app/services/chat_save.py` | 聊 | service | 幂等保存消息为笔记/材料/知识点并保留来源 |

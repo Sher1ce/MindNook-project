@@ -2,11 +2,14 @@ import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { UploadCloud, Search, RotateCw, Trash2, Eye, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
+import { Search, RotateCw, Trash2, Eye, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, DocumentDetail, Subject, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
+import type { Document, DocumentDetail, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
+import type { CategorizedSubject } from "../api/categories";
+import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
+import { LibraryUploadZone } from "../components/library/LibraryUploadZone";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { QuoteStrip } from "../components/QuoteStrip";
@@ -23,6 +26,9 @@ import { Modal } from "../components/Modal";
 import { ImportModal, type ImportMode } from "../components/ImportModal";
 import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
+import { LibraryCategoryLayout } from "../components/category/LibraryCategoryLayout";
+import { useCategoryTree } from "../hooks/useCategoryTree";
+import { categorySubjectIds, findCategory } from "../utils/categories";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useInitialEntrance } from "../hooks/useInitialEntrance";
@@ -44,6 +50,9 @@ export function LibraryPage() {
   const q = params.get("q") ?? "";
   const tag = params.get("tag") ?? "";
   const subjectId = params.get("subject") || undefined;
+  const categoryId = params.get("category") || undefined;
+  const { categories, loading: categoriesLoading, loaded: categoriesLoaded, error: categoriesError, reload: reloadCategories } = useCategoryTree();
+  const activeCategory = findCategory(categories, categoryId);
   const uploadSubjectId = subjectId === "none" ? undefined : subjectId;
   const chapterId = params.get("chapter") ?? "";
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -54,7 +63,10 @@ export function LibraryPage() {
   const [resolvedClassifications, setResolvedClassifications] = useState<string[]>([]);
   const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
   const visibleDocuments = (docs: Document[]) => docs.filter((doc) => !chapterId || doc.chapter_id === chapterId);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjects, setSubjects] = useState<CategorizedSubject[]>([]);
+  // 分类筛选：当前分类子树下的学科；资料/课程卡片都按它聚合。
+  const categoryScope = activeCategory ? new Set(categorySubjectIds(activeCategory, subjects)) : null;
+  const categoryScopeKey = categoryScope ? [...categoryScope].sort().join(",") : "";
   const [subjectsLoaded, setSubjectsLoaded] = useState(false);
   function updateSubjectScroll() {
     const strip = subjectFilters.current;
@@ -105,7 +117,6 @@ export function LibraryPage() {
   const entrance = useInitialEntrance(visibleDocuments(documents).map(doc => doc.id), !loading);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [drag, setDrag] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [uploadFailures, setUploadFailures] = useState<{ file: File; error: string }[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -188,11 +199,16 @@ export function LibraryPage() {
   function received(document: Document) {
     if (document.classification || document.needs_confirmation) setClassifiedDocuments((old) => [document, ...old.filter((d) => d.id !== document.id)]);
   }
+  const reloadAll = useCallback(async () => { reloadCategories(); await loadSubjects(); }, [reloadCategories, loadSubjects]);
   const load = useCallback(async () => {
+    // 分类筛选依赖分类树与学科归属，两者就绪前不发起半截请求。
+    if (categoryId && (!categoriesLoaded || !subjectsLoaded)) return;
     const current = ++generation.current;
     setLoading(true);
     try {
-      const docs = await api.listDocuments({ q, tag, subjectId });
+      const docs = categoryId
+        ? await documentsForSubjects(categoryScopeKey, q, tag)
+        : await api.listDocuments({ q, tag, subjectId });
       if (current !== generation.current) return;
       setDocuments([...docs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
@@ -205,7 +221,7 @@ export function LibraryPage() {
     } finally {
       if (current === generation.current) setLoading(false);
     }
-  }, [q, tag, subjectId, toast]);
+  }, [q, tag, subjectId, categoryId, categoryScopeKey, categoriesLoaded, subjectsLoaded, toast]);
   useEffect(() => {
     const timer = setTimeout(() => void load(), 250);
     return () => {
@@ -218,12 +234,22 @@ export function LibraryPage() {
     const timer = setInterval(() => void load(), 5000);
     return () => clearInterval(timer);
   }, [documents, load]);
+  // 分类被删除或深链接失效时回到「全部资料」，避免主区一直空着。
+  useEffect(() => {
+    if (!categoryId || !categoriesLoaded) return;
+    if (!findCategory(categories, categoryId)) filter("category", "");
+  }, [categoryId, categoriesLoaded, categories]);
   function filter(key: string, value: string) {
     if (key === "subject") setCreatingChapter(false);
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
         if (key === "subject") next.delete("chapter");
+        if (key === "subject" && value) next.delete("category");
+        if (key === "category" && value) {
+          next.delete("subject");
+          next.delete("chapter");
+        }
         if (value) next.set(key, value);
         else next.delete(key);
         return next;
@@ -287,6 +313,8 @@ export function LibraryPage() {
       setBusy(false);
     }
   }
+  const scopedSubjects = categoryScope ? subjects.filter((subject) => categoryScope.has(subject.id)) : subjects;
+  const scopedCourses = categoryScope ? courses.filter((course) => Boolean(course.subject_id && categoryScope.has(course.subject_id))) : courses;
   return (
     <>
       {requestedDocument && !preview && !documentError && <p role="status" className="mb-4 text-sm text-muted">正在打开资料预览…</p>}
@@ -306,13 +334,23 @@ export function LibraryPage() {
         onCreateSubject={() => setCreatingSubject(true)}
         onImport={() => navigate("/library", { state: { onboardingImport: true } })}
       />
+      <LibraryCategoryLayout
+        categories={categories}
+        loading={categoriesLoading}
+        error={categoriesError}
+        selectedId={activeCategory?.id ?? null}
+        subjects={subjects}
+        onSelect={(id) => filter("category", id ?? "")}
+        onRetry={reloadCategories}
+        onChanged={reloadAll}
+      >
       <QuoteStrip />
       <TodayTasksCard />
       <LearningSuggestionCard />
       <WeekGoalCard />
-      <EquipmentGrid subjects={subjects} courses={courses} knowledgePoints={knowledgePoints} />
+      <EquipmentGrid subjects={scopedSubjects} courses={scopedCourses} knowledgePoints={knowledgePoints} />
       {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
-      <section aria-label="学习统计" aria-busy={!statsChecked} className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <section aria-label="学习统计" aria-busy={!statsChecked} className="library-stats-grid mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {[
           { label: "资料数", value: stats?.documents },
           { label: "知识点数", value: typeof stats?.knowledge_points === "number" && Number.isFinite(stats.knowledge_points) ? stats.knowledge_points : knowledgeCount },
@@ -348,57 +386,7 @@ export function LibraryPage() {
       </div>}
       {creatingChapter && uploadSubjectId && <CreateChapter key={uploadSubjectId} subjectId={uploadSubjectId} onClose={() => setCreatingChapter(false)} onCreated={() => { setCreatingChapter(false); setChapterRetry((n) => n + 1); }} />}
       {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
-      <div
-        role="button"
-        tabIndex={busy ? -1 : 0}
-        aria-disabled={busy}
-        aria-label="上传学习资料"
-        onKeyDown={(e) => {
-          if (!busy && (e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
-            fileRef.current?.click();
-          }
-        }}
-        onClick={() => !busy && fileRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!busy) setDrag(true);
-        }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDrag(false);
-          void upload(e.dataTransfer.files);
-        }}
-        className={`upload-zone mb-6 cursor-pointer rounded-panel border border-dashed p-8 text-center transition-[background-color,border-color] duration-150 ${drag ? "border-accent bg-surface" : "border-control bg-canvas"} ${busy ? "opacity-60" : ""}`}
-      >
-        <UploadCloud className="mx-auto mb-3 text-muted" size={24} aria-hidden="true" />
-        <p className="font-medium">拖拽文件到这里，或点击上传</p>
-        <p className="mt-2 text-[13px] text-muted">PDF / Word / Markdown / 图片 等 · 支持多选，单张图片 ≤ 10MB</p>
-        <input
-          ref={fileRef}
-          type="file"
-          multiple
-          accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp,.bmp"
-          disabled={busy}
-          className="hidden"
-          onChange={(e) => e.target.files && void upload(e.target.files)}
-        />
-        {progress !== null && (
-          <div className="mx-auto mt-4 max-w-sm">
-            <p className="num mb-2 text-sm">上传并解析中… {progress}%（按文件计）</p>
-            <div
-              role="progressbar"
-              aria-valuenow={progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-2 overflow-hidden rounded bg-surface"
-            >
-              <div className="h-full bg-accent transition-colors duration-150 ease-out" style={{ width: `${progress}%` }} />
-            </div>
-          </div>
-        )}
-      </div>
+      <LibraryUploadZone busy={busy} progress={progress} inputRef={fileRef} onFiles={(files) => void upload(files)} />
       {uploadFailures.length > 0 && <section aria-label="上传失败的文件" className="mb-6 space-y-3">
         {uploadFailures.map((failure, index) => <div key={`${failure.file.name}-${index}`} className="flex flex-wrap items-center gap-3">
           <p role="alert" className="min-w-0 flex-1 break-words text-sm text-negative">{failure.file.name}：{failure.error}</p>
@@ -446,7 +434,7 @@ export function LibraryPage() {
           action={<Button onClick={() => fileRef.current?.click()}>上传资料</Button>}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="library-doc-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visibleDocuments(documents).map((doc) => (
             <Card key={doc.id} {...entrance(doc.id)} interactive className={`flex min-w-0 flex-col ${entrance(doc.id).className ?? ""}`}>
               <div className="mb-3 flex items-start justify-between gap-2">
@@ -532,6 +520,7 @@ export function LibraryPage() {
           <Spinner /> 操作中…
         </p>
       )}
+      </LibraryCategoryLayout>
       {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
       {showPacks && <Suspense fallback={<p role="status">正在打开知识包…</p>}><KnowledgePacksModal onClose={() => setShowPacks(false)} onInstalled={async () => { refresh(); await loadSubjects(); setChapterRetry(n => n + 1); }} /></Suspense>}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}

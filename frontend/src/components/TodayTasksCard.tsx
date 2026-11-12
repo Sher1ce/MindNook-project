@@ -39,7 +39,7 @@ export function TodayTasksCard() {
 
   return (
     <section aria-labelledby="today-tasks-title" className="b-card mb-6 overflow-hidden">
-      <div className="flex flex-col gap-6 p-6 md:flex-row md:items-center md:gap-8">
+      <div className="today-tasks-row flex flex-col gap-6 p-6 md:flex-row md:items-center md:gap-8">
         <div className="flex items-center gap-3">
           <span className="shrink-0" aria-hidden="true">
             <FlameStreak size={52} />
