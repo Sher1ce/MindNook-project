@@ -123,6 +123,7 @@ export function CategoryMoveDialog({
     setBusy(true);
     setError("");
     try {
+      if (!window.confirm(`确定移动分类“${node.name}”？分类下的内容也会随之移动。`)) return;
       await moveCategory(node.id, target || null);
       toast("分类已移动", "success");
       await onSaved(target || null);
@@ -178,6 +179,7 @@ export function SubjectAssignDialog({
     setBusy(true);
     setError("");
     try {
+      if (!window.confirm(`确定将学科“${subject.name}”归入所选分类？`)) return;
       await assignSubjectCategory(subject.id, target);
       toast(`「${subject.name}」已归入分类`, "success");
       await onSaved();

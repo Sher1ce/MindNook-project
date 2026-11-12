@@ -59,7 +59,7 @@ export function CramPage({ embedded = false }: { embedded?: boolean }) {
   }
   return <>
     {!embedded && <Link to="/today" className="mb-4 inline-flex min-h-11 items-center text-sm text-accent underline">返回今日任务</Link>}
-    <PageHeader level={embedded ? "h2" : "h1"} title={embedded ? "救急复习" : "考试救急"} description="按 掌握度缺口 / 重要度 / 错题热度 排序" actions={<>
+    <PageHeader level={embedded ? "h2" : "h1"} title={embedded ? "救急复习" : "考试救急"} description="按 掌握度缺口 / 重要度 / 错题热度 排序" overflowActions={<>
 <Button variant="secondary" busy={requesting} disabled={permission === "unsupported" || (permission === "granted" && enabled)} onClick={() => void enable()}>{permission === "unsupported" ? "浏览器不支持通知" : permission === "granted" && enabled ? "浏览器通知已开启" : "开启浏览器通知"}</Button>
       </>} />
     <div className="stagger-list mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 [&>:last-child]:col-span-2 sm:[&>:last-child]:col-span-1">{[{ label: "总知识点", value: data?.summary.total }, { label: "薄弱（<60）", value: data?.summary.weak }, { label: "危急（<40）", value: data?.summary.critical }].map((tile) => <StatTile key={tile.label} {...tile} />)}</div>

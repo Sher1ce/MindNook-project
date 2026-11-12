@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 from threading import Barrier
 
 import pytest
+
+from orchestrator_test_helpers import approve_review
 from sqlalchemy import select
 
 from app import db
@@ -37,6 +39,7 @@ class FakeLLM:
         self.payload = {"lecture_md": LECTURE, "questions": [dict(QUESTION)]}
         self.barrier = None
 
+    @approve_review
     def chat(self, messages, **kwargs):
         self.calls.append(copy.deepcopy(messages))
         if self.barrier:

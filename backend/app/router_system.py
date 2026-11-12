@@ -8,7 +8,7 @@ from .db import get_db
 from .services.review_queue import due_queue
 from .models import Card, Chunk, Document, Quiz, Subject
 from .schemas import HealthOut, StatsOut
-from .services import embeddings
+from .services import embeddings, orchestrator
 
 router = APIRouter(tags=["系统"])
 
@@ -24,6 +24,12 @@ def health():
             "model": settings.embedding_model,
         },
     )
+
+
+@router.get("/orchestrator/stats")
+def orchestrator_stats():
+    """Process-local orchestration counters; never expose question/answer payloads."""
+    return orchestrator.get_stats()
 
 
 @router.get("/stats", response_model=StatsOut)

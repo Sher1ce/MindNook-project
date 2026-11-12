@@ -78,7 +78,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   }
   return (
     <>
-      {!embedded && <PageHeader title="学习卡片" description="翻转卡片，主动回忆关键知识" actions={<Link to="/knowledge" className="text-sm text-accent underline">返回知识点</Link>} />}
+      {!embedded && <PageHeader title="学习卡片" description="翻转卡片，主动回忆关键知识" secondaryActions={<Link to="/knowledge" className="text-sm text-accent underline">返回知识点</Link>} />}
       <Card className="mb-6">
         <div ref={form}>
           <h2 className="mb-4 font-semibold">生成笔记卡片</h2>

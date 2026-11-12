@@ -1,7 +1,9 @@
 """资域：资料治理审计、不可变版本与保留的历史片段。"""
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, select
+from sqlalchemy import (
+    JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, select,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base, Chunk, Created, Identity, Owned, now
@@ -21,6 +23,8 @@ class CurationJob(Identity, Owned, Created, Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime)
     rolled_back_at: Mapped[datetime | None] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 任务进行期间发生的重索引被跳过自动入队时置位；本任务结束后补一次扫描。
+    rescan_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
     __table_args__ = (
         UniqueConstraint("user_id", "document_id", "auto_key"),
@@ -52,6 +56,19 @@ class DocumentVersion(Identity, Owned, Created, Base):
     reason: Mapped[str] = mapped_column(String(40))
     content_hash: Mapped[str] = mapped_column(String(64))
     snapshot: Mapped[dict] = mapped_column(JSON)
+
+
+class CurationGcRun(Identity, Owned, Created, Base):
+    """退休片段清理的审计日志；dry-run 与显式删除都留一条不可变记录。"""
+    __tablename__ = "curation_gc_runs"
+    document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    scanned: Mapped[int] = mapped_column(Integer, default=0)
+    reclaimable: Mapped[int] = mapped_column(Integer, default=0)
+    deleted: Mapped[int] = mapped_column(Integer, default=0)
+    protected: Mapped[int] = mapped_column(Integer, default=0)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class CurationRetiredChunk(Base):

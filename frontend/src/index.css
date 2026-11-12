@@ -1,3 +1,4 @@
+@import "./styles/s4.css";
 @import "/katex/katex.min.css";
 @config "./tailwind.config.js";
 

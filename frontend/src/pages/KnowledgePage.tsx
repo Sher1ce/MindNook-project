@@ -54,7 +54,7 @@ export function KnowledgePage() {
   }
   return <>
     {subject && <nav aria-label="面包屑" className="mb-4 flex flex-wrap gap-2 text-sm text-muted"><Link to={`/subjects/${encodeURIComponent(subject)}`} className="text-accent">{selectedSubject?.name || "学科"}</Link><span>/</span><span>知识点</span></nav>}
-    <PageHeader title={subject ? "知识点" : "选择学科"} description={subject ? "理解本质，辨清易错点；有疑问随时问 AI" : "按学科查看知识点，逐章理解和复习"} actions={subject && <Link to="/knowledge" className="inline-flex min-h-11 items-center text-sm text-accent">切换学科</Link>} />
+    <PageHeader title={subject ? "知识点" : "选择学科"} description={subject ? "理解本质，辨清易错点；有疑问随时问 AI" : "按学科查看知识点，逐章理解和复习"} secondaryActions={subject && <Link to="/knowledge" className="inline-flex min-h-11 items-center text-sm text-accent">切换学科</Link>} />
     {subject && <div className="mb-6 flex flex-wrap gap-3">
       <input aria-label="搜索知识点" className="min-w-0 basis-full sm:basis-0 sm:flex-1" placeholder="搜索知识点…" value={q} onChange={e => setQ(e.target.value)} />
       <select aria-label="掌握档位筛选" value={status} onChange={e => setStatus(e.target.value as MasteryStatus | "")}><option value="">全部档位</option>{masteryStatuses.map(s => <option key={s} value={s}>{s}</option>)}</select>

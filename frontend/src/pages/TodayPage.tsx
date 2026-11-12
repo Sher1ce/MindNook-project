@@ -19,7 +19,7 @@ const unchanged = () => {};
 export function TodayPage({ embedded = false }: { embedded?: boolean }) {
   if (embedded) return <TodayTasksContent />;
   return <>
-    <PageHeader title="今日任务" description="依次复习错题、练习单词，再回顾薄弱知识点" actions={<Link to="/library" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">返回资料库</Link>} />
+    <PageHeader title="今日任务" description="依次复习错题、练习单词，再回顾薄弱知识点" secondaryActions={<Link to="/library" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">返回资料库</Link>} />
     <PageTabs id="today" label="任务视图" tabs={[
       { value: "tasks", label: "今日任务", content: <TodayTasksContent /> },
       { value: "cram", label: "救急", content: <CramPage embedded /> },

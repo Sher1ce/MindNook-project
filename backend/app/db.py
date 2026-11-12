@@ -162,6 +162,8 @@ def init_db() -> None:
         ("review_items", "consecutive_correct", "INTEGER NOT NULL DEFAULT 0"),
         ("review_items", "last_review_date", "DATE"),
         ("review_items", "reviews_today", "INTEGER NOT NULL DEFAULT 0"),
+        # 治理任务结束后的补扫标记；旧库据此补列，重复启动安全。
+        ("curation_jobs", "rescan_requested", "BOOLEAN NOT NULL DEFAULT 0"),
         ("user_settings", "review_daily_quota", "INTEGER NOT NULL DEFAULT 10"),
         ("knowledge_points", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("knowledge_points", "understanding_status", "VARCHAR(20) NOT NULL DEFAULT '没接触过'"),

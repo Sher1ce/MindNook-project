@@ -523,19 +523,22 @@ export function ChatPage() {
   const exhausted = usage.used >= usage.limit;
   return (
     <div className="chat-page flex h-[calc(100dvh-96px)] min-h-0 flex-col md:h-auto">
-      <PageHeader title="对话" description="联网模式可选资料答疑 / 联网补充 / 自动；联网时单独标注网页来源，资料引用与网页引用分开显示" />
+      <PageHeader title="对话" description="联网模式可选资料答疑 / 联网补充 / 自动；联网时单独标注网页来源，资料引用与网页引用分开显示"
+        primaryAction={<Button disabled={locked} onClick={() => void create()}><Plus size={16} />新建对话</Button>}
+        overflowActions={current && <>
+          <Button variant="ghost" disabled={locked || messageLoading} onClick={() => {
+            const url = URL.createObjectURL(new Blob([messages.map(message => `## ${message.role === "user" ? "我" : "AI"}\n\n${message.content}`).join("\n\n")], { type: "text/markdown;charset=utf-8" }));
+            const link = document.createElement("a"); link.href = url; link.download = `${current.title}.md`; link.click(); URL.revokeObjectURL(url);
+          }}>导出对话</Button>
+          <Button variant="danger" disabled={locked} onClick={() => void remove(current)}>删除对话</Button>
+        </>} />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-white md:min-h-[650px] md:flex-row">
         <div className="flex shrink-0 items-center gap-2 border-b border-line p-2 md:hidden">
           <Button variant="secondary" className="min-w-0 flex-1" aria-expanded={sessionsOpen} aria-controls="chat-sessions" onClick={() => setSessionsOpen(!sessionsOpen)}>
             <span className="truncate">{current?.title ?? "会话列表"}</span><ChevronDown size={16} className="shrink-0" />
           </Button>
-          <Button variant="secondary" disabled={locked} onClick={() => void create()}><Plus size={16} />新建</Button>
         </div>
         <aside id="chat-sessions" className={`${sessionsOpen || initError ? "block" : "hidden"} absolute inset-x-0 top-16 z-10 max-h-[60%] w-full overflow-y-auto border-b border-line bg-white p-3 md:static md:block md:max-h-none md:w-60 md:shrink-0 md:border-b-0 md:border-r`}>
-          <Button variant="secondary" className="mb-4 w-full" disabled={locked} onClick={() => void create()}>
-            <Plus size={16} />
-            新建会话
-          </Button>
           {loading ? (
             <Skeleton rowClassName="h-12" />
           ) : initError ? (

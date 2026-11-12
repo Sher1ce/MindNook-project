@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
+
+from orchestrator_test_helpers import approve_review
 from sqlalchemy import func, select
 
 from app import db
@@ -50,6 +52,7 @@ class FakeLLM:
         self.barrier = None
         self.error = None
 
+    @approve_review
     def chat(self, messages, **kwargs):
         self.calls.append(copy.deepcopy(messages))
         if self.error:

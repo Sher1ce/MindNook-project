@@ -6,6 +6,8 @@ import json
 import uuid
 
 import pytest
+
+from orchestrator_test_helpers import approve_review
 from sqlalchemy import func, select
 
 from app import db
@@ -73,6 +75,7 @@ class FakeTeachingLLM:
         self.contents = [json.dumps(TEACHING_PAYLOAD, ensure_ascii=False)]
         self.calls: list[list[dict]] = []
 
+    @approve_review
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         self.calls.append(messages)
         if len(self.contents) > 1:

@@ -46,6 +46,8 @@ import {
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
+import { ActionMenu } from "../components/ActionMenu";
+import { SubjectDocumentRow } from "../components/subject/SubjectDocumentRow";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { UnderstandingState } from "../components/UnderstandingState";
@@ -330,7 +332,7 @@ export function SubjectDetailPage() {
 
   const uploadButton = (
     <Button
-      className="min-h-11"
+      className="min-h-12"
       disabled={!!busy}
       onClick={() => fileInput.current?.click()}
     >
@@ -371,49 +373,21 @@ export function SubjectDetailPage() {
 
   return (
     <>
-      {back}
       <PageHeader
         title={subject.data.name}
         description={
           subject.data.description ||
           "导入这门学科的资料，逐步建立知识点与课程。"
         }
-        actions={
-          <>
-            <Button
-              className="min-h-11"
-              disabled={!!busy}
-              onClick={() => fileInput.current?.click()}
-            >
-              <UploadCloud size={16} aria-hidden="true" />
-              上传资料
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              disabled={!!busy || documents.loading}
-              onClick={generateKnowledge}
-            >
-              生成知识点
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              disabled={!!busy || documents.loading}
-              onClick={() => requireDocuments(() => setWizard(true))}
-            >
-              生成课程
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              disabled={!!busy || documents.loading}
-              onClick={generateQuiz}
-            >
-              生成自测
-            </Button>
-          </>
-        }
+        backTo="/subjects"
+        breadcrumbs={<Link to="/subjects" className="text-accent">学科档案</Link>}
+        primaryAction={uploadButton}
+        overflowActions={<>
+          <Button variant="ghost" disabled={!!busy || documents.loading} onClick={generateKnowledge}>生成知识点</Button>
+          <Button variant="ghost" disabled={!!busy || documents.loading} onClick={() => requireDocuments(() => setWizard(true))}>生成课程</Button>
+          <Button variant="ghost" disabled={!!busy || documents.loading} onClick={generateQuiz}>生成自测</Button>
+          <Button variant="ghost" disabled={!!busy} onClick={() => setImporting(true)}>导入文本</Button>
+        </>}
       />
       <input
         ref={fileInput}
@@ -468,13 +442,13 @@ export function SubjectDetailPage() {
       )}
       <nav
         aria-label="学科内容分区"
-        className="mb-6 flex gap-1 overflow-x-auto border-b border-line pb-2 sm:grid sm:grid-cols-6 sm:gap-2"
+        className="mb-6 flex min-w-0 flex-wrap items-center gap-1 border-b border-line pb-2 sm:gap-2"
       >
-        {tabs.map(({ id, label, icon: Icon }) => (
+        {tabs.slice(0, 3).map(({ id, label, icon: Icon }) => (
           <Button
             key={id}
-            variant={tab === id ? "primary" : "ghost"}
-            className="min-h-11 shrink-0 !gap-1 !px-3 sm:!px-2"
+            variant="ghost"
+            className={`min-h-11 shrink-0 !gap-1 !px-3 sm:!px-2 ${tab === id ? "bg-surface text-accent" : ""}`}
             aria-current={tab === id ? "true" : undefined}
             aria-controls={`subject-${id}`}
             onClick={() => setTab(id)}
@@ -487,6 +461,9 @@ export function SubjectDetailPage() {
             {label}
           </Button>
         ))}
+        <ActionMenu label={tab === "records" ? "更多：记录" : tab === "archives" ? "更多：归档" : "更多"}>
+          {tabs.slice(3).map(({ id, label }) => <Button key={id} variant="ghost" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</Button>)}
+        </ActionMenu>
       </nav>
       {tab === "documents" && (
         <section id="subject-documents" aria-label="资料">
@@ -506,88 +483,11 @@ export function SubjectDetailPage() {
               <EmptyState
                 title="还没有学习资料"
                 description="导入讲义、教材或笔记，再从资料中生成知识点与课程。"
-                action={uploadButton}
+                action={<Button variant="secondary" disabled={!!busy} onClick={() => fileInput.current?.click()}>上传资料</Button>}
               />
             ) : (
               <ul className="divide-y divide-line rounded-panel border border-line bg-ground">
-                {documents.data.map((document) => (
-                  <li
-                    key={document.id}
-                    className="flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <h3 className="break-words text-base font-medium">
-                        {document.title}
-                      </h3>
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
-                        <Badge
-                          tone={
-                            document.status === "failed"
-                              ? "negative"
-                              : document.status === "ready"
-                                ? "positive"
-                                : "warning"
-                          }
-                        >
-                          {document.status === "ready"
-                            ? "已就绪"
-                            : document.status === "failed"
-                              ? "解析失败"
-                              : "解析中"}
-                        </Badge>
-                        <span>
-                          {document.source_type.toUpperCase()} ·{" "}
-                          {document.chunk_count} 个片段
-                        </span>
-                      </div>
-                      {document.error && (
-                        <p className="mt-2 break-words text-sm text-negative">
-                          {document.error}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
-                      <Button
-                        className="min-h-11 !px-3"
-                        variant="secondary"
-                        disabled={!!busy}
-                        onClick={() =>
-                          void perform("正在加载资料…", async () =>
-                            setPreview(await api.document(document.id)),
-                          )
-                        }
-                      >
-                        查看
-                      </Button>
-                      <Button
-                        className="min-h-11 !px-3"
-                        variant="ghost"
-                        disabled={!!busy || document.status === "processing"}
-                        onClick={() =>
-                          void perform("正在重建索引…", async () => {
-                            await api.reindex(document.id);
-                            toast("资料索引已重建", "success");
-                          })
-                        }
-                      >
-                        重建索引
-                      </Button>
-                      <Button
-                        className="min-h-11 !px-3"
-                        variant="ghost"
-                        disabled={!!busy || document.status === "processing"}
-                        onClick={() =>
-                          void perform("正在重新解析…", async () => {
-                            await api.reparse(document.id);
-                            toast("资料已重新解析", "success");
-                          })
-                        }
-                      >
-                        重新解析
-                      </Button>
-                    </div>
-                  </li>
-                ))}
+                {documents.data.map((document) => <SubjectDocumentRow key={document.id} document={document} busy={!!busy} perform={perform} onPreview={setPreview} />)}
               </ul>
             )}
           </ResourceState>
@@ -600,10 +500,11 @@ export function SubjectDetailPage() {
             {!knowledge.data?.length ? (
               <EmptyState
                 title="还没有知识点"
-                description="从已解析的资料提炼知识点，记录从未接触到熟练掌握的五级理解状态。"
+                description="从已解析的资料提炼知识点，通过学习证据记录六档掌握状态。"
                 action={
                   <Button
                     className="min-h-11"
+                    variant="secondary"
                     disabled={!!busy || documents.loading}
                     onClick={generateKnowledge}
                   >
@@ -651,6 +552,7 @@ export function SubjectDetailPage() {
                 action={
                   <Button
                     className="min-h-11"
+                    variant="secondary"
                     disabled={!!busy || documents.loading}
                     onClick={() => requireDocuments(() => setWizard(true))}
                   >
@@ -686,6 +588,7 @@ export function SubjectDetailPage() {
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button
                   className="min-h-11"
+                  variant="secondary"
                   onClick={() => navigate(`/learning/${encodeURIComponent(subjectId)}`)}
                 >
                   <PlayCircle size={16} aria-hidden="true" />
@@ -727,7 +630,7 @@ export function SubjectDetailPage() {
                   <li key={item} className="flex min-w-0 items-start gap-2.5 text-[13px] leading-6 text-muted">
                     <span
                       aria-hidden="true"
-                      className="num mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-control text-[11px] text-text"
+                      className="num mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-control text-[13px] text-text"
                     >
                       {index + 1}
                     </span>
@@ -824,7 +727,7 @@ export function SubjectDetailPage() {
                 action={
                   <Link
                     to={`/learning/${encodeURIComponent(subjectId)}`}
-                    className="button-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium"
+                    className="button-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium"
                   >
                     <PlayCircle size={16} aria-hidden="true" />
                     开始学习
@@ -851,17 +754,17 @@ export function SubjectDetailPage() {
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={tone}>{learningEventLabel(event.kind)}</Badge>
-                        <time className="num text-[12px] text-muted" dateTime={event.created_at}>
+                        <time className="num text-[13px] text-muted" dateTime={event.created_at}>
                           {formatLearningTime(event.created_at)}
                         </time>
                         {typeof event.duration_ms === "number" && event.duration_ms > 0 && (
-                          <span className="flex items-center gap-1 text-[12px] text-muted">
+                          <span className="flex items-center gap-1 text-[13px] text-muted">
                             <Clock3 size={12} aria-hidden="true" />
                             {Math.max(1, Math.round(event.duration_ms / 1000))} 秒
                           </span>
                         )}
                         {typeof event.score === "number" && (
-                          <span className="num text-[12px] text-muted">得分 {event.score}</span>
+                          <span className="num text-[13px] text-muted">得分 {event.score}</span>
                         )}
                       </div>
                       <p className="mt-1.5 break-words text-sm leading-6 text-text">
@@ -897,6 +800,7 @@ export function SubjectDetailPage() {
                 action={
                   <Button
                     className="min-h-11"
+                    variant="secondary"
                     disabled={!!busy || documents.loading}
                     onClick={generateArchive}
                   >

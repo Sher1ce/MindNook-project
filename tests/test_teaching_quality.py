@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from orchestrator_test_helpers import approve_review
+
 from app import db
 from app.llm import LLMError
 from app.models import Course, CourseLesson, LectureBlock, Subject
@@ -44,6 +46,7 @@ class QualityLLM:
         self.responses = copy.deepcopy(responses)
         self.calls = []
 
+    @approve_review
     def chat(self, messages, **kwargs):
         self.calls.append(copy.deepcopy(messages))
         if "任务：苏格拉底 checkpoint 判定" in messages[0]["content"]:

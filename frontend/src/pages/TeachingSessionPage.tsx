@@ -1,6 +1,7 @@
+import { PageHeader } from "../components/PageHeader";
 import { useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
+import { useLocation, useParams } from "react-router-dom";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { Skeleton } from "../components/Skeleton";
@@ -23,17 +24,8 @@ export function TeachingSessionPage() {
   const back = state.context.subjectId ? `/learning/${encodeURIComponent(state.context.subjectId)}` : "/subjects";
 
   return <div className="min-w-0 space-y-5" aria-busy={loading || Boolean(busy)}>
-    <header className="flex flex-wrap items-start justify-between gap-4">
-      <div className="min-w-0">
-        <Link to={back} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-text"><ArrowLeft size={16} aria-hidden="true" />返回学习</Link>
-        <h1 className="text-2xl">教学会话</h1>
-        <p className="mt-2 break-words text-sm text-muted">{state.context.title || "围绕一个目标，一步步说清思路。"}</p>
-      </div>
-      <div className="flex flex-wrap gap-2 sm:pt-3">
-        <Button className="min-h-11" variant="ghost" disabled={loading || Boolean(busy)} onClick={session.reload}><RefreshCw size={16} aria-hidden="true" />同步会话</Button>
-        {!state.finished && <Button className="min-h-11" variant="secondary" disabled={loading || Boolean(busy)} onClick={() => setConfirm("finish")}>结束学习</Button>}
-      </div>
-    </header>
+    <PageHeader title="教学会话" description={state.context.title || "围绕一个目标，一步步说清思路。"} backTo={back}
+      overflowActions={<><Button variant="ghost" disabled={loading || Boolean(busy)} onClick={session.reload}><RefreshCw size={16} aria-hidden="true" />同步会话</Button>{!state.finished && <Button variant="ghost" disabled={loading || Boolean(busy)} onClick={() => setConfirm("finish")}>结束学习</Button>}</>} />
     {loading && !state.question && !state.finished ? <Skeleton rows={3} rowClassName="h-40" label="正在恢复教学会话" /> : <>
       {loading && <p role="status" className="text-sm text-muted">正在同步会话…</p>}
       <PhaseProgress phase={state.phase} finished={state.finished} turns={state.turns} />

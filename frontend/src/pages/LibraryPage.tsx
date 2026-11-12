@@ -1,8 +1,8 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, RotateCw, Trash2, Eye, Plus, MoreHorizontal, Package, Folder, BookOpen, ChevronRight } from "lucide-react";
+import { Search, Eye, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, DocumentDetail, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
@@ -36,15 +36,15 @@ import { useInitialEntrance } from "../hooks/useInitialEntrance";
 import { useThemeCopy } from "../hooks/useTheme";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
-import { PaperCompareActions } from "../components/PaperComparePicker";
+import { ActionMenu } from "../components/ActionMenu";
+import { CategoryEditDialog } from "../components/category/CategoryDialogs";
 import { OnboardingGuide } from "../components/OnboardingGuide";
-const KnowledgePacksModal = lazy(() => import("../components/KnowledgePacksModal").then(module => ({ default: module.KnowledgePacksModal })));
 export function LibraryPage() {
   const toast = useToast();
   const copy = useThemeCopy();
   const location = useLocation();
   const navigate = useNavigate();
-  const [showPacks, setShowPacks] = useState(false);
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const subjectFilters = useRef<HTMLDivElement>(null);
   const [moreSubjects, setMoreSubjects] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -83,7 +83,6 @@ export function LibraryPage() {
   }, [subjects]);
   const [subjectsFailed, setSubjectsFailed] = useState(false);
   const [creatingSubject, setCreatingSubject] = useState(false);
-  const [menu, setMenu] = useState<string | null>(null);
   const [moving, setMoving] = useState<Document | null>(null);
   const [destination, setDestination] = useState("");
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
@@ -342,11 +341,16 @@ export function LibraryPage() {
         <p>{documentError}</p>
         <Button variant="secondary" onClick={() => setDocumentRetry(value => value + 1)}>重试预览</Button>
       </div>}
-      <PageHeader title="资料库" description={copy.greeting} actions={<>
-        <Link to="/papers" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">论文分析</Link>
-        <PaperCompareActions />
-        <Button variant="secondary" onClick={() => setShowPacks(true)}><Package size={16} />知识包</Button>
-      </>} />
+      <PageHeader title="资料库" description={copy.greeting}
+        primaryAction={<Link to="/subjects" className="button-primary rounded-control px-4 py-2 text-sm">开始学习</Link>}
+        secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
+        overflowActions={<>
+          <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
+          <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
+          <button disabled={busy} onClick={() => setMode("arxiv")}>arXiv 检索</button>
+          <button onClick={() => setCreatingCategory(true)}>新建分类</button>
+        </>}
+      />
       <OnboardingGuide
         documentCount={stats?.documents ?? null}
         subjectCount={subjectsLoaded ? subjects.length : null}
@@ -430,18 +434,6 @@ export function LibraryPage() {
             <option key={t}>{t}</option>
           ))}
         </select>
-        {(["text", "url", "arxiv"] as const).map((m, i) => (
-          <Button key={m} variant="secondary" className="hidden whitespace-nowrap md:inline-flex md:px-3" disabled={busy} onClick={() => setMode(m)}>
-            <Plus size={14} />
-            {["粘贴文本", "网页链接", "arXiv 检索"][i]}
-          </Button>
-        ))}
-        <details className="relative md:hidden" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
-          <summary className="button-secondary flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control px-4 text-sm font-medium"><Plus size={14} />导入</summary>
-          <div className="absolute right-0 top-full z-30 mt-1 w-40 rounded-lg bg-white p-1 shadow-float">
-            {(["text", "url", "arxiv"] as const).map((importMode, index) => <button key={importMode} type="button" disabled={busy} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-surface disabled:opacity-50" onClick={(event) => { setMode(importMode); const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; }}>{["粘贴文本", "网页链接", "arXiv 检索"][index]}</button>)}
-          </div>
-        </details>
       </div>
       {loading ? (
         <Skeleton rowClassName="h-48" label="加载资料中…" />
@@ -463,12 +455,6 @@ export function LibraryPage() {
                   <Badge>{doc.source_type === "archive" ? "归档" : doc.source_type === "image" ? "图片" : doc.source_type}</Badge>
                   {doc.chapter_name && <Badge>{doc.chapter_name}</Badge>}
                   {doc.subject_name && <Badge>{doc.subject_name}</Badge>}
-                </div>
-                <div className="relative shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={(event) => { if (event.key === "Escape") setMenu(null); }}>
-                  <Button variant="ghost" className="!p-1" disabled={busy} aria-label={`${doc.title} 的操作`} aria-expanded={menu === doc.id} onClick={() => setMenu(menu === doc.id ? null : doc.id)}><MoreHorizontal size={16} /></Button>
-                  {menu === doc.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-row border border-line bg-ground p-1 shadow-float">
-                    <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 w-full rounded px-3 py-2 text-left text-sm hover:bg-surface" onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); setMenu(null); }}>移动到学科</button>
-                  </div>}
                 </div>
               </div>
               <div className="mb-3 flex items-center gap-2 text-[13px]">
@@ -499,37 +485,15 @@ export function LibraryPage() {
                 ))}
               </div>
               <p className="num mb-4 text-[13px] text-muted">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
-              <div className="mt-auto flex flex-wrap gap-2 border-t border-line pt-3">
-                {["pdf", "arxiv", "url", "html"].includes(doc.source_type) && (
-                  <Link to={`/papers?document_id=${encodeURIComponent(doc.id)}`}
-                    className="inline-flex items-center rounded-control px-2 py-1 text-sm hover:bg-surface focus-visible:outline focus-visible:outline-2">论文分析</Link>
-                )}
-                <Button variant="ghost" className="!gap-1 !px-2 !py-1 !text-[13px]" disabled={busy} onClick={() => void view(doc.id)}>
-                  <Eye size={14} />
-                  查看
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="!gap-1 !px-2 !py-1 !text-[13px]"
-                  disabled={busy || doc.status === "processing"}
-                  aria-label={`重新解析 ${doc.title}`}
-                  onClick={() => void operate(() => api.reparse(doc.id))}
-                >
-                  <RotateCw size={14} />
-                  重新解析
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="!gap-1 !px-2 !py-1 !text-[13px] hover:!bg-surface"
-                  disabled={busy}
-                  aria-label={`删除 ${doc.title}`}
-                  onClick={() => {
-                    if (window.confirm(`确定删除“${doc.title}”？此操作无法撤销。`)) void operate(() => api.deleteDocument(doc.id));
-                  }}
-                >
-                  <Trash2 size={14} />
-                  删除
-                </Button>
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                <Button variant="ghost" disabled={busy} onClick={() => void view(doc.id)}><Eye size={14} />查看</Button>
+                <ActionMenu label={`${doc.title} 的更多操作`}>
+                  {["pdf", "arxiv", "url", "html"].includes(doc.source_type) && <Link to={`/papers?document_id=${encodeURIComponent(doc.id)}`}>论文分析</Link>}
+                  <button disabled={busy || doc.status === "processing"} onClick={() => void operate(() => api.reparse(doc.id))}>重新解析</button>
+                  <button disabled={busy || doc.status === "processing"} onClick={() => void operate(() => api.reindex(doc.id))}>重建索引</button>
+                  <button disabled={busy} onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); }}>移动到学科</button>
+                  <button disabled={busy} className="text-negative" onClick={() => { if (window.confirm(`确定删除“${doc.title}”？此操作无法撤销。`)) void operate(() => api.deleteDocument(doc.id)); }}>删除</button>
+                </ActionMenu>
               </div>
             </Card>
           ))}
@@ -542,11 +506,12 @@ export function LibraryPage() {
       )}
       </LibraryCategoryLayout>
       {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
-      {showPacks && <Suspense fallback={<p role="status">正在打开知识包…</p>}><KnowledgePacksModal onClose={() => setShowPacks(false)} onInstalled={async () => { refresh(); await loadSubjects(); setChapterRetry(n => n + 1); }} /></Suspense>}
+      {creatingCategory && <CategoryEditDialog mode="create" categories={categories} parent={activeCategory} onClose={() => setCreatingCategory(false)} onSaved={reloadAll} />}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
       {moving && <Modal title={`移动“${moving.title}”到学科`} onClose={() => !busy && setMoving(null)}>
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
+          if (!window.confirm(`确定将“${moving.title}”移动到“${subjects.find(subject => subject.id === destination)?.name ?? "未分类"}”？`)) return;
           void operate(async () => {
             await api.updateDocument(moving.id, { subjectId: destination || null, chapter_id: null });
             setMoving(null);

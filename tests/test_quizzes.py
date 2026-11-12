@@ -1,5 +1,7 @@
 import json
 
+from orchestrator_test_helpers import approve_review
+
 from app.llm import FakeLLM
 
 
@@ -36,6 +38,7 @@ def test_generation_retries_and_invalid_json_502(client, document, monkeypatch):
     calls = []
     original = FakeLLM.chat
 
+    @approve_review
     def once(self, messages, **kwargs):
         calls.append(messages)
         return "坏 JSON" if len(calls) == 1 else original(self, messages, **kwargs)
@@ -51,6 +54,7 @@ def test_generation_retries_and_invalid_json_502(client, document, monkeypatch):
 def test_fabricated_source_rejected(client, document, monkeypatch):
     original = FakeLLM.chat
 
+    @approve_review
     def forged(self, *args, **kwargs):
         items = json.loads(original(self, *args, **kwargs))
         items[0]["source_quote"] = "不在原文中的假引用"

@@ -381,6 +381,7 @@ def test_text_file_upload_also_triggers_and_applies_curation(client):
 
 
 def test_reindex_during_queued_job_succeeds_and_old_job_fails_revalidation(client, monkeypatch):
+    from app.curation_models import DocumentVersion
     from app.services.curation_queue import drain_tasks
     from app.services.parsing import ParsedPage
 
@@ -394,10 +395,12 @@ def test_reindex_during_queued_job_succeeds_and_old_job_fails_revalidation(clien
     assert response.json()["status"] == "ready", "活动治理任务不能把用户的重索引变成导入失败"
     drain_tasks()
     jobs = rows(client, "jobs", document_id=document["id"])
-    assert [j["status"] for j in jobs] == ["failed"], "旧任务应因输入变化失败而不是覆盖新内容"
-    assert "变化" in jobs[0]["error"]
+    assert sorted(j["status"] for j in jobs) == ["done", "failed"], (
+        "旧任务应因输入变化失败；跳过的自动入队由任务结束后补扫，不再需要手动重扫")
+    assert "变化" in next(j["error"] for j in jobs if j["status"] == "failed")
     assert content(client, document["id"])["text"] == replacement
-    response = client.post(f"{BASE}/scan/{document['id']}")
-    assert response.status_code == 202, response.text
-    drain_tasks()
-    assert sorted(j["status"] for j in rows(client, "jobs", document_id=document["id"])) == ["done", "failed"]
+    rescanned = next(j for j in jobs if j["status"] == "done")
+    with db.SessionLocal() as session:
+        snapshot = session.scalar(select(DocumentVersion.snapshot).where(
+            DocumentVersion.job_id == rescanned["id"]))
+    assert replacement in json.dumps(snapshot, ensure_ascii=False), "补扫任务必须分析重索引后的新内容"

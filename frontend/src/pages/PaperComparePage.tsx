@@ -128,8 +128,9 @@ function PaperCompareResult() {
   const citedEvidence = reference?.evidence.filter(item => item.ref_no === reference.refNo) ?? [];
   const sourceLink = citedPaper && paperSourceLink(citedPaper.source_url);
   return <>
-    <PageHeader title="论文对比" description={comparison?.title ?? "横向阅读研究问题、方法与实验依据"}
-      actions={<><PaperCompareActions /><Link to="/library" className="text-sm underline underline-offset-4">返回资料库</Link></>} />
+    <PageHeader title="论文对比" description={comparison?.title ?? "横向阅读研究问题、方法与实验依据"} backTo="/papers"
+      secondaryActions={<PaperCompareActions />}
+      segments={<nav aria-label="论文研究" className="flex flex-wrap gap-3 text-sm"><Link to="/papers" className="inline-flex min-h-11 items-center">分析</Link><Link to="/papers/compare" aria-current="page" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">对比</Link><Link to="/papers?packs=1" className="inline-flex min-h-11 items-center">知识包</Link></nav>} />
     {loading ? <section aria-busy="true" className="space-y-4">
       <h2 className="text-lg font-medium">{comparisonId ? "正在读取对比结果" : "正在生成对比与综述"}</h2>
       <p role="status" className="text-sm text-muted">{comparisonId ? "正在加载已保存的论文快照。" : "正在逐篇核对六个字段并整合证据，通常需要一至两分钟。"}</p>

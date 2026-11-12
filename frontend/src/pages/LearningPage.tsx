@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import {
   useCallback,
   useEffect,
@@ -956,33 +957,10 @@ export function LearningPage() {
     <div className="min-w-0">
       <Breadcrumb subjectId={subjectId} subjectName={session.subject.name || subjectName} />
 
-      <header className="mb-5 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-        <div className="min-w-0">
-          <p className="flex min-w-0 items-center gap-2 break-words text-[13px] text-muted">
-            <BookOpen size={14} aria-hidden="true" className="shrink-0" />
-            {session.course?.title || activeLesson?.title || "逐块学习"}
-          </p>
-          <h1 className="mt-1.5 max-w-[40ch] break-words text-2xl font-normal text-text">
-            {finished ? "学习小结" : activeLesson?.title || activeBlock?.title || "学习"}
-          </h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-        {!finished && <Button className="min-h-11" busy={creatingTeaching} disabled={!activeBlock} onClick={() => void startTeaching()}>
-          开始学习<ArrowRight size={16} aria-hidden="true" />
-        </Button>}
-        <Button
-          className="min-h-11 w-full shrink-0 sm:w-auto md:mt-1"
-          variant="secondary"
-          onClick={() => askWithContext(
-            `和助教确定教法 · ${session.subject.name}`,
-            "我想先和你确定这门学科的学习方式。请先问我 2–3 个问题，再帮我整理一份简短教法契约：讲解要多详细、答错时先提示还是直接讲解、每块练几题。",
-          )}
-        >
-          <GraduationCap size={16} aria-hidden="true" />
-          和助教确定教法
-        </Button>
-        </div>
-      </header>
+      <PageHeader title={finished ? "学习小结" : activeLesson?.title || activeBlock?.title || "学习"}
+        description={session.course?.title || activeLesson?.title || "逐块学习"}
+        primaryAction={!finished && <Button busy={creatingTeaching} disabled={!activeBlock} onClick={() => void startTeaching()}>继续学习<ArrowRight size={16} aria-hidden="true" /></Button>}
+        overflowActions={<Button variant="ghost" onClick={() => askWithContext(`和助教确定教法 · ${session.subject.name}`, "我想先和你确定这门学科的学习方式。请先问我 2–3 个问题，再帮我整理一份简短教法契约：讲解要多详细、答错时先提示还是直接讲解、每块练几题。") }><GraduationCap size={16} aria-hidden="true" />和助教确定教法</Button>} />
 
       {teachingError && <p role="alert" className="mb-5 rounded-row border border-line bg-ground p-4 text-sm text-negative">{teachingError}</p>}
 

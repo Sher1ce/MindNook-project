@@ -1,7 +1,7 @@
+import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import { PageTabs } from "../components/PageTabs";
 import { TodayPage } from "./TodayPage";
 import { QuizPage } from "./QuizPage";
 import { ReviewPage } from "./ReviewPage";
@@ -212,14 +212,16 @@ function RetentionModal({ summary, onClose }: { summary: RetentionSummary; onClo
 }
 
 export function PracticePage() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "review";
+  const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
   return <>
-    <PageHeader title="练习" description="从今日任务开始，用自测和复习巩固所学" />
-    <PageTabs id="practice" label="练习分区" tabs={[
-      { value: "today", label: "今日任务", content: <><RetentionCard /><DailyPlanPanel /><LearningSuggestionCard /><TodayPage embedded /></> },
-      { value: "quiz", label: "自测", content: <QuizPage embedded /> },
-      { value: "review", label: "错题本", content: <ReviewPage embedded /> },
-      { value: "good-questions", label: "好题库", content: <GoodQuestionsPage embedded /> },
-      { value: "cram", label: "考试救急", content: <CramPage embedded /> },
-    ]} />
+    <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
+      primaryAction={tab !== "quiz" && <Button onClick={() => select("quiz")}>开始练习</Button>}
+      segments={<div role="tablist" aria-label="练习分区" className="flex flex-wrap gap-2">{([["review", "错题"], ["quiz", "自测"], ["retest", "复测"]] as const).map(([value, label]) => <Button key={value} variant="secondary" role="tab" aria-selected={tab === value} aria-controls="practice-content" onClick={() => select(value)}>{label}</Button>)}</div>}
+      overflowActions={<><Button variant="ghost" onClick={() => select("today")}>今日任务</Button><Button variant="ghost" onClick={() => select("good-questions")}>好题库</Button><Button variant="ghost" onClick={() => select("cram")}>考试救急</Button></>} />
+    <div id="practice-content" role="tabpanel" className="min-w-0">
+      {tab === "quiz" ? <QuizPage embedded /> : tab === "retest" ? <><RetentionCard /><DailyPlanPanel /></> : tab === "today" ? <><RetentionCard /><DailyPlanPanel /><LearningSuggestionCard /><TodayPage embedded /></> : tab === "good-questions" ? <GoodQuestionsPage embedded /> : tab === "cram" ? <CramPage embedded /> : <ReviewPage embedded />}
+    </div>
   </>;
 }

@@ -50,11 +50,13 @@ def drain_tasks(timeout=30):
 
 async def recovery_loop():
     """Reclaim leases that were still live at startup, without unmanaged threads."""
-    from .curation import recover_jobs
+    from .curation import follow_up_rescans, recover_jobs
     while True:
         await asyncio.sleep(10)
         for identifier in await asyncio.to_thread(recover_jobs):
             submit_job(identifier)
+        # 补扫标记可能由已结束的任务留下（例如租约被接管）；巡查兜底入队。
+        await asyncio.to_thread(follow_up_rescans)
 
 
 @event.listens_for(Session, "before_flush")
@@ -79,7 +81,7 @@ def _enqueue_ready(db):
     identifiers = db.info.pop("curation_ready", set())
     if not identifiers:
         return
-    from .curation import create_job
+    from .curation import create_job, request_rescan
     db.info["curation_enqueuing"] = True
     try:
         for identifier in identifiers:
@@ -90,11 +92,12 @@ def _enqueue_ready(db):
                 job = create_job(db, document.user_id, document.id, commit=False)
             except HTTPException as exc:
                 # Automatic enqueue must never fail the user's own writer transaction.
-                # A running curation job will revalidate and report the concurrent change;
-                # the user can rescan after it finishes.
+                # A running job froze the old content, so remember that this write still
+                # needs a scan and let the job settle first.
                 if exc.status_code != 409:
                     raise
-                logger.warning("资料治理任务进行中，已跳过自动入队：%s", identifier)
+                request_rescan(db, document)
+                logger.warning("资料治理任务进行中，本次写入已登记为任务结束后的补扫：%s", identifier)
                 continue
             if job.status == "queued":
                 db.info.setdefault("curation_submit", set()).add(job.id)

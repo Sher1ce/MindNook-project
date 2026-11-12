@@ -94,7 +94,7 @@ export default function KnowledgeHeatmapPage() {
   const pointsById = useMemo(() => new Map(data?.points.map(point => [point.id, point]) ?? []), [data]);
 
   return <div className="min-w-0 space-y-6">
-    <PageHeader title="知识点掌握热力图" description="按学科看清学习进度，找到下一次复习的重点。" actions={
+    <PageHeader title="知识点掌握热力图" description="按学科看清学习进度，找到下一次复习的重点。" secondaryActions={
       <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted">
         学科
         <select aria-label="筛选学科" className="min-h-11 max-w-[220px]" value={subjectId} onChange={event => {

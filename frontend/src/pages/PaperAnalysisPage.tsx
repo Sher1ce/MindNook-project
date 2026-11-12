@@ -1,3 +1,5 @@
+import { ImportModal } from "../components/ImportModal";
+import { KnowledgePacksModal } from "../components/KnowledgePacksModal";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -19,6 +21,8 @@ export function PaperAnalysisPage() {
 
 function PaperAnalysisResult() {
   const [params] = useSearchParams();
+  const [importOpen, setImportOpen] = useState(false);
+  const [packsOpen, setPacksOpen] = useState(params.get("packs") === "1");
   const navigate = useNavigate();
   const analysisId = params.get("analysis");
   const documentId = params.get("document_id");
@@ -87,8 +91,13 @@ function PaperAnalysisResult() {
     finally { setBusy(null); }
   }
   return <>
-    <PageHeader title="论文分析" description={paper?.title ?? "从研究问题到实验依据，逐项读懂论文"}
-      actions={<><PaperCompareActions paper={paper} /><Link to="/library" className="text-sm underline underline-offset-4">返回资料库</Link></>} />
+    <PageHeader title="论文研究" description={paper?.title ?? "从研究问题到实验依据，逐项读懂论文"}
+      backTo="/library"
+      primaryAction={<Button onClick={() => setImportOpen(true)}>导入论文</Button>}
+      segments={<nav aria-label="论文研究" className="flex flex-wrap items-center gap-3 text-sm"><Link aria-current="page" to="/papers" className="min-h-11 inline-flex items-center font-medium underline underline-offset-4">分析</Link><Link to="/papers/compare" className="min-h-11 inline-flex items-center">对比</Link><Button variant="ghost" onClick={() => setPacksOpen(true)}>知识包</Button></nav>}
+      overflowActions={<PaperCompareActions paper={paper} />} />
+    {importOpen && <ImportModal mode="arxiv" onClose={() => setImportOpen(false)} onImported={async document => { setImportOpen(false); navigate(`/papers?document_id=${encodeURIComponent(document.id)}`); }} />}
+    {packsOpen && <KnowledgePacksModal onClose={() => setPacksOpen(false)} onInstalled={async () => { setPacksOpen(false); }} />}
     {!analysisId && !documentId && !sourceUrl ? <EmptyState
       title="选择一篇论文开始分析"
       description="从资料库选择 PDF 或网页资料，生成论文解读。"

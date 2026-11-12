@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Archive, Flame, Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, Settings, Menu, X, Search } from "lucide-react";
+import { Archive, Flame, Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Settings, Menu, X, Search } from "lucide-react";
 import type { Health } from "../api/types";
 
 // 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
@@ -13,7 +13,7 @@ const groups = [
   ] },
   { label: "工具", links: [
     ["/tools", "识图", Wrench],
-    ["/notes/archive", "学习档案", Archive],
+    ["/papers", "论文研究", FileText],
   ] },
 ] as const;
 
@@ -67,6 +67,9 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
         ))}
       </nav>
       <div className="shrink-0 px-2 pb-4 pt-2 lg:px-4">
+        <NavLink to="/notes/archive" title="学习档案" aria-label="学习档案" className={linkClass} onClick={onNavigate}>
+          <Archive size={16} className="shrink-0" aria-hidden="true" /><span className={labelClass}>学习档案</span>
+        </NavLink>
         <NavLink to="/settings" title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
           <Settings size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>设置</span>

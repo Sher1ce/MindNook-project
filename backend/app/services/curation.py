@@ -1,4 +1,5 @@
 """资域：持久资料治理任务、短事务租约、用户决策与冲突安全回滚。"""
+import logging
 from datetime import timedelta
 
 from fastapi import HTTPException
@@ -102,10 +103,16 @@ def _summary(db, job, skipped=None):
         CurationItem.rolled_back_at.is_(None)).group_by(CurationItem.status)).all())
     skipped = skipped if skipped is not None else job.summary.get("warnings", [])
     automatic, pending = counts.get("auto_applied", 0), counts.get("pending", 0)
+    # 已显式确认的高风险待核项（split/other）：只标记、不改原文，单独计入报告。
+    reviewed = db.scalar(select(func.count()).where(
+        CurationItem.job_id == job.id, CurationItem.user_id == job.user_id,
+        CurationItem.kind.in_(changes.REVIEW_KINDS), CurationItem.status == "accepted",
+        CurationItem.rolled_back_at.is_(None))) or 0
     job.summary = {"automatic": automatic, "pending": pending, "skipped": len(skipped),
                    "accepted": counts.get("accepted", 0), "rejected": counts.get("rejected", 0),
-                   "warnings": skipped,
-                   "text": f"自动{automatic}项、待确认{pending}项、跳过{len(skipped)}项"}
+                   "reviewed": reviewed, "warnings": skipped,
+                   "text": f"自动{automatic}项、待确认{pending}项、已核对{reviewed}项、"
+                           f"跳过{len(skipped)}项"}
 
 
 def run_job(job_id):
@@ -168,6 +175,86 @@ def run_job(job_id):
             db.commit()
         finally:
             db.info.pop("curation_suppress", None)
+    # 活动任务期间被跳过的重索引在这里补扫：先把本任务落定，绝不让旧任务覆盖新内容。
+    rescan_after_job(job_id)
+
+
+def request_rescan(db, document):
+    """Flag the active job so a deferred scan runs after it settles."""
+    active = db.scalar(select(CurationJob).where(
+        CurationJob.user_id == document.user_id, CurationJob.document_id == document.id,
+        CurationJob.status.in_(("queued", "running"))))
+    if active is None or active.rescan_requested:
+        return False
+    active.rescan_requested = True
+    db.flush()
+    return True
+
+
+def _clear_rescan(db, user_id, document_id):
+    db.execute(update(CurationJob).where(
+        CurationJob.user_id == user_id, CurationJob.document_id == document_id,
+        CurationJob.rescan_requested.is_(True),
+    ).values(rescan_requested=False, updated_at=now()))
+
+
+def rescan_after_job(job_id):
+    """Enqueue one follow-up scan for a reindex that was skipped during a job.
+
+    A running job freezes its input, so the write that happened meanwhile is only
+    analysed once this job has settled. Exactly one new job is created per document;
+    the flag is cleared under the same write lock, and a second call is a no-op.
+    """
+    try:
+        with database.SessionLocal() as db:
+            job = db.get(CurationJob, job_id)
+            if job is None or not job.rescan_requested:
+                return None
+            _write_lock(db)
+            job = db.get(CurationJob, job_id)
+            if job is None or not job.rescan_requested:
+                db.commit()
+                return None
+            user_id, document_id = job.user_id, job.document_id
+            document = db.scalar(select(Document).where(
+                Document.id == document_id, Document.user_id == user_id))
+            if document is None or document.status != "ready":
+                db.commit()
+                return None
+            if job.rolled_back_at is not None:
+                _clear_rescan(db, user_id, document_id)
+                db.commit()
+                return None
+            if db.scalar(select(CurationJob.id).where(
+                    CurationJob.user_id == user_id, CurationJob.document_id == document_id,
+                    CurationJob.status.in_(("queued", "running")))) is not None:
+                # 仍有活动任务；它结束时自己会带着标记补扫，这里不重复入队。
+                db.commit()
+                return None
+            try:
+                created = create_job(db, user_id, document_id, manual=True, commit=False)
+            except HTTPException:
+                db.rollback()
+                return None
+            _clear_rescan(db, user_id, document_id)
+            db.commit()
+            identifier, ready = created.id, created.status == "queued"
+    except Exception:
+        logging.getLogger(__name__).error("治理补扫入队失败", exc_info=True)
+        return None
+    if ready:
+        from .curation_queue import submit_job
+        submit_job(identifier)
+    return identifier
+
+
+def follow_up_rescans():
+    """Recovery sweep for flags whose owning job ended outside ``run_job``."""
+    with database.SessionLocal() as db:
+        identifiers = list(db.scalars(select(CurationJob.id).where(
+            CurationJob.rescan_requested.is_(True))))
+    return [created for created in (rescan_after_job(identifier) for identifier in identifiers)
+            if created]
 
 
 def _check_decision(db, user_id, item_id):
@@ -183,7 +270,7 @@ def _check_decision(db, user_id, item_id):
     return item, job, document
 
 
-def decide_item(db, user_id, item_id, accept=True):
+def decide_item(db, user_id, item_id, accept=True, confirm=False):
     _write_lock(db)
     try:
         item, job, document = _check_decision(db, user_id, item_id)
@@ -193,6 +280,9 @@ def decide_item(db, user_id, item_id, accept=True):
             return item
         if item.status != "pending":
             raise HTTPException(409, "建议已处理，不能重复更改决定")
+        if accept and item.kind in changes.REVIEW_KINDS and not confirm:
+            # 高风险待核项必须显式确认；未确认时不改任何状态，让它留在队列。
+            raise HTTPException(409, "高风险待核建议需 confirm=true 显式确认（只标记已核对，不改原文）")
         db.info["curation_suppress"] = True
         if accept:
             # Citations must still describe the current document version.
@@ -212,7 +302,10 @@ def decide_item(db, user_id, item_id, accept=True):
                         ref.get("quote", "") not in current[ref["chunk_id"]]["text"]):
                     raise HTTPException(409, "建议来源片段已变化，请重新扫描")
             changes.save_version(db, document, "before_accept", job.id)
-            changes.apply_item(db, item, document)
+            if item.kind in changes.REVIEW_KINDS:
+                changes.acknowledge_review(item)
+            else:
+                changes.apply_item(db, item, document)
         item.status, item.decided_at = desired, now()
         db.flush()
         _summary(db, job)
@@ -254,6 +347,8 @@ def rollback_job(db, user_id, job_id):
             item.rolled_back_at = now()
         job.rolled_back_at = now()
         db.flush()
+        # 回滚恢复的是治理前原文；若还留着补扫标记，补扫会再把低风险改动应用一遍。
+        _clear_rescan(db, job.user_id, job.document_id)
         _summary(db, job)
         db.commit()
         return job

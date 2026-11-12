@@ -26,6 +26,22 @@ class LLMClient:
             max_retries=0,
         )
 
+    def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
+                        max_tokens=2000, timeout=60):
+        """One orchestrated request, with provider usage and no hidden retries."""
+        kwargs = dict(model=self.model, messages=messages, temperature=temperature,
+                      max_tokens=max_tokens, timeout=timeout)
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        response = self.client.chat.completions.create(**kwargs)
+        content = response.choices[0].message.content
+        usage = response.usage
+        return {"content": content, "usage": {
+            "prompt_tokens": usage.prompt_tokens,
+            "completion_tokens": usage.completion_tokens,
+            "total_tokens": usage.total_tokens,
+        } if usage else None}
+
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         kwargs = dict(
             model=self.model, messages=messages, temperature=temperature, max_tokens=max_tokens
@@ -75,6 +91,11 @@ class LLMClient:
 class FakeLLM:
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
+        if "ORCHESTRATOR_REVIEW" in task:
+            return json.dumps({"conclusion": "approve", "basis": "测试模式结构化审核",
+                               "issues": []}, ensure_ascii=False)
+        if "ORCHESTRATOR_REVISE" in task:
+            return json.dumps({"patches": []})
         if "任务：变式考点核验" in task:
             payload = json.loads(messages[1]["content"])
             points = payload.get("knowledge_points", [])

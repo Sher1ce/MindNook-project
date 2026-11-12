@@ -72,7 +72,7 @@ export function GoodQuestionsPage({ embedded = false }: { embedded?: boolean }) 
 
   return <>
     {!embedded && <Link to="/review" className="mb-4 inline-flex min-h-11 items-center text-sm text-accent underline">返回错题本</Link>}
-    <PageHeader level={embedded ? "h2" : "h1"} title="好题库" description="根据答案、解析、考点覆盖与作答证据，自动建议值得保留的题目" actions={
+    <PageHeader level={embedded ? "h2" : "h1"} title="好题库" description="根据答案、解析、考点覆盖与作答证据，自动建议值得保留的题目" primaryAction={
       <Button busy={busy} disabled={loading} onClick={() => void scan()}>手动扫描</Button>
     } />
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4">

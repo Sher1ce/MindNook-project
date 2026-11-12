@@ -102,7 +102,7 @@ export function CourseDetailPage() {
       <PageHeader
         title={course.title}
         description={`${course.subject_name ?? "未分学科"} · 共 ${total} 课时`}
-        actions={(
+        secondaryActions={(
           <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
             全部课程
           </Link>

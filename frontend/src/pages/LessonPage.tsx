@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, CircleAlert } from "lucide-react";
@@ -248,17 +249,8 @@ export function LessonPage() {
         <span className="min-w-0 truncate">{course.title}</span>
       </Link>
 
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="num text-[13px] text-muted">第 {index + 1} 课 / 共 {lessons.length} 课</p>
-          <h1 className="mt-1 max-w-[40ch] break-words text-2xl font-normal text-text">{lesson.title}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-muted">
-            <LessonStatusBadge status={lesson.status} />
-            {minutes && <span className="num">约 {minutes}</span>}
-            {lesson.quiz_id && <span>含练习</span>}
-          </div>
-        </div>
-      </div>
+      <PageHeader title={lesson.title} description={`第 ${index + 1} 课 / 共 ${lessons.length} 课`}
+        segments={<div className="flex flex-wrap items-center gap-3 text-[13px] text-muted"><LessonStatusBadge status={lesson.status} />{minutes && <span className="num">约 {minutes}</span>}{lesson.quiz_id && <span>含练习</span>}</div>} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-6">

@@ -1,6 +1,8 @@
 """课程练习的提示词与引用校验必须使用同一组允许来源。"""
 import json
 
+from orchestrator_test_helpers import approve_review
+
 import pytest
 from sqlalchemy import func, select
 
@@ -32,6 +34,7 @@ def test_exercise_accepts_lecture_and_retrieved_quotes(
     original_chat = FakeLLM.chat
     calls = []
 
+    @approve_review
     def quote_source(self, messages, **kwargs):
         payload = json.loads(messages[1]["content"])
         calls.append(payload)
@@ -78,6 +81,7 @@ def test_exercise_rejects_quotes_outside_allowed_sources(client, document, monke
     original_chat = FakeLLM.chat
     calls = []
 
+    @approve_review
     def invalid_quote(self, messages, **kwargs):
         calls.append(1)
         questions = json.loads(original_chat(self, messages, **kwargs))
@@ -108,6 +112,7 @@ def test_exercise_still_rechecks_real_sources_after_lecture_quote(client, docume
     assert client.patch(path, json={"content_md": LECTURE}).status_code == 200
     original_chat = FakeLLM.chat
 
+    @approve_review
     def changed_source(self, messages, **kwargs):
         questions = json.loads(original_chat(self, messages, **kwargs))
         for item in questions:

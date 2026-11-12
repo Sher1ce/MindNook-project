@@ -44,3 +44,5 @@ data/材料库/
 data/材料库.zip
 
 .b2_tmp/
+scripts/data/
+data/backups/

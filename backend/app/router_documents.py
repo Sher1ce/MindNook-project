@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from .curation_models import active_chunk
+from .curation_models import DocumentVersion, active_chunk
+from .curation_schemas import DocumentVersionDetail, DocumentVersionList
 from .config import get_settings
 from .db import get_db
 from .models import Chunk, Document
@@ -151,6 +152,41 @@ def get_content(document_id: str, db: Session = Depends(get_db)):
         "char_count": len(text),
         "chunk_count": len(chunks),
     }
+
+
+def _version_out(version: DocumentVersion) -> dict:
+    snapshot = version.snapshot or {}
+    chunks = snapshot.get("chunks") or []
+    return {"id": version.id, "document_id": version.document_id, "job_id": version.job_id,
+            "reason": version.reason, "content_hash": version.content_hash,
+            "created_at": version.created_at, "title": snapshot.get("title") or "",
+            "subject_id": snapshot.get("subject_id"), "chapter_id": snapshot.get("chapter_id"),
+            "tags": list(snapshot.get("tags") or []),
+            "char_count": snapshot.get("char_count") or 0, "chunk_count": len(chunks)}
+
+
+@router.get("/{document_id}/versions", response_model=DocumentVersionList)
+def list_versions(document_id: str, limit: int = Query(50, ge=1, le=200),
+                  offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    query = select(DocumentVersion).where(
+        DocumentVersion.user_id == document.user_id,
+        DocumentVersion.document_id == document.id)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = db.scalars(query.order_by(DocumentVersion.created_at.desc(),
+                                     DocumentVersion.id.desc()).limit(limit).offset(offset))
+    return {"items": [_version_out(version) for version in rows], "total": total}
+
+
+@router.get("/{document_id}/versions/{version_id}", response_model=DocumentVersionDetail)
+def get_version(document_id: str, version_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    version = db.scalar(select(DocumentVersion).where(
+        DocumentVersion.id == version_id, DocumentVersion.document_id == document.id,
+        DocumentVersion.user_id == document.user_id))
+    if version is None:
+        raise HTTPException(404, "未找到指定版本")
+    return {**_version_out(version), "snapshot": version.snapshot or {}}
 
 
 @router.get("/{document_id}/raw")

@@ -17,6 +17,7 @@ from ..models import (
     Course, CourseLesson, LearningEvent, LectureBlock, SessionTurn, Subject,
     TeachingSession, now,
 )
+from .orchestrator import PipelineConfig, PipelineError, run_question_pipeline
 
 PHASES = ("diagnose", "teach", "checkpoint", "practice", "variant", "summarize", "retest")
 KINDS = {"error_remedy": "remedy", "summarize": "summary", "retest": "variant"}
@@ -218,29 +219,17 @@ def _observe_bank(outcome, reasons=()):
 def freeze_bank(block):
     if not block.content_md.strip():
         raise HTTPException(422, "讲义块缺少资料，无法生成可验证题目")
-    feedback = ""
-    for attempt in range(2):
-        try:
-            result = _freeze_bank_once(block, feedback)
-            _observe_bank("model")
-            return result
-        except InvalidBank as exc:
-            logging.warning(
-                "teaching_bank_rejected category=%s stage=%s attempt=%s block_id=%s",
-                exc.category, exc.stage, attempt + 1, getattr(block, "id", None),
-                extra={"category": exc.category, "stage": exc.stage, "attempt": attempt + 1,
-                       "block_id": getattr(block, "id", None)},
-            )
-            if exc.stage == "semantic" and exc.category == "llm_error":
-                break
-            feedback = (
-                f"上一候选失败，分类：{exc.category}。必须丢弃整批并重新构造全部14题。"
-                "按以下题号和原因定向修正：" + json.dumps(exc.reasons, ensure_ascii=False) +
-                "逐题对照私有答案、解析、三锚点以及其他题面：不得原文或改写泄漏完整结论、因果链、公式结果。"
-                "题面只给未知结果的情境，不得先讲解再发问；teach也不得提示答案。"
-                "同阶段第二题须更换条件或情境，不能仅换编号；要求推理依据及适用条件。"
-                "三个锚点须分别呈现正确推理、仅有结论、实质误解。严格返回完整合法JSON。"
-            )
+    try:
+        result = _freeze_bank_once(block)
+        _observe_bank("model")
+        return result
+    except InvalidBank as exc:
+        logging.warning(
+            "teaching_bank_rejected category=%s stage=%s attempt=%s block_id=%s",
+            exc.category, exc.stage, 1, getattr(block, "id", None),
+            extra={"category": exc.category, "stage": exc.stage, "attempt": 1,
+                   "block_id": getattr(block, "id", None)},
+        )
     result = _template_bank(block)
     _observe_bank("template")
     return result
@@ -268,24 +257,31 @@ def _check_public_surface(questions):
             raise InvalidBank("literal_leak")
 
 
-def _freeze_bank_once(block, feedback):
+def _bank_questions(value):
+    bank = Bank.model_validate(value)
+    questions = {}
+    for phase in PHASES:
+        batch = [q for q in bank.questions if q.phase == phase]
+        if len(batch) != 2:
+            raise ValueError("missing phase")
+        for index, q in enumerate(batch):
+            questions[f"{phase}:{index}"] = {
+                **q.model_dump(exclude={"phase"}), "prompt": q.prompt + "\n请说明推理依据和适用条件。"}
+    _check_public_surface(questions)
+    return questions
+
+
+def _freeze_bank_once(block):
+    def validate(value):
+        _bank_questions(value)
+        return value
     try:
-        raw = _bank_chat([
+        result = run_question_pipeline([
             {"role": "system", "content": GENERATION},
-            {"role": "user", "content": json.dumps({"source_data": block.content_md[:16000],
-                                                     "validation_feedback": feedback}, ensure_ascii=False)},
-        ], json_mode=True, temperature=0.2, max_tokens=12000)
-        bank = Bank.model_validate_json(raw)
-        questions = {}
-        for phase in PHASES:
-            batch = [q for q in bank.questions if q.phase == phase]
-            if len(batch) != 2:
-                raise ValueError("missing phase")
-            for index, q in enumerate(batch):
-                item = q.model_dump(exclude={"phase"})
-                item["prompt"] += "\n请说明推理依据和适用条件。"
-                questions[f"{phase}:{index}"] = item
-        _check_public_surface(questions)
+            {"role": "user", "content": json.dumps({"source_data": block.content_md[:16000]}, ensure_ascii=False)},
+        ], get_llm(), validate, config=PipelineConfig(max_tokens_per_step=12000, token_budget=192000),
+            name="session_bank")
+        questions = _bank_questions(result.value)
         messages = [
             {"role": "system", "content": (
                 "任务：教学会话题面隔离核验。只有public_prompts会展示给学生；private_reference中的answer、"
@@ -315,11 +311,15 @@ def _freeze_bank_once(block, feedback):
         _observe_bank("safe" if checked.safe else "unsafe", checked.reasons)
         if not checked.safe:
             raise InvalidBank("semantic_unsafe", "semantic", checked.reasons)
+    except PipelineError as exc:
+        cause = getattr(exc, "cause", None)
+        if isinstance(cause, InvalidBank):
+            raise cause from exc
+        raise InvalidBank("json_parse_error" if isinstance(cause, (ValueError, TypeError)) else "llm_error") from exc
     except (ValidationError, ValueError, TypeError, AttributeError) as exc:
         raise InvalidBank("json_parse_error") from exc
-    return {"version": RUBRIC_VERSION, "block_version": block.version,
-            "bank_quality": "model", "questions": questions}
-
+    return {"version": RUBRIC_VERSION, "block_version": block.version, "bank_quality": "model",
+            "orchestration_degraded": result.degraded, "questions": questions}
 
 def _template_bank(block):
     """Private source references and paired open tasks; retry changes the reasoning task."""

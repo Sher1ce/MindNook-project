@@ -126,7 +126,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const completed = quiz?.questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
   return (
     <>
-      <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" actions={<>
+      <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" primaryAction={!embedded && !quiz && <Button type="submit" form="quiz-generation" busy={busy} disabled={!types.length}>开始练习</Button>} overflowActions={<>
 {quiz && (
           <Button
             variant="secondary"
@@ -147,6 +147,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
         <Card className="mb-6">
           <h2 className="mb-4 font-semibold">生成自测</h2>
           <form
+            id="quiz-generation"
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
@@ -194,7 +195,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               </div>
             </fieldset>
             <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={busy} />
-            <Button type="submit" busy={busy} disabled={!types.length}>
+            <Button type="submit" variant="secondary" busy={busy} disabled={!types.length}>
               {busy ? "生成中…" : "生成题目"}
             </Button>
           </form>

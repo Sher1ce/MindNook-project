@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app import db
 from app.config import get_settings
 from app.llm import FakeLLM
-from app.models import Course, CourseLesson, LearningEvent, LectureBlock, Subject, now
+from app.models import Course, CourseLesson, LearningEvent, LectureBlock, Subject
 from app.services import retention
 
 
@@ -67,14 +67,17 @@ def schedule(client, block, question="变量是什么？", days=0):
     return response.json()
 
 
-def test_default_schedule_and_pending_idempotency(client, blocks):
-    before = datetime.now(timezone.utc)
+def test_default_schedule_and_pending_idempotency(client, blocks, monkeypatch):
+    # models.now() advances monotonically within a Windows clock tick; compare
+    # the default delay against the same fixed service clock, not raw wall time.
+    clock = datetime(2026, 11, 9, 10)
+    monkeypatch.setattr(retention, "now", lambda: clock)
     body = {"block_id": blocks[0]["block_id"], "question": "  变量是什么？  "}
     first = client.post("/api/retention/check", json=body)
     assert first.status_code == 200, first.text
     event = first.json()
     due = datetime.fromisoformat(event["due_at"])
-    assert before + timedelta(days=3) <= due <= datetime.now(timezone.utc) + timedelta(days=3)
+    assert due == (clock + timedelta(days=3)).replace(tzinfo=timezone.utc)
     assert schedule(client, blocks[0], days=9) == event
     assert client.get("/api/retention/due").json() == []
     with db.SessionLocal() as session:

@@ -189,7 +189,7 @@ export function OcrPage() {
 
   return (
     <>
-      <PageHeader title="识图" description="截图转文字，保存学习资料或直接提问 · 本地识别" />
+      <PageHeader title="识图" description="截图转文字，保存学习资料或直接提问 · 本地识别" primaryAction={<Button disabled={locked} onClick={() => fileInput.current?.click()}><ImageUp size={16} aria-hidden="true" />上传图片</Button>} />
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-6">
         <Card>
@@ -266,7 +266,7 @@ export function OcrPage() {
               <h3 className="font-medium">直接用这张图提问</h3>
               <label className="block text-sm">学科（可选）<select className="mt-2 w-full" value={questionSubjectId} disabled={locked} onChange={(event) => setQuestionSubjectId(event.target.value)}>{subjectOptions}</select></label>
               <label className="block text-sm">问题<textarea required className="mt-2 min-h-24 w-full" value={question} disabled={locked} onChange={(event) => setQuestion(event.target.value)} placeholder="例如：请解释图中这道题的解题步骤" /></label>
-              <Button type="submit" busy={busy === "ask"} disabled={!file || recognizing || locked || !question.trim()}>直接用这张图提问</Button>
+              <Button type="submit" variant="secondary" busy={busy === "ask"} disabled={!file || recognizing || locked || !question.trim()}>直接用这张图提问</Button>
             </form>
           </div>
           {saved && <p role="status" className="mt-4 text-sm text-positive">资料已保存。<Link to="/library" className="ml-2 underline">去资料库查看</Link></p>}

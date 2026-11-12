@@ -77,7 +77,7 @@ export function SubjectsPage() {
   }
   return (
     <>
-      <PageHeader title="学科档案" description="把资料按课程归类，各类各练各的" actions={<>
+      <PageHeader title="学科档案" description="把资料按课程归类，各类各练各的" primaryAction={<>
 <Button onClick={() => setEditor("new")}><Plus size={16} />新建学科</Button>
       </>} />
       <Link to="/library?subject=none" className="mb-6 inline-flex items-center gap-3 rounded-panel border border-line bg-white px-5 py-3 text-sm hover:border-control"><FolderOpen size={16} aria-hidden="true" /> 未分类资料 <ArrowRight size={16} /></Link>

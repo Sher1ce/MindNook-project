@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from orchestrator_test_helpers import approve_review
+
 from app import db
 from app.llm import LLMError
 from app.models import Course, CourseLesson, LectureBlock, Subject
@@ -47,6 +49,7 @@ class FakeLLM:
         self.responses = list(responses)
         self.calls = []
 
+    @approve_review
     def chat(self, messages, **kwargs):
         self.calls.append(copy.deepcopy(messages))
         item = self.responses.pop(0)

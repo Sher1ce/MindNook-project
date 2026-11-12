@@ -6,9 +6,14 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, text
 
 from ..curation_models import CurationItem, CurationJob, CurationRetiredChunk, DocumentVersion, active_chunk
-from ..models import Chunk, Chapter, Document, KnowledgePoint, KnowledgePointDocument, Subject, new_id
+from ..models import (
+    Chunk, Chapter, Document, KnowledgePoint, KnowledgePointDocument, Subject, new_id, now,
+)
 
 CHUNK_FIELDS = ("id", "ordinal", "text", "heading", "locator", "section_id", "source")
+
+# 纯待核建议：只在用户显式确认后标记「已核对」，绝不改写原文或生成子文档。
+REVIEW_KINDS = ("split", "other")
 
 
 def snapshot(db, document):
@@ -145,6 +150,17 @@ def apply_item(db, item, document):
         raise HTTPException(409, "该建议需人工编辑原文后重新扫描，不能直接自动执行")
 
 
+def acknowledge_review(item):
+    """Accept a review-only suggestion as a durable mark without touching the document.
+
+    ``split`` / ``other`` carry no boundaries or replacement text, so materialising a
+    child document would invent structure. The acknowledged mark is the auditable
+    decision: the item leaves the pending queue, rollback only clears ``rolled_back_at``.
+    """
+    item.after = {**(item.after or {}), "acknowledged": True,
+                  "acknowledged_at": now().isoformat()}
+
+
 def undo_item(db, item, document):
     if item.kind == "title_normalize":
         if document.title != item.after["title"]:
@@ -191,5 +207,7 @@ def undo_item(db, item, document):
             # The candidate knowledge point itself is retained, never silently deleted.
             return
         db.delete(link)
-    elif item.kind != "duplicate":
+    elif item.kind not in ("duplicate", *REVIEW_KINDS):
+        # duplicate = relation only; review marks = acknowledgement only. Neither
+        # wrote document data, so rollback just releases the item.
         _conflict()

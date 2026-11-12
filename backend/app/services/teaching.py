@@ -9,7 +9,6 @@
 """
 import json
 import re
-import time
 import unicodedata
 import uuid
 from copy import deepcopy
@@ -26,6 +25,7 @@ from .adaptive import (
     MEDIUM_PLAN, DifficultyPlan, depth_for_block, normalize_difficulty, plan_for_block,
 )
 from .coverage import CHINESE_STOP_WORDS, ENGLISH_STOP_WORDS, query_terms
+from .orchestrator import PipelineConfig, run_question_pipeline
 from .quiz import Grade, grade_question
 
 MIN_LECTURE_CHARS = 80
@@ -698,8 +698,13 @@ def _rewrite_question(block, lecture: str, question: dict, *, transfer: bool) ->
         "并给出该情境的确定参考答案。禁止原题复述、泛泛自拟例子或只换答案说法。"
         if transfer else "重写这道可以直接抄正文作答的题，保持题型和难度。"
     )
+    def validate(value):
+        replacement = normalize_question(value["question"], question.get("difficulty") or "medium")
+        if not transfer and replacement["type"] != question["type"]:
+            raise ValueError("修正题型不符合原题")
+        return value
     try:
-        content = get_llm().chat([
+        result = run_question_pipeline([
             {"role": "system", "content": QUESTION_REWRITE_SYSTEM + "\n" + instruction},
             {"role": "user", "content": json.dumps({
                 "content_md": block.content_md, "lecture_md": lecture,
@@ -707,9 +712,9 @@ def _rewrite_question(block, lecture: str, question: dict, *, transfer: bool) ->
                     "stem", "type", "options", "answer", "difficulty", "reason", "pitfall",
                 )},
             }, ensure_ascii=False)},
-        ], json_mode=True, temperature=0.4, max_tokens=1400)
+        ], get_llm(), validate, config=PipelineConfig(max_tokens_per_step=1400), name="rewrite")
         replacement = normalize_question(
-            json.loads(content)["question"], question.get("difficulty") or "medium",
+            result.value["question"], question.get("difficulty") or "medium",
         )
         if not transfer and replacement["type"] != question["type"]:
             return None
@@ -797,18 +802,6 @@ def _repair_message(error: Exception) -> dict:
     )}
 
 
-def _chat_with_retry(llm, messages, **kwargs) -> str:
-    """模型服务异常按 1s/3s 退避重试 2 次，仍失败则交给上层降级。"""
-    for attempt in range(SERVICE_RETRY_LIMIT + 1):
-        try:
-            return llm.chat(messages, **kwargs)
-        except LLMError:
-            if attempt >= SERVICE_RETRY_LIMIT:
-                raise
-            time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-    raise AssertionError("unreachable")
-
-
 def _content_excerpt(content: str, limit: int = DEGRADED_EXCERPT_LIMIT) -> str:
     """按空行分段摘录原文，整段优先，单段超长时截断，总长不超过 limit。"""
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", content or "") if part.strip()]
@@ -866,27 +859,16 @@ def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
         {"role": "system", "content": system},
         {"role": "user", "content": teaching_message(block)},
     ]
-    llm = get_llm()
-    last_error: Exception | None = None
-    for attempt in range(FORMAT_RETRY_LIMIT + 1):
-        content = _chat_with_retry(
-            llm, messages, json_mode=True, temperature=0.4,
-            max_tokens=5000 if depth == "deep" else 3000,
-        )
-        try:
-            lecture, questions = parse_teaching(content, plan)
-            # checkpoint 也是生成契约的一部分：非法时同样回传修复，最终交给降级而非 502。
-            checkpoints = normalize_checkpoints(json.loads(content).get("checkpoints"), lecture)
-            return lecture, questions, checkpoints
-        except (ValueError, TypeError, KeyError) as exc:
-            last_error = exc
-            if attempt >= FORMAT_RETRY_LIMIT:
-                break
-            messages = messages + [
-                {"role": "assistant", "content": content},
-                _repair_message(exc),
-            ]
-    raise ValueError(f"模型输出修复失败：{_clip(last_error, 200)}")
+    def validate(value):
+        lecture, _ = parse_teaching(json.dumps(value, ensure_ascii=False), plan)
+        normalize_checkpoints(value.get("checkpoints"), lecture)
+        return value
+    result = run_question_pipeline(messages, get_llm(), validate,
+        config=PipelineConfig(max_tokens_per_step=5000 if depth == "deep" else 3000),
+        name="teaching")
+    content = json.dumps(result.value, ensure_ascii=False)
+    lecture, questions = parse_teaching(content, plan)
+    return lecture, questions, normalize_checkpoints(result.value.get("checkpoints"), lecture)
 
 
 # ---------------------------------------------------------------------------

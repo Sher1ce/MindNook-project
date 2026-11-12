@@ -7,6 +7,8 @@ from datetime import timedelta
 
 import pytest
 
+from orchestrator_test_helpers import approve_review
+
 from app import db
 from app.models import (
     Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, LectureBlock, Subject, now,
@@ -70,6 +72,7 @@ class FakeAdaptiveLLM:
         self.contents = [json.dumps(TEACHING_PAYLOAD, ensure_ascii=False)]
         self.calls: list[list[dict]] = []
 
+    @approve_review
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         self.calls.append(messages)
         return self.contents[0]

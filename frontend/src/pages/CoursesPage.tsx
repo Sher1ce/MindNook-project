@@ -75,7 +75,7 @@ export function CoursesPage() {
       <PageHeader
         title="课程"
         description="把资料串成一条学习路径，按课时推进并留下进度"
-        actions={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
+        primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
 
       {pending && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3">
