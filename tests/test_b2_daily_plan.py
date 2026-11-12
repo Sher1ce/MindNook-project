@@ -7,8 +7,9 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.models import (
-    Course, CourseLesson, DailyTaskCompletion, KnowledgePoint, KnowledgePointQuestion,
-    LearningEvent, LectureBlock, MistakeState, Question, Quiz, ReviewItem, Subject, now,
+    Course, CourseLesson, DailyTaskCompletion, KnowledgePoint,
+    LearningEvent, LectureBlock, MistakeState, Question, Quiz, ReviewItem, Subject,
+    UserSettings, now,
 )
 from app.services import daily_plan
 from app.services.knowledge import link_question
@@ -167,6 +168,19 @@ def test_review_without_source_is_deferred(client, db_session):
     assert body["deferred"][0]["reason_code"] == "source_missing"
 
 
+def test_review_quota_overflow_is_deferred_with_reason(client, db_session, document):
+    point = make_point(db_session)
+    _, question = make_question(db_session, point, document["id"])
+    make_review(db_session, question)
+    db_session.add(UserSettings(user_id="local", review_daily_quota=0))
+    db_session.commit()
+    body = plan(client)
+    quota = [row for row in body["deferred"] if row["reason_code"] == "quota"]
+    assert quota and quota[0]["required_minutes"] == 3
+    # 配额用完后不能再排复习；薄弱点补练是独立任务，可出现但不占复习配额。
+    assert all(task["kind"] != "review" for task in body["tasks"])
+
+
 def test_budget_one_minute_cannot_fit_one_review(client, db_session, document):
     set_budget(client, 1)
     point = make_point(db_session)
@@ -234,6 +248,22 @@ def test_pair_is_deferred_together_when_budget_short(client, db_session, documen
     assert body["tasks"] == []
     assert body["deferred"][0]["reason_code"] == "budget"
     assert body["deferred"][0]["required_minutes"] == 9
+
+
+def test_block_practice_only_includes_target_point_questions(
+        client, db_session, document, subject):
+    set_budget(client, 30)
+    first = make_point(db_session, "极限", "能跟做", subject)
+    second = make_point(db_session, "导数", "能跟做", subject)
+    make_course(db_session, subject, blocks=[{
+        "questions": [block_question("q1", first.id), block_question("q2", second.id)],
+        "source_doc_ids": [document["id"]],
+    }])
+    body = plan(client)
+    assert [task["kind"] for task in body["tasks"]] == ["watch", "practice"]
+    practice = body["tasks"][1]
+    assert practice["target_point"] == first.id
+    assert [ref["id"] for ref in practice["question_refs"]] == ["q1"]
 
 
 def test_untouched_point_gets_basic_only(client, db_session, document, subject):
@@ -321,6 +351,40 @@ def test_corrected_mistake_due_for_redo_becomes_task(client, db_session, documen
     assert task["question_refs"][0]["kind"] == "mistake"
     assert task["target_point"] == point.id
     assert "复做" in task["reason"]
+
+
+def test_review_and_redo_on_same_question_merge_once(client, db_session, document, subject):
+    point = make_point(db_session, "极限", "能跟做", subject)
+    _, question = make_question(db_session, point, document["id"])
+    make_review(db_session, question)
+    state = MistakeState(
+        user_id="local", item_key=f"question:{question.id}", question_id=question.id,
+        subject_id=subject.id, point_ids=[point.id], status="corrected", cycle=1,
+        version=2, cause="记错定义", fix="重看定义", origin_snapshot={},
+        corrected_at=now() - timedelta(days=2), redo_at=now() - timedelta(days=1),
+    )
+    db_session.add(state)
+    db_session.commit()
+    body = plan(client)
+    assert len(body["tasks"]) == 1  # 同题只出现一次
+    task = body["tasks"][0]
+    assert task["kind"] == "review"
+    assert {ref["kind"] for ref in task["question_refs"]} == {"review_item", "mistake"}
+    assert "复做" in task["reason"]
+    assert body["total_minutes"] == 3
+
+
+def test_weak_point_practice_respects_stage_and_source(client, db_session, document):
+    point = make_point(db_session, "极限", "能跟做")
+    _, question = make_question(db_session, point, document["id"], difficulty="medium")
+    body = plan(client)
+    assert [task["kind"] for task in body["tasks"]] == ["practice"]
+    task = body["tasks"][0]
+    assert task["target_point"] == point.id
+    assert task["stage"] == "能跟做" and task["level"] == "guided"
+    assert task["source"]["chunk_id"]
+    assert task["question_refs"][0]["id"] == question.id
+    assert body["total_minutes"] <= body["minutes_budget"]
 
 
 # ---------------------------------------------------------------------------
@@ -441,7 +505,6 @@ def test_completion_over_budget_is_rejected(client, db_session, document):
     subject = Subject(user_id="local", name="数学")
     db_session.add(subject)
     db_session.commit()
-    tasks = []
     for name in ("极限", "导数"):
         point = make_point(db_session, name, "能跟做", subject)
         _, question = make_question(db_session, point, document["id"])

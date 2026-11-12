@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import timezone
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from ..models import (
-    Base, LearningEvent, MistakeState, Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem,
+    Base, Course, KnowledgePoint, KnowledgePointQuestion, LearningEvent, LectureBlock,
+    LessonPoint, MistakeState, Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem,
 )
 
 REVIEW_REASON = "历史错题（复习队列）：缺少错因、订正方法与独立性记录，待人工校准"
@@ -67,6 +68,16 @@ def _quiz_results(attempt: QuizAttempt):
         yield row
 
 
+def _points_for_question(session: Session, question: Question, user_id: str) -> list[str]:
+    """只回填服务端可核实的同用户知识点关联，不按题干猜。"""
+    return list(session.scalars(select(KnowledgePoint.id).join(
+        KnowledgePointQuestion, KnowledgePointQuestion.knowledge_point_id == KnowledgePoint.id,
+    ).where(
+        KnowledgePointQuestion.question_id == question.id,
+        KnowledgePoint.user_id == user_id,
+    ).order_by(KnowledgePoint.id)))
+
+
 def collect(session: Session) -> dict[str, dict]:
     """按 item_key 归并候选；同一题来自多处时保留证据最强的一条。"""
     candidates: dict[tuple[str, str], dict] = {}
@@ -95,6 +106,7 @@ def collect(session: Session) -> dict[str, dict]:
                 "user_id": attempt.user_id, "item_key": key,
                 "question_id": question.id, "block_id": None, "question_key": None,
                 "subject_id": None,
+                "point_ids": _points_for_question(session, question, attempt.user_id),
                 "ref": {"kind": "quiz_attempt", "id": attempt.id,
                         "question_key": question.id},
                 "snapshot": _snapshot(
@@ -126,7 +138,9 @@ def collect(session: Session) -> dict[str, dict]:
         put(item.user_id, key, {
             "user_id": item.user_id, "item_key": key,
             "question_id": question.id, "block_id": None, "question_key": None,
-            "subject_id": None, "ref": ref,
+            "subject_id": None,
+            "point_ids": _points_for_question(session, question, item.user_id),
+            "ref": ref,
             "snapshot": _snapshot(
                 stem=question.stem, answer=(history.answer if history is not None else ""),
                 reference_answer=question.answer,
@@ -150,7 +164,19 @@ def collect(session: Session) -> dict[str, dict]:
             continue
         question_key = event.question_id or detail.get("question_id")
         key = f"block:{event.block_id}:{question_key or ''}"
-        point_ids = [detail.get("knowledge_point_id")] if detail.get("knowledge_point_id") else []
+        identifiers = [event.knowledge_point_id, detail.get("knowledge_point_id")]
+        identifiers += list(detail.get("knowledge_point_ids") or [])
+        block = session.get(LectureBlock, event.block_id)
+        for row in (block.questions or []) if block is not None else []:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("id") or row.get("question_id")) != str(question_key):
+                continue
+            identifiers.append(row.get("knowledge_point_id"))
+        identifiers = list(dict.fromkeys(item for item in identifiers if item))
+        point_ids = list(session.scalars(select(KnowledgePoint.id).where(
+            KnowledgePoint.id.in_(identifiers), KnowledgePoint.user_id == event.user_id,
+        ))) if identifiers else []
         stage = {
             "user_id": event.user_id, "item_key": key,
             "question_id": None, "block_id": event.block_id, "question_key": question_key,
@@ -169,13 +195,47 @@ def collect(session: Session) -> dict[str, dict]:
     return candidates
 
 
+def plan_lesson_points(session: Session, user_id: str | None = None,
+                       ) -> tuple[list[tuple[str, str, int]], int]:
+    """从块题已核实的 knowledge_point_id 推导 lesson_points；返回待建与已存在数。"""
+    pending: dict[tuple[str, str], int] = {}
+    existing = 0
+    for block in session.scalars(select(LectureBlock).order_by(LectureBlock.id)):
+        course = session.get(Course, block.course_id)
+        if course is None or (user_id is not None and course.user_id != user_id):
+            continue
+        for index, row in enumerate(block.questions or []):
+            if not isinstance(row, dict):
+                continue
+            point = session.get(KnowledgePoint, row.get("knowledge_point_id")) \
+                if row.get("knowledge_point_id") else None
+            if point is None or point.user_id != course.user_id:
+                continue
+            order = int(block.order_index or 0) * 1000 + index
+            key = (block.lesson_id, point.id)
+            found = session.scalar(select(LessonPoint.id).where(
+                LessonPoint.lesson_id == block.lesson_id,
+                LessonPoint.point_id == point.id,
+            ))
+            if found is not None:
+                existing += 1
+                continue
+            pending.setdefault(key, order)
+    return [(lesson_id, point_id, order)
+            for (lesson_id, point_id), order in pending.items()], existing
+
+
 def migrate(engine, *, dry_run: bool = False, user_id: str | None = None) -> dict:
     """幂等回填；返回计数报告，可直接作为 dry-run 对照。"""
     Base.metadata.create_all(engine)
     report = {"dry_run": dry_run, "scanned": 0, "created": 0, "existing": 0,
-              "skipped_other_user": 0, "by_source": {}, "user_id": user_id}
+              "skipped_other_user": 0, "by_source": {}, "user_id": user_id,
+              "lesson_points_created": 0, "lesson_points_existing": 0}
     with Session(engine) as session:
         candidates = collect(session)
+        lesson_points, lesson_points_existing = plan_lesson_points(session, user_id)
+        report["lesson_points_created"] = len(lesson_points)
+        report["lesson_points_existing"] = lesson_points_existing
         for (owner, key), row in candidates.items():
             report["scanned"] += 1
             if user_id is not None and owner != user_id:
@@ -202,6 +262,9 @@ def migrate(engine, *, dry_run: bool = False, user_id: str | None = None) -> dic
         if dry_run:
             session.rollback()
         else:
+            for lesson_id, point_id, order in lesson_points:
+                session.add(LessonPoint(lesson_id=lesson_id, point_id=point_id,
+                                        order_index=order))
             session.commit()
     return report
 

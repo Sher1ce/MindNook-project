@@ -1,0 +1,693 @@
+[
+  {
+    "url": "http://127.0.0.1:8100/library",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 86,
+        "left": 1556.8,
+        "right": 1642.8,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "新建"
+      },
+      {
+        "tag": "svg",
+        "id": "",
+        "cls": "",
+        "width": 14,
+        "left": 1573.8,
+        "right": 1587.8,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 79,
+        "left": 1469.8,
+        "right": 1548.8,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "未分类"
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 189.1,
+        "left": 1272.7,
+        "right": 1461.8,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "红岩 · Go 后端（27）"
+      },
+      {
+        "tag": "span",
+        "id": "",
+        "cls": "subject-dot",
+        "width": 8,
+        "left": 1289.7,
+        "right": 1297.7,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 271.7,
+        "left": 993,
+        "right": 1264.7,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "蓝山 · Python 后端与 Agent（3）"
+      },
+      {
+        "tag": "span",
+        "id": "",
+        "cls": "subject-dot",
+        "width": 8,
+        "left": 1010,
+        "right": 1018,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 149,
+        "left": 836,
+        "right": 985,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "英语四级（3）"
+      },
+      {
+        "tag": "span",
+        "id": "",
+        "cls": "subject-dot",
+        "width": 8,
+        "left": 853,
+        "right": 861,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 194,
+        "left": 634,
+        "right": 828,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "结构化程序设计（3）"
+      },
+      {
+        "tag": "span",
+        "id": "",
+        "cls": "subject-dot",
+        "width": 8,
+        "left": 651,
+        "right": 659,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 179,
+        "left": 447,
+        "right": 626,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "软件工程导论（3）"
+      },
+      {
+        "tag": "span",
+        "id": "",
+        "cls": "subject-dot",
+        "width": 8,
+        "left": 464,
+        "right": 472,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "id": "",
+        "cls": "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out active:s",
+        "width": 164,
+        "left": 275,
+        "right": 439,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2",
+          "right": 322,
+          "overflowX": "auto"
+        },
+        "text": "计算机网络（2）"
+      }
+    ],
+    "offenderCount": 14
+  },
+  {
+    "url": "http://127.0.0.1:8100/knowledge",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [],
+    "offenderCount": 0
+  },
+  {
+    "url": "http://127.0.0.1:8100/chat",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [],
+    "offenderCount": 0
+  },
+  {
+    "url": "http://127.0.0.1:8100/settings",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [
+      {
+        "tag": "code",
+        "id": "",
+        "cls": "",
+        "width": 346.4,
+        "left": 57,
+        "right": 403.4,
+        "position": "static",
+        "clippedBy": {
+          "tag": "pre",
+          "cls": "overflow-x-auto rounded-lg bg-text p-5 text-sm leading-7 text-ground",
+          "right": 353,
+          "overflowX": "auto"
+        },
+        "text": "# 模型服务（兼容 OpenAI API）\nDEEPSEEK_API_KEY=你的模型服务密钥\nDEEPSEEK_BASE_URL=http ://api.deep eek.com"
+      }
+    ],
+    "offenderCount": 1
+  },
+  {
+    "url": "http://127.0.0.1:8100/subjects",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [],
+    "offenderCount": 0
+  },
+  {
+    "url": "http://127.0.0.1:8100/practice",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [
+      {
+        "tag": "button",
+        "id": "practice-tab-cram",
+        "cls": "min-h-11 shrink-0 border-b-2 px-5 py-3 text-sm border-transparent text-muted",
+        "width": 100,
+        "left": 420,
+        "right": 520,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "mb-6 flex gap-4 overflow-x-auto border-b border-line",
+          "right": 374,
+          "overflowX": "auto"
+        },
+        "text": "考试救急"
+      },
+      {
+        "tag": "button",
+        "id": "practice-tab-good-questions",
+        "cls": "min-h-11 shrink-0 border-b-2 px-5 py-3 text-sm border-transparent text-muted",
+        "width": 85,
+        "left": 319,
+        "right": 404,
+        "position": "static",
+        "clippedBy": {
+          "tag": "div",
+          "cls": "mb-6 flex gap-4 overflow-x-auto border-b border-line",
+          "right": 374,
+          "overflowX": "auto"
+        },
+        "text": "好题库"
+      }
+    ],
+    "offenderCount": 2
+  },
+  {
+    "url": "http://127.0.0.1:8100/english?tab=words",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [],
+    "offenderCount": 0
+  },
+  {
+    "url": "http://127.0.0.1:8100/courses",
+    "title": "AI-learner",
+    "innerWidth": 390,
+    "docScrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "docClientWidth": 390,
+    "direct": [
+      {
+        "tag": "html",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "body",
+        "id": "",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "root",
+        "cls": "",
+        "width": 390,
+        "left": 0,
+        "right": 390,
+        "scrollWidth": 390,
+        "overflowX": "visible"
+      },
+      {
+        "tag": "div",
+        "id": "",
+        "cls": "pointer-events-none fixed z-50 flex flex-col gap-2 bottom-5 right-5 w-[calc(100vw-40px)] max-w-md",
+        "width": 350,
+        "left": 20,
+        "right": 370,
+        "scrollWidth": 350,
+        "overflowX": "visible"
+      }
+    ],
+    "offenders": [],
+    "offenderCount": 0
+  }
+]

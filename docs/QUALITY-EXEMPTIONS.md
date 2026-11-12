@@ -29,8 +29,8 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | backend/app/router_learning.py | 730 | 730 | Codex / Lead | 2026-12-12 | 存量学习接口 | 按学习用例拆分路由 |
 | backend/app/schemas.py | 1460 | 1460 | Codex / Lead | 2026-12-12 | 存量共享 schema | 按领域拆分并保留导出兼容 |
 | backend/app/services/archive.py | 691 | 691 | Codex / Lead | 2026-12-12 | 存量归档服务 | 分离导入与归档编排 |
-| backend/app/services/daily_plan.py | 700 | 700 | Codex / Lead | 2026-12-12 | 存量计划编排 | 分离路由预算与任务选择 |
-| backend/app/services/mistake_states.py | 758 | 758 | Codex / Lead | 2026-12-12 | 存量错题状态 | 分离迁移与状态判定 |
+| backend/app/services/daily_plan.py | 750 | 750 | Codex / Lead | 2026-11-26 | B2 新增理由链与预算逻辑 | 分离路由预算与任务选择（S2 内完成） |
+| backend/app/services/mistake_states.py | 848 | 848 | Codex / Lead | 2026-11-26 | B2 新增三态与迁移逻辑 | 分离迁移与状态判定（S2 内完成） |
 | backend/app/services/paper_compare.py | 673 | 673 | Codex / Lead | 2026-12-12 | 存量论文对比 | 分离解析与对比编排 |
 | backend/app/services/teaching.py | 1080 | 1080 | Codex / Lead | 2026-12-12 | 存量教学服务 | 分离缓存校验与教学编排 |
 | frontend/src/api/client.ts | 1275 | 1275 | Codex / Lead | 2026-12-12 | 存量 API 客户端 | 按领域拆分请求模块 |
@@ -46,4 +46,5 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | tests/test_courses.py | 949 | 949 | Codex / Lead | 2026-12-12 | 存量课程回归 | 按课程生成与练习拆分 |
 | tests/test_paper_compare.py | 1115 | 1115 | Codex / Lead | 2026-12-12 | 存量论文对比回归 | 按对比场景拆分测试模块 |
 | tests/test_research_stream.py | 716 | 716 | Codex / Lead | 2026-12-12 | 存量流式调研回归 | 分离流事件与边界测试 |
+| tests/test_b2_mistake_states.py | 621 | 621 | Codex / Lead | 2026-11-26 | B2 错题三态新增回归 | 按状态流转/校验/接口拆分测试模块 |
 <!-- quality-exemptions:end -->

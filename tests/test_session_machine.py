@@ -56,7 +56,8 @@ class FakeLLM(BaseFakeLLM):
                 raise self.check_error
             if self.check_raw is not None:
                 return self.check_raw
-            return json.dumps({"safe": self.safe})
+            return json.dumps({"safe": self.safe, "reasons": [] if self.safe else [
+                "answer_leak:diagnose:0:题面给出完整结论，需要隐藏结论并重新构造情境"]})
         if self.barrier:
             self.barrier.wait(timeout=10)
         if self.error:
@@ -440,8 +441,8 @@ def test_rejected_first_candidate_can_recover_model_bank(client, block, fake):
     ("generation_error", "llm_error"),
     ("check_error", "llm_error"),
     ("bad_bank_json", "json_parse_error"),
-    ("bad_check_json", "json_parse_error"),
-    ("bad_check_shape", "json_parse_error"),
+    ("bad_check_json", "llm_error"),
+    ("bad_check_shape", "llm_error"),
 ])
 def test_bank_failures_logged_by_category_and_fall_back(client, block, fake, caplog, failure, category):
     if failure == "unsafe":
@@ -470,6 +471,8 @@ def test_bank_failures_logged_by_category_and_fall_back(client, block, fake, cap
     assert "赋值只改变" not in caplog.text
     generation_calls = [call for call in fake.calls if "冻结题库" in call[0]["content"]]
     assert len(generation_calls) == failures
+    if failure in {"check_error", "bad_check_json", "bad_check_shape"}:
+        assert sum("隔离核验" in call[0]["content"] for call in fake.calls) == 2
 
 
 def test_empty_source_returns_422_without_model_calls_or_partial_session(client, block, fake):

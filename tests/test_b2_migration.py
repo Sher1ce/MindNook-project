@@ -7,8 +7,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app import db
 from app.models import (
-    Base, Course, CourseLesson, KnowledgePoint, LearningEvent, LectureBlock, MistakeState,
-    Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem, Subject, now,
+    Base, Course, CourseLesson, KnowledgePoint, KnowledgePointQuestion, LearningEvent,
+    LectureBlock, LessonPoint, MistakeState, Question, Quiz, QuizAttempt, ReviewHistory,
+    ReviewItem, Subject, now,
 )
 from app.services import mistake_migration
 
@@ -227,6 +228,60 @@ def test_user_filter_limits_backfill(legacy_engine, legacy):
     assert report["created"] == 0
     assert report["skipped_other_user"] == 2
     assert states(legacy_engine) == []
+
+
+def test_backfill_maps_points_and_lesson_points_once(tmp_path):
+    engine = db.make_engine(f"sqlite:///{(tmp_path / 'mapped.db').as_posix()}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as session:
+        subject = Subject(user_id="local", name="数学")
+        point = KnowledgePoint(user_id="local", name="极限", subject_id=subject.id)
+        quiz = Quiz(user_id="local", title="测验", document_ids=[])
+        session.add_all([subject, point, quiz])
+        session.flush()
+        question = Question(user_id="local", quiz_id=quiz.id, ordinal=1,
+                            type="true_false", stem="判断", answer="true")
+        session.add(question)
+        session.flush()
+        session.add(KnowledgePointQuestion(knowledge_point_id=point.id,
+                                           question_id=question.id))
+        session.add(QuizAttempt(
+            user_id="local", quiz_id=quiz.id, score=0,
+            results=[{"question_id": question.id, "correct": False,
+                      "grading_status": "graded", "your_answer": "false"}],
+            submitted_at=now(),
+        ))
+        course = Course(user_id="local", subject_id=subject.id, title="课程")
+        session.add(course)
+        session.flush()
+        lesson = CourseLesson(user_id="local", course_id=course.id, title="课时",
+                              order_index=0)
+        session.add(lesson)
+        session.flush()
+        session.add(LectureBlock(
+            course_id=course.id, lesson_id=lesson.id, order_index=0, title="块",
+            content_md="x", source_doc_ids=[],
+            questions=[{"id": "bq1", "stem": "块题", "type": "true_false",
+                        "answer": "true", "knowledge_point_id": point.id}],
+        ))
+        session.commit()
+        question_id, point_id = question.id, point.id
+    report = mistake_migration.migrate(engine)
+    assert report["created"] == 1
+    assert report["lesson_points_created"] == 1
+    factory = sessionmaker(bind=engine)
+    with factory() as session:
+        state = session.scalar(select(MistakeState).where(
+            MistakeState.question_id == question_id))
+        assert state.point_ids == [point_id]
+        mappings = list(session.scalars(select(LessonPoint)))
+        assert [(row.point_id) for row in mappings] == [point_id]
+    again = mistake_migration.migrate(engine)
+    assert again["created"] == 0
+    assert again["lesson_points_created"] == 0
+    assert again["lesson_points_existing"] == 1
+    engine.dispose()
 
 
 def test_schema_init_is_idempotent(tmp_path, monkeypatch):

@@ -15,11 +15,11 @@ from ..models import (
     Subject, now,
 )
 from .knowledge import mastery_of
+from .knowledge_evidence import STATUSES as STATUS_ORDER
 
 BEIJING_OFFSET = timedelta(hours=8)
 WEEK_DAYS = 7
 MAX_WEAK = 3
-from .knowledge_evidence import STATUSES as STATUS_ORDER
 
 
 def beijing_date(timestamp: datetime) -> str:

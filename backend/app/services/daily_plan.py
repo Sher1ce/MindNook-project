@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -35,7 +35,7 @@ from .knowledge import points_for_question
 from .learning_suggest import resolve_learning_target
 from .mistake_states import points_of, question_of, question_source, redo_due, source_out
 from .profile import read_profile
-from .review_queue import due_queue
+from .review_queue import due_queue, is_due, review_rows
 from .srs import review_date
 
 TIMEZONE = "Asia/Shanghai"
@@ -317,9 +317,15 @@ def practice_questions(db: Session, point: KnowledgePoint, level: str,
     return picked[:limit]
 
 
-def _block_questions_for_level(block: LectureBlock, level: str) -> list[dict]:
+def _block_questions_for_level(block: LectureBlock, level: str,
+                               point_id: str | None = None) -> list[dict]:
     rows = [row for row in _questions_of_block(block) if question_fits(
         type("Probe", (), {"difficulty": row.get("difficulty")}), level)]
+    if point_id is not None:
+        # 一个讲义块可能覆盖多个点；只取目标点的题，缺映射的旧块按目标点处理。
+        rows = [row for row in rows
+                if not row.get("knowledge_point_id")
+                or str(row.get("knowledge_point_id")) == str(point_id)]
     return rows[:MAX_PRACTICE_QUESTIONS]
 
 
@@ -327,7 +333,9 @@ def review_tasks(db: Session, user_id: str, day: date,
                  timestamp: datetime) -> tuple[list[PlanTask], list[dict]]:
     tasks: list[PlanTask] = []
     notes: list[dict] = []
-    for item, question, subject_id, subject_name in due_queue(db, timestamp=timestamp):
+    rows = due_queue(db, timestamp=timestamp)
+    selected = {item.id for item, *_ in rows}
+    for item, question, subject_id, subject_name in rows:
         point = primary_point(db, question, user_id)
         if point is None:
             notes.append(deferred(item.id, "point_unmapped", REVIEW_MINUTES,
@@ -350,6 +358,12 @@ def review_tasks(db: Session, user_id: str, day: date,
                             "question_key": question.id}],
             day=day, user_id=user_id,
         ))
+    # 因当日复习配额而没进计划的到期题也要能解释，不能静默漏项。
+    for item, question, subject_id, subject_name in review_rows(db):
+        if item.id in selected or not is_due(item, timestamp):
+            continue
+        notes.append(deferred(item.id, "quota", REVIEW_MINUTES,
+                              "今天的复习配额已排满，这道到期题顺延到明天，不影响掌握度"))
     return tasks, notes
 
 
@@ -387,13 +401,41 @@ def redo_tasks(db: Session, user_id: str, day: date,
     return tasks, notes
 
 
+def _merge_due(reviews: list[PlanTask], redos: list[PlanTask]) -> tuple[list[PlanTask], list[PlanTask]]:
+    """同题 review + redo 合并成一条任务，保留双重理由，避免一天做两遍。"""
+    by_question: dict[str, PlanTask] = {}
+    for task in reviews:
+        for ref in task.question_refs:
+            key = ref.get("question_key")
+            if key:
+                by_question.setdefault(str(key), task)
+    remaining: list[PlanTask] = []
+    for task in redos:
+        key = next((ref.get("question_key") for ref in task.question_refs
+                    if ref.get("question_key")), None)
+        target = by_question.get(str(key)) if key else None
+        if target is None:
+            remaining.append(task)
+            continue
+        target.reason = _reason(
+            target.reason.rstrip("。")
+            + "；本条订正也到了复做时间，完成后一并提交复做核验")
+        for ref in task.question_refs:
+            if ref not in target.question_refs:
+                target.question_refs.append(ref)
+        if task.due_at is not None and (target.due_at is None or task.due_at < target.due_at):
+            target.due_at = task.due_at
+    return reviews, remaining
+
+
 def weak_point_practice(db: Session, user_id: str, day: date, *,
                         exclude: set[str] | None = None) -> tuple[PlanTask | None, dict | None]:
     """已映射知识点上的补练：只排当前档位允许的题，绝不越档。"""
     exclude = exclude or set()
     rows = db.scalars(select(KnowledgePoint).where(
         KnowledgePoint.user_id == user_id,
-        KnowledgePoint.understanding_status.in_(("没接触过", "见过", "能跟做")),
+        KnowledgePoint.understanding_status.in_(
+            ("没接触过", "见过", "能跟做", "未接触", "初步理解")),
     ).order_by(KnowledgePoint.mastery, KnowledgePoint.wrong_count.desc(),
                KnowledgePoint.id).limit(20))
     for point in rows:
@@ -465,7 +507,7 @@ def lesson_pair(db: Session, user_id: str, day: date) -> tuple[list[PlanTask], l
     if not _usable_source(source):
         return [], [deferred(block.id, "source_missing", WATCH_MINUTES + 4,
                              "讲义块缺少来源资料，无法定位到内容")]
-    rows = _block_questions_for_level(block, level)
+    rows = _block_questions_for_level(block, level, point.id)
     if not rows:
         return [], [deferred(block.id, "stage", WATCH_MINUTES + 4,
                              f"《{block.title or lesson.title}》没有 {level} 档的题，"
@@ -530,6 +572,7 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
     deferred_rows.extend(review_notes)
     redos, redo_notes = redo_tasks(db, user_id, day, timestamp)
     deferred_rows.extend(redo_notes)
+    reviews, redos = _merge_due(reviews, redos)
     due = sorted(reviews + redos, key=lambda task: (
         task.due_at or timestamp, 0 if task.kind == "review" else 1, task.key))
 
@@ -619,6 +662,13 @@ def complete_task(db: Session, *, user_id: str, task_id: str, task_token: str,
     payload = read_task_token(task_token)
     if payload.get("t") != task_id:
         raise error(422, "INVALID_TOKEN", "任务令牌与任务 ID 不一致")
+    # SQLite 默认的 DEFERRED 事务在并发记账时可能双双读到旧预算；
+    # 先拿写锁把「查当日已用分钟 + 插入完成行」串行化。
+    if not db.in_transaction():
+        try:
+            db.execute(text("BEGIN IMMEDIATE"))
+        except OperationalError:
+            raise error(409, "BUDGET_EXCEEDED", "今日记账正在被并发处理，请稍后重试")
     if payload.get("u") != user_id:
         raise error(422, "INVALID_TOKEN", "任务令牌不属于当前用户")
     try:

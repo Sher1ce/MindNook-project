@@ -5,7 +5,10 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import get_settings
-from app.models import KnowledgeEvidence, KnowledgePoint, MistakeState, Question, Quiz, now
+from app.models import (
+    BlockAttempt, Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, LectureBlock,
+    MistakeState, Question, Quiz, ReviewHistory, ReviewItem, Subject, now,
+)
 from app.services.knowledge import link_question
 
 
@@ -46,6 +49,13 @@ def state_of(db_session, question_id):
         MistakeState.item_key == f"question:{question_id}"))
     assert row is not None
     return row
+
+
+def review_item_of(db_session, question_id):
+    db_session.expire_all()
+    item = db_session.scalar(select(ReviewItem).where(ReviewItem.question_id == question_id))
+    assert item is not None
+    return item
 
 
 def shift(db_session, state, *, corrected_days=0, redo_days=None):
@@ -216,6 +226,42 @@ def test_same_idempotency_key_is_stable(client, wrong_question):
     assert conflict.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
 
 
+def test_recorrection_resets_redo_window_and_requires_version(client, db_session, wrong_question):
+    _, _, _, state = wrong_question
+    first = correct(client, state.id, version=1, key="first")
+    assert first.status_code == 200
+    state = state_of(db_session, state.question_id)
+    old_redo_at = first.json()["mistake"]["redo_at"]
+    second = correct(client, state.id, version=2, cause="新错因", fix="新订正方法", key="second")
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["mistake"]["version"] == 3
+    assert body["mistake"]["cause"] == "新错因"
+    assert body["mistake"]["redo_at"] >= old_redo_at
+    detail = client.get(f"/api/mistakes/{state.id}").json()
+    assert [row["to"] for row in detail["transitions"]] == ["corrected", "corrected"]
+    stale = correct(client, state.id, version=2, key="stale")
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "VERSION_CONFLICT"
+
+
+def test_conflict_rolls_back_without_events(client, db_session, wrong_question):
+    point, _, question, state = wrong_question
+    before = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == point.id))
+    response = correct(client, state.id, version=99, key="wrong-version")
+    assert response.status_code == 409
+    db_session.expire_all()
+    state = state_of(db_session, question.id)
+    assert state.status == "pending" and state.version == 1
+    assert state.cause is None and state.fix is None
+    detail = client.get(f"/api/mistakes/{state.id}").json()
+    assert detail["transitions"] == []
+    after = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == point.id))
+    assert after == before
+
+
 # ---------------------------------------------------------------------------
 # 复做核验门禁
 # ---------------------------------------------------------------------------
@@ -292,6 +338,25 @@ def test_wrong_attempt_keeps_corrected(client, db_session, wrong_question):
     assert response.json()["mistake"]["status"] == "corrected"
 
 
+def test_attempt_before_latest_wrong_is_stale(client, db_session, wrong_question):
+    """本轮订正后若又答错，只能用那次错答之后的新独立正确作答认证。"""
+    _, quiz, question, state = wrong_question
+    assert correct(client, state.id, version=1).status_code == 200
+    state = state_of(db_session, question.id)
+    shift(db_session, state, corrected_days=3, redo_days=2)
+    right = submit(client, quiz.id, question.id, "true")
+    later_wrong = submit(client, quiz.id, question.id, "false")
+    db_session.expire_all()
+    state = state_of(db_session, question.id)
+    assert state.status == "corrected"
+    assert state.last_wrong_ref["id"] == later_wrong["attempt_id"]
+    response = verify(client, state.id, ref={
+        "kind": "quiz_attempt", "id": right["attempt_id"], "question_key": question.id,
+    }, version=2, key="older")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "STALE_ATTEMPT"
+
+
 def test_new_independent_attempt_passes_and_reuses_evidence(client, db_session, wrong_question):
     point, quiz, question, state = wrong_question
     assert correct(client, state.id, version=1).status_code == 200
@@ -308,13 +373,20 @@ def test_new_independent_attempt_passes_and_reuses_evidence(client, db_session, 
     assert body["mistake"]["status"] == "redo_passed"
     assert body["mistake"]["redone_at"]
     assert body["evidence_ids"]
-    # 同一原始作答只保留一份证据，不因复做复制 quiz 证据
+    # 同一原始作答只保留一份证据（复用 B1 的 quiz:{attempt}:{question} 键），
+    # 不因复做另复制 quiz 证据：该点一共只有「错一次 + 对一次」两条。
     rows = list(db_session.scalars(select(KnowledgeEvidence).where(
         KnowledgeEvidence.knowledge_point_id == point.id,
-        KnowledgeEvidence.dedupe_key == f"quiz_attempt:{right['attempt_id']}:{question.id}")))
+        KnowledgeEvidence.dedupe_key == f"quiz:{right['attempt_id']}:{question.id}")))
     assert len(rows) == 1
     assert rows[0].id in body["evidence_ids"]
     assert rows[0].source == "quiz" and rows[0].independent is True
+    total = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == point.id))
+    assert total == 2
+    copied = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.dedupe_key.like("quiz_attempt:%")))
+    assert copied == 0
     detail = client.get(f"/api/mistakes/{state.id}").json()
     assert [row["to"] for row in detail["transitions"]] == ["corrected", "redo_passed"]
     assert detail["transitions"][-1]["to"] == "redo_passed"
@@ -334,7 +406,7 @@ def test_replay_of_same_verification_is_idempotent(client, db_session, wrong_que
     assert replay.json()["evidence_ids"] == first.json()["evidence_ids"]
     # 重放不重复写证据
     rows = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
-        KnowledgeEvidence.dedupe_key == f"quiz_attempt:{right['attempt_id']}:{question.id}"))
+        KnowledgeEvidence.dedupe_key == f"quiz:{right['attempt_id']}:{question.id}"))
     assert rows == 1
 
 
@@ -366,6 +438,126 @@ def test_unknown_or_foreign_attempt_ref_is_rejected(client, db_session, wrong_qu
     assert response.json()["detail"]["code"] == "INVALID_REF"
     manual = verify(client, state.id, ref={"kind": "manual", "id": question.id}, version=2)
     assert manual.status_code == 422
+
+
+def test_review_history_attempt_can_certify_and_reuses_evidence(
+        client, db_session, wrong_question):
+    point, quiz, question, state = wrong_question
+    assert correct(client, state.id, version=1).status_code == 200
+    state = state_of(db_session, question.id)
+    shift(db_session, state, corrected_days=3, redo_days=2)
+    item = review_item_of(db_session, question.id)
+    before = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == point.id))
+    attempt = client.post(f"/api/review/items/{item.id}/attempt", json={"answer": "true"})
+    assert attempt.status_code == 200, attempt.text
+    history = db_session.scalar(select(ReviewHistory).where(
+        ReviewHistory.review_item_id == item.id))
+    assert history is not None and history.correct is True
+    after_submit = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == point.id))
+    assert after_submit == before + 1
+    response = verify(client, state.id, ref={
+        "kind": "review_history", "id": history.id, "question_key": question.id,
+    }, version=2)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["verified"] is True
+    assert body["mistake"]["status"] == "redo_passed"
+    assert body["evidence_ids"]
+    # 复用同一份 review:{history} 证据，不另复制一份
+    rows = list(db_session.scalars(select(KnowledgeEvidence).where(
+        KnowledgeEvidence.dedupe_key == f"review:{history.id}")))
+    assert len(rows) == 1 and rows[0].id in body["evidence_ids"]
+    total = db_session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.knowledge_point_id == point.id))
+    assert total == after_submit
+
+
+def test_review_history_with_hint_cannot_certify(client, db_session, wrong_question):
+    _, quiz, question, state = wrong_question
+    assert correct(client, state.id, version=1).status_code == 200
+    state = state_of(db_session, question.id)
+    shift(db_session, state, corrected_days=3, redo_days=2)
+    item = review_item_of(db_session, question.id)
+    attempt = client.post(f"/api/review/items/{item.id}/attempt",
+                          json={"answer": "true", "used_hint": True})
+    assert attempt.status_code == 200, attempt.text
+    history = db_session.scalar(select(ReviewHistory).where(
+        ReviewHistory.review_item_id == item.id))
+    response = verify(client, state.id, ref={
+        "kind": "review_history", "id": history.id, "question_key": question.id,
+    }, version=2)
+    assert response.status_code == 200
+    assert response.json()["verified"] is False
+    assert response.json()["mistake"]["status"] == "corrected"
+
+
+def test_origin_snapshot_keeps_the_first_wrong_answer(client, db_session, wrong_question):
+    point, quiz, question, state = wrong_question
+    first_ref = state.origin_ref
+    item = review_item_of(db_session, question.id)
+    attempt = client.post(f"/api/review/items/{item.id}/attempt", json={"answer": "错误"})
+    assert attempt.status_code == 200, attempt.text
+    db_session.expire_all()
+    state = state_of(db_session, question.id)
+    assert state.status == "pending"
+    assert state.origin_ref == first_ref
+    assert state.origin_snapshot["answer"] == "false"  # 第一次错答快照不被覆盖
+    assert state.last_wrong_ref["kind"] == "review_history"
+    assert state.last_wrong_ref["id"] != first_ref["id"]
+
+
+def test_block_attempt_kind_can_certify_redo(client, db_session):
+    """T41 块题优先用 block_attempt 引用；证据同样复用 B1 的 block:{attempt} 键。"""
+    subject = Subject(user_id="local", name="数学")
+    db_session.add(subject)
+    db_session.flush()
+    point = KnowledgePoint(user_id="local", name="极限", subject_id=subject.id,
+                           understanding_status="能跟做")
+    course = Course(user_id="local", subject_id=subject.id, title="微积分")
+    db_session.add_all([point, course])
+    db_session.flush()
+    lesson = CourseLesson(user_id="local", course_id=course.id, title="极限", order_index=0,
+                          status="in_progress")
+    db_session.add(lesson)
+    db_session.flush()
+    block = LectureBlock(
+        course_id=course.id, lesson_id=lesson.id, order_index=0, title="极限讲义",
+        content_md="正文", status="ready", source_doc_ids=[],
+        questions=[{"id": "bq1", "stem": "极限存在则唯一", "type": "true_false",
+                    "answer": "true", "difficulty": "easy",
+                    "knowledge_point_id": point.id}],
+    )
+    db_session.add(block)
+    db_session.commit()
+
+    wrong = client.post(f"/api/learning/blocks/{block.id}/submit", json={
+        "answer": "false", "question_id": "bq1", "idempotency_key": "wrong-1"})
+    assert wrong.status_code == 200, wrong.text
+    state = db_session.scalar(select(MistakeState).where(MistakeState.block_id == block.id))
+    assert state is not None and state.status == "pending"
+    assert state.item_key == f"block:{block.id}:bq1"
+    assert state.point_ids == [point.id]
+    assert correct(client, state.id, version=1).status_code == 200
+    state = db_session.scalar(select(MistakeState).where(MistakeState.block_id == block.id))
+    shift(db_session, state, corrected_days=3, redo_days=2)
+
+    right = client.post(f"/api/learning/blocks/{block.id}/submit", json={
+        "answer": "true", "question_id": "bq1", "idempotency_key": "right-1"})
+    assert right.status_code == 200, right.text
+    assert right.json()["correct"] is True
+    attempt_id = right.json()["attempt_id"]
+    response = verify(client, state.id, ref={
+        "kind": "block_attempt", "id": attempt_id, "question_key": "bq1",
+    }, version=2)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["verified"] is True and body["mistake"]["status"] == "redo_passed", body
+    rows = list(db_session.scalars(select(KnowledgeEvidence).where(
+        KnowledgeEvidence.dedupe_key == f"block:{attempt_id}")))
+    assert len(rows) == 1 and rows[0].id in body["evidence_ids"]
+    assert db_session.get(BlockAttempt, attempt_id) is not None
 
 
 # ---------------------------------------------------------------------------

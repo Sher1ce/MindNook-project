@@ -43,9 +43,12 @@ def get_mistake(mistake_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{mistake_id}/correction", response_model=MistakeCorrectionResult)
+@router.post("/{mistake_id}/correct", response_model=MistakeCorrectionResult,
+             include_in_schema=False)  # 旧施工摘要里的简写别名，字段契约同 T41
 def correct_mistake(mistake_id: str, body: MistakeCorrectionIn,
                     db: Session = Depends(get_db)):
     user_id = get_settings().default_user_id
+    mistake_states.begin_write(db)
     state = mistake_states.owned_state(db, user_id, mistake_id)
     state, transition_id = mistake_states.apply_correction(
         db, user_id, state, cause=body.cause, fix=body.fix, version=body.version,
@@ -58,9 +61,12 @@ def correct_mistake(mistake_id: str, body: MistakeCorrectionIn,
 
 
 @router.post("/{mistake_id}/redo-verification", response_model=MistakeRedoVerificationResult)
+@router.post("/{mistake_id}/redo", response_model=MistakeRedoVerificationResult,
+             include_in_schema=False)  # 旧施工摘要里的简写别名，字段契约同 T41
 def verify_mistake_redo(mistake_id: str, body: MistakeRedoVerificationIn,
                         db: Session = Depends(get_db)):
     user_id = get_settings().default_user_id
+    mistake_states.begin_write(db)
     state = mistake_states.owned_state(db, user_id, mistake_id)
     state, verified, reason, evidence_ids = mistake_states.verify_redo(
         db, user_id, state, attempt_ref=body.attempt_ref.model_dump(),

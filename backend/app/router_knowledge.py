@@ -11,7 +11,6 @@ from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgeP
 from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecomputeIn,
     KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK, UnderstandingStatus)
 from .services.knowledge_evidence import add_evidence, evidence_for_points, recompute_all, recompute_understanding, unique_evidence
-from .models import now
 import hashlib
 import json
 from .services.documents import owned, validate_subject

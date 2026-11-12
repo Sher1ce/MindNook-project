@@ -21,7 +21,10 @@ def search_arxiv(query: str, max_results: int = 5) -> list[dict]:
             raise ValueError("返回内容不是 Atom 数据")
         results = []
         for entry in root.findall("atom:entry", NS)[:max_results]:
-            value = lambda name: " ".join((entry.findtext(f"atom:{name}", default="", namespaces=NS)).split())
+            def value(name: str, entry: ET.Element = entry) -> str:
+                text = entry.findtext(f"atom:{name}", default="", namespaces=NS)
+                return " ".join(text.split())
+
             abs_url = value("id")
             pdf_url = abs_url.replace("/abs/", "/pdf/")
             for link in entry.findall("atom:link", NS):
