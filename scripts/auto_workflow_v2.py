@@ -175,8 +175,12 @@ def main() -> int:
     dry = "--dry-run" in sys.argv
     codex = newest_codex()
     status({"state": "running", "codex": codex, "total": len(TASKS)})
+    only = os.environ.get("AUTO2_ONLY", "").strip()
     for index, task in enumerate(TASKS[start_index:], start=start_index):
         tid = task["id"]
+        if only and tid not in [x.strip() for x in only.split(",")]:
+            print(f"skip (AUTO2_ONLY): {tid}")
+            continue
         if (PIPE / f"auto2-{tid}.done").exists():
             print(f"skip done: {tid}")
             continue
