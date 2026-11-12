@@ -10,6 +10,7 @@ import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
 import { LibraryUploadZone } from "../components/library/LibraryUploadZone";
+import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { QuoteStrip } from "../components/QuoteStrip";
@@ -120,7 +121,10 @@ export function LibraryPage() {
   const [progress, setProgress] = useState<number | null>(null);
   const [uploadFailures, setUploadFailures] = useState<{ file: File; error: string }[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const refresh = useCallback(() => setRefreshVersion((version) => version + 1), []);
+  // 上传 / 删除 / 移动资料都会改变分类聚合计数，刷新列表时一并刷新分类树。
+  const refresh = useCallback(() => {
+    setRefreshVersion((version) => version + 1); reloadCategories();
+  }, [reloadCategories]);
   const [mode, setMode] = useState<ImportMode | null>(null);
   useEffect(() => {
     if (location.state?.onboardingImport !== true) return;
@@ -244,14 +248,28 @@ export function LibraryPage() {
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
-        if (key === "subject") next.delete("chapter");
-        if (key === "subject" && value) next.delete("category");
-        if (key === "category" && value) {
+        // 学科 / 分类是两个互斥的浏览维度：任一为空（「全部资料」）也回到全局。
+        if (key === "subject") {
+          next.delete("chapter");
+          next.delete("category");
+        }
+        if (key === "category") {
           next.delete("subject");
           next.delete("chapter");
         }
         if (value) next.set(key, value);
         else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+  function clearSearchFilters() {
+    setParams(
+      (old) => {
+        const next = new URLSearchParams(old);
+        next.delete("q");
+        next.delete("tag");
         return next;
       },
       { replace: true },
@@ -315,6 +333,8 @@ export function LibraryPage() {
   }
   const scopedSubjects = categoryScope ? subjects.filter((subject) => categoryScope.has(subject.id)) : subjects;
   const scopedCourses = categoryScope ? courses.filter((course) => Boolean(course.subject_id && categoryScope.has(course.subject_id))) : courses;
+  // 选中空分类时不要误导成「资料库还空着」：0 学科和 0 资料是两种不同的空态。
+  const categoryEmpty = Boolean(activeCategory && subjectsLoaded && !subjectsFailed && categoryScope && categoryScope.size === 0);
   return (
     <>
       {requestedDocument && !preview && !documentError && <p role="status" className="mb-4 text-sm text-muted">正在打开资料预览…</p>}
@@ -371,7 +391,7 @@ export function LibraryPage() {
       ) : null}
         <div className="mb-6 flex min-w-0 items-center gap-2">
         <div ref={subjectFilters} onScroll={updateSubjectScroll} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
-          <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId} onClick={() => filter("subject", "")}>全部资料</Button>
+          <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId && !categoryId} onClick={() => filter("subject", "")}>全部资料</Button>
           {subjects.map((subject) => <Button key={subject.id} variant="secondary" style={subjectStyle(subject.id)} className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="subject-dot" />{subject.name}（{subject.document_count}）</Button>)}
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={subjectId === "none"} onClick={() => filter("subject", "none")}>未分类</Button>
           <Button variant="secondary" className="shrink-0 rounded-full" onClick={() => setCreatingSubject(true)}><Plus size={14} />新建</Button>
@@ -428,10 +448,10 @@ export function LibraryPage() {
       ) : failed ? (
         <EmptyState title="资料加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : !visibleDocuments(documents).length ? (
-        <EmptyState
-          title={q || tag ? "没有匹配的资料" : "开始建立你的资料库"}
-          description={q || tag ? "换个关键词或标签再试试" : copy.empty}
-          action={<Button onClick={() => fileRef.current?.click()}>上传资料</Button>}
+        <LibraryEmptyState
+          categoryName={activeCategory?.name} categoryEmpty={categoryEmpty} hasCategory={Boolean(activeCategory)}
+          filtered={Boolean(q || tag)} onClearSearch={clearSearchFilters} onClearCategory={() => filter("category", "")}
+          onUpload={() => fileRef.current?.click()} onCreateSubject={() => setCreatingSubject(true)}
         />
       ) : (
         <div className="library-doc-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
