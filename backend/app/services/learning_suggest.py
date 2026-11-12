@@ -72,9 +72,9 @@ def suggest_learning(db: Session, user_id: str) -> dict | None:
         KnowledgePoint, KnowledgePoint.subject_id == Subject.id,
     ).where(
         KnowledgePoint.user_id == user_id,
-        KnowledgePoint.understanding_status.in_(("未接触", "初步理解")),
+        KnowledgePoint.understanding_status.in_(("没接触过", "见过", "能跟做", "未接触", "初步理解")),
     ).order_by(
-        case((KnowledgePoint.understanding_status == "未接触", 0), else_=1),
+        case((KnowledgePoint.understanding_status.in_(("没接触过", "未接触")), 0), else_=1),
         KnowledgePoint.mastery, KnowledgePoint.id,
         case((CourseLesson.status.in_(("in_progress", "needs_review")), 0),
              (CourseLesson.status == "not_started", 1), else_=2),

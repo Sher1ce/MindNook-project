@@ -189,7 +189,8 @@ def test_concurrent_manual_creation_deduplicates(client):
 def test_quiz_attempt_snapshot_roundtrip_partial_unanswered_and_latest(client, document, db_session, monkeypatch):
     quiz = client.post("/api/quizzes/generate", json={"count": 2, "types": ["short_answer"]}).json()
     assert quiz["last_attempt"] is None
-    answers = [{"question_id": quiz["questions"][0]["id"], "answer": "测试"}]
+    answers = [{"question_id": quiz["questions"][0]["id"], "answer": "测试",
+                "used_hint": True, "used_answer": False, "duration_ms": 4321, "difficulty": "easy"}]
     response = client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": answers})
     assert response.status_code == 200, response.text
     result = response.json()
@@ -200,7 +201,16 @@ def test_quiz_attempt_snapshot_roundtrip_partial_unanswered_and_latest(client, d
     assert attempt["results"][0]["my_answer"] == "测试" and attempt["results"][0]["score"] == 50
     assert attempt["results"][1]["score"] == 0 and attempt["results"][1]["my_answer"] == ""
     stored = db_session.get(QuizAttempt, attempt["id"])
-    assert stored.results == result["results"] and stored.answers == attempt["answers"]
+    assert stored.answers == attempt["answers"]
+    assert len(stored.results) == len(result["results"])
+    assert [{key: saved[key] for key in public} for saved, public in zip(stored.results, result["results"])] == result["results"]
+    metadata_fields = ("used_hint", "used_answer", "duration_ms", "difficulty", "evidence_source")
+    assert [{key: saved.get(key) for key in metadata_fields} for saved in stored.results] == [
+        {"used_hint": True, "used_answer": False, "duration_ms": 4321,
+         "difficulty": "easy", "evidence_source": "quiz"},
+        {"used_hint": False, "used_answer": False, "duration_ms": None,
+         "difficulty": None, "evidence_source": "quiz"},
+    ]
     question = db_session.get(Question, quiz["questions"][0]["id"])
     question.answer = "修改后的参考答案"
     question.source_quote = "修改后的引用"

@@ -304,7 +304,7 @@ def _code_paragraph_flags(paragraphs: list[str]) -> list[bool]:
     return flags
 
 
-def normalize_checkpoints(raw, lecture: str) -> list[dict]:
+def normalize_checkpoints(raw, lecture: str, *, preserve_ids: bool = False) -> list[dict]:
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", lecture) if part.strip()]
     code_flags = _code_paragraph_flags(paragraphs)
     non_code_indices = [index for index, is_code in enumerate(code_flags, 1) if not is_code]
@@ -324,6 +324,7 @@ def normalize_checkpoints(raw, lecture: str) -> list[dict]:
     if not isinstance(raw, list) or not 2 <= len(raw) <= 3:
         raise ValueError("需要 2-3 个 checkpoint")
     checkpoints = []
+    checkpoint_ids = set()
     for item in raw:
         if not isinstance(item, dict):
             raise ValueError("checkpoint 必须为对象")
@@ -337,7 +338,13 @@ def normalize_checkpoints(raw, lecture: str) -> list[dict]:
         fields = {key: item.get(key) for key in ("prompt", "expect", "hint")}
         if any(not isinstance(value, str) or not value.strip() for value in fields.values()):
             raise ValueError("checkpoint 缺少提问、参考要点或提示")
-        checkpoints.append({"id": str(uuid.uuid4()), "after_paragraph": index,
+        # 模型输出不能指定 ID；缓存校验则沿用已有合法 ID，保持已发题面和作答记录有效。
+        checkpoint_id = item.get("id") if preserve_ids else None
+        if (not isinstance(checkpoint_id, str) or not checkpoint_id.strip()
+                or checkpoint_id in checkpoint_ids):
+            checkpoint_id = str(uuid.uuid4())
+        checkpoint_ids.add(checkpoint_id)
+        checkpoints.append({"id": checkpoint_id, "after_paragraph": index,
                             **{key: value.strip() for key, value in fields.items()}})
     return sorted(checkpoints, key=lambda item: item["after_paragraph"])
 
@@ -551,6 +558,20 @@ def _save_teaching_variant(db, block, depth, style, lecture_md, questions, used_
         if not cache_hit and key in variants:
             snapshot = variants[key]
             used_rows = []
+        elif cache_hit and key in variants and variants[key]["lecture_md"] == lecture_md:
+            # 并发修复坏缓存时，后写请求沿用先写入的等价检查点 ID。
+            latest_raw = teaching_metadata(
+                SimpleNamespace(questions=variants[key]["questions"]),
+            ).get("checkpoints")
+            try:
+                latest = normalize_checkpoints(latest_raw, lecture_md, preserve_ids=True)
+            except (ValueError, TypeError, KeyError):
+                latest = None
+            pending = snapshot["questions"][0]["_teaching"]["checkpoints"]
+            if latest is not None and latest == latest_raw and [
+                {key: value for key, value in item.items() if key != "id"} for item in latest
+            ] == [{key: value for key, value in item.items() if key != "id"} for item in pending]:
+                snapshot["questions"][0]["_teaching"]["checkpoints"] = latest
         variants[key] = snapshot
         stored = deepcopy(snapshot["questions"])
         stored[0]["_teaching"]["teaching_variants"] = variants
@@ -585,9 +606,21 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
     if cache_hit:
         lecture_md = cached["lecture_md"]
         questions = self_check_questions(block, lecture_md, cached["questions"])
-        checkpoints = metadata.get("checkpoints")
-        if checkpoints is None:
-            checkpoints = normalize_checkpoints(None, lecture_md)
+        try:
+            checkpoints = normalize_checkpoints(
+                metadata.get("checkpoints"), lecture_md, preserve_ids=True,
+            )
+        except (ValueError, TypeError, KeyError):
+            try:
+                # 旧缓存字段损坏时只补检查点，讲解和配套题仍可复用。
+                checkpoints = normalize_checkpoints(None, lecture_md)
+            except (ValueError, TypeError, KeyError):
+                # 全代码正文没有合法挂载点，沿用生成失败的降级出口，不回写坏缓存。
+                lecture_md, _, checkpoints = degraded_teaching(block)
+                return degraded_teaching_out(
+                    block, depth=depth, style=style, difficulty=plan.difficulty,
+                    lecture_md=lecture_md, checkpoints=checkpoints,
+                )
     else:
         if not (block.content_md or "").strip():
             raise HTTPException(422, "讲义块没有原文，无法生成讲解")

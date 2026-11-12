@@ -16,7 +16,7 @@ from ..config import get_settings
 from ..models import Course, KnowledgeEvidence, KnowledgePoint, now
 
 DIFFICULTIES = ("easy", "medium", "hard")
-WEAK_STATUSES = ("未接触", "初步理解")
+WEAK_STATUSES = ("没接触过", "见过", "能跟做", "未接触", "初步理解")
 RECENT_DAYS = 7
 HIGH_ACCURACY = 0.8
 # 一两次作答还不足以代表“近期正确率”，样本不足时按 medium 处理。
@@ -107,7 +107,7 @@ def plan_from_state(*, weak_points: int = 0, evidence_count: int = 0,
     if weak_points:
         return _plan(
             "easy",
-            reason=f"该学科有 {weak_points} 个未接触/初步理解的知识点，先夯实基础。",
+            reason=f"该学科有 {weak_points} 个没接触过/见过/能跟做的知识点，先夯实基础。",
             weak_points=weak_points, evidence_count=evidence_count, accuracy=accuracy,
         )
     if (evidence_count >= MIN_EVIDENCE and accuracy is not None
@@ -115,7 +115,7 @@ def plan_from_state(*, weak_points: int = 0, evidence_count: int = 0,
         return _plan(
             "hard",
             reason=(f"近 {RECENT_DAYS} 天 {evidence_count} 次练习正确率 "
-                    f"{accuracy_text}，且没有未接触/初步理解的知识点。"),
+                    f"{accuracy_text}，且没有没接触过/见过/能跟做的知识点。"),
             evidence_count=evidence_count, accuracy=accuracy,
         )
     if evidence_count == 0:
@@ -153,13 +153,14 @@ def subject_state(db, subject_id: str | None, user_id: str | None = None) -> dic
         KnowledgePoint.user_id == user_id,
         KnowledgeEvidence.user_id == user_id,
         KnowledgeEvidence.created_at >= cutoff,
+        KnowledgeEvidence.correct.is_not(None),
     )))
     evidence_count = len(verdicts)
     accuracy = (sum(1 for verdict in verdicts if verdict) / evidence_count
                 if evidence_count else None)
     status_counts: dict[str, int] = {}
     for point in points:
-        status = point.understanding_status or "未接触"
+        status = point.understanding_status or "没接触过"
         status_counts[status] = status_counts.get(status, 0) + 1
     return {"weak_points": weak_points, "evidence_count": evidence_count,
             "accuracy": accuracy, "status_counts": status_counts}
@@ -195,11 +196,11 @@ def plan_for_block(db, block) -> DifficultyPlan:
 def depth_from_state(state: dict) -> str:
     """混合学情按最薄弱状态选讲解深度，无学情时使用 standard。"""
     counts = state.get("status_counts") or {}
-    if any(counts.get(status, 0) > 0 for status in WEAK_STATUSES):
+    if any(counts.get(status, 0) > 0 for status in ("没接触过", "见过", "未接触", "初步理解")):
         return "deep"
-    if counts.get("掌握中", 0) > 0:
+    if counts.get("能跟做", 0) > 0 or counts.get("掌握中", 0) > 0:
         return "standard"
-    if any(counts.get(status, 0) > 0 for status in ("基本掌握", "熟练掌握")):
+    if any(counts.get(status, 0) > 0 for status in ("能独立做", "熟练稳定", "能讲明白", "基本掌握", "熟练掌握")):
         return "concise"
     return "standard"
 

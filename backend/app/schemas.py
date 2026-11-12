@@ -737,15 +737,32 @@ class KnowledgePointIn(BaseModel):
     subject_id: str | None = None
 
 
+UnderstandingStatus = Literal["没接触过", "见过", "能跟做", "能独立做", "熟练稳定", "能讲明白"]
+
+
 class KnowledgePointPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     summary: str | None = None
     detail: str | None = None
     importance: int | None = Field(default=None, ge=1, le=5)
     subject_id: str | None = None
+    understanding_status: UnderstandingStatus | None = None
 
 
-UnderstandingStatus = Literal["未接触", "初步理解", "掌握中", "基本掌握", "熟练掌握"]
+class KnowledgeExplainIn(BaseModel):
+    method: str = Field(min_length=8, max_length=2000)
+    reason: str = Field(min_length=8, max_length=2000)
+    boundary: str = Field(min_length=8, max_length=2000)
+    example: str = Field(min_length=8, max_length=2000)
+
+    @field_validator("method", "reason", "boundary", "example", mode="before")
+    @classmethod
+    def trim_fields(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class KnowledgeRecomputeIn(BaseModel):
+    requested_status: UnderstandingStatus | None = None
 
 
 class KnowledgeEvidenceOut(Output):
@@ -753,12 +770,16 @@ class KnowledgeEvidenceOut(Output):
     user_id: str
     knowledge_point_id: str
     question_id: str | None
-    correct: bool
+    correct: bool | None
+    independent: bool | None = None
     used_hint: bool
     used_answer: bool
     duration_ms: int | None
     difficulty: str | None
-    source: Literal["quiz", "review", "correction", "variant"]
+    source: Literal["quiz", "photo", "lesson", "self", "review", "variant", "explain", "correction"]
+    dedupe_key: str | None = None
+    detail: dict = Field(default_factory=dict)
+    question_summary: str | None = None
     created_at: Timestamp
 
 
@@ -769,7 +790,12 @@ class KnowledgePointOut(Output):
     detail: str
     importance: int
     mastery: float
-    understanding_status: UnderstandingStatus = "未接触"
+    understanding_status: UnderstandingStatus = "没接触过"
+    evidence_count: int = 0
+    calibrated: bool = True
+    explained_at: Timestamp | None = None
+    legacy_understanding_status: str | None = None
+    status_reason: str | None = None
     subject_id: str | None
     subject_name: str | None
     wrong_count: int

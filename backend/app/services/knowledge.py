@@ -216,14 +216,24 @@ def points_out(db, points) -> list[KnowledgePointOut]:
     ).where(KnowledgePointQuestion.knowledge_point_id.in_(identifiers), Question.user_id == user_id)):
         if chapter_id is not None:
             chapters[identifier].add(chapter_id)
-    subjects = dict(db.execute(select(Subject.id, Subject.name).where(
-        Subject.id.in_({kp.subject_id for kp in points}), Subject.user_id == user_id,
-    )).all())
+    # Keep evidence counts in the existing subject-metadata query, avoiding an
+    # additional round trip for every list request. The point/user index covers
+    # the correlated count, including points without a subject or any evidence.
+    evidence_count = select(func.count()).select_from(KnowledgeEvidence).where(
+        KnowledgeEvidence.user_id == user_id,
+        KnowledgeEvidence.knowledge_point_id == KnowledgePoint.id,
+    ).correlate(KnowledgePoint).scalar_subquery()
+    metadata = {identifier: (subject_name, count) for identifier, subject_name, count in db.execute(
+        select(KnowledgePoint.id, Subject.name, evidence_count).outerjoin(Subject,
+            (Subject.id == KnowledgePoint.subject_id) & (Subject.user_id == user_id),
+        ).where(KnowledgePoint.id.in_(identifiers), KnowledgePoint.user_id == user_id)
+    )}
     return [KnowledgePointOut(
         **{field: getattr(kp, field) for field in KnowledgePointOut.model_fields
-           if field not in {"mastery", "subject_name", "document_ids", "chapter_ids"}},
+           if field not in {"mastery", "subject_name", "document_ids", "chapter_ids", "evidence_count"}},
+        evidence_count=metadata[kp.id][1],
         mastery=mastery_of(kp), document_ids=documents[kp.id], chapter_ids=sorted(chapters[kp.id]),
-        subject_name=subjects.get(kp.subject_id),
+        subject_name=metadata[kp.id][0],
     ) for kp in points]
 
 
@@ -237,14 +247,18 @@ def grouped_points_out(db, groups):
     result = []
     for group in groups:
         view = merged_view(group)
+        group_rows = [row for row in evidence if row.knowledge_point_id in {kp.id for kp in group}]
+        explained_at = max((kp.explained_at for kp in group if kp.explained_at), default=None)
+        calculated = calculate_understanding(group_rows, explained_at) if len(group) > 1 else None
         result.append(serialized[view.id].model_copy(update={
             **{field: getattr(view, field) for field in (
                 "summary", "detail", "importance", "wrong_count", "review_count", "review_correct", "last_activity_at",
             )},
             "mastery": mastery_of(view),
-            "understanding_status": (calculate_understanding([
-                row for row in evidence if row.knowledge_point_id in {kp.id for kp in group}
-            ])["understanding_status"] if len(group) > 1 else view.understanding_status),
+            "understanding_status": calculated["understanding_status"] if calculated else view.understanding_status,
+            "evidence_count": calculated["evidence_count"] if calculated else serialized[view.id].evidence_count,
+            "calibrated": all(kp.calibrated for kp in group) and (calculated["calibrated"] if calculated else True),
+            "explained_at": explained_at,
             "document_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].document_ids}),
             "chapter_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].chapter_ids}),
         }))
@@ -299,10 +313,23 @@ def merge_points(db, source, target):
         KnowledgePointQuestion.knowledge_point_id == source.id
     )).all():
         link_question(target, question_id)
-    db.execute(update(KnowledgeEvidence).where(
+    evidence = db.scalars(select(KnowledgeEvidence).where(
         KnowledgeEvidence.knowledge_point_id == source.id,
         KnowledgeEvidence.user_id == target.user_id,
-    ).values(knowledge_point_id=target.id))
+    )).all()
+    for row in evidence:
+        duplicate = db.scalar(select(KnowledgeEvidence).where(
+            KnowledgeEvidence.knowledge_point_id == target.id, KnowledgeEvidence.user_id == target.user_id,
+            KnowledgeEvidence.dedupe_key == row.dedupe_key)) if row.dedupe_key else None
+        if duplicate is not None:
+            db.delete(row)
+        else:
+            row.knowledge_point_id = target.id
+        db.flush()
+    target.explained_at = max((t for t in (source.explained_at, target.explained_at) if t), default=None)
+    if source.legacy_understanding_status not in {None, "未接触", "没接触过"}:
+        if target.legacy_understanding_status in {None, "未接触", "没接触过"}:
+            target.legacy_understanding_status = source.legacy_understanding_status
     db.delete(source)
     db.flush()
     from .knowledge_evidence import recompute_understanding

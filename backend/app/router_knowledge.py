@@ -1,4 +1,5 @@
 from typing import Literal
+from datetime import timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -7,8 +8,12 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
-from .schemas import KnowledgeEvidenceOut, KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK, UnderstandingStatus
-from .services.knowledge_evidence import evidence_for_points, recompute_understanding
+from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecomputeIn,
+    KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK, UnderstandingStatus)
+from .services.knowledge_evidence import add_evidence, evidence_for_points, recompute_all, recompute_understanding, unique_evidence
+from .models import now
+import hashlib
+import json
 from .services.documents import owned, validate_subject
 from .services.knowledge import (
     grouped_points_out, merge_points, normalized_name, point_detail, point_groups,
@@ -22,6 +27,7 @@ router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | None = None,
                 sort: Literal["mastery", "importance", "recent"] = "mastery",
                 understanding_status: UnderstandingStatus | None = None,
+                status: UnderstandingStatus | None = None,
                 limit: int = Query(100, ge=1, le=500),
                 db: Session = Depends(get_db)):
     query = select(KnowledgePoint).where(KnowledgePoint.user_id == get_settings().default_user_id)
@@ -54,12 +60,19 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
     points = [point for point, _ in candidates]
     groups = [group for group in point_groups(points) if any(point.id in matching_ids for point in group)]
     rows = grouped_points_out(db, groups)
-    if understanding_status is not None:
-        rows = [row for row in rows if row.understanding_status == understanding_status]
+    if understanding_status is not None or status is not None:
+        rows = [row for row in rows if row.understanding_status == (status or understanding_status)]
     rows.sort(key=lambda point: (point.created_at, point.id))
     rows.sort(key=lambda point: getattr(point, {"recent": "last_activity_at"}.get(sort, sort)),
               reverse=sort != "mastery")
     return rows[:limit]
+
+
+@router.post("/recompute")
+def recompute_points(db: Session = Depends(get_db)):
+    result = recompute_all(db, get_settings().default_user_id)
+    db.commit()
+    return result
 
 
 @router.get("/{point_id}", response_model=KnowledgePointDetail)
@@ -69,15 +82,50 @@ def get_point(point_id: str, db: Session = Depends(get_db)):
 
 @router.get("/{point_id}/evidence", response_model=list[KnowledgeEvidenceOut])
 def get_evidence(point_id: str, db: Session = Depends(get_db)):
-    return evidence_for_points(db, [owned(db, KnowledgePoint, point_id)])
+    point = owned(db, KnowledgePoint, point_id)
+    candidates = db.scalars(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == point.user_id, KnowledgePoint.subject_id == point.subject_id)).all()
+    group = next(group for group in point_groups(candidates) if point in group)
+    rows = list(reversed(unique_evidence(evidence_for_points(db, group))))
+    questions = {q.id: q.stem for q in db.scalars(select(Question).where(
+        Question.id.in_({r.question_id for r in rows if r.question_id}),
+        Question.user_id == get_settings().default_user_id))}
+    return [KnowledgeEvidenceOut.model_validate(row).model_copy(update={
+        "question_summary": questions.get(row.question_id) or (row.detail or {}).get("question_summary")
+    }) for row in rows]
 
 
 @router.post("/{point_id}/recompute")
-def recompute_point(point_id: str, db: Session = Depends(get_db)):
+def recompute_point(point_id: str, body: KnowledgeRecomputeIn | None = None, db: Session = Depends(get_db)):
     point = owned(db, KnowledgePoint, point_id)
+    result = recompute_understanding(db, point, requested_status=body.requested_status if body else None)
+    db.commit()
+    view = point_detail(db, point)
+    return {"knowledge_point_id": point.id, **result, "display": {
+        "understanding_status": view.understanding_status, "evidence_count": view.evidence_count,
+        "calibrated": view.calibrated}}
+
+
+@router.post("/{point_id}/explain")
+def explain_point(point_id: str, body: KnowledgeExplainIn, db: Session = Depends(get_db)):
+    point = owned(db, KnowledgePoint, point_id)
+    data = body.model_dump()
+    key = "explain:" + hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    row = add_evidence(db, point, source="explain", dedupe_key=key, independent=False,
+        detail={**data, "origin_table": "knowledge_explain", "semantic_verification": "pending"})
+    if point.explained_at is None or point.explained_at < row.created_at:
+        point.explained_at = row.created_at
+        db.flush()
     result = recompute_understanding(db, point)
     db.commit()
-    return {"knowledge_point_id": point.id, **result}
+    view = point_detail(db, point)
+    explained_at = point.explained_at
+    if explained_at.tzinfo is None:
+        explained_at = explained_at.replace(tzinfo=timezone.utc)
+    return {"knowledge_point_id": point.id, "evidence_id": row.id,
+            "explained_at": explained_at.isoformat(), **result, "display": {
+                "understanding_status": view.understanding_status, "evidence_count": view.evidence_count,
+                "calibrated": view.calibrated}}
 
 
 @router.post("", response_model=KnowledgePointOut)
@@ -96,6 +144,7 @@ def patch_point(point_id: str, body: KnowledgePointPatch, db: Session = Depends(
         raise HTTPException(422, "知识点字段不能为空")
     if "subject_id" in values:
         validate_subject(db, values["subject_id"])
+    requested_status = values.pop("understanding_status", None)
     name = values.get("name", kp.name).strip()
     if not normalized_name(name):
         raise HTTPException(422, "知识点名称不能为空或只有标点")
@@ -114,6 +163,9 @@ def patch_point(point_id: str, body: KnowledgePointPatch, db: Session = Depends(
         setattr(kp, field, value.strip() if field == "name" else value)
     if duplicate is not None:
         kp = merge_points(db, kp, duplicate)
+    if requested_status is not None:
+        db.flush()
+        recompute_understanding(db, kp, requested_status=requested_status)
     db.commit()
     return point_out(db, kp)
 

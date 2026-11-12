@@ -18,6 +18,9 @@
   --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
   --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
   --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
+  /* 六档掌握度：灰 → 浅蓝 → 蓝 → 绿 → 深绿 → 金。只用 ink，底色在组件里按皮肤 ground 混出。 */
+  --mastery-0-ink: #67675f; --mastery-1-ink: #376d8c; --mastery-2-ink: #2b6c9e;
+  --mastery-3-ink: #2a7347; --mastery-4-ink: #1b5a38; --mastery-5-ink: #855900;
   --positive: var(--status-positive); --negative: var(--status-negative); --warning: var(--status-warning);
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-display: "Instrument Serif", "Songti SC", "SimSun", "Noto Serif SC", serif;
@@ -229,6 +232,9 @@
   .cartoon-progress > div { position: relative; background: var(--subject-color, var(--accent)); }
   .cartoon-progress > div::after { content: ""; position: absolute; left: 6px; right: 6px; top: 2px; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, .48); }
   .cartoon-medal { background: var(--star); color: var(--xp-ink); border: 2px solid var(--illus-outline); }
+  /* 六档徽章在卡通皮肤下加粗描边，保持与 B 版粗描边语言一致。 */
+  :root[data-theme="cartoon"] .mastery-badge { border-width: 2px; font-weight: 700; }
+  :root[data-theme="cartoon"] .mastery-calibration { border-width: 2px; }
 }
 
 /* 跨皮肤插画：所有皮肤共用同一套 SVG，只换 CSS 变量（颜色 / 描边粗细 / 尺寸 / 发光）。 */

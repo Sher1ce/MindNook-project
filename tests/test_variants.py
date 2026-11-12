@@ -1,12 +1,13 @@
 import copy
 import json
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.llm import FakeLLM
-from app.models import KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt, ReviewItem
+from app.models import KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt, ReviewItem, now
 from app.services import variants
 from app.services.knowledge import link_question
 from app.services.knowledge_evidence import record_question_evidence
@@ -21,7 +22,7 @@ def wrong_question(client, quiz, db_session):
     link_question(point, question["id"])
     db_session.commit()
     path = f"/api/quizzes/{quiz['id']}/submit"
-    # Two independent correct attempts establish 初步理解 before the mistake.
+    # Independent correct attempts certify 能独立做 before the mistake.
     answers = [{"question_id": q["id"], "answer": "A" if q["type"] == "single_choice" else "true"}
                for q in quiz["questions"]]
     for _ in range(2):
@@ -116,7 +117,7 @@ def test_four_step_loop_evidence_state_and_review(client, db_session, wrong_ques
     assert question["stem"] != original_question["stem"]
     assert client.get(f"/api/variants/{variant['id']}").json() == variant
     assert generate(client, wrong_question).json() == variant  # Reuse one validated variation.
-    assert client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"] == "初步理解"
+    assert client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"] == "能独立做"
     assert len(client.get(f"/api/knowledge-points/{point.id}/evidence").json()) == 3
     assert [row["id"] for row in client.get("/api/quizzes").json()] == [quiz["id"]]
     answers = [{"question_id": question["id"], "answer": "A" if correct else "B", "duration_ms": 4321}]
@@ -128,11 +129,11 @@ def test_four_step_loop_evidence_state_and_review(client, db_session, wrong_ques
     assert result["results"][0]["correct_answer"] == "A"
     rows = client.get(f"/api/knowledge-points/{point.id}/evidence").json()
     assert len(rows) == 4
-    assert rows[-1]["source"] == "variant" and rows[-1]["question_id"] == question["id"]
-    assert rows[-1]["correct"] is correct and rows[-1]["duration_ms"] == 4321
-    assert rows[-1]["difficulty"] == "medium"
+    assert rows[0]["source"] == "variant" and rows[0]["question_id"] == question["id"]
+    assert rows[0]["correct"] is correct and rows[0]["duration_ms"] == 4321
+    assert rows[0]["difficulty"] == "medium"
     status = client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"]
-    assert status == ("掌握中" if correct else "初步理解")
+    assert status == "能独立做"
     reviews = client.get("/api/review/items", params={"due": False}).json()
     assert any(row["question_id"] == question["id"] for row in reviews) is (not correct)
     if not correct:
@@ -181,7 +182,7 @@ def test_source_cannot_be_forged_or_omitted_to_bypass_variant_evidence(client, w
     answers = [{"question_id": variant["question"]["id"], "answer": "A"}]
     assert client.post(path, json={"answers": answers}).status_code == 200
     rows = client.get(f"/api/knowledge-points/{point.id}/evidence").json()
-    assert rows[-1]["source"] == "variant"
+    assert rows[0]["source"] == "variant"
 
 
 def test_history_without_links_gets_validated_concept_only_after_success(client, db_session, quiz):
@@ -205,15 +206,16 @@ def test_failed_variant_preserves_proficient_level(client, db_session, wrong_que
     db_session.expire_all()
     original = db_session.get(Question, question["id"])
     for _ in range(8):
-        record_question_evidence(db_session, original, source="quiz", correct=True)
+        record_question_evidence(db_session, original, source="quiz", correct=True,
+                                 created_at=now() - timedelta(hours=25))
     db_session.commit()
-    assert client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"] == "熟练掌握"
+    assert client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"] == "熟练稳定"
     variant = generate(client, wrong_question).json()
     assert client.post(f"/api/quizzes/{variant['quiz_id']}/submit", json={"source": "variant", "answers": [
         {"question_id": variant['question']['id'], "answer": "B"}]}).status_code == 200
-    assert client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"] == "熟练掌握"
+    assert client.get(f"/api/knowledge-points/{point.id}").json()["understanding_status"] == "熟练稳定"
     result = client.post(f"/api/knowledge-points/{point.id}/recompute").json()
-    assert result["understanding_status"] == "熟练掌握" and result["score"] == 10
+    assert result["understanding_status"] == "熟练稳定" and result["score"] == 10
 
 
 @pytest.mark.parametrize("kind", ["true_false", "short_answer", "calculation"])

@@ -1,6 +1,6 @@
 import type {
   GoodQuestion, GoodQuestionCategory, GoodQuestionScan,
-  UnderstandingStatus, KnowledgeEvidence, EvidenceContext, MasteryMap,
+  UnderstandingStatus, KnowledgeEvidence, EvidenceContext, MasteryMap, MasteryStatus, ExplainAnchors, ExplainResult,
   PaperAnalysis, PaperChecks, PaperComparison,
   TodaySummary,
   LearnerProfile, ProfileInsights,
@@ -817,13 +817,14 @@ export const api = {
     } satisfies WordExamplesResult;
   },
   getMasteryMap: (subjectId?: string) => request<MasteryMap>(`/mastery/map${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
-  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; understanding_status?: UnderstandingStatus } = {}) => {
+  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });
     return request<KnowledgePoint[]>(`/knowledge-points?${query}`);
   },
   getKnowledgePoint: (key: string) => request<KpDetail>(`/knowledge-points/${id(key)}`),
   knowledgeEvidence: (key: string) => request<KnowledgeEvidence[]>(`/knowledge-points/${id(key)}/evidence`),
+  explainKnowledgePoint: (key: string, body: ExplainAnchors) => request<ExplainResult>(`/knowledge-points/${id(key)}/explain`, json("POST", body)),
   recomputeKnowledgePoint: (key: string) => request<{ knowledge_point_id: string; understanding_status: UnderstandingStatus; score: number; independent_correct_count: number; evidence_count: number }>(`/knowledge-points/${id(key)}/recompute`, json("POST")),
   createKp: (body: KpInput) => request<KnowledgePoint>("/knowledge-points", json("POST", body)),
   updateKp: (key: string, body: Partial<KpInput>) => request<KnowledgePoint>(`/knowledge-points/${id(key)}`, json("PATCH", body)),

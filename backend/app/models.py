@@ -340,7 +340,12 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     importance: Mapped[int] = mapped_column(Integer, default=3)
     mastery: Mapped[float] = mapped_column(Float, default=50.0)
     understanding_status: Mapped[str] = mapped_column(
-        String(20), default="未接触", server_default="未接触")
+        String(20), default="没接触过", server_default="没接触过")
+    legacy_understanding_status: Mapped[str | None] = mapped_column(String(20))
+    calibrated: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    explained_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status_reason: Mapped[str | None] = mapped_column(Text)
+    status_request_key: Mapped[str | None] = mapped_column(String(64))
     wrong_count: Mapped[int] = mapped_column(Integer, default=0)
     review_count: Mapped[int] = mapped_column(Integer, default=0)
     review_correct: Mapped[int] = mapped_column(Integer, default=0)
@@ -374,20 +379,24 @@ for _analogy_index in Analogy.__table__.indexes:
 class KnowledgeEvidence(Identity, Owned, Created, Base):
     __tablename__ = "knowledge_evidence"
     __table_args__ = (
-        CheckConstraint("source IN ('quiz', 'review', 'correction', 'variant')"),
+        CheckConstraint("source IN ('quiz', 'photo', 'lesson', 'self', 'review', 'variant', 'explain', 'correction')"),
         Index("ix_knowledge_evidence_point_user_time", "knowledge_point_id", "user_id", "created_at"),
+        UniqueConstraint("user_id", "knowledge_point_id", "dedupe_key", name="uq_knowledge_evidence_origin"),
     )
     knowledge_point_id: Mapped[str] = mapped_column(
         ForeignKey("knowledge_points.id", ondelete="CASCADE"))
     # Evidence survives deletion of its original quiz/question.
     question_id: Mapped[str | None] = mapped_column(
         ForeignKey("questions.id", ondelete="SET NULL"))
-    correct: Mapped[bool] = mapped_column(Boolean)
+    correct: Mapped[bool | None] = mapped_column(Boolean)
+    independent: Mapped[bool | None] = mapped_column(Boolean)
     used_hint: Mapped[bool] = mapped_column(Boolean, default=False)
     used_answer: Mapped[bool] = mapped_column(Boolean, default=False)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     difficulty: Mapped[str | None] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(20))
+    dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class TodayKnowledgeCompletion(Base):

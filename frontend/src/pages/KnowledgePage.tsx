@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, type KnowledgeSort } from "../api/client";
-import type { KnowledgePoint, Subject, UnderstandingStatus } from "../api/types";
+import type { KnowledgePoint, MasteryStatus, Subject } from "../api/types";
 import { KnowledgeDetails } from "../components/KnowledgeDetails";
 import { KnowledgeCard } from "../components/KnowledgeCard";
-import { understandingStatuses } from "../components/UnderstandingState";
+import { masteryStatuses, normalizeMasteryStatus } from "../components/MasteryStatusBadge";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
@@ -16,7 +16,7 @@ export function KnowledgePage() {
   const subject = params.get("subject") ?? "";
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<KnowledgeSort>("mastery");
-  const [status, setStatus] = useState<UnderstandingStatus | "">("");
+  const [status, setStatus] = useState<MasteryStatus | "">("");
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [points, setPoints] = useState<KnowledgePoint[]>([]);
   const [chapterNames, setChapterNames] = useState<Record<string, string>>({});
@@ -29,7 +29,8 @@ export function KnowledgePage() {
     let active = true;
     setLoading(true); setError("");
     const timer = setTimeout(() => {
-      Promise.all([api.listSubjects(), api.listKnowledgePoints(subject ? { q, subject_id: subject, sort, understanding_status: status || undefined } : {})])
+      // status 同时下发给后端（新契约）并在客户端再过滤一次，兼容尚未迁移的旧后端。
+      Promise.all([api.listSubjects(), api.listKnowledgePoints(subject ? { q, subject_id: subject, sort, status: status || undefined } : {})])
         .then(([s, p]) => { if (active) { setSubjects(s); setPoints(p); } })
         .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : "加载失败"); })
         .finally(() => { if (active) setLoading(false); });
@@ -43,7 +44,7 @@ export function KnowledgePage() {
     return () => { active = false; };
   }, [subject, retry]);
   const groups = new Map<string, { name: string; points: KnowledgePoint[] }>();
-  for (const point of points.filter(p => p.subject_id === subject)) {
+  for (const point of points.filter(p => p.subject_id === subject && (!status || normalizeMasteryStatus(p.understanding_status) === status))) {
     const key = point.chapter_id || point.chapter_name || "";
     if (!groups.has(key)) groups.set(key, { name: point.chapter_name || chapterNames[key] || (key ? "章节" : "未分章节"), points: [] });
     groups.get(key)!.points.push(point);
@@ -56,13 +57,13 @@ export function KnowledgePage() {
     <PageHeader title={subject ? "知识点" : "选择学科"} description={subject ? "理解本质，辨清易错点；有疑问随时问 AI" : "按学科查看知识点，逐章理解和复习"} actions={subject && <Link to="/knowledge" className="inline-flex min-h-11 items-center text-sm text-accent">切换学科</Link>} />
     {subject && <div className="mb-6 flex flex-wrap gap-3">
       <input aria-label="搜索知识点" className="min-w-0 basis-full sm:basis-0 sm:flex-1" placeholder="搜索知识点…" value={q} onChange={e => setQ(e.target.value)} />
-      <select aria-label="理解状态筛选" value={status} onChange={e => setStatus(e.target.value as UnderstandingStatus | "")}><option value="">全部理解状态</option>{understandingStatuses.map(s => <option key={s}>{s}</option>)}</select>
+      <select aria-label="掌握档位筛选" value={status} onChange={e => setStatus(e.target.value as MasteryStatus | "")}><option value="">全部档位</option>{masteryStatuses.map(s => <option key={s} value={s}>{s}</option>)}</select>
       <select aria-label="知识点排序" value={sort} onChange={e => setSort(e.target.value as KnowledgeSort)}><option value="mastery">掌握度</option><option value="importance">重要度</option><option value="recent">最近</option></select>
     </div>}
     {loading ? <Skeleton /> : error ? <EmptyState title="知识点加载失败" description={error} action={<Button onClick={() => setRetry(n => n + 1)}>重试</Button>} /> : !subject ? (
       subjects.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{subjects.map(s => <Link key={s.id} to={`/knowledge?subject=${encodeURIComponent(s.id)}`} className="b-card b-card-hover min-w-0 p-5"><h2 className="break-words text-base font-medium">{s.name}</h2><p className="num mt-3 text-sm text-muted">{points.filter(p => p.subject_id === s.id).length} 个知识点</p></Link>)}</div> : <EmptyState title="还没有学科" action={<Link to="/subjects" className="text-accent">创建学科</Link>} />
     ) : !groups.size ? <EmptyState title={q || status ? "没有匹配的知识点" : "这门学科还没有知识点"} action={<Link to={`/subjects/${encodeURIComponent(subject)}`} className="text-accent">回学科工作台，从资料生成</Link>} /> : <div className="space-y-6">{[...groups.entries()].map(([key, group]) => <section key={key}>
-      {(groups.size > 1 || key) && <h2 className="mb-3 text-lg font-medium">{group.name} <span className="num text-sm text-muted">{group.points.length}</span></h2>}
+      {(groups.size > 1 || key) && <h2 className="mb-3 text-lg font-medium">{group.name} <span className="num text-sm font-normal text-muted">· {group.points.length} 个</span></h2>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{group.points.map(point => <KnowledgeCard key={point.id} point={point} onOpen={() => select(point.id)} />)}</div>
     </section>)}</div>}
     {subject && params.get("kp") && <KnowledgeDetails id={params.get("kp")!} onClose={() => select()} />}

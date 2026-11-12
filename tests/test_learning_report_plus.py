@@ -144,7 +144,7 @@ def test_plus_isolates_event_users_subjects_and_analogy_ownership(client, db_ses
             add_event(db_session, target, kind, user_id=owner, block_id=blocks[0].id,
                       correct=False, detail={"analogy_id": private.id, "text": "私有事件"})
         db_session.add(KnowledgePoint(user_id=owner, subject_id=target.id, name="私有薄弱点",
-                                      understanding_status="未接触"))
+                                      understanding_status="没接触过"))
     db_session.commit()
     markdown = get_markdown(client, subject)
     assert markdown == baseline
@@ -190,7 +190,7 @@ def test_plus_generates_two_actionable_pacing_suggestions(
         for correct in results:
             add_event(db_session, subject, kind, correct=correct)
     if has_weak:
-        db_session.add(KnowledgePoint(subject_id=subject.id, name="变量", understanding_status="初步理解"))
+        db_session.add(KnowledgePoint(subject_id=subject.id, name="变量", understanding_status="见过"))
     if has_analogy:
         analogy = Analogy(subject_id=subject.id, concept="变量", analogy="标签")
         db_session.add(analogy)

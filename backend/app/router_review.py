@@ -68,15 +68,20 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
     schedule(item, grade.correct, body.quality)
     for kp in points_for_question(db, question):
         touch(kp, correct=grade.correct if body.quality is None else body.quality >= 3)
-    record_question_evidence(
-        db, question, source="review", correct=grade.correct,
-        **body.model_dump(exclude={"answer", "quality"}),
-    )
-    db.add(ReviewHistory(
+    history = ReviewHistory(
         user_id=item.user_id, review_item_id=item.id, answer=body.answer, correct=grade.correct,
         quality=body.quality, interval_days=item.interval_days, due_at=item.due_at, status=item.status,
         created_at=item.last_reviewed_at,
-    ))
+    )
+    db.add(history)
+    db.flush()
+    record_question_evidence(
+        db, question, source="review", correct=grade.correct,
+        dedupe_key="review:" + history.id, created_at=history.created_at,
+        detail={"origin_table": "review_history", "origin_id": history.id,
+                "answer": body.answer, "question_summary": question.stem},
+        **body.model_dump(exclude={"answer", "quality"}),
+    )
     db.commit()
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,

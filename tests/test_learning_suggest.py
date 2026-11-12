@@ -28,7 +28,7 @@ def learning(db_session):
               for index in range(2)]
     db_session.add_all(blocks)
     point = KnowledgePoint(user_id="local", subject_id=subject.id, name="极限定义",
-                           understanding_status="未接触")
+                           understanding_status="没接触过")
     db_session.add(point)
     db_session.commit()
     return subject, course, lessons, blocks, point
@@ -60,7 +60,7 @@ def test_continue_has_priority_and_skips_successful_block(client, db_session, le
     }
 
 
-@pytest.mark.parametrize("status", ["未接触", "初步理解"])
+@pytest.mark.parametrize("status", ["没接触过", "见过"])
 def test_weak_point_before_new_course(client, db_session, learning, status):
     *_, point = learning
     point.understanding_status = status

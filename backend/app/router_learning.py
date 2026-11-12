@@ -44,6 +44,7 @@ from .services.documents import owned
 from .services.profile import read_profile
 from .services.quiz import grade_question
 from .services.search import event_detail_match
+from .services.knowledge_evidence import record_learning_event
 
 router = APIRouter(tags=["学习闭环"])
 
@@ -341,6 +342,7 @@ def answer_checkpoint(block_id: str, body: CheckpointAnswerIn, db: Session = Dep
     )
     db.add(event)
     try:
+        record_learning_event(db, event)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -533,6 +535,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
     )
     db.add(event)
     try:
+        record_learning_event(db, event)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -603,6 +606,7 @@ def create_event(body: LearningSessionEventIn, db: Session = Depends(get_db)):
         idempotency_key=None,
     )
     db.add(event)
+    record_learning_event(db, event)
     db.commit()
     return event
 

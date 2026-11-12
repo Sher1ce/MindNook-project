@@ -112,6 +112,9 @@ def record(db, row, role, kind, payload):
     db.add(SessionTurn(session_id=row.id, idx=idx, role=role, kind=kind, payload=payload))
     row.updated_at = now()
     db.flush()
+    if role == "student":
+        from .knowledge_evidence import backfill_session
+        backfill_session(db, row, refresh=True)
 
 
 def current(db, row):

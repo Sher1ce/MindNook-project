@@ -102,8 +102,8 @@ def answer(client, block, checkpoint, text="名字是对象的标签"):
 
 
 @pytest.mark.parametrize("status, expected", [
-    ("未接触", "deep"), ("初步理解", "deep"), ("掌握中", "standard"),
-    ("基本掌握", "concise"), ("熟练掌握", "concise"),
+    ("没接触过", "deep"), ("见过", "deep"), ("能跟做", "standard"),
+    ("能独立做", "concise"), ("熟练稳定", "concise"),
 ])
 def test_auto_depth_uses_subject_state(client, block, db_session, status, expected):
     db_session.add(KnowledgePoint(user_id="local", subject_id=block["subject_id"],
@@ -121,9 +121,9 @@ def test_auto_depth_uses_subject_state(client, block, db_session, status, expect
 
 
 @pytest.mark.parametrize("counts, expected", [
-    ({}, "standard"), ({"掌握中": 1, "熟练掌握": 8}, "standard"),
-    ({"未接触": 1, "基本掌握": 8}, "deep"),
-    ({"基本掌握": 1, "熟练掌握": 8}, "concise"),
+    ({}, "standard"), ({"能跟做": 1, "熟练稳定": 8}, "standard"),
+    ({"没接触过": 1, "能独立做": 8}, "deep"),
+    ({"能独立做": 1, "熟练稳定": 8}, "concise"),
 ])
 def test_auto_depth_mixed_and_missing_state(counts, expected):
     assert adaptive.depth_from_state({"status_counts": counts}) == expected

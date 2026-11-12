@@ -33,7 +33,7 @@ def mastery_map(db: Session, user_id: str, subject_id: str | None = None) -> dic
         func.count().label("count"),
         func.sum(case((KnowledgeEvidence.correct.is_(False), 1), else_=0)).label("wrong"),
         func.max(KnowledgeEvidence.created_at).label("last_at"),
-        func.sum(case((recent, 1), else_=0)).label("recent_count"),
+        func.sum(case((recent & KnowledgeEvidence.correct.is_not(None), 1), else_=0)).label("recent_count"),
         func.sum(case((recent & KnowledgeEvidence.correct.is_(True), 1), else_=0)).label("recent_correct"),
     ).where(KnowledgeEvidence.user_id == user_id).group_by(KnowledgeEvidence.knowledge_point_id).subquery()
     query = select(
@@ -75,7 +75,7 @@ def mastery_map(db: Session, user_id: str, subject_id: str | None = None) -> dic
                         key=lambda point: (-point["wrong_count"], point["heat"], point["name"], point["id"]))
     weak = [{key: point[key] for key in ("id", "name", "subject_name", "status", "wrong_count")} | {
         "reason": (f"累计答错 {point['wrong_count']} 次，建议优先复习" if point["wrong_count"] else
-                   "还没有开始，建议先学习基础概念" if point["heat"] == 0 else "尚未基本掌握，建议继续独立练习"),
+                   "还没有开始，建议先学习基础概念" if point["heat"] == 0 else "尚不能独立做，建议继续独立练习"),
     } for point in candidates[:10]]
     return {"subjects": subjects, "points": points, "weak": weak, "summary": {
         "total": len(points), "mastered": sum(point["heat"] >= 3 for point in points),

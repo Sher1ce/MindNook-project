@@ -1,6 +1,6 @@
 import { EmptyState } from "./EmptyState";
-import { useToast } from "./Toast";
-import { useEffect, useState } from "react";
+import { useToast, useToastHost } from "./Toast";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { KpDetail } from "../api/types";
@@ -13,6 +13,8 @@ import { masteryTone, subjectStyle } from "../utils/colors";
 import { useCartoonTheme } from "../hooks/useCartoonTheme";
 import { useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { UnderstandingState } from "./UnderstandingState";
+import { KnowledgeEvidencePanel } from "./KnowledgeEvidencePanel";
+import { ExplainAnchorsForm } from "./ExplainAnchorsForm";
 
 export function MasteryBar({ value, decorated = false }: { value: number; decorated?: boolean }) {
   const mastery = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
@@ -56,7 +58,7 @@ export function ImportanceBlocks({ value }: { value: number }) {
             />
           ))}
         </span>
-        <span className="num text-[12px] font-bold" style={{ color: "var(--xp-ink, #3d2b00)" }}>{importance}/5</span>
+        <span className="num text-[13px] font-bold" style={{ color: "var(--xp-ink, #3d2b00)" }}>{importance}/5</span>
       </span>
     </div>;
   }
@@ -76,11 +78,21 @@ export function KnowledgeChips({ points }: { points: { id: string; name: string 
 
 export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onClose: () => void; onReviewed?: () => Promise<void> }) {
   const toast = useToast();
+  const setToastHost = useToastHost();
+  const toastHostRef = useRef<HTMLDivElement>(null);
   const [detail, setDetail] = useState<KpDetail | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [evidenceRefresh, setEvidenceRefresh] = useState(0);
+  // 详情在原生 dialog 顶层，Toast 必须挂进 dialog 才看得见。
+  useEffect(() => {
+    const host = toastHostRef.current;
+    if (!host) return;
+    setToastHost(host);
+    return () => setToastHost(null);
+  }, [setToastHost]);
   // 知识点详情是「问 AI」上下文的主要来源；页面级 FAB 读取这份登记。
   useQuickAskRegister(detail ? {
     knowledge_point_id: detail.id,
@@ -95,6 +107,16 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
     catch (cause) { setSaveError(cause instanceof Error ? cause.message : "保存失败，请重试"); }
     finally { setSaving(false); }
   }
+  /** 提交讲解后刷新详情与证据；刷新失败静默，不否定已经成功的提交。 */
+  async function refreshStatus() {
+    setEvidenceRefresh(value => value + 1);
+    try {
+      const next = await api.getKnowledgePoint(id);
+      setDetail(next);
+    } catch {
+      // 保留旧详情，用户下次打开详情时会重新拉取。
+    }
+  }
   useEffect(() => {
     let active = true;
     setDetail(null);
@@ -103,12 +125,15 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
     return () => { active = false; };
   }, [id, retry, toast]);
   return <Modal title={detail?.name ?? "知识点详情"} onClose={() => { if (!saving) onClose(); }}>
+    <div ref={toastHostRef} />
     {error ? <EmptyState title="知识点详情加载失败" description={error} action={<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>} /> : !detail ? <Skeleton /> : <div className="space-y-5" style={subjectStyle(detail.subject_id)}>
       <p className="flex items-center gap-2 text-sm text-muted"><span className="subject-dot" aria-hidden="true" />{detail.subject_name || "未分类"}</p>
       <ImportanceBlocks value={detail.importance} />
       <p className="text-sm text-muted">{detail.summary}</p>
-      <UnderstandingState status={detail.understanding_status} mastery={detail.mastery} />
-      <p className="text-xs text-muted">累计独立答对至少 2 次后开始升级；独立答对 +1，使用提示或答案 −1，间隔至少 24 小时的独立复测通过 +2。熟练掌握还需最近 3 次均独立答对。</p>
+      <UnderstandingState status={detail.understanding_status} mastery={detail.mastery} evidenceCount={detail.evidence_count} calibrated={detail.calibrated} />
+      <ExplainAnchorsForm knowledgePointId={detail.id} onSubmitted={refreshStatus} />
+      <p className="text-[13px] leading-5 text-muted">档位由作答证据推动：独立答对会升级；用提示、看答案或依赖讲解不计为独立，档位会回落。待校准表示证据还少，档位仅供参考。</p>
+      <KnowledgeEvidencePanel knowledgePointId={detail.id} count={detail.evidence_count} refreshToken={evidenceRefresh} />
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
       <section>
         <h3 className="mb-2 font-semibold">来源资料</h3>

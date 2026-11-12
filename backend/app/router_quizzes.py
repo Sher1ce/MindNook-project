@@ -211,18 +211,28 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
             raise HTTPException(409, "这道变式题已提交，请刷新查看反馈")
     record_wrongs(db, wrong)
     record_quiz_errors(db, wrong, get_settings().default_user_id)
-    for question, result in zip(questions, results):
-        if result.grading_status != "graded":
-            continue
-        context = contexts.get(question.id)
-        record_question_evidence(
-            db, question, source=source, correct=result.correct,
-            **(context.model_dump(exclude={"question_id", "answer"}) if context else {}),
-        )
     attempt = QuizAttempt(quiz_id=quiz_id, score=score,
                           answers={question.id: answers.get(question.id, "") for question in questions},
-                          results=[item.model_dump(mode="json") for item in results])
+                          results=[])
     db.add(attempt)
+    db.flush()
+    saved_results = []
+    for question, result in zip(questions, results):
+        context = contexts.get(question.id)
+        metadata = context.model_dump(exclude={"question_id", "answer"}) if context else {}
+        saved_results.append({**result.model_dump(mode="json"), **metadata,
+                              "used_hint": metadata.get("used_hint", False),
+                              "used_answer": metadata.get("used_answer", False), "evidence_source": source})
+        if result.grading_status != "graded":
+            continue
+        record_question_evidence(
+            db, question, source=source, correct=result.correct,
+            dedupe_key=f"quiz:{attempt.id}:{question.id}", created_at=attempt.submitted_at,
+            detail={"origin_table": "quiz_attempts", "origin_id": attempt.id,
+                    "answer": answers.get(question.id, ""), "question_summary": question.stem},
+            **metadata,
+        )
+    attempt.results = saved_results
     db.commit()
     auto_suggest_questions(db, [question.id for question in wrong])
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),

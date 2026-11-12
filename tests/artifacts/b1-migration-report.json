@@ -1,0 +1,40 @@
+{
+  "verification": "production database read-only backup; copy migrated only",
+  "source": "data/study.db",
+  "baseline": {
+    "knowledge_points": 146,
+    "knowledge_evidence": 0,
+    "quiz_attempts": 3,
+    "review_items": 4,
+    "review_history": 0,
+    "block_attempts": 1,
+    "learning_events": 55,
+    "teaching_sessions": 3,
+    "kp_questions": 0
+  },
+  "users": {
+    "local": {
+      "points": 146,
+      "evidence_count": 0,
+      "inserted_evidence": 0,
+      "uncalibrated": 12,
+      "idempotent": true
+    }
+  },
+  "status_counts": {
+    "没接触过": 146
+  },
+  "foreign_key_violations": 0,
+  "elapsed_seconds": 10.11,
+  "limitations": [
+    "No existing question-to-knowledge-point links (kp_questions=0); unlinked history was not assigned by fuzzy matching or fabricated as quiz evidence.",
+    "Running database was not migrated; this report verifies a disposable read-only backup only."
+  ],
+  "pytest": {
+    "passed": 2178,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 482.365,
+    "junit": "tests/artifacts/b1-pytest-final.xml"
+  }
+}

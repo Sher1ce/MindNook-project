@@ -67,7 +67,7 @@ def setup(db_session):
     ])
     db_session.flush()
     point = KnowledgePoint(user_id="local", subject_id=subject.id, name="作用域查找",
-                           understanding_status="初步理解")
+                           understanding_status="见过")
     db_session.add(point)
     db_session.flush()
     db_session.add(KnowledgeEvidence(
@@ -321,7 +321,7 @@ def test_daily_summary_counts_events(client, setup):
     assert len(weak) == 1
     assert weak[0]["knowledge_point_id"] == setup["point_id"]
     assert weak[0]["name"] == "作用域查找"
-    assert weak[0]["understanding_status"] == "初步理解"
+    assert weak[0]["understanding_status"] == "见过"
     assert weak[0]["wrong"] == 1
     assert isinstance(weak[0]["mastery"], float)
     assert "作用域查找" in body["suggestion"]

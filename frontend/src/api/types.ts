@@ -445,7 +445,12 @@ export interface ArxivResult {
   abs_url: string;
   published: string;
 }
+/** 六档掌握度：知识点接口使用的新契约。 */
+export type MasteryStatus = "没接触过" | "见过" | "能跟做" | "能独立做" | "熟练稳定" | "能讲明白";
+/** 旧五级理解状态：热力图等尚未迁移的接口仍在用，仅用于兼容读取。 */
 export type UnderstandingStatus = "未接触" | "初步理解" | "掌握中" | "基本掌握" | "熟练掌握";
+/** 知识点接口可能同时收到新旧两套取值，展示前统一归一化。 */
+export type KnowledgePointStatus = MasteryStatus | UnderstandingStatus;
 export interface MasteryMapSubject {
   id: string | null;
   name: string;
@@ -490,18 +495,40 @@ export interface EvidenceContext {
   duration_ms?: number;
   difficulty?: "easy" | "medium" | "hard";
 }
+export type EvidenceSource = "quiz" | "photo" | "lesson" | "self" | "review" | "variant" | "explain" | "correction";
 export interface KnowledgeEvidence {
   id: string;
-  user_id: string;
-  knowledge_point_id: string;
-  question_id: string | null;
-  correct: boolean;
-  used_hint: boolean;
-  used_answer: boolean;
-  duration_ms: number | null;
-  difficulty: string | null;
-  source: "quiz" | "review" | "correction" | "variant";
+  user_id?: string;
+  knowledge_point_id?: string;
+  question_id?: string | null;
+  /** 新契约必填；旧后端可能返回 null，展示时按「未判分」兜底。 */
+  correct?: boolean | null;
+  /** 新契约：是否独立完成（未用提示 / 答案）。 */
+  independent?: boolean | null;
+  used_hint?: boolean;
+  used_answer?: boolean;
+  source: EvidenceSource;
   created_at: string;
+  /** 新契约题干摘要；兼容后端实际字段 question_summary。 */
+  question_stem?: string | null;
+  question_summary?: string | null;
+  duration_ms?: number | null;
+  difficulty?: string | null;
+}
+/** 「能讲明白」四锚点提交体。 */
+export interface ExplainAnchors {
+  method: string;
+  reason: string;
+  boundary: string;
+  example: string;
+}
+export interface ExplainResult {
+  ok?: boolean;
+  knowledge_point_id?: string;
+  understanding_status?: MasteryStatus | UnderstandingStatus;
+  evidence_count?: number;
+  calibrated?: boolean;
+  [key: string]: unknown;
 }
 export interface KnowledgePoint {
   chapter_id?: string | null;
@@ -512,7 +539,13 @@ export interface KnowledgePoint {
   detail: string;
   importance: number;
   mastery: number;
-  understanding_status: UnderstandingStatus;
+  /** 六档掌握度；后端并行开发中，旧五级取值也会被展示层归一化。 */
+  understanding_status?: KnowledgePointStatus;
+  /** 证据条数与校准状态为可选字段，缺失时按旧数据兜底。 */
+  evidence_count?: number;
+  calibrated?: boolean;
+  explained_at?: string | null;
+  status_reason?: string | null;
   subject_id: string | null;
   subject_name: string | null;
   wrong_count: number;

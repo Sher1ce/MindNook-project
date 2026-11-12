@@ -149,7 +149,7 @@ def stored_questions(block_id):
 # ---------------------------------------------------------------------------
 
 def test_weak_points_choose_easy_with_fewer_questions(client, setup, fake_llm):
-    add_points(setup["subject_id"], ["未接触", "初步理解"])
+    add_points(setup["subject_id"], ["没接触过", "见过"])
     blocks = make_blocks(client, setup)
 
     entry = start(client, setup)
@@ -171,11 +171,11 @@ def test_weak_points_choose_easy_with_fewer_questions(client, setup, fake_llm):
     system = fake_llm.calls[0][0]["content"]
     assert "难度：easy" in system
     assert "按 easy 出题，禁止超纲" in system
-    assert "2 个未接触/初步理解的知识点" in system
+    assert "2 个没接触过/见过/能跟做的知识点" in system
 
 
 def test_high_accuracy_without_weak_points_chooses_hard(client, setup, fake_llm):
-    point_ids = add_points(setup["subject_id"], ["熟练掌握", "掌握中"])
+    point_ids = add_points(setup["subject_id"], ["熟练稳定", "能独立做"])
     add_evidence(point_ids, [True, True, True, True, False])  # 5 题对了 4 题 = 80%
     blocks = make_blocks(client, setup)
 
@@ -211,7 +211,7 @@ def test_insufficient_evidence_safely_defaults_to_medium(client, setup, fake_llm
     assert all(item["difficulty"] == "medium" for item in empty.json()["questions"])
 
     # 无薄弱点但只有 2 次证据（低于最小样本），仍保持 medium。
-    point_ids = add_points(setup["subject_id"], ["掌握中"])
+    point_ids = add_points(setup["subject_id"], ["能独立做"])
     add_evidence(point_ids, [True, True])
     assert start(client, setup)["difficulty"] == "medium"
 
@@ -284,7 +284,7 @@ def test_correct_feedback_gives_next_step_and_counts_hints():
 
 
 def test_submit_uses_question_difficulty_for_hard_feedback(client, setup):
-    point_ids = add_points(setup["subject_id"], ["熟练掌握"])
+    point_ids = add_points(setup["subject_id"], ["熟练稳定"])
     add_evidence(point_ids, [True, True, True])
     blocks = make_blocks(client, setup)
     assert teach(client, blocks[0]["id"]).status_code == 200

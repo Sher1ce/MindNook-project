@@ -53,9 +53,9 @@ def test_aggregation_and_subject_filter(client, db_session):
         point(db_session, name=f"概念{index}", subject_id=first.id if index < 3 else second.id,
               understanding_status=status)
     result = get_map(client)
-    assert result["summary"] == {"total": 5, "mastered": 2, "learning": 2,
+    assert result["summary"] == {"total": 6, "mastered": 3, "learning": 2,
                                  "untouched": 1, "accuracy_7d": None}
-    assert {subject["name"]: subject["total"] for subject in result["subjects"]} == {"力学": 3, "数学": 2, "英语": 0}
+    assert {subject["name"]: subject["total"] for subject in result["subjects"]} == {"力学": 3, "数学": 3, "英语": 0}
     assert all(sum(subject["levels"].values()) == subject["total"] for subject in result["subjects"])
     filtered = get_map(client, subject_id=first.id)
     assert len(filtered["subjects"]) == 1
@@ -127,7 +127,7 @@ def test_weak_limit_priority_reasons_and_stored_wrong_count(client, db_session):
 
 
 def test_mastered_without_mistakes_is_not_weak(client, db_session):
-    point(db_session, understanding_status="熟练掌握")
+    point(db_session, understanding_status="熟练稳定")
     assert get_map(client)["weak"] == []
 
 

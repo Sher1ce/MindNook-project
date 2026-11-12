@@ -10,6 +10,51 @@ from sqlalchemy.pool import StaticPool
 from .config import get_settings
 from .models import Base, User
 
+
+def migrate_b1_schema(target_engine):
+    """Idempotent schema-only migration; can be run against an explicit DB copy.
+
+    Old source constraints and NOT NULL correctness require a SQLite table rebuild.
+    Evidence IDs, values and timestamps survive; missing independence stays NULL.
+    History import is explicit via knowledge_evidence.recompute_all(session, user).
+    """
+    from sqlalchemy import MetaData
+    from sqlalchemy.schema import CreateIndex, CreateTable
+    from .models import KnowledgeEvidence
+    if target_engine.dialect.name != "sqlite":
+        return
+    with target_engine.begin() as connection:
+        for column, definition in (
+            ("legacy_understanding_status", "VARCHAR(20)"),
+            ("calibrated", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("explained_at", "DATETIME"), ("status_reason", "TEXT"), ("status_request_key", "VARCHAR(64)"),
+        ):
+            present = {r[1] for r in connection.execute(text("PRAGMA table_info(knowledge_points)"))}
+            if column not in present:
+                connection.execute(text(f"ALTER TABLE knowledge_points ADD COLUMN {column} {definition}"))
+        connection.execute(text("""
+            UPDATE knowledge_points SET legacy_understanding_status=understanding_status,
+                calibrated=CASE WHEN understanding_status='未接触' AND wrong_count=0 AND review_count=0 THEN 1 ELSE 0 END,
+                understanding_status='没接触过'
+            WHERE understanding_status NOT IN ('没接触过','见过','能跟做','能独立做','熟练稳定','能讲明白')
+        """))
+        cols = {r[1] for r in connection.execute(text("PRAGMA table_info(knowledge_evidence)"))}
+        if not {"independent", "dedupe_key", "detail"} <= cols:
+            metadata = MetaData()
+            for table in Base.metadata.tables.values():
+                table.to_metadata(metadata)
+            rebuilt = KnowledgeEvidence.__table__.to_metadata(metadata, name="knowledge_evidence_b1")
+            connection.execute(CreateTable(rebuilt))
+            names = [c.name for c in KnowledgeEvidence.__table__.columns]
+            defaults = {"independent": "NULL", "dedupe_key": "'legacy:' || id",
+                        "detail": "'{\"legacy\":true,\"reason\":\"旧流水未记录独立性\"}'"}
+            expressions = [name if name in cols else defaults[name] for name in names]
+            connection.exec_driver_sql(f"INSERT INTO knowledge_evidence_b1 ({', '.join(names)}) SELECT {', '.join(expressions)} FROM knowledge_evidence")
+            connection.execute(text("DROP TABLE knowledge_evidence"))
+            connection.execute(text("ALTER TABLE knowledge_evidence_b1 RENAME TO knowledge_evidence"))
+        for index in KnowledgeEvidence.__table__.indexes:
+            connection.execute(CreateIndex(index, if_not_exists=True))
+
 # 列表/详情接口的高频访问路径。quizzes 只有 document_ids(JSON)，没有 document_id 列，
 # 因此用 questions(source_document_id) 覆盖“按资料取题”的查询。
 _REQUIRED_INDEXES = (
@@ -116,7 +161,7 @@ def init_db() -> None:
         ("review_items", "reviews_today", "INTEGER NOT NULL DEFAULT 0"),
         ("user_settings", "review_daily_quota", "INTEGER NOT NULL DEFAULT 10"),
         ("knowledge_points", "version", "INTEGER NOT NULL DEFAULT 1"),
-        ("knowledge_points", "understanding_status", "VARCHAR(20) NOT NULL DEFAULT '未接触'"),
+        ("knowledge_points", "understanding_status", "VARCHAR(20) NOT NULL DEFAULT '没接触过'"),
         ("user_words", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("archive_jobs", "lease_token", "VARCHAR(36)"),
         ("archive_jobs", "lease_expires_at", "DATETIME"),
@@ -175,6 +220,7 @@ def init_db() -> None:
             logging.getLogger(__name__).warning(
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
             )
+    migrate_b1_schema(engine)
     # 列迁移完成后再补性能索引，避免引用尚未补上的 understanding_status 等列。
     try:
         ensure_performance_indexes()

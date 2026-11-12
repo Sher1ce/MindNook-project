@@ -177,7 +177,7 @@ def searchable(db_session):
         document = Document(user_id=user, subject_id=subject.id, title="线性代数 Linear Algebra",
                             summary="向量空间与矩阵 Matrix 运算", source_type="text")
         point = KnowledgePoint(user_id=user, subject_id=subject.id, name="矩阵 Matrix",
-                               summary="线性映射", detail="特征值 EigenValue 的推导", understanding_status="掌握中")
+                               summary="线性映射", detail="特征值 EigenValue 的推导", understanding_status="能跟做")
         course = Course(user_id=user, subject_id=subject.id, title="矩阵 Matrix 入门")
         db_session.add_all([document, point, course])
         db_session.flush()
@@ -212,7 +212,7 @@ def test_search_types_and_fields(client, searchable, kind, query):
     expected_type = {"notes": "events", "questions": "quiz"}.get(kind, kind)
     assert {row["type"] for row in rows} == {expected_type}
     if expected_type == "knowledge":
-        assert rows[0]["understanding_status"] == "掌握中"
+        assert rows[0]["understanding_status"] == "能跟做"
     if expected_type == "quiz":
         assert rows[0]["quiz_id"]
     if expected_type == "events":

@@ -19,7 +19,7 @@ from .knowledge import mastery_of
 BEIJING_OFFSET = timedelta(hours=8)
 WEEK_DAYS = 7
 MAX_WEAK = 3
-STATUS_ORDER = ("未接触", "初步理解", "掌握中", "基本掌握", "熟练掌握")
+from .knowledge_evidence import STATUSES as STATUS_ORDER
 
 
 def beijing_date(timestamp: datetime) -> str:

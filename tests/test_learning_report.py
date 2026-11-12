@@ -25,8 +25,8 @@ def report_data(db_session):
     db_session.flush()
     old = datetime(2026, 9, 1)
     stamp = datetime(2026, 11, 2, 3)
-    point = KnowledgePoint(subject_id=subject.id, name="变量", understanding_status="初步理解", created_at=stamp)
-    reused = KnowledgePoint(subject_id=subject.id, name="对象", understanding_status="未接触", created_at=old)
+    point = KnowledgePoint(subject_id=subject.id, name="变量", understanding_status="见过", created_at=stamp)
+    reused = KnowledgePoint(subject_id=subject.id, name="对象", understanding_status="没接触过", created_at=old)
     private = KnowledgePoint(user_id="intruder", subject_id=subject.id, name="私有秘密", created_at=stamp)
     db_session.add_all([point, reused, private])
     db_session.flush()
@@ -88,7 +88,7 @@ def test_report_statistics_deduplicate_pending_and_legacy(client, db_session, re
     assert stats["duration_ms"] == 570000
     assert stats["new_knowledge_points"] == 1
     assert stats["confirmed_drafts"] == 2
-    assert stats["status_distribution"] == {"未接触": 1, "初步理解": 1, "掌握中": 0, "基本掌握": 0, "熟练掌握": 0}
+    assert stats["status_distribution"] == {"没接触过": 1, "见过": 1, "能跟做": 0, "能独立做": 0, "熟练稳定": 0, "能讲明白": 0}
     assert stats["practice_by_knowledge"] == [{"knowledge_point_id": point.id, "name": "变量", "questions": 4, "wrong": 2}]
     markdown = result["markdown"]
     for text in ("红岩 Python 学习报告", "概览", "知识点变化", "薄弱点", "练习记录", "学习事件时间线", "归纳师笔记", "下一步建议", "记住变量是标签。"):
@@ -164,7 +164,7 @@ def test_report_normal_submit_entry_and_top_five(client, db_session, report_data
                         "options": ["标签", "盒子"], "answer": "A", "knowledge_point_id": point.id}]
     for index in range(8):
         db_session.add(KnowledgePoint(subject_id=subject.id, name=f"薄弱{index}",
-                                      understanding_status="未接触", wrong_count=index + 1))
+                                      understanding_status="没接触过", wrong_count=index + 1))
     db_session.commit()
     response = client.post(f"/api/learning/blocks/{block.id}/submit", json={
         "question_id": "objective", "answer": "A", "duration_ms": 12345, "idempotency_key": "report-real-submit",

@@ -82,3 +82,9 @@
 - 验收脚本：`scripts/acceptance_e2e.py`；教学感评测：`scripts/teaching_eval.py`
 - 插件源码留档：`docs/reference/plugins/`（study-coach / course-assistant）
 - 协商结论：`docs/audit/plugin-adoption-plan.md`；机制提炼：`docs/audit/learning-model-borrow.md`
+
+## 九、2026-11-12 施工单交付（仅文档）
+
+- B2：`docs/tasks/T41_b2_mistake_states.md`，定义错题三态、新作答证据及每日任务理由链/预算契约。
+- B3：`docs/tasks/T42_b3_page_index.md`，定义物理页索引、分层抽核与五步骨架融入会话。
+- 两单均为待实施方案，依赖 B1 集成验收；本批只写文档，未改代码、未运行迁移、未 git commit，不改变版本或既有测试基线。

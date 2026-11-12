@@ -64,7 +64,10 @@ def grader(monkeypatch):
 
 def test_official_reference_is_used_for_grading_and_snapshotted(client, db_session, hit, grader, monkeypatch):
     monkeypatch.setattr(answer_key, "generate_answer", lambda *args: pytest.fail("官方命中后不应自解"))
-    data = submit(client, hit)
+    data = submit(client, hit, answers=[{
+        "question_id": hit.question.id, "answer": "2x", "used_hint": True,
+        "used_answer": False, "duration_ms": 1234, "difficulty": "hard",
+    }])
     result = data["results"][0]
     assert result["answer_source"] == "official"
     assert grader == [QUOTE] and result["reference_answer"] == QUOTE
@@ -72,7 +75,15 @@ def test_official_reference_is_used_for_grading_and_snapshotted(client, db_sessi
     citation = result["reference_citations"][0]
     assert citation == dict(index=1, document_id=hit.doc.id, document_title=hit.doc.title,
                             quote=QUOTE, locator="p.2#1")
-    assert db_session.get(QuizAttempt, data["attempt_id"]).results == data["results"]
+    snapshots = db_session.get(QuizAttempt, data["attempt_id"]).results
+    # Every public grading/reference field remains an exact immutable snapshot;
+    # additional persisted assistance metadata supports evidence replay.
+    assert len(snapshots) == len(data["results"])
+    assert [{key: saved[key] for key in public} for saved, public in zip(snapshots, data["results"])] == data["results"]
+    assert {key: snapshots[0][key] for key in (
+        "used_hint", "used_answer", "duration_ms", "difficulty", "evidence_source",
+    )} == {"used_hint": True, "used_answer": False, "duration_ms": 1234,
+           "difficulty": "hard", "evidence_source": "quiz"}
     answers = client.get(f"/api/quizzes/{hit.quiz.id}/attempts/{data['attempt_id']}/answers").json()
     assert answers["results"] == data["results"] and answers["snapshot_available"]
 
