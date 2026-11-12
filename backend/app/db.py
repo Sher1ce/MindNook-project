@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from .config import get_settings
 from .models import Base, User
+from . import category_models  # noqa: F401 — register the 资 domain metadata before create_all
 
 
 def migrate_b1_schema(target_engine):
@@ -153,6 +154,7 @@ def init_db() -> None:
     # 每列独立迁移：部分失败不影响其他列，重复启动也可安全重试。
     for table, column, definition in (
         ("documents", "warnings", "JSON NOT NULL DEFAULT '[]'"),
+        ("subjects", "category_id", "VARCHAR(36) REFERENCES categories(id) ON DELETE SET NULL"),
         ("chunks", "section_id", "VARCHAR(40)"),
         ("chunks", "source", "VARCHAR(30)"),
         ("review_items", "version", "INTEGER NOT NULL DEFAULT 1"),
@@ -214,9 +216,13 @@ def init_db() -> None:
                         ))
                 if column == "chapter_id":
                     connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_chapter_id ON {table} (chapter_id)"))
+                if table == "subjects" and column == "category_id":
+                    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_subjects_category_id ON subjects (category_id)"))
                 if table == "chunks" and column == "section_id":
                     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_chunks_section_id ON chunks (section_id)"))
         except SQLAlchemyError:
+            if table == "subjects" and column == "category_id":
+                raise  # S2 cannot safely serve Subject with a partially upgraded schema.
             logging.getLogger(__name__).warning(
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
             )

@@ -20,6 +20,7 @@ from datetime import timezone
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from .. import category_models  # noqa: F401 — Subject.category_id metadata for the standalone CLI
 from ..models import (
     Base, Course, KnowledgePoint, KnowledgePointQuestion, LearningEvent, LectureBlock,
     LessonPoint, MistakeState, Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem,

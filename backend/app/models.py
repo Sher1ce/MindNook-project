@@ -67,7 +67,7 @@ class Subject(Identity, Owned, Created, Base):
     description: Mapped[str | None] = mapped_column(Text)
     color: Mapped[str] = mapped_column(String(20), default="#6366f1")
     icon: Mapped[str] = mapped_column(String(8), default="📘")
-
+    category_id: Mapped[str | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
 
 class Chapter(Identity, Owned, Created, Base):
     __tablename__ = "chapters"

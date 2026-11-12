@@ -26,6 +26,7 @@ from .router_review import router as review
 from .router_search import router as search
 from .router_system import router as system
 from .router_subjects import router as subjects
+from .router_categories import router as categories
 from .router_knowledge import router as knowledge
 from .router_mastery import router as mastery
 from .router_mistakes import router as mistakes
@@ -92,7 +93,7 @@ def create_app(dist_dir=None) -> FastAPI:
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
-                   analogies, retention, notes, teaching_sessions, mastery):
+                   analogies, retention, notes, teaching_sessions, mastery, categories):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     port: int = 8000
     database_url: str = "sqlite:///./data/study.db"
     default_user_id: str = "local"
+    category_max_depth: int = Field(default=12, ge=1, le=100)
+    category_max_nodes: int = Field(default=1000, ge=1, le=10000)
+    category_max_total: int = Field(default=10000, ge=1, le=100000)
     answer_key_threshold: float = Field(default=0.55, ge=0, le=1)
     # B2 每日任务完成令牌的签名密钥；为空时使用内置常量（本地单用户足够，
     # 多用户部署应在 .env 配置独立随机值）。

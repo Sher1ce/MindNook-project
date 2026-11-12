@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import ArchiveJob, Chunk, Document, Subject
-from .schemas import OK, SubjectIn, SubjectOut, SubjectPatch
+from .schemas import OK, SubjectIn, SubjectPatch
+from .category_schemas import CategorizedSubjectOut as SubjectOut
 from .services.documents import owned
 
 router = APIRouter(prefix="/subjects", tags=["学科"])
@@ -65,10 +66,20 @@ def save_subject(db: Session, subject: Subject, values: dict) -> SubjectOut:
 
 
 @router.get("", response_model=list[SubjectOut])
-def list_subjects(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
-    rows = db.scalars(select(Subject).where(
-        Subject.user_id == get_settings().default_user_id
-    ).order_by(Subject.created_at.asc(), Subject.id).limit(limit)).all()
+def list_subjects(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                  category_id: str | None = None, uncategorized: bool = False,
+                  db: Session = Depends(get_db)):
+    query = select(Subject).where(Subject.user_id == get_settings().default_user_id)
+    if category_id is not None:
+        from .category_models import Category
+        from .services.categories import owned as category_owned
+        category_owned(db, Category, category_id)
+        if uncategorized:
+            raise HTTPException(422, "category_id 与 uncategorized 不能同时指定")
+        query = query.where(Subject.category_id == category_id)
+    elif uncategorized:
+        query = query.where(Subject.category_id.is_(None))
+    rows = db.scalars(query.order_by(Subject.created_at.asc(), Subject.id).offset(offset).limit(limit)).all()
     return subjects_out(db, rows)
 
 
