@@ -187,7 +187,11 @@ def main() -> int:
         log_path = PIPE / f"auto2-{tid}.log"
         log_path.write_text("", encoding="utf-8")
         ok = False
-        for attempt in range(1, 7):
+        attempt = 0
+        quota_waits = 0
+        while attempt < 6:
+            status({"current": tid, "state": "running-codex", "attempt": attempt + 1,
+                    "quota_waits": quota_waits, "index": index})
             cmd = [codex, "exec", "-C", str(ROOT), "-m", "gpt-6.1-sol",
                    "-c", "model_reasoning_effort=high",
                    "--dangerously-bypass-approvals-and-sandbox", "--json", task["prompt"]]
@@ -195,11 +199,15 @@ def main() -> int:
             log_path.write_text(out, encoding="utf-8")
             wait = limit_wait_seconds(out)
             if wait is not None:
-                status({"current": tid, "state": f"quota-wait {wait}s", "attempt": attempt})
+                quota_waits += 1
+                status({"current": tid, "state": f"quota-wait {wait}s", "attempt": attempt + 1,
+                        "quota_waits": quota_waits, "index": index})
                 time.sleep(wait)
                 continue
+            attempt += 1
             if is_network_error(out) or code != 0:
-                status({"current": tid, "state": f"retry (code={code})", "attempt": attempt})
+                status({"current": tid, "state": f"retry (code={code})", "attempt": attempt,
+                        "quota_waits": quota_waits, "index": index})
                 time.sleep(min(900, 60 * attempt))
                 continue
             ok, vt = verify()
