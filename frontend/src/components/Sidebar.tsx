@@ -27,7 +27,7 @@ type NavigationProps = { health: Health | null; checked: boolean; onSearch: () =
 
 function Navigation({ health, checked, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
   const { pathname } = useLocation();
-  const version = health?.version ?? "Beta 1.19";
+  const version = health?.version ?? "Beta 1.20";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";
