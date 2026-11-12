@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
+from ..curation_models import active_chunk
 from ..config import ROOT_DIR, get_settings
 from ..models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Subject, new_id, now
 from ..schemas import DocumentOut
@@ -60,7 +61,7 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
     # document lists retain their fixed query count, including notes without chunks.
     chunk_counts = session.execute(select(
         Document.id, func.count(Chunk.id.distinct()), func.max(PaperComparison.id),
-    ).outerjoin(Chunk, (Chunk.document_id == Document.id) & (Chunk.user_id == Document.user_id))
+    ).select_from(Document).outerjoin(Chunk, (Chunk.document_id == Document.id) & (Chunk.user_id == Document.user_id) & active_chunk())
         .outerjoin(PaperComparison, (PaperComparison.note_document_id == Document.id)
                    & (PaperComparison.user_id == Document.user_id))
         .where(Document.id.in_(identifiers), Document.user_id == documents[0].user_id)
@@ -127,7 +128,14 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
                 pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
         prepared = prepared if prepared is not None else prepare_index(pages)
         pages, pieces, vectors = prepared
-        clear_chunks(session, document.id)
+        from . import curation_changes
+        if curation_changes.preserve_curated_reindex(session, document, pieces):
+            if commit:
+                session.commit()
+            else:
+                session.flush()
+            return document
+        curation_changes.retire_chunks(session, document.id)
         for index, piece in enumerate(pieces):
             chunk = Chunk(
                 id=new_id(), user_id=document.user_id, document_id=document.id,
@@ -218,7 +226,7 @@ def ingestion_out(session, document, auto_classify=False):
     result = None
     if auto_classify and document.status == "ready":
         text_content = "\n".join(session.scalars(select(Chunk.text).where(
-            Chunk.document_id == document.id).order_by(Chunk.ordinal).limit(8)))
+            Chunk.document_id == document.id, active_chunk()).order_by(Chunk.ordinal).limit(8)))
         result = classify(session, document.user_id, document.title + "\n" + text_content, "document")
         auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
         auto = auto and document.subject_id in (None, result.get("subject_id"))

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from .curation_models import active_chunk
 from .config import get_settings
 from .db import get_db
 from .models import Chunk, Document
@@ -127,7 +128,7 @@ def ingest_arxiv(body: ArxivIn, db: Session = Depends(get_db)):
 @router.get("/{document_id}", response_model=DocumentDetail)
 def get_document(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
-    chunks = db.scalars(select(Chunk).where(Chunk.document_id == document_id).order_by(Chunk.ordinal)).all()
+    chunks = db.scalars(select(Chunk).where(active_chunk(), Chunk.document_id == document_id).order_by(Chunk.ordinal)).all()
     preview = "".join(chunk.text if index == 0 else chunk.text[80:]
                       for index, chunk in enumerate(chunks))[:500]
     return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview)
@@ -136,7 +137,7 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
 @router.get("/{document_id}/content")
 def get_content(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
-    chunks = db.scalars(select(Chunk).where(Chunk.document_id == document_id)
+    chunks = db.scalars(select(Chunk).where(active_chunk(), Chunk.document_id == document_id)
                         .order_by(Chunk.ordinal)).all()
     text = "\n\n".join(chunk.text for chunk in chunks)
     limit = 400_000

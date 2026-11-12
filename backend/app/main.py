@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import logging
 from pathlib import Path
@@ -27,6 +28,7 @@ from .router_search import router as search
 from .router_system import router as system
 from .router_subjects import router as subjects
 from .router_categories import router as categories
+from .router_curation import router as curation
 from .router_knowledge import router as knowledge
 from .router_mastery import router as mastery
 from .router_mistakes import router as mistakes
@@ -59,10 +61,23 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     db.init_db()
     from .services import archive as archive_service
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="archive-recovery") as recovery:
+    from .services import curation as curation_service, curation_queue
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="persistent-jobs") as recovery:
+        curation_queue.set_scheduler(recovery.submit)
         for job_id in archive_service.recover_jobs():
             recovery.submit(archive_service.run_job, job_id)
-        yield
+        for job_id in curation_service.recover_jobs():
+            curation_queue.submit_job(job_id)
+        curation_recovery = asyncio.create_task(curation_queue.recovery_loop())
+        try:
+            yield
+        finally:
+            curation_recovery.cancel()
+            try:
+                await curation_recovery
+            except asyncio.CancelledError:
+                pass
+            curation_queue.set_scheduler(None)
 
 
 class SPAFiles(StaticFiles):
@@ -93,7 +108,7 @@ def create_app(dist_dir=None) -> FastAPI:
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
-                   analogies, retention, notes, teaching_sessions, mastery, categories):
+                   analogies, retention, notes, teaching_sessions, mastery, categories, curation):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

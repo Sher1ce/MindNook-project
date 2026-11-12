@@ -24,6 +24,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from ..curation_models import active_chunk
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -45,7 +46,6 @@ TEXT_MIN, TEXT_MAX = 1, 2000
 MISSING_EVIDENCE = "缺少知识点关联，无法写入复做证据，待人工校准"
 
 BEIJING = timezone(timedelta(hours=8))
-
 
 # ---------------------------------------------------------------------------
 # 错误体：{detail:{code,message}}，与 T41 契约一致
@@ -124,7 +124,7 @@ def question_source(db: Session, question: Question | None) -> dict | None:
     document_id = getattr(question, "source_document_id", None)
     if not document_id:
         return None
-    chunk = db.scalar(select(Chunk).where(
+    chunk = db.scalar(select(Chunk).where(active_chunk(), 
         Chunk.document_id == document_id, Chunk.user_id == question.user_id,
     ).order_by(Chunk.ordinal, Chunk.id).limit(1))
     if chunk is None:
@@ -135,7 +135,7 @@ def question_source(db: Session, question: Question | None) -> dict | None:
 def source_out(db: Session, document_id: str, chunk: Chunk | None = None,
                title: str | None = None) -> dict | None:
     if chunk is None:
-        chunk = db.scalar(select(Chunk).where(
+        chunk = db.scalar(select(Chunk).where(active_chunk(), 
             Chunk.document_id == document_id).order_by(Chunk.ordinal, Chunk.id).limit(1))
     from ..models import Document
     document = db.get(Document, document_id)

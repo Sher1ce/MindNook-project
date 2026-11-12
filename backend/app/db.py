@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 from .config import get_settings
 from .models import Base, User
 from . import category_models  # noqa: F401 — register the 资 domain metadata before create_all
+from . import curation_models  # noqa: F401 — register immutable curation history
 
 
 def migrate_b1_schema(target_engine):

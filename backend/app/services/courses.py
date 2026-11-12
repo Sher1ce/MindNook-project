@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..llm import get_llm
 from ..models import Chunk, Course, CourseLesson, Document, Question, Quiz, QuizAttempt, Subject, now
@@ -52,7 +53,7 @@ def _validate_sources(db: Session, document_ids, hits, user_id) -> None:
                  hit.chunk.heading, hit.chunk.locator) for hit in hits}
     actual = set(db.execute(select(
         Chunk.id, Chunk.document_id, Chunk.text, Chunk.heading, Chunk.locator,
-    ).where(Chunk.id.in_([hit.chunk.id for hit in hits]), Chunk.user_id == user_id)))
+    ).where(active_chunk(), Chunk.id.in_([hit.chunk.id for hit in hits]), Chunk.user_id == user_id)))
     if documents != set(document_ids) or actual != expected:
         raise HTTPException(409, "课程资料在生成期间发生变化，请重新生成")
 

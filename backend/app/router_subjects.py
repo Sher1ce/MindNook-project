@@ -3,6 +3,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .curation_models import active_chunk
 from .config import get_settings
 from .db import get_db
 from .models import ArchiveJob, Chunk, Document, Subject
@@ -28,7 +29,7 @@ def subjects_out(db, subjects):
     chunks = dict(db.execute(select(Document.subject_id, func.count()).join(
         Chunk, Chunk.document_id == Document.id,
     ).where(Document.subject_id.in_(identifiers), Document.user_id == user_id,
-            Chunk.user_id == user_id).group_by(Document.subject_id)).all())
+            Chunk.user_id == user_id, active_chunk()).group_by(Document.subject_id)).all())
     archives = dict(db.execute(select(ArchiveJob.subject_id, func.count()).where(
         ArchiveJob.subject_id.in_(identifiers), ArchiveJob.user_id == user_id,
     ).group_by(ArchiveJob.subject_id)).all())

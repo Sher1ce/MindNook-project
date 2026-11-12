@@ -15,6 +15,7 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from .. import db as database
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..llm import get_llm
 from ..models import (
@@ -37,7 +38,6 @@ HASH_VERSION = "archive-input-v1"
 SUMMARY_VERSION = "archive-summary-v1"
 BATCH_CHARS = 8000
 BATCH_CHUNKS = 8
-
 
 def _expire_jobs(db, *conditions):
     # Test expiry in the UPDATE itself so a renewed lease cannot be reclaimed.
@@ -162,7 +162,7 @@ def create_job(db, user_id, subject_id, max_batches=40, *, incremental=True) -> 
         raise HTTPException(400, "该学科暂无可用资料")
     sources = {doc.id: {"document_id": doc.id, "title": _normalize(doc.title), "chunks": []}
                for doc in documents}
-    chunks = db.execute(select(Chunk.document_id, Chunk.ordinal, Chunk.text).where(
+    chunks = db.execute(select(Chunk.document_id, Chunk.ordinal, Chunk.text).where(active_chunk(), 
         Chunk.user_id == user_id, Chunk.document_id.in_(sources),
     ).order_by(Chunk.ordinal, Chunk.id))
     for document_id, ordinal, content in chunks:
@@ -664,7 +664,7 @@ def is_stale(db, job):
         return True
     for source in sources:
         chunks = [{"ordinal": ordinal, "text": _normalize(content)} for ordinal, content in db.execute(
-            select(Chunk.ordinal, Chunk.text).where(Chunk.document_id == source.id, Chunk.user_id == job.user_id)
+            select(Chunk.ordinal, Chunk.text).where(active_chunk(), Chunk.document_id == source.id, Chunk.user_id == job.user_id)
             .order_by(Chunk.ordinal, Chunk.id))]
         digest = _digest({"hash_version": HASH_VERSION, "title": _normalize(source.title), "chunks": chunks})
         if manifest[source.id].get("content_hash") != digest:

@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 
 from ..llm import LLMError, LLMNotConfigured, get_llm
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..models import Chunk, Document, PaperAnalysis, Question, Quiz
 from ..paper_schemas import PaperAnalysisOut, PaperContent
@@ -116,7 +117,7 @@ def resolve_source(db, body, deadline):
 
 
 def source_hits(db, document):
-    chunks = db.scalars(select(Chunk).where(
+    chunks = db.scalars(select(Chunk).where(active_chunk(), 
         Chunk.document_id == document.id, Chunk.user_id == document.user_id,
     ).order_by(Chunk.ordinal)).all()
     if not chunks or sum(len(chunk.text.strip()) for chunk in chunks) < 50:

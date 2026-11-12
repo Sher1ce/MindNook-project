@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..models import (
     Analogy, Chunk, Course, CourseLesson, Document, KnowledgePoint, LearningEvent, Subject,
@@ -167,7 +168,7 @@ def source_batches(db, subject_id):
                           *(str(tag) for tag in (document.tags or []))])
         if "学情" not in label and not ("黄金" in label and ("讲解" in label or "样例" in label)):
             continue
-        chunks = db.scalars(select(Chunk).where(
+        chunks = db.scalars(select(Chunk).where(active_chunk(), 
             Chunk.document_id == document.id, Chunk.user_id == document.user_id,
         ).order_by(Chunk.ordinal, Chunk.id)).all()
         text = "\n".join(chunk.text for chunk in chunks).strip() or (document.summary or "").strip()

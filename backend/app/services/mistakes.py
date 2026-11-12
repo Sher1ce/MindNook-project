@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..models import Chunk, Document, Question, Quiz, ReviewItem, KnowledgePoint, now
 from ..schemas import MistakeOut, MistakeQuestion, MistakeReview
@@ -48,14 +49,14 @@ def create_mistake(db, payload) -> dict:
         raise HTTPException(400, "image_document_id 必须为图片资料")
     sources = []
     if document is not None:
-        chunks = db.scalars(select(Chunk).where(
+        chunks = db.scalars(select(Chunk).where(active_chunk(), 
             Chunk.document_id == document.id, Chunk.user_id == document.user_id
         ).order_by(Chunk.ordinal).limit(8)).all()
         sources = [{"index": index, "document_id": document.id, "text": chunk.text}
                    for index, chunk in enumerate(chunks, 1)]
     image_text = ""
     if image is not None:
-        image_text = "\n".join(db.scalars(select(Chunk.text).where(
+        image_text = "\n".join(db.scalars(select(Chunk.text).where(active_chunk(), 
             Chunk.document_id == image.id, Chunk.user_id == image.user_id
         ).order_by(Chunk.ordinal)).all())
     result = generate_object(prompts.MISTAKE, {

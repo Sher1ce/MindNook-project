@@ -34,8 +34,10 @@ def test_html_original_is_attachment_with_script_sandbox(client, suffix):
 
 
 def chunk_snapshot(session, identifier):
+    from app.curation_models import active_chunk
+
     chunks = session.execute(select(Chunk.id, Chunk.text, Chunk.embedding).where(
-        Chunk.document_id == identifier).order_by(Chunk.ordinal)).all()
+        Chunk.document_id == identifier, active_chunk()).order_by(Chunk.ordinal)).all()
     fts = session.execute(text("SELECT chunk_id, text FROM chunk_fts WHERE document_id=:id ORDER BY rowid"),
                           {"id": identifier}).all()
     return chunks, fts
@@ -90,13 +92,17 @@ def test_failed_reindex_preserves_old_chunks_and_fts(client, document, db_sessio
     db_session.expire_all()
     assert chunk_snapshot(db_session, identifier) == before
     assert client.get(f"/api/documents/{identifier}").json()["preview"] == preview
-    # 失败后可直接重试，成功时同时替换片段与 FTS。
+    # 失败后可直接重试；成功只替换当前片段/FTS，旧实体保留历史引用。
     result = client.post(f"/api/documents/{identifier}/reindex").json()
     assert result["status"] == "ready" and result["error"] is None
     db_session.expire_all()
     chunks, fts = chunk_snapshot(db_session, identifier)
     assert set(row[0] for row in chunks).isdisjoint(row[0] for row in before[0])
     assert {row[0] for row in chunks} == {row[0] for row in fts}
+    for identifier, old_text, old_embedding in before[0]:
+        historical = db_session.get(Chunk, identifier)
+        assert historical is not None
+        assert (historical.text, historical.embedding) == (old_text, old_embedding)
 
 
 @pytest.mark.parametrize("failure", ["move", "chunks", "commit"])

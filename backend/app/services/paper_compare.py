@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import func, select, text
 
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..models import Chunk, Document, PaperAnalysis, PaperComparison, Subject, new_id
@@ -26,7 +27,6 @@ from .parsing import ParsedPage
 from .summarize import parse_object
 
 logger = logging.getLogger(__name__)
-
 
 def _norm_quote(value: str) -> str:
     """证据比对归一化：全半角统一、忽略大小写与全部空白，保留文字本身。"""
@@ -192,7 +192,7 @@ def _snapshot(db, record, ref_no):
     document = _document(db, record.document_id)
     chunks = [dict(row) for row in db.execute(select(
         Chunk.id, Chunk.ordinal, Chunk.text, Chunk.locator, Chunk.heading,
-    ).where(Chunk.document_id == document.id, Chunk.user_id == document.user_id)
+    ).where(active_chunk(), Chunk.document_id == document.id, Chunk.user_id == document.user_id)
         .order_by(Chunk.ordinal, Chunk.id)).mappings()]
     if not chunks or sum(len(chunk["text"].strip()) for chunk in chunks) < 50:
         raise HTTPException(422, "论文正文不足，请重新导入正文并补充单篇分析")
@@ -463,7 +463,7 @@ def _revalidate(db, refs, chunks):
         document = _document(db, ref["document_id"])
         current = [dict(row) for row in db.execute(select(
             Chunk.id, Chunk.ordinal, Chunk.text, Chunk.locator, Chunk.heading,
-        ).where(Chunk.document_id == document.id, Chunk.user_id == document.user_id)
+        ).where(active_chunk(), Chunk.document_id == document.id, Chunk.user_id == document.user_id)
             .order_by(Chunk.ordinal, Chunk.id)).mappings()]
         if (record.document_id != document.id or record.result != ref["analysis_snapshot"]
                 or record.title != ref["title"] or record.source_url != ref["source_url"]
@@ -576,13 +576,13 @@ def comparison_out(db, record):
             Document, PaperAnalysis.document_id == Document.id,
         ).where(Document.id == ref["document_id"], PaperAnalysis.id == ref["analysis_id"],
                 Document.user_id == record.user_id, PaperAnalysis.user_id == record.user_id,
-                Document.status == "ready", select(Chunk.id).where(
+                Document.status == "ready", select(Chunk.id).where(active_chunk(),
                     Chunk.document_id == Document.id, Chunk.user_id == record.user_id,
                 ).exists()).execution_options(populate_existing=True))
         ref["source_available"] = analysis is not None
         chunks = [dict(row) for row in db.execute(select(
             Chunk.id, Chunk.ordinal, Chunk.text, Chunk.locator, Chunk.heading,
-        ).where(Chunk.document_id == ref["document_id"], Chunk.user_id == record.user_id)
+        ).where(active_chunk(), Chunk.document_id == ref["document_id"], Chunk.user_id == record.user_id)
             .order_by(Chunk.ordinal, Chunk.id)).mappings()] if ref["source_available"] else []
         if not ref["source_available"]:
             status = "unavailable"

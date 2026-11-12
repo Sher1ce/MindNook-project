@@ -173,11 +173,13 @@ def test_section_chunks_do_not_cross_boundaries_and_inherit_across_pages():
 
 
 def test_reparse_success_exposes_quality_and_section(client, document, monkeypatch, db_session):
+    from app.curation_models import active_chunk
+
     monkeypatch.setattr(documents, 'parse_file', lambda *a: [ParsedPage('习题1.3\n1.原文√x', 'p.1', ['解析质量警告：待核对'], 'ocr_fallback')])
     response = client.post(f"/api/documents/{document['id']}/reparse")
     assert response.status_code == 200, response.text
     assert response.json()['warnings'] == ['解析质量警告：待核对']
-    chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == document['id']))
+    chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == document['id'], active_chunk()))
     assert chunk.section_id == '1.3' and chunk.source == 'ocr_fallback'
     assert client.get('/api/documents').json()[0]['warnings'] == response.json()['warnings']
 
@@ -190,11 +192,13 @@ def test_reparse_rolls_back_old_chunks_fts_and_warnings(client, document, db_ses
     if failure == 'parse':
         monkeypatch.setattr(documents, 'parse_file', lambda *a: (_ for _ in ()).throw(ParseError('损坏')))
     else:
-        original = documents.clear_chunks
+        from app.services import curation_changes
+
+        original = curation_changes.retire_chunks
         def fail_after_delete(session, identifier):
             original(session, identifier)
             raise RuntimeError('insert failure')
-        monkeypatch.setattr(documents, 'clear_chunks', fail_after_delete)
+        monkeypatch.setattr(curation_changes, 'retire_chunks', fail_after_delete)
     response = client.post(f"/api/documents/{document['id']}/reparse")
     assert response.status_code == 422 and '原有片段已保留' in response.text
     db_session.expire_all()

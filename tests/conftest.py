@@ -33,6 +33,29 @@ def offline(monkeypatch):
     monkeypatch.setattr(settings, "default_user_id", "local")
 
 
+@pytest.fixture(autouse=True)
+def lazy_curation(monkeypatch):
+    """治理后台任务在测试中按需执行，避免线程间竞态污染无关断言。
+
+    真实异步调度（提交后由 lifespan 线程池消费）由 8011 端到端脚本验证；
+    治理用例在需要时显式调用 ``curation_queue.drain_tasks``。
+    """
+    from app.services import curation, curation_queue
+
+    pending = []
+
+    def submit(job_id):
+        if job_id not in pending:
+            pending.append(job_id)
+
+    def drain(timeout=30):
+        while pending:
+            curation.run_job(pending.pop(0))
+
+    monkeypatch.setattr(curation_queue, "submit_job", submit)
+    monkeypatch.setattr(curation_queue, "drain_tasks", drain)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     engine = db.make_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")

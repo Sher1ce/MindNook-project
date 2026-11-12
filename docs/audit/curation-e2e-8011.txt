@@ -1,0 +1,54 @@
+资料治理管线 真实端到端验证（临时端口 8011 / DB 副本）
+=====================================================================
+日期：2026-11-12 21:42（Asia/Shanghai）
+执行：AI-learner 后端验收（DSH 子代理）
+完整机器可读证据：docs/audit/curation-e2e-8011.json（32 项断言全部 ok，errors=[]）
+
+环境与隔离
+----------
+- 服务：uvicorn 单进程，127.0.0.1:8011；直接以真实 app.main:app 启动（lifespan 提供 ThreadPoolExecutor 调度）。
+- 数据库：对 data/study.db 使用 Python sqlite3 backup API 生成一致性副本（源库以只读 URI 打开；
+  含运行中服务 WAL 内容），副本路径在系统临时目录。未对 data/study.db 做任何写操作。
+- 上传目录：临时目录（patch documents.STORAGE_ROOT），未写入 data/uploads。
+- 外部依赖：DEEPSEEK_API_KEY=""、EMBEDDINGS=off；因此治理任务走纯规则路径，
+  与 8000 运行服务（Beta 1.20.1）互不影响；验证结束即终止 8011 服务。
+- 验收后清理临时库/上传目录；报告与本文留档。
+
+验证步骤与结果
+--------------
+1) 导入：POST /api/documents/text，标题 "  E2E 网络   材料 "（含多余空白），
+   正文含 "TOP/IP 协议通过三次握手…"，subject 为新建的 E2E 高等数学（另一 E2E 计算机网络仅用于误分类候选）。
+   → 200 ready；import HTTP 51 ms。
+2) 自动建任务：提交事务时就地入队；提交后轮询即见 job（首查时已 running，说明 scheduler 正常消费）。
+   → job 200 ms 完成；summary = {automatic:2, pending:1, skipped:1,
+     warnings:["模型未配置，知识点辅助已降级"]}。
+   → items：title_normalize=auto_applied、ocr_fix=auto_applied、misfile=pending（high）。
+   → 当前正文已变为 "TCP/IP…"，文档标题已变为 "E2E 网络 材料"；原文实体仍可查。
+3) pending 筛选：GET /api/curation/items?status=pending 返回同一条 misfile。accept：
+   POST /api/curation/items/{id}/accept → 200 accepted（11.4 ms），文档 subject_id 变为候选学科。
+4) 回滚：POST /api/curation/jobs/{id}/rollback → 200（24.9 ms），job.rolled_back_at 写入。
+   → subject/title/正文全部恢复到导入原文；/documents/{id}/content chunk_count=1。
+   → DB 校验：原始 chunk id 重新成为唯一当前片段（curation_retired_chunks 中无该 id）；
+     OCR 替换 chunk 实体保留但已退休（chunks 行仍在、退休表 +1）；chunk_fts 只保留原文行；
+     document_versions 顺序 = curation_input, curation_output, before_accept, before_rollback；
+     3 条生效项（2 auto + 1 accepted）全部 rolled_back_at 非空。
+   → 再调一次 rollback 仍 200（幂等），正文保持原文。
+5) 手动扫描：POST /api/curation/scan/{id} → 202，jobs total=2（20.8 ms）。
+6) 契约边界：status=bogus → 422；不存在 item accept → 404。
+
+耗时（含本机空闲，模型阶段关闭）
+--------------------------------
+健康检查（含 uvicorn 启动）：1365.6 ms
+导入 HTTP：51.0 ms
+自动 job（提交→done，轮询 150ms）：200.1 ms
+accept：11.4 ms
+rollback：24.9 ms
+手动 scan：20.8 ms
+总流程（进程启动→全部断言）：3567.3 ms
+
+结论
+----
+导入后自动建 job、低风险自动应用、高风险 pending、accept 生效、整任务回滚（含已 accept 项）、
+chunk 引用/FTS/版本可恢复、接口契约与幂等均通过。真实线程池调度链路已验证（非 pytest 的 drain 替身）。
+备注：模型辅助在本次验证中关闭（无 KEY），因此 summary.skipped=1；真实配置 KEY 时该阶段为单次 8s 超时上限，
+失败也只降级规则，不阻塞导入。

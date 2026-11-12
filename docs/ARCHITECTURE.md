@@ -9,16 +9,16 @@
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| Router 源文件 | 33 | 含 S2 分类树，每个文件只归一域 |
-| APIRouter 定义 / main 注册对象 | 34 / 34 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 61 | 含 S2 分类树和迁移服务 |
-| 非包标记模块 | 60 | 59 常规服务 + 1 离线迁移 |
-| 常规服务 | 59 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Router 源文件 | 34 | 含 S2 分类树与资料治理，每个文件只归一域 |
+| APIRouter 定义 / main 注册对象 | 35 / 35 | `router_quizzes.py` 另定义 `variants_router` |
+| Service 目录 Python 文件 | 65 | 含 S2 分类树、资料治理与迁移服务 |
+| 非包标记模块 | 64 | 63 常规服务 + 1 离线迁移 |
+| 常规服务 | 63 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 94 | 33 router + 61 service 目录文件，无漏项/重复 |
+| 完整映射 | 99 | 34 router + 65 service 目录文件，无漏项/重复 |
 
-`models.py`、`schemas.py`、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单，但仍是跨域公共耦合面，未来拆包应连同模型/契约划分。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。测试、前端、缓存和字节码不计数。
+`models.py`、`schemas.py`、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单，但仍是跨域公共耦合面，未来拆包应连同模型/契约划分。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
 ## 域边界
 
@@ -50,6 +50,7 @@
 | `backend/app/router_classify.py` | 入 | router | 学科/章节/知识点分类建议 |
 | `backend/app/router_courses.py` | 教 | router | 课程/课时生成、练习、状态推进和范围答疑 |
 | `backend/app/router_cram.py` | 复 | router | 知识点与生词的冲刺优先队列 |
+| `backend/app/router_curation.py` | 资 | router | 资料治理任务/建议查询、手动扫描、接受/拒绝与自动修改回滚 |
 | `backend/app/router_documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
 | `backend/app/router_good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/router_knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算及解释能力判定 |
@@ -91,6 +92,10 @@
 | `backend/app/services/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/coverage.py` | shared | service | 中文双字/英文词项和词面覆盖率，不证明语义支持 |
 | `backend/app/services/cram.py` | 复 | service | 旧数值 mastery、错误与重要度排序知识点/生词 |
+| `backend/app/services/curation.py` | 资 | service | 治理任务租约/恢复、规则与模型建议落库、用户决定及整任务回滚 |
+| `backend/app/services/curation_changes.py` | 资 | service | 治理快照/版本、历史 chunk 退休、按字段校验的原子应用与撤销 |
+| `backend/app/services/curation_queue.py` | 资 | service | ready 事务内入队、提交后调度与租约恢复循环 |
+| `backend/app/services/curation_rules.py` | 资 | service | 有界规则（标题/OCR/重复/误分类/知识点/公式线索）与只读模型辅助 |
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |
 | `backend/app/services/downloads.py` | 入 | service | 逐跳校验并固定公开网络地址的有界下载 |

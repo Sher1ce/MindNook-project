@@ -1,0 +1,282 @@
+"""资域：持久资料治理任务、短事务租约、用户决策与冲突安全回滚。"""
+from datetime import timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import func, or_, select, text, update
+
+from .. import db as database
+from ..curation_models import CurationItem, CurationJob
+from ..models import Chunk, Document, new_id, now
+from . import curation_changes as changes
+from . import curation_rules as rules
+
+LEASE_SECONDS = 120
+
+
+def _owned(db, model, identifier, user_id):
+    row = db.scalar(select(model).where(model.id == identifier, model.user_id == user_id))
+    if row is None:
+        raise HTTPException(404, "未找到指定记录")
+    return row
+
+
+def _write_lock(db):
+    db.commit()
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _expire(db, **scope):
+    conditions = [getattr(CurationJob, key) == value for key, value in scope.items()]
+    db.execute(update(CurationJob).where(
+        CurationJob.status == "running", *conditions,
+        or_(CurationJob.lease_expires_at.is_(None), CurationJob.lease_expires_at <= now())
+    ).values(status="queued", lease_token=None, lease_expires_at=None,
+             error="租约中断，等待恢复", updated_at=now()))
+
+
+def create_job(db, user_id, document_id, *, manual=False, commit=True):
+    if commit:
+        _write_lock(db)
+    document = _owned(db, Document, document_id, user_id)
+    if document.status != "ready":
+        raise HTTPException(409, "文档尚未就绪，不能治理")
+    _expire(db, user_id=user_id, document_id=document_id)
+    frozen = changes.snapshot(db, document)
+    checksum = changes.digest(frozen)
+    stable = {"title": " ".join(frozen["title"].split()), "chunks": [
+        {key: rules._ocr(value) if key == "text" else value
+         for key, value in chunk.items() if key != "id"} for chunk in frozen["chunks"]]}
+    auto_key = changes.digest(stable)
+    active = db.scalar(select(CurationJob).where(
+        CurationJob.document_id == document_id, CurationJob.user_id == user_id,
+        CurationJob.status.in_(("queued", "running"))))
+    if active:
+        if active.input_hash != checksum:
+            raise HTTPException(409, "该资料治理任务进行中，请完成后重试变更")
+        if commit:
+            db.commit()
+        return active
+    if not manual:
+        previous = db.scalar(select(CurationJob).where(
+            CurationJob.user_id == user_id, CurationJob.document_id == document_id,
+            CurationJob.auto_key == auto_key))
+        if previous:
+            if commit:
+                db.commit()
+            return previous
+    job = CurationJob(id=new_id(), user_id=user_id, document_id=document_id, input_hash=checksum,
+                      auto_key=None if manual else auto_key, input_snapshot=frozen,
+                      summary={"automatic": 0, "pending": 0, "skipped": 0,
+                               "text": "自动0项、待确认0项、跳过0项"})
+    db.add(job)
+    db.flush()
+    changes.save_version(db, document, "curation_input", job.id)
+    if commit:
+        db.commit()
+    return job
+
+
+def recover_jobs():
+    with database.SessionLocal() as db:
+        _expire(db)
+        identifiers = list(db.scalars(select(CurationJob.id).where(CurationJob.status == "queued")))
+        db.commit()
+        return identifiers
+
+
+def heartbeat(job_id, token):
+    with database.SessionLocal() as db:
+        stamp = now()
+        changed = db.execute(update(CurationJob).where(
+            CurationJob.id == job_id, CurationJob.status == "running",
+            CurationJob.lease_token == token, CurationJob.lease_expires_at > stamp,
+        ).values(heartbeat_at=stamp, lease_expires_at=stamp + timedelta(seconds=LEASE_SECONDS)))
+        db.commit()
+        return changed.rowcount == 1
+
+
+def _summary(db, job, skipped=None):
+    counts = dict(db.execute(select(CurationItem.status, func.count()).where(
+        CurationItem.job_id == job.id, CurationItem.user_id == job.user_id,
+        CurationItem.rolled_back_at.is_(None)).group_by(CurationItem.status)).all())
+    skipped = skipped if skipped is not None else job.summary.get("warnings", [])
+    automatic, pending = counts.get("auto_applied", 0), counts.get("pending", 0)
+    job.summary = {"automatic": automatic, "pending": pending, "skipped": len(skipped),
+                   "accepted": counts.get("accepted", 0), "rejected": counts.get("rejected", 0),
+                   "warnings": skipped,
+                   "text": f"自动{automatic}项、待确认{pending}项、跳过{len(skipped)}项"}
+
+
+def run_job(job_id):
+    """Claim once; model work has no write lock; final effects are one transaction."""
+    token = new_id()
+    with database.SessionLocal() as db:
+        stamp = now()
+        claimed = db.execute(update(CurationJob).where(
+            CurationJob.id == job_id, CurationJob.status == "queued"
+        ).values(status="running", lease_token=token, heartbeat_at=stamp,
+                 lease_expires_at=stamp + timedelta(seconds=LEASE_SECONDS), error=None))
+        db.commit()
+        if claimed.rowcount != 1:
+            return
+        job = db.get(CurationJob, job_id)
+        frozen = job.input_snapshot
+        user_id = job.user_id
+        # Release the read transaction before bounded optional model work.
+        db.commit()
+        try:
+            proposals, skipped = rules.analyze(db, frozen)
+            db.rollback()
+            if not heartbeat(job_id, token):
+                return
+            _write_lock(db)
+            job = db.scalar(select(CurationJob).where(
+                CurationJob.id == job_id, CurationJob.user_id == user_id,
+                CurationJob.status == "running", CurationJob.lease_token == token,
+                CurationJob.lease_expires_at > now()))
+            if job is None:
+                return
+            document = _owned(db, Document, job.document_id, user_id)
+            if changes.digest(changes.snapshot(db, document)) != job.input_hash:
+                raise HTTPException(409, "资料在治理期间发生变化，请重新扫描")
+            db.info["curation_suppress"] = True
+            for proposed in proposals:
+                item = CurationItem(id=new_id(), user_id=user_id, document_id=document.id,
+                                    job_id=job.id, **proposed)
+                db.add(item)
+                if item.risk == "low" and item.kind in {"title_normalize", "ocr_fix", "duplicate"}:
+                    changes.apply_item(db, item, document)
+                    item.status = "auto_applied"
+                    item.decided_at = now()
+                else:
+                    item.risk, item.status = "high", "pending"
+            db.flush()
+            changes.save_version(db, document, "curation_output", job.id)
+            _summary(db, job, skipped)
+            job.status, job.finished_at = "done", now()
+            job.lease_token, job.lease_expires_at = None, None
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            # A worker whose lease was replaced must not fail the new owner.
+            db.execute(update(CurationJob).where(
+                CurationJob.id == job_id, CurationJob.status == "running", CurationJob.lease_token == token
+            ).values(status="failed", error=str(exc.detail) if isinstance(exc, HTTPException)
+                     else "治理执行失败；原文与索引已保留", finished_at=now(),
+                     lease_token=None, lease_expires_at=None, updated_at=now()))
+            db.commit()
+        finally:
+            db.info.pop("curation_suppress", None)
+
+
+def _check_decision(db, user_id, item_id):
+    item = _owned(db, CurationItem, item_id, user_id)
+    job = _owned(db, CurationJob, item.job_id, user_id)
+    if job.status != "done" or job.rolled_back_at or item.rolled_back_at:
+        raise HTTPException(409, "任务未完成或已回滚")
+    if db.scalar(select(CurationJob.id).where(
+            CurationJob.document_id == item.document_id, CurationJob.user_id == user_id,
+            CurationJob.status.in_(("queued", "running")))):
+        raise HTTPException(409, "资料治理任务进行中，请稍后确认")
+    document = _owned(db, Document, item.document_id, user_id)
+    return item, job, document
+
+
+def decide_item(db, user_id, item_id, accept=True):
+    _write_lock(db)
+    try:
+        item, job, document = _check_decision(db, user_id, item_id)
+        desired = "accepted" if accept else "rejected"
+        if item.status == desired:
+            db.commit()
+            return item
+        if item.status != "pending":
+            raise HTTPException(409, "建议已处理，不能重复更改决定")
+        db.info["curation_suppress"] = True
+        if accept:
+            # Citations must still describe the current document version.
+            current = {c["id"]: c for c in changes.snapshot(db, document)["chunks"]}
+            corrections = db.scalars(select(CurationItem).where(
+                CurationItem.job_id == job.id, CurationItem.user_id == user_id,
+                CurationItem.kind == "ocr_fix", CurationItem.status == "auto_applied",
+                CurationItem.rolled_back_at.is_(None))).all()
+            for correction in corrections:
+                replacement = current.get(correction.after.get("chunk_id"))
+                if replacement and replacement["text"] == correction.after["text"]:
+                    original = db.get(Chunk, correction.before["chunk_id"])
+                    if original and original.user_id == user_id and original.text == correction.before["text"]:
+                        current[original.id] = {"text": original.text}
+            for ref in item.evidence:
+                if ref.get("chunk_id") and (ref["chunk_id"] not in current or
+                        ref.get("quote", "") not in current[ref["chunk_id"]]["text"]):
+                    raise HTTPException(409, "建议来源片段已变化，请重新扫描")
+            changes.save_version(db, document, "before_accept", job.id)
+            changes.apply_item(db, item, document)
+        item.status, item.decided_at = desired, now()
+        db.flush()
+        _summary(db, job)
+        db.commit()
+        return item
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.info.pop("curation_suppress", None)
+
+
+def rollback_job(db, user_id, job_id):
+    _write_lock(db)
+    try:
+        job = _owned(db, CurationJob, job_id, user_id)
+        if job.rolled_back_at:
+            db.commit()
+            return job
+        if job.status != "done":
+            raise HTTPException(409, "只能回滚已完成任务")
+        if db.scalar(select(CurationJob.id).where(
+                CurationJob.document_id == job.document_id, CurationJob.user_id == user_id,
+                CurationJob.status.in_(("queued", "running")))):
+            raise HTTPException(409, "资料有活动治理任务，不能回滚")
+        document = _owned(db, Document, job.document_id, user_id)
+        # Rollback covers every change this job left in effect, including suggestions the
+        # user accepted later. Undo in reverse application order so chained edits unwind.
+        items = db.scalars(select(CurationItem).where(
+            CurationItem.job_id == job.id, CurationItem.user_id == user_id,
+            CurationItem.status.in_(("auto_applied", "accepted")),
+            CurationItem.rolled_back_at.is_(None)
+        ).order_by(func.coalesce(CurationItem.decided_at, CurationItem.created_at).desc(),
+                   CurationItem.id.desc())).all()
+        db.info["curation_suppress"] = True
+        changes.save_version(db, document, "before_rollback", job.id)
+        for item in items:
+            changes.undo_item(db, item, document)
+            item.rolled_back_at = now()
+        job.rolled_back_at = now()
+        db.flush()
+        _summary(db, job)
+        db.commit()
+        return job
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.info.pop("curation_suppress", None)
+
+
+def row_out(row):
+    return {column.name: getattr(row, column.name) for column in row.__table__.columns
+            if column.name not in {"input_snapshot", "lease_token", "auto_key"}}
+
+
+def list_rows(db, model, user_id, document_id=None, status=None, limit=20, offset=0):
+    if document_id is not None:
+        _owned(db, Document, document_id, user_id)
+    query = select(model).where(model.user_id == user_id)
+    if document_id is not None:
+        query = query.where(model.document_id == document_id)
+    if status is not None:
+        query = query.where(model.status == status)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = db.scalars(query.order_by(model.created_at.desc(), model.id.desc()).limit(limit).offset(offset))
+    return {"items": [row_out(row) for row in rows], "total": total}

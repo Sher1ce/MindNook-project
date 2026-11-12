@@ -3,6 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
+from .curation_models import active_chunk
 from .db import get_db
 from .services.review_queue import due_queue
 from .models import Card, Chunk, Document, Quiz, Subject
@@ -31,5 +32,5 @@ def stats(db: Session = Depends(get_db)):
         return db.scalar(select(func.count()).select_from(model).where(
             model.user_id == get_settings().default_user_id, *conditions
         ))
-    return StatsOut(subjects=count(Subject), documents=count(Document), chunks=count(Chunk), quizzes=count(Quiz),
+    return StatsOut(subjects=count(Subject), documents=count(Document), chunks=count(Chunk, active_chunk()), quizzes=count(Quiz),
                     review_due=len(due_queue(db)), cards=count(Card))

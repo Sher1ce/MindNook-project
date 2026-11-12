@@ -75,7 +75,9 @@ def test_from_wrong_schedules_three_days_and_is_idempotent(client, blocks):
     assert first["scheduled"] is True
     assert first["reason"] is None
     due = datetime.fromisoformat(first["due_at"])
-    assert before + timedelta(days=3) <= due <= datetime.now(timezone.utc) + timedelta(days=3)
+    # models.now() 为低精度时钟做严格递增补偿，可能比 datetime.now() 快几微秒；
+    # 上限留 1 秒容差，仍能验证“约三天后”而非精确到微秒。
+    assert before + timedelta(days=3) <= due <= datetime.now(timezone.utc) + timedelta(days=3, seconds=1)
     # 同来源题+知识点重复触发只排一次。
     second = from_wrong(client, blocks["a1"], question_id="q1",
                         knowledge_point_id=blocks["point_id"])

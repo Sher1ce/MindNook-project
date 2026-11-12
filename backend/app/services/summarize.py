@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
 
 from ..llm import LLMError, LLMNotConfigured, get_llm
+from ..curation_models import active_chunk
 from ..models import Chunk, Document
 from . import prompts
 from .knowledge import normalized_name, upsert_points
@@ -73,7 +74,7 @@ def generate_object(prompt, payload, model, parser=parse_object):
 def summarize_document(db, document):
     identifier = document.id
     try:
-        chunks = db.scalars(select(Chunk).where(
+        chunks = db.scalars(select(Chunk).where(active_chunk(), 
             Chunk.document_id == document.id, Chunk.user_id == document.user_id
         ).order_by(Chunk.ordinal).limit(8)).all()
         if not chunks:

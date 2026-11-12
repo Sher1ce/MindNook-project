@@ -6,6 +6,7 @@ import numpy as np
 from sqlalchemy import case, select, text
 from sqlalchemy.orm import Session
 
+from ..curation_models import active_chunk
 from ..config import get_settings
 from ..models import Chunk, Document
 from . import embeddings
@@ -36,7 +37,7 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
     if not k:
         return []
     user_id = get_settings().default_user_id
-    scope = [Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
+    scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
     if document_ids:
         scope.append(Document.id.in_(document_ids))
     if section_filter is not None:
@@ -61,7 +62,7 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
         return [Hit(chunk, title) for chunk, title in rows]
 
     params = {"user_id": user_id}
-    filters = "c.user_id=:user_id AND d.user_id=:user_id AND d.status='ready'"
+    filters = "NOT EXISTS (SELECT 1 FROM curation_retired_chunks rc WHERE rc.chunk_id=c.id) AND c.user_id=:user_id AND d.user_id=:user_id AND d.status='ready'"
     if document_ids:
         names = []
         for index, document_id in enumerate(document_ids):

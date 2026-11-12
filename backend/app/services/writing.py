@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from ..llm import LLMError, LLMNotConfigured, get_llm
+from ..curation_models import active_chunk
 from ..models import Chunk, Document, WritingSubmission, WritingTask
 from ..schemas import WritingTaskIn
 from . import prompts
@@ -139,7 +140,7 @@ def grade_submission(db, user_id, payload, *, commit=True):
         document = owned(db, Document, payload["image_document_id"], user_id)
         if document.source_type != "image":
             raise HTTPException(400, "image_document_id 必须为图片资料")
-        content = "\n".join(db.scalars(select(Chunk.text).where(
+        content = "\n".join(db.scalars(select(Chunk.text).where(active_chunk(), 
             Chunk.document_id == document.id, Chunk.user_id == user_id
         ).order_by(Chunk.ordinal)).all())
     content = content.strip()
