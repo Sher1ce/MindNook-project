@@ -18,6 +18,7 @@ from .llm import LLMError, LLMNotConfigured
 from .router_cards import router as cards
 from .router_analogies import router as analogies
 from .router_chat import router as chat
+from .router_data import router as data_portability
 from .router_documents import router as documents
 from .router_ocr import router as ocr
 from .router_quizzes import router as quizzes
@@ -108,7 +109,8 @@ def create_app(dist_dir=None) -> FastAPI:
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
-                   analogies, retention, notes, teaching_sessions, mastery, categories, curation):
+                   analogies, retention, notes, teaching_sessions, mastery, categories, curation,
+                   data_portability):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)
