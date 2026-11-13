@@ -1,5 +1,14 @@
 # AI-learner 当前状态看板
 
+## 2026-11-13 S3 出题编排受控接入（未提交）
+
+- 范围：仅 backend/、tests/ 和本文档；不修改 teaching/session_machine，不重启 8000，不提交，不启用开关。工作区其他前端修改属于外部并发任务。
+- `ORCHESTRATOR_ENABLED` 默认 false；打开后 quiz 普通题与变式题共用有界生成/审核/修订流程。设计、回滚与隔离限制见 `docs/design/orchestrator-wiring.md`。
+- 独立静态审查无阻断；新增 15 项接线测试、恢复 2 项曾跳过的集成测试。
+- 定向回归：`python -m pytest tests/test_orchestrator.py tests/test_orchestrator_integration.py tests/test_orchestrator_wiring.py tests/test_quizzes.py tests/test_variants.py -q --tb=short` → **68 passed**，退出码 0。
+- 全量 pytest / 完整质量门禁：尚未取得本批最终结果。OCR 后另一个窗口又启动全量 pytest（19:06，PID 23772/22052）；本批完整门禁排队会话 67529 等待外部 OCR/pytest 结束后自动执行，输出至 `docs/audit/orchestrator-quality-gate.log`。尚未宣称全量或门禁通过。恢复见 `docs/checkpoints/2026-11-13-s3-wiring-validation-pending.md`。
+
+
 > 更新规则：**每批完成 / 每次暂停 / 每次发版**必须更新本文件。压缩上下文后先读 `PROJECT-CHARTER.md` 再读这里。
 > 最后更新：2026-11-12 22:02（Beta 1.21 发布）
 
