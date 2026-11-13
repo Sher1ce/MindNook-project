@@ -8,8 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import KnowledgePoint, LearnerProfile, Question, ReviewItem, now
-from .knowledge import mastery_of
+from ..models import LearnerProfile, Question, ReviewItem, now
+from .mastery_policy import progress_percent, weak_points as policy_weak_points
 
 
 class ProfileData(BaseModel):
@@ -47,16 +47,8 @@ def read_profile(db: Session) -> ProfileData:
 
 
 def weak_points(db: Session, limit: int = 5) -> list[WeakPoint]:
-    # 掌握度沿用知识点模块的动态计算；有错题或复习失误才作为薄弱证据。
-    mastery = func.knowledge_mastery(KnowledgePoint.wrong_count, KnowledgePoint.review_count,
-                                   KnowledgePoint.review_correct, KnowledgePoint.last_activity_at)
-    records = db.scalars(select(KnowledgePoint).where(
-        KnowledgePoint.user_id == get_settings().default_user_id,
-        KnowledgePoint.last_activity_at >= now() - timedelta(days=30),
-        (KnowledgePoint.wrong_count > 0) | (KnowledgePoint.review_count > KnowledgePoint.review_correct),
-        mastery < 60,
-    ).order_by(KnowledgePoint.last_activity_at.desc(), KnowledgePoint.id).limit(limit))
-    return [WeakPoint(id=kp.id, name=kp.name, mastery=mastery_of(kp), wrong_count=kp.wrong_count,
+    records = policy_weak_points(db, limit=limit)
+    return [WeakPoint(id=kp.id, name=kp.name, mastery=progress_percent(kp), wrong_count=kp.wrong_count,
                       last_activity_at=kp.last_activity_at) for kp in records]
 
 

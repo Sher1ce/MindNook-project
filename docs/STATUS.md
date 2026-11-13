@@ -1,5 +1,13 @@
 # AI-learner 当前状态看板
 
+## 2026-11-13 R1 掌握度统一（未提交，待最终验收）
+
+- 六档 `understanding_status` 是知识点掌握度的唯一权威；前三档（没接触过／见过／能跟做）统一视为薄弱。新入口为知域 `services/mastery_policy.py`，统一用户隔离、学科过滤、数量截断与排序。
+- 今日任务、学习报告、画像、日／周学情、每日计划、学习推荐、自适应、冲刺与热力图统一使用六档策略；旧百分比／五档列保留并标 deprecated，仅兼容展示或缓存，不能参与判断。百分比由六档派生，证据数不自行晋档。
+- R1 仅修改 backend/、tests/、docs/；不提交、不改前端、不重启 8000。外部并行任务的前端与产品截图改动不属于 R1，保留原样。
+- 验收：待实现交付后独占运行全量 `python scripts/quality_gate.py`；下方 2454 passed / PASS 139 秒仍是此前 Beta 1.22 基线，不是本批结果。
+- 判据及展示边界见 `docs/audit/health-check-summary.md` 的 R1 说明。
+
 ## 2026-11-13 S3 出题编排受控接入（已随 Beta 1.22 发布）
 
 - `ORCHESTRATOR_ENABLED` 默认 false；开启后 quiz 普通题与变式题共用有界生成/审核/修订流程（生成 → 审核 ≤2 轮 → 降级）。设计与回滚见 `docs/design/orchestrator-wiring.md`。

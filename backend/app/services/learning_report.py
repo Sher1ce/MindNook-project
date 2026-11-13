@@ -16,6 +16,7 @@ from ..models import (
     Analogy, BlockAttempt, Course, KnowledgeDraft, KnowledgeNote, KnowledgePoint, LearningEvent, LectureBlock,
 )
 from . import insights
+from .mastery_policy import weak_points
 
 
 def report_range(since: str | None, until: str | None) -> tuple[date, date]:
@@ -175,9 +176,7 @@ def build_report(db, subject, since: date, until: date) -> dict:
         KnowledgeNote.created_at >= start, KnowledgeNote.created_at < end,
     ).order_by(KnowledgeNote.created_at, KnowledgeNote.id)))
     distribution = Counter(p.understanding_status for p in points)
-    weak = sorted((p for p in points if p.understanding_status in insights.STATUS_ORDER[:2]),
-                  key=lambda p: (-p.wrong_count, insights.STATUS_ORDER.index(p.understanding_status),
-                                 p.mastery, p.name, p.id))[:5]
+    weak = weak_points(db, subject_id=subject.id, limit=5, user_id=subject.user_id)
     rate = round(correct / (correct + wrong) * 100, 1) if correct + wrong else None
     stats = {
         "since": since.isoformat(), "until": until.isoformat(),
@@ -201,9 +200,9 @@ def build_report(db, subject, since: date, until: date) -> dict:
               "## 知识点变化", "", f"期间新增 {len(new_points)} 个知识点，已确认草稿 {len(drafts)} 条。", ""]
     lines += [f"- 新增 · {inline(p.name)}" for p in new_points]
     lines += [f"- 确认 · {inline(d.name)}" for d in drafts]
-    lines += ["", "已确认草稿按草稿创建时间归集，历史数据未记录确认时间。", "", "### 当前五级状态分布", ""]
+    lines += ["", "已确认草稿按草稿创建时间归集，历史数据未记录确认时间。", "", "### 当前六档状态分布", ""]
     lines += [f"- {status} {distribution[status]} 个" for status in insights.STATUS_ORDER]
-    lines += ["", "## 薄弱点", "", "当前未接触或初步理解的知识点，按累计错误数优先列出。", ""]
+    lines += ["", "## 薄弱点", "", "当前没接触过、见过或能跟做的知识点，按六档、累计错误数和稳定标识排序。", ""]
     lines += [f"- {inline(p.name)}（{p.understanding_status}，累计错误 {p.wrong_count} 次）" for p in weak] or ["暂无符合条件的薄弱知识点。"]
     lines += ["", "## 练习记录", "", "| 知识点 | 题数 | 错误数 |", "| --- | --- | --- |"]
     lines += [f"| {inline(g['name'])} | {g['questions']} | {g['wrong']} |" for g in stats["practice_by_knowledge"]] or ["| 暂无练习记录 | 0 | 0 |"]

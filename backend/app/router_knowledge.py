@@ -14,6 +14,7 @@ from .services.knowledge_evidence import add_evidence, evidence_for_points, reco
 import hashlib
 import json
 from .services.documents import owned, validate_subject
+from .services.mastery_policy import level_index
 from .services.knowledge import (
     grouped_points_out, merge_points, normalized_name, point_detail, point_groups,
     point_out, similar_names, upsert_points,
@@ -62,7 +63,9 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
     if understanding_status is not None or status is not None:
         rows = [row for row in rows if row.understanding_status == (status or understanding_status)]
     rows.sort(key=lambda point: (point.created_at, point.id))
-    rows.sort(key=lambda point: getattr(point, {"recent": "last_activity_at"}.get(sort, sort)),
+    # Keep the legacy sort parameter, but use authoritative six-level progress.
+    rows.sort(key=lambda point: level_index(point) if sort == "mastery" else
+              getattr(point, {"recent": "last_activity_at"}.get(sort, sort)),
               reverse=sort != "mastery")
     return rows[:limit]
 

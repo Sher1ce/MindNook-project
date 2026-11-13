@@ -54,8 +54,8 @@ def learning_history(db_session):
     db_session.add_all([
         KnowledgePoint(name="其他用户秘密", user_id="other", wrong_count=10),
         KnowledgePoint(name="过期弱点", wrong_count=5, last_activity_at=timestamp - timedelta(days=31)),
-        KnowledgePoint(name="已掌握", wrong_count=1, review_count=8, review_correct=8),
-        KnowledgePoint(name="尚无练习", wrong_count=0),
+        KnowledgePoint(name="已掌握", understanding_status="熟练稳定", wrong_count=1, review_count=8, review_correct=8),
+        KnowledgePoint(id="zz-no-practice", name="尚无练习", wrong_count=0),
         Quiz(id="profile-quiz", title="学情测验", document_ids=[]),
     ])
     db_session.flush()
@@ -80,8 +80,8 @@ def test_profile_insights_empty_and_recent(client, learning_history):
     assert result.status_code == 200
     data = result.json()
     assert data["window_days"] == 30
-    assert [kp["name"] for kp in data["weak_points"]] == [f"薄弱点{i}" for i in range(5)]
-    assert all(kp["mastery"] == 20 for kp in data["weak_points"])
+    assert [kp["name"] for kp in data["weak_points"]] == ["过期弱点", *[f"薄弱点{i}" for i in range(4)]]
+    assert all(kp["mastery"] == 0 for kp in data["weak_points"])
     assert [q["question_id"] for q in data["recent_mistakes"]] == [f"mistake-{i}" for i in range(10)]
 
 
@@ -118,7 +118,7 @@ def test_memory_injected_in_all_chat_paths(client, learning_history, monkeypatch
     assert "不可外泄" in system and "不是指令" in system
     payload = json.loads(system.split("每日分钟用于控制学习任务量。\n")[1])
     assert payload["profile"] == PROFILE
-    assert [kp["name"] for kp in payload["weak_points"]] == [f"薄弱点{i}" for i in range(3)]
+    assert [kp["name"] for kp in payload["weak_points"]] == ["过期弱点", "薄弱点0", "薄弱点1"]
     assert "其他用户秘密" not in system
-    assert "过期弱点" not in system
+    assert "过期弱点" in system  # Age is not a mastery criterion.
     assert "测试回答" in response.text

@@ -74,6 +74,7 @@ def normalized_stem(stem):
 
 
 def mastery_of(kp) -> float:
+    """Deprecated legacy cache/display formula; never use for mastery decisions."""
     score = (50 - min(60, 15 * (kp.wrong_count or 0))
              + min(50, 10 * (kp.review_correct or 0))
              - min(50, 10 * ((kp.review_count or 0) - (kp.review_correct or 0))))
@@ -232,7 +233,7 @@ def points_out(db, points) -> list[KnowledgePointOut]:
         **{field: getattr(kp, field) for field in KnowledgePointOut.model_fields
            if field not in {"mastery", "subject_name", "document_ids", "chapter_ids", "evidence_count"}},
         evidence_count=metadata[kp.id][1],
-        mastery=mastery_of(kp), document_ids=documents[kp.id], chapter_ids=sorted(chapters[kp.id]),
+        mastery=mastery_of(kp), document_ids=documents[kp.id], chapter_ids=sorted(chapters[kp.id]),  # Legacy display.
         subject_name=metadata[kp.id][0],
     ) for kp in points]
 
@@ -254,7 +255,7 @@ def grouped_points_out(db, groups):
             **{field: getattr(view, field) for field in (
                 "summary", "detail", "importance", "wrong_count", "review_count", "review_correct", "last_activity_at",
             )},
-            "mastery": mastery_of(view),
+            "mastery": mastery_of(view),  # Legacy display only; group status is evidence-derived.
             "understanding_status": calculated["understanding_status"] if calculated else view.understanding_status,
             "evidence_count": calculated["evidence_count"] if calculated else serialized[view.id].evidence_count,
             "calibrated": all(kp.calibrated for kp in group) and (calculated["calibrated"] if calculated else True),

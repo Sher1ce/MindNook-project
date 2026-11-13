@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..models import KnowledgeEvidence, KnowledgePoint, Subject, now
 from .documents import owned
 from .knowledge_evidence import STATUSES
+from .mastery_policy import is_weak
 
 
 def mastery_map(db: Session, user_id: str, subject_id: str | None = None) -> dict:
@@ -71,8 +72,8 @@ def mastery_map(db: Session, user_id: str, subject_id: str | None = None) -> dic
         recent_count += count_7d or 0
         recent_correct += correct_7d or 0
 
-    candidates = sorted((point for point in points if point["heat"] < 3 or point["wrong_count"]),
-                        key=lambda point: (-point["wrong_count"], point["heat"], point["name"], point["id"]))
+    candidates = sorted((point for point in points if is_weak(point["status"])),
+                        key=lambda point: (point["heat"], -point["wrong_count"], point["id"]))
     weak = [{key: point[key] for key in ("id", "name", "subject_name", "status", "wrong_count")} | {
         "reason": (f"累计答错 {point['wrong_count']} 次，建议优先复习" if point["wrong_count"] else
                    "还没有开始，建议先学习基础概念" if point["heat"] == 0 else "尚不能独立做，建议继续独立练习"),

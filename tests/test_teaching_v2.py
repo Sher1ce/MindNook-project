@@ -127,6 +127,8 @@ def test_auto_depth_uses_subject_state(client, block, db_session, status, expect
     ({}, "standard"), ({"能跟做": 1, "熟练稳定": 8}, "standard"),
     ({"没接触过": 1, "能独立做": 8}, "deep"),
     ({"能独立做": 1, "熟练稳定": 8}, "concise"),
+    ({"基本掌握": 1, "熟练稳定": 8}, "deep"),
+    ({"unknown": 1}, "deep"),
 ])
 def test_auto_depth_mixed_and_missing_state(counts, expected):
     assert adaptive.depth_from_state({"status_counts": counts}) == expected

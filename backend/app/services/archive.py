@@ -370,7 +370,7 @@ def _context(db, job, documents):
             if chapter_id in chapters:
                 point_chapters[identifier].add(chapter_id)
     knowledge = [dict(
-        name=kp.name, importance=kp.importance, mastery=mastery_of(kp), wrong_count=kp.wrong_count,
+        name=kp.name, importance=kp.importance, mastery=mastery_of(kp), wrong_count=kp.wrong_count,  # Legacy display only.
         chapters=[name for identifier, name in chapters.items() if identifier in point_chapters[kp.id]],
     ) for kp in points]
     subject_docs = select(Document.id).where(

@@ -32,6 +32,7 @@ from ..models import (
     LessonPoint, LectureBlock, Question, now,
 )
 from .knowledge import points_for_question
+from .mastery_policy import weak_points, status_of
 from .learning_suggest import resolve_learning_target
 from .mistake_states import points_of, question_of, question_source, redo_due, source_out
 from .profile import read_profile
@@ -47,7 +48,6 @@ WATCH_MINUTES = 5
 MAX_PRACTICE_QUESTIONS = 3
 MAX_REASON = 160
 
-STATUS_ORDER = ("没接触过", "见过", "能跟做", "能独立做", "熟练稳定", "能讲明白")
 LEVEL_OF_STAGE = {
     "没接触过": "basic", "见过": "basic", "能跟做": "guided",
     "能独立做": "variant", "熟练稳定": "variant", "能讲明白": "variant",
@@ -75,10 +75,7 @@ def error(status: int, code: str, message: str) -> HTTPException:
 
 def stage_of(point: KnowledgePoint | None) -> str:
     """六档；旧值（未接触/初步理解…）与未知值一律按最低档，不猜。"""
-    if point is None:
-        return STATUS_ORDER[0]
-    value = (point.understanding_status or "").strip()
-    return value if value in STATUS_ORDER else STATUS_ORDER[0]
+    return status_of(point)
 
 
 def level_of(stage: str) -> str:
@@ -432,12 +429,7 @@ def weak_point_practice(db: Session, user_id: str, day: date, *,
                         exclude: set[str] | None = None) -> tuple[PlanTask | None, dict | None]:
     """已映射知识点上的补练：只排当前档位允许的题，绝不越档。"""
     exclude = exclude or set()
-    rows = db.scalars(select(KnowledgePoint).where(
-        KnowledgePoint.user_id == user_id,
-        KnowledgePoint.understanding_status.in_(
-            ("没接触过", "见过", "能跟做", "未接触", "初步理解")),
-    ).order_by(KnowledgePoint.mastery, KnowledgePoint.wrong_count.desc(),
-               KnowledgePoint.id).limit(20))
+    rows = weak_points(db, limit=20, user_id=user_id)
     for point in rows:
         if point.id in exclude:
             continue

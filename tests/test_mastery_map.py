@@ -120,8 +120,8 @@ def test_weak_limit_priority_reasons_and_stored_wrong_count(client, db_session):
     for index in range(12):
         point(db_session, name=f"概念{index:02}", wrong_count=index, understanding_status=STATUSES[index % 5])
     result = get_map(client)
-    assert len(result["weak"]) == 10
-    assert [item["wrong_count"] for item in result["weak"]] == list(range(11, 1, -1))
+    assert len(result["weak"]) == 8
+    assert [item["wrong_count"] for item in result["weak"]] == [10, 5, 0, 11, 6, 1, 7, 2]
     assert all(item["reason"] for item in result["weak"])
     assert set(result["weak"][0]) == {"id", "name", "subject_name", "status", "wrong_count", "reason"}
 

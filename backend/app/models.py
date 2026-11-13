@@ -338,7 +338,7 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     detail: Mapped[str] = mapped_column(Text, default="")
     importance: Mapped[int] = mapped_column(Integer, default=3)
-    mastery: Mapped[float] = mapped_column(Float, default=50.0)
+    mastery: Mapped[float] = mapped_column(Float, default=50.0)  # Deprecated legacy cache; never a decision input.
     understanding_status: Mapped[str] = mapped_column(
         String(20), default="没接触过", server_default="没接触过")
     legacy_understanding_status: Mapped[str | None] = mapped_column(String(20))

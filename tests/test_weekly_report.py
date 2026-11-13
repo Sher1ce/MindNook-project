@@ -140,6 +140,7 @@ def test_weak_top_three_and_evidence_only_activity(client, db_session, subjects)
     db_session.add_all(points)
     db_session.flush()
     for point, count in zip(points, (1, 4, 2, 3)):
+        point.wrong_count = count
         for _ in range(count):
             db_session.add(KnowledgeEvidence(knowledge_point_id=point.id, source="review",
                                               correct=False, created_at=START))

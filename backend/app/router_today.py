@@ -12,7 +12,8 @@ from .db import get_db
 from .models import KnowledgePoint, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview, now
 from .schemas import OK, Output, Timestamp
 from .services.documents import owned
-from .services.knowledge import grouped_points_out, point_groups
+from .services.knowledge import point_groups
+from .services.mastery_policy import weak_points
 from .services.wordbook import due_condition
 from .services.review_queue import due_queue
 
@@ -73,9 +74,17 @@ def get_today(db: Session = Depends(get_db)):
     )))
     groups = [group for group in point_groups(points)
               if not any(point.id in completed_ids for point in group)]
-    weak = [point for point in grouped_points_out(db, groups)
-            if point.mastery < 60 or point.wrong_count >= 3]
-    weak.sort(key=lambda point: (point.mastery, -point.wrong_count, point.id))
+    # Grouping is presentation only: choose an actually weak member, never a
+    # recomputed group status or legacy numeric mastery.
+    candidates = weak_points(db)
+    group_by_id = {point.id: index for index, group in enumerate(groups) for point in group}
+    selected_groups = set()
+    weak = []
+    for point in candidates:
+        group_index = group_by_id.get(point.id)
+        if group_index is not None and group_index not in selected_groups:
+            weak.append(point)
+            selected_groups.add(group_index)
     knowledge = [TodayTask(id=point.id, title=point.name,
                            entry_url=f"/knowledge?kp={quote(point.id, safe='')}") for point in weak]
     categories = dict(reviews=category(reviews, 3, "/review"),

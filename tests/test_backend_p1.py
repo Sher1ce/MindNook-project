@@ -593,14 +593,14 @@ def test_document_filtering_happens_before_limit_with_unicode_casefold(client):
     assert result.status_code == 200 and [row["title"] for row in result.json()] == ["Straße"]
 
 
-def test_knowledge_sort_filter_and_limit_preserve_decayed_mastery(client, db_session):
+def test_knowledge_sort_filter_and_limit_use_status_with_legacy_display(client, db_session):
     points = [KnowledgePoint(name=f"Straße {index}", wrong_count=index % 4,
                              review_count=index % 3, review_correct=index % 3,
                              last_activity_at=now() - timedelta(days=index * 3))
               for index in range(15)]
     db_session.add_all(points)
     db_session.commit()
-    expected = sorted(points, key=lambda point: (knowledge.mastery_of(point), point.created_at, point.id))[:3]
+    expected = sorted(points, key=lambda point: (point.created_at, point.id))[:3]
     result = client.get("/api/knowledge-points", params={"q": "STRASSE", "limit": 3})
     assert result.status_code == 200
     assert [row["id"] for row in result.json()] == [point.id for point in expected]

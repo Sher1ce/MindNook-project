@@ -75,6 +75,7 @@ _REQUIRED_INDEXES = (
 
 
 def _sqlite_mastery(wrong, reviews, correct, activity):
+    """Deprecated legacy UDF retained for old consumers, never business decisions."""
     from .services.knowledge import mastery_of
     return mastery_of(SimpleNamespace(
         wrong_count=wrong, review_count=reviews, review_correct=correct,

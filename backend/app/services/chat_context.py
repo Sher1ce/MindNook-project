@@ -35,7 +35,7 @@ def resolve_context(db: Session, context: ChatContext | None) -> tuple[str, list
         add("subject_id", ("学科", rows["subject_id"].name))
     if "knowledge_point_id" in rows:
         point = rows["knowledge_point_id"]
-        add("knowledge_point_id", ("知识点", point.name), ("掌握度", f"{point.mastery:g}%"))
+        add("knowledge_point_id", ("知识点", point.name), ("掌握度", f"{point.mastery:g}%"))  # Legacy display only.
     if "question_id" in rows:
         question = rows["question_id"]
         add("question_id", ("题干", question.stem), ("正确答案", question.answer))

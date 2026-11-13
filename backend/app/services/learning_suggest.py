@@ -9,6 +9,8 @@ from datetime import timedelta
 from sqlalchemy import case, func, select, union_all
 from sqlalchemy.orm import Session
 
+from .mastery_policy import weak_condition, status_rank
+
 from ..models import (
     BlockAttempt, Course, CourseLesson, KnowledgePoint, LearningEvent, LectureBlock,
     Subject, now,
@@ -90,10 +92,9 @@ def resolve_learning_target(db: Session, user_id: str) -> LearningTarget | None:
         KnowledgePoint, KnowledgePoint.subject_id == Subject.id,
     ).where(
         KnowledgePoint.user_id == user_id,
-        KnowledgePoint.understanding_status.in_(("没接触过", "见过", "能跟做", "未接触", "初步理解")),
+        weak_condition(),
     ).order_by(
-        case((KnowledgePoint.understanding_status.in_(("没接触过", "未接触")), 0), else_=1),
-        KnowledgePoint.mastery, KnowledgePoint.id,
+        status_rank(), KnowledgePoint.wrong_count.desc(), KnowledgePoint.id,
         case((CourseLesson.status.in_(("in_progress", "needs_review")), 0),
              (CourseLesson.status == "not_started", 1), else_=2),
         *lesson_order,

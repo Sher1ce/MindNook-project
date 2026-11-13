@@ -1,7 +1,7 @@
 """讲义配题的难度自适应：按学情决定难度、题量与提示强度。
 
 取数口径（只读，不写库）：
-- 学科知识点的 ``understanding_status`` 分布：``未接触``/``初步理解`` 视为薄弱点；
+- 学科知识点的 ``understanding_status`` 分布：前三档（没接触过/见过/能跟做）视为薄弱点；
 - 学科近 7 天 ``KnowledgeEvidence`` 的练习正确率：样本足够且无薄弱点才升到 hard；
 - 学科缺失、证据不足或学情读取异常时一律安全降级为 medium，绝不阻断讲解生成。
 
@@ -14,9 +14,9 @@ from sqlalchemy import select
 
 from ..config import get_settings
 from ..models import Course, KnowledgeEvidence, KnowledgePoint, now
+from .mastery_policy import is_weak, level_index, status_of
 
 DIFFICULTIES = ("easy", "medium", "hard")
-WEAK_STATUSES = ("没接触过", "见过", "能跟做", "未接触", "初步理解")
 RECENT_DAYS = 7
 HIGH_ACCURACY = 0.8
 # 一两次作答还不足以代表“近期正确率”，样本不足时按 medium 处理。
@@ -140,7 +140,7 @@ def subject_state(db, subject_id: str | None, user_id: str | None = None) -> dic
         KnowledgePoint.user_id == user_id,
     )))
     weak_points = sum(
-        1 for point in points if point.understanding_status in WEAK_STATUSES
+        1 for point in points if is_weak(point)
     )
     if not points:
         return {"weak_points": weak_points, "evidence_count": 0, "accuracy": None,
@@ -160,7 +160,7 @@ def subject_state(db, subject_id: str | None, user_id: str | None = None) -> dic
                 if evidence_count else None)
     status_counts: dict[str, int] = {}
     for point in points:
-        status = point.understanding_status or "没接触过"
+        status = status_of(point)
         status_counts[status] = status_counts.get(status, 0) + 1
     return {"weak_points": weak_points, "evidence_count": evidence_count,
             "accuracy": accuracy, "status_counts": status_counts}
@@ -196,13 +196,11 @@ def plan_for_block(db, block) -> DifficultyPlan:
 def depth_from_state(state: dict) -> str:
     """混合学情按最薄弱状态选讲解深度，无学情时使用 standard。"""
     counts = state.get("status_counts") or {}
-    if any(counts.get(status, 0) > 0 for status in ("没接触过", "见过", "未接触", "初步理解")):
-        return "deep"
-    if counts.get("能跟做", 0) > 0 or counts.get("掌握中", 0) > 0:
+    levels = [level_index(status) for status, count in counts.items() if count > 0]
+    if not levels:
         return "standard"
-    if any(counts.get(status, 0) > 0 for status in ("能独立做", "熟练稳定", "能讲明白", "基本掌握", "熟练掌握")):
-        return "concise"
-    return "standard"
+    lowest = min(levels)
+    return "deep" if lowest < 2 else "standard" if lowest == 2 else "concise"
 
 
 def depth_for_block(db, block) -> str:

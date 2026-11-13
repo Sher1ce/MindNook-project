@@ -58,9 +58,9 @@ def test_today_due_rules_weakness_entries_and_isolation(client, clock, db_sessio
         UserWord(word="later", due_at=clock + timedelta(seconds=1)),
         UserWord(word="mastered", status="mastered", due_at=clock),
         UserWord(word="secret", user_id="other", due_at=clock),
-        KnowledgePoint(id="low", name="薄弱积分", wrong_count=1),
-        KnowledgePoint(id="many", name="历史错题多", wrong_count=3, review_count=10, review_correct=10),
-        KnowledgePoint(id="strong", name="熟悉概念", review_count=5, review_correct=5),
+        KnowledgePoint(id="low", name="薄弱积分", wrong_count=1, understanding_status="见过"),
+        KnowledgePoint(id="many", name="历史错题多", wrong_count=3, review_count=10, review_correct=10, understanding_status="能跟做"),
+        KnowledgePoint(id="strong", name="熟悉概念", review_count=5, review_correct=5, understanding_status="熟练稳定"),
         KnowledgePoint(id="secret", name="他人知识", user_id="other"),
     ])
     db_session.commit()
@@ -96,7 +96,7 @@ def test_knowledge_dedup_completion_retry_and_next_day(client, clock, db_session
     db_session.commit()
     data = client.get("/api/today").json()
     assert data["knowledge_points"]["count"] == 1
-    assert data["knowledge_points"]["items"][0]["id"] == "first"
+    assert data["knowledge_points"]["items"][0]["id"] == "duplicate"
     for _ in range(2):
         assert client.post("/api/today/knowledge/duplicate/complete").json() == {"ok": True}
     db.init_db()

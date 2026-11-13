@@ -337,7 +337,8 @@ def test_daily_summary_empty_day_and_default(client, setup, monkeypatch):
     assert body["suggestion"]
     assert body["learned_blocks"] == 0 and body["answered"] == 0
     assert body["duration_minutes"] == 0.0
-    assert body["weak_points"] == []
+    assert [p["knowledge_point_id"] for p in body["weak_points"]] == [setup["point_id"]]
+    assert body["weak_points"][0]["wrong"] == 0
 
     monkeypatch.setattr(insights, "today", lambda: "2026-11-01")
     default_day = client.get(f"/api/learning/insights/daily?subject_id={setup['subject_id']}")
@@ -368,8 +369,10 @@ def test_weekly_summary_aggregates(client, setup, monkeypatch):
 
     monkeypatch.setattr(insights, "today", lambda: "2026-11-20")
     stale = client.get(f"/api/learning/insights/weekly?subject_id={setup['subject_id']}").json()
-    assert stale == {
-        "days_active": 0, "events": 0, "accuracy": 0.0, "weak_points": [],
+    assert [p["knowledge_point_id"] for p in stale["weak_points"]] == [setup["point_id"]]
+    assert stale["weak_points"][0]["wrong"] == 0
+    assert {key: value for key, value in stale.items() if key != "weak_points"} == {
+        "days_active": 0, "events": 0, "accuracy": 0.0,
         "summary": "近 7 天还没有学习记录。",
         "suggestion": "先完成一次完整学习：听一个讲义块、做 1 道题，再回到这里看小结。",
     }

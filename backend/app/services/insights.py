@@ -14,7 +14,7 @@ from ..models import (
     BlockAttempt, Course, KnowledgeEvidence, KnowledgePoint, LearningEvent, LectureBlock,
     Subject, now,
 )
-from .knowledge import mastery_of
+from .mastery_policy import is_weak, level_index, progress_percent, weak_points as policy_weak_points
 from .knowledge_evidence import STATUSES as STATUS_ORDER
 
 BEIJING_OFFSET = timedelta(hours=8)
@@ -79,16 +79,9 @@ def window_evidence(db, subject: Subject, start: datetime,
     ).order_by(KnowledgeEvidence.created_at, KnowledgeEvidence.id)))
 
 
-def _status_rank(status: str) -> int:
-    try:
-        return STATUS_ORDER.index(status)
-    except ValueError:
-        return 0
-
-
 def weak_points(db, subject: Subject, start: datetime, end: datetime,
                 limit: int = MAX_WEAK) -> list[dict]:
-    """窗口内答错过的知识点：错得越多越靠前，其次看掌握状态与掌握度。"""
+    """Current six-level weak set, annotated with errors in the requested window."""
     wrong: dict[str, int] = {}
     for point_id, count in db.execute(select(
         LearningEvent.knowledge_point_id, func.count(),
@@ -116,23 +109,15 @@ def weak_points(db, subject: Subject, start: datetime, end: datetime,
         KnowledgeEvidence.created_at < end,
     ).group_by(KnowledgeEvidence.knowledge_point_id)):
         wrong[point_id] = wrong.get(point_id, 0) + count
-    if not wrong:
-        return []
     rows = []
-    for point in db.scalars(select(KnowledgePoint).where(
-        KnowledgePoint.user_id == subject.user_id,
-        KnowledgePoint.id.in_(wrong),
-    )):
+    for point in policy_weak_points(db, subject_id=subject.id, user_id=subject.user_id):
         rows.append({
             "knowledge_point_id": point.id,
             "name": point.name,
             "understanding_status": point.understanding_status or STATUS_ORDER[0],
-            "wrong": int(wrong[point.id]),
-            "mastery": mastery_of(point),
+            "wrong": int(wrong.get(point.id, 0)),
+            "mastery": progress_percent(point),
         })
-    rows.sort(key=lambda item: (-item["wrong"],
-                                _status_rank(item["understanding_status"]),
-                                item["mastery"], item["name"]))
     return rows[:limit]
 
 
@@ -250,7 +235,7 @@ def weekly_summary(db, subject_id: str) -> dict:
             "days_active": 0,
             "events": 0,
             "accuracy": 0.0,
-            "weak_points": [],
+            "weak_points": weak,
             "summary": "近 7 天还没有学习记录。",
             "suggestion": "先完成一次完整学习：听一个讲义块、做 1 道题，再回到这里看小结。",
         }
@@ -317,12 +302,12 @@ def _weekly_stats(events, evidence, legacy, points) -> dict:
         if row.correct is False and row.knowledge_point_id in points:
             key = row.knowledge_point_id
             wrong_by_point[key] = wrong_by_point.get(key, 0) + 1
-    weak = [{"knowledge_point_id": key, "subject_id": points[key].subject_id,
-             "name": points[key].name, "wrong": count,
-             "understanding_status": points[key].understanding_status or STATUS_ORDER[0],
-             "mastery": mastery_of(points[key])} for key, count in wrong_by_point.items()]
-    weak.sort(key=lambda item: (-item["wrong"], _status_rank(item["understanding_status"]),
-                                item["mastery"], item["name"], item["knowledge_point_id"]))
+    weak = [{"knowledge_point_id": point.id, "subject_id": point.subject_id,
+             "name": point.name, "wrong": wrong_by_point.get(point.id, 0),
+             "understanding_status": point.understanding_status or STATUS_ORDER[0],
+             "mastery": progress_percent(point)}
+            for point in sorted(points.values(), key=lambda p: (level_index(p), -p.wrong_count, p.id))
+            if is_weak(point)]
     stats["weak_points"] = weak[:MAX_WEAK]
     return stats
 
@@ -377,7 +362,8 @@ def weekly_report(db, subject_id: str | None = None) -> dict:
         "subject_id": subject.id, "subject_name": subject.name,
         **_weekly_stats([row for row in events if row.subject_id == subject.id],
                         [row for row in evidence if points[row.knowledge_point_id].subject_id == subject.id],
-                        [row for row, sid in current_legacy if sid == subject.id], points),
+                        [row for row, sid in current_legacy if sid == subject.id],
+                        {key: point for key, point in points.items() if point.subject_id == subject.id}),
     } for subject in subjects]
 
     if not stats["has_records"]:

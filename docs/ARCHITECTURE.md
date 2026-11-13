@@ -9,14 +9,14 @@
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| Router 源文件 | 34 | 含 S2 分类树与资料治理，每个文件只归一域 |
-| APIRouter 定义 / main 注册对象 | 35 / 35 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 65 | 含 S2 分类树、资料治理与迁移服务 |
-| 非包标记模块 | 64 | 63 常规服务 + 1 离线迁移 |
-| 常规服务 | 63 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Router 源文件 | 35 | 含 S2 分类树与资料治理，每个文件只归一域 |
+| APIRouter 定义 / main 注册对象 | 36 / 36 | `router_quizzes.py` 另定义 `variants_router` |
+| Service 目录 Python 文件 | 75 | 含 S2 分类树、资料治理与迁移服务 |
+| 非包标记模块 | 74 | 73 常规服务 + 1 离线迁移 |
+| 常规服务 | 73 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 99 | 34 router + 65 service 目录文件，无漏项/重复 |
+| 完整映射 | 110 | 35 router + 75 service 目录文件，无漏项/重复 |
 
 `models.py`、`schemas.py`、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单，但仍是跨域公共耦合面，未来拆包应连同模型/契约划分。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -92,7 +92,7 @@
 | `backend/app/services/concurrency.py` | shared | service | 版本检查、SQL 原子计数与并发更新，不定义学习状态 |
 | `backend/app/services/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/coverage.py` | shared | service | 中文双字/英文词项和词面覆盖率，不证明语义支持 |
-| `backend/app/services/cram.py` | 复 | service | 旧数值 mastery、错误与重要度排序知识点/生词 |
+| `backend/app/services/cram.py` | 复 | service | 知识点按六档派生进度、错误与重要度排序；生词保留独立策略 |
 | `backend/app/services/curation.py` | 资 | service | 治理任务租约/恢复、规则与模型建议落库、用户决定及整任务回滚 |
 | `backend/app/services/curation_changes.py` | 资 | service | 治理快照/版本、历史 chunk 退休、按字段校验的原子应用与撤销 |
 | `backend/app/services/curation_queue.py` | 资 | service | ready 事务内入队、提交后调度与租约恢复循环 |
@@ -115,6 +115,7 @@
 | `backend/app/services/learning_report.py` | 知 | service | 只读学习报告组装，HTML/PDF 导出 |
 | `backend/app/services/learning_suggest.py` | 教 | service | 当前学科/课程/课时唯一共享顺序解析器与学习建议 |
 | `backend/app/services/limits.py` | shared | service | 下载/文档/图片/DOCX 资源预算，不管理每日学习预算 |
+| `backend/app/services/mastery_policy.py` | 知 | service | 六档唯一薄弱判据、统一查询排序与只读进度映射 |
 | `backend/app/services/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |
 | `backend/app/services/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
 | `backend/app/services/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |
@@ -231,9 +232,9 @@
 
 | 状态/指标 | 当前拥有者与实际源码 | 后续 deprecated/保留方向（本次未执行） |
 |---|---|---|
-| 旧五级理解状态 | 当前有效 understanding_status 已换六档；db.migrate_b1_schema 保留 legacy_understanding_status，并对未知旧值重置/标记校准。adaptive 仍兼容“未接触/初步理解”等旧词。 | 旧五级为 legacy/deprecated 只读迁移来源，不再作为新认证口径；真实库和消费者验收后再删旧词适配。本次不删字段。 |
+| 旧五级理解状态 | 当前有效 understanding_status 已换六档；db.migrate_b1_schema 保留 legacy_understanding_status，并对未知旧值重置/标记校准。R1 中 mastery_policy 与 adaptive 对旧词/未知状态统一保守回退最低档，不将其作为权威。 | 旧五级为 legacy/deprecated 只读迁移来源，不再作为新认证口径；旧词仅保留迁移/审计来源。本次不删字段。 |
 | 六档理解状态 | 知域 knowledge_evidence 的 STATUSES、计算/写入/重算；KnowledgePoint 的 understanding_status/calibrated/explained_at 等持久化，知识接口提供重算/讲解判定，mastery_map 展示。 | 保留为知识点能力认证唯一口径；调用方交原始证据。实现存在不代表运行库回填/发布验收已完成。 |
-| 数值 mastery 0–100 | 知域 knowledge.mastery_of/touch 从错答/复习计数和时间衰减计算；KnowledgePoint.mastery 仍存储，cram/profile/insights/旧今日队列/归档等仍消费。 | 对“掌握认证”用途应 deprecated；迁移消费者后再决定删除或改为练习优先分。本次未删除计算/响应，六档尚未替代所有消费者。 |
+| 数值 mastery 0–100 | R1：KnowledgePoint.mastery 列与 knowledge.mastery_of/touch、SQLite UDF 保留为 deprecated 兼容缓存/展示；业务判断统一走 mastery_policy，不读数值缓存。 | R1 已迁移薄弱筛选、推荐和业务排序；归档/知识点响应的旧数值展示标明 legacy，不参与认证。 |
 | SRS learning/mastered | 复域 srs.schedule/_schedule 拥有 ReviewItem 的状态、间隔、连续正确；review_queue 管配额/到期。quality 可覆盖调度是否通过。 | 保留调度含义，不作为六档/复做通过依据；不因六档改算法。质量自评不能推出独立正确。 |
 | pending/corrected/redo_passed | 复域 mistake_states 拥有独立 MistakeState 表、轮次和转态审计；测验/块题/复习错答已有接入，订正与新独立复做门禁已见源码。迁移脚本只回填 pending。 | 保留，独立于 SRS/六档；旧“mastered=错题已解决”解释 deprecated。迁移是否运行须另验，本次未执行。 |
 | check/retention 延迟复测 | 复域 retention 以 learning_events 保存排期/答案/判定；submit_retention 未直接写 knowledge_evidence。“已巩固”文案不自动升六档。 | 保留排期；后续统一证据时核验题目/独立性/时间/去重，不按事件数直接升级。 |

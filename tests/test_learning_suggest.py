@@ -73,7 +73,7 @@ def test_weak_point_before_new_course(client, db_session, learning, status):
 
 def test_new_course_uses_first_lesson(client, db_session, learning):
     _, course, lessons, _, point = learning
-    point.understanding_status = "能够应用"
+    point.understanding_status = "能独立做"
     db_session.commit()
     result = read(client)
     assert result["kind"] == "new"
@@ -162,7 +162,7 @@ def test_completed_content_is_not_continuation(client, db_session, learning, com
 
 def test_started_course_without_weak_points_has_no_new_suggestion(client, db_session, learning):
     _, _, lessons, _, point = learning
-    point.understanding_status = "能够应用"
+    point.understanding_status = "能独立做"
     lessons[0].status = "in_progress"
     db_session.commit()
     assert read(client) is None
@@ -191,7 +191,7 @@ def test_other_users_data_is_invisible(client, db_session, learning, monkeypatch
 
 def test_other_users_activity_cannot_affect_current_user(client, db_session, learning):
     subject, _, _, blocks, point = learning
-    point.understanding_status = "能够应用"
+    point.understanding_status = "能独立做"
     db_session.add_all([
         LearningEvent(user_id="other", subject_id=subject.id, kind="read", block_id=blocks[0].id),
         BlockAttempt(user_id="other", block_id=blocks[1].id, correct=True),
