@@ -290,7 +290,7 @@ def test_stats_count_rejections_per_review_and_degraded_per_pipeline(client):
     run(ScriptedLLM([QUESTION], REJECT, PATCH, APPROVE), name="quiz")
     run(ScriptedLLM([QUESTION], REJECT, PATCH, REJECT), name="teaching")
     run(ScriptedLLM([QUESTION], TimeoutError("review unavailable")), name="variants")
-    response = client.get("/api/orchestrator/stats")
+    response = client.get("/api/system/orchestrator/stats")
     assert response.status_code == 200, response.text
     stats = response.json()
     counts = stats["counts"]

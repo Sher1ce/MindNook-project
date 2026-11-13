@@ -148,7 +148,7 @@ def test_enabled_real_quiz_and_variant_entries(
         all_messages = json.dumps(fake.calls)
         assert "PRIVATE_FEEDBACK_STUDENT_SENTINEL" not in all_messages
         assert "PRIVATE_FIELD_STUDENT_SENTINEL" not in all_messages
-    assert stats_response.json() == client.get("/api/orchestrator/stats").json()
+    assert stats_response.json() == orchestrator.get_stats()
 
 
 def test_enabled_generation_timeout_cannot_persist_without_rule_approved_candidate(

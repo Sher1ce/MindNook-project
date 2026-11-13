@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from fastapi import HTTPException
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from sqlalchemy import case, select
+from sqlalchemy import case
 from sqlalchemy.dialects.sqlite import insert
 
 from ..config import get_settings
@@ -247,10 +247,3 @@ def record_wrongs(db, questions):
               "consecutive_correct": 0},
         where=ReviewItem.user_id == statement.excluded.user_id,
     ))
-
-
-def record_wrong(db, question):
-    record_wrongs(db, [question])
-    return db.scalar(select(ReviewItem).where(
-        ReviewItem.question_id == question.id, ReviewItem.user_id == question.user_id,
-    ).execution_options(populate_existing=True))

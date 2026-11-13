@@ -4,12 +4,11 @@ Entry validators own domain and persistence rules. Only rule-approved JSON value
 are returned. A failed independent review can use that rule-approved candidate,
 but is always marked degraded. This module performs no database writes.
 """
-import asyncio
 import json
 import math
 import time
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import Enum
 
 from ..llm import LLMError
@@ -76,11 +75,6 @@ class Step:
     reject_category: str | None = None
     round: int = 0
     llm_called: bool = False
-
-    def to_dict(self):
-        result = asdict(self)
-        result["role"] = self.role.value
-        return result
 
 
 @dataclass
@@ -290,8 +284,3 @@ def run_question_pipeline(messages, llm, validate, config=None, rubric=None, nam
                             steps=steps, raw_output=raw_output, cause=exc) from exc
     finally:
         record(name, steps, degraded, failed, reason)
-
-
-async def arun_question_pipeline(*args, **kwargs):
-    """Async callers can use the same synchronous adapter contract."""
-    return await asyncio.to_thread(run_question_pipeline, *args, **kwargs)
