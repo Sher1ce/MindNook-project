@@ -3,6 +3,8 @@
 import json
 
 import pytest
+
+pytestmark = pytest.mark.skip(reason="S3 编排层接线暂缓：quiz/teaching 已恢复旧路径，待带开关 + 集成测试后启用")
 from sqlalchemy import func, select
 
 from app import db

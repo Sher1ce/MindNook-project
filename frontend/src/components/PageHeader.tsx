@@ -13,8 +13,9 @@ export type PageHeaderProps = {
 
 export function PageHeader({ title, description, actions, level = "h1", primaryAction, secondaryActions, overflowActions, segments, breadcrumbs, backTo }: PageHeaderProps) {
   const Heading = level;
-  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
+  const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
   useEffect(() => {
+    if (typeof window === "undefined") return;
     const query = window.matchMedia("(max-width: 767px)");
     const sync = () => setMobile(query.matches);
     query.addEventListener("change", sync);

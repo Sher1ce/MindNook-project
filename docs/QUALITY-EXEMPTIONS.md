@@ -35,7 +35,7 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | backend/app/services/teaching.py | 1080 | 1080 | Codex / Lead | 2026-12-12 | 存量教学服务 | 分离缓存校验与教学编排 |
 | frontend/src/api/client.ts | 1275 | 1275 | Codex / Lead | 2026-12-12 | 存量 API 客户端 | 按领域拆分请求模块 |
 | frontend/src/api/types.ts | 1411 | 1411 | Codex / Lead | 2026-12-12 | 存量共享类型 | 按领域拆分类型并保持导入兼容 |
-| frontend/src/pages/ChatPage.tsx | 752 | 752 | Codex / Lead | 2026-12-12 | 存量聊天页面 | 抽取会话状态与消息组件 |
+| frontend/src/pages/ChatPage.tsx | 755 | 755 | Codex / Lead | 2026-12-12 | S4 页头迁移新增 3 行（对话导出/删除进 PageHeader） | 抽取会话状态与消息组件（S4 内完成） |
 | frontend/src/pages/LearningPage.tsx | 1382 | 1382 | Codex / Lead | 2026-12-12 | 存量学习页面 | 按教学阶段抽取组件与 hooks |
 | frontend/src/pages/SubjectDetailPage.tsx | 1024 | 1024 | Codex / Lead | 2026-12-12 | 存量学科详情页 | 按领域面板抽取组件 |
 | scripts/acceptance_e2e.py | 1049 | 1049 | Codex / Lead | 2026-12-12 | 存量验收脚本 | 拆分验收场景与公共辅助 |
