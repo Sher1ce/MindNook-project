@@ -11,16 +11,20 @@ type SelectedPaper = Pick<PaperAnalysis, "id" | "document_id" | "title">;
 const CompareSelection = createContext<{
   selected: SelectedPaper[];
   setSelected: (papers: SelectedPaper[]) => void;
-}>({ selected: [], setSelected: () => {} });
+  openPicker: () => void;
+}>({ selected: [], setSelected: () => {}, openPicker: () => {} });
 
 export function PaperCompareProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<SelectedPaper[]>([]);
-  return <CompareSelection.Provider value={{ selected, setSelected }}>{children}</CompareSelection.Provider>;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  return <CompareSelection.Provider value={{ selected, setSelected, openPicker: () => setPickerOpen(true) }}>
+    {children}
+    {pickerOpen && <PaperComparePicker onClose={() => setPickerOpen(false)} />}
+  </CompareSelection.Provider>;
 }
 
 export function PaperCompareActions({ paper }: { paper?: PaperAnalysis | null }) {
-  const { selected, setSelected } = useContext(CompareSelection);
-  const [open, setOpen] = useState(false);
+  const { selected, setSelected, openPicker } = useContext(CompareSelection);
   const toast = useToast();
   const included = !!paper && selected.some(item => item.id === paper.id || (item.document_id && item.document_id === paper.document_id));
   function add() {
@@ -31,8 +35,7 @@ export function PaperCompareActions({ paper }: { paper?: PaperAnalysis | null })
   }
   return <>
     {paper && <Button variant="secondary" disabled={included} onClick={add}>{included ? "已加入对比" : "加入对比"}</Button>}
-    <Button variant="secondary" onClick={() => setOpen(true)}>对比{selected.length > 0 ? `（${selected.length}）` : ""}</Button>
-    {open && <PaperComparePicker onClose={() => setOpen(false)} />}
+    <Button variant="secondary" onClick={openPicker}>对比{selected.length > 0 ? `（${selected.length}）` : ""}</Button>
   </>;
 }
 

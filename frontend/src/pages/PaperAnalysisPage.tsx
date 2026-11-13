@@ -20,9 +20,15 @@ export function PaperAnalysisPage() {
 }
 
 function PaperAnalysisResult() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [importOpen, setImportOpen] = useState(false);
   const [packsOpen, setPacksOpen] = useState(params.get("packs") === "1");
+  // Sidebar navigation can change only the query while this page stays mounted.
+  useEffect(() => { setPacksOpen(params.get("packs") === "1"); }, [params]);
+  function closePacks() {
+    setPacksOpen(false);
+    setParams(previous => { const next = new URLSearchParams(previous); next.delete("packs"); return next; }, { replace: true });
+  }
   const navigate = useNavigate();
   const analysisId = params.get("analysis");
   const documentId = params.get("document_id");
@@ -97,7 +103,7 @@ function PaperAnalysisResult() {
       segments={<nav aria-label="论文研究" className="flex flex-wrap items-center gap-3 text-sm"><Link aria-current="page" to="/papers" className="min-h-11 inline-flex items-center font-medium underline underline-offset-4">分析</Link><Link to="/papers/compare" className="min-h-11 inline-flex items-center">对比</Link><Button variant="ghost" onClick={() => setPacksOpen(true)}>知识包</Button></nav>}
       overflowActions={<PaperCompareActions paper={paper} />} />
     {importOpen && <ImportModal mode="arxiv" onClose={() => setImportOpen(false)} onImported={async document => { setImportOpen(false); navigate(`/papers?document_id=${encodeURIComponent(document.id)}`); }} />}
-    {packsOpen && <KnowledgePacksModal onClose={() => setPacksOpen(false)} onInstalled={async () => { setPacksOpen(false); }} />}
+    {packsOpen && <KnowledgePacksModal onClose={closePacks} onInstalled={async () => { closePacks(); }} />}
     {!analysisId && !documentId && !sourceUrl ? <EmptyState
       title="选择一篇论文开始分析"
       description="从资料库选择 PDF 或网页资料，生成论文解读。"

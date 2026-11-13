@@ -1,5 +1,5 @@
-// Domain: shared ? consistent page identity and action hierarchy.
-import { useEffect, useState, type ReactNode } from "react";
+// Domain: shared. Consistent page identity and action hierarchy.
+import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
@@ -7,21 +7,44 @@ import { ActionMenu } from "./ActionMenu";
 
 export type PageHeaderProps = {
   title: string; description?: string; level?: "h1" | "h2";
+  /** Legacy actions are treated as secondary actions. */
   actions?: ReactNode; primaryAction?: ReactNode; secondaryActions?: ReactNode;
   overflowActions?: ReactNode; segments?: ReactNode; breadcrumbs?: ReactNode; backTo?: string;
 };
+
+// Callers often use fragments around conditional buttons. Count the controls,
+// rather than the fragment, so extra actions remain reachable in the menu.
+function controls(children: ReactNode, slot: string): ReactNode[] {
+  return Children.toArray(children).flatMap<ReactNode>((child, index) =>
+    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
+      ? controls(child.props.children, `${slot}.${index}`)
+      : [<Fragment key={`${slot}.${index}`}>{child}</Fragment>],
+  );
+}
 
 export function PageHeader({ title, description, actions, level = "h1", primaryAction, secondaryActions, overflowActions, segments, breadcrumbs, backTo }: PageHeaderProps) {
   const Heading = level;
   const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
   useEffect(() => {
-    if (typeof window === "undefined") return;
     const query = window.matchMedia("(max-width: 767px)");
     const sync = () => setMobile(query.matches);
+    sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, []);
-  const primary = primaryAction && <div className={mobile ? "page-primary-mobile" : "page-primary"} data-page-primary>{primaryAction}</div>;
+  const primaryControls = controls(primaryAction, "primary");
+  const secondaryControls = controls(<>{secondaryActions}{actions}</>, "secondary");
+  const visibleSecondary = mobile ? [] : secondaryControls.slice(0, 2);
+  const menuControls = [
+    ...primaryControls.slice(1),
+    ...secondaryControls.slice(mobile ? 0 : 2),
+    ...controls(overflowActions, "overflow"),
+  ];
+  const primary = primaryControls.length > 0 && (
+    <div className={mobile ? "page-primary-mobile" : "page-primary"} data-page-primary>
+      {primaryControls[0]}
+    </div>
+  );
   return (
     <header className="page-heading s4-page-header min-w-0">
       <div className="page-heading-identity min-w-0">
@@ -33,10 +56,12 @@ export function PageHeader({ title, description, actions, level = "h1", primaryA
         </div>
       </div>
       {segments && <div className="page-heading-segments min-w-0">{segments}</div>}
-      {(actions || primaryAction || secondaryActions || overflowActions) && <div className="page-heading-actions flex min-w-0 max-w-full flex-wrap items-center gap-2">
-        {secondaryActions}{!mobile && primary}{actions}
-        {overflowActions && <ActionMenu label={`${title}的更多操作`}>{overflowActions}</ActionMenu>}
-      </div>}
+      {(primary || visibleSecondary.length > 0 || menuControls.length > 0) && (
+        <div className="page-heading-actions flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          {visibleSecondary}{!mobile && primary}
+          {menuControls.length > 0 && <ActionMenu label={`${title}的更多操作`}>{menuControls}</ActionMenu>}
+        </div>
+      )}
       {mobile && primary && createPortal(primary, document.body)}
     </header>
   );

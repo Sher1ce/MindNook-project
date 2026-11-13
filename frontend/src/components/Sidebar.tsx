@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { Archive, Flame, Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Settings, Menu, X, Search } from "lucide-react";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { Archive, Flame, Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search } from "lucide-react";
 import type { Health } from "../api/types";
 
 // 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
@@ -13,8 +13,13 @@ const groups = [
   ] },
   { label: "工具", links: [
     ["/tools", "识图", Wrench],
-    ["/papers", "论文研究", FileText],
   ] },
+] as const;
+
+const researchLinks = [
+  ["/papers", "论文分析", FileText],
+  ["/papers/compare", "多篇对比", Layers],
+  ["/papers?packs=1", "知识包", Package],
 ] as const;
 
 /** 不在侧栏、但仍可直接访问的页面标题（移动端顶栏用）。 */
@@ -26,7 +31,10 @@ const pageTitles: Record<string, string> = {
 type NavigationProps = { health: Health | null; checked: boolean; onSearch: () => void };
 
 function Navigation({ health, checked, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const [researchOpen, setResearchOpen] = useState(true);
+  const researchId = mobile ? "mobile-research-navigation" : "research-navigation";
+  const packs = pathname === "/papers" && new URLSearchParams(search).get("packs") === "1";
   const version = health?.version ?? "Beta 1.21";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
@@ -62,6 +70,23 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
                   <span className={labelClass}>{label}</span>
                 </NavLink>
               ))}
+              {group.label === "工具" && <>
+                <button type="button" title="论文研究" aria-label="论文研究" aria-expanded={researchOpen} aria-controls={researchId}
+                  onClick={() => setResearchOpen(value => !value)} className={`${linkClass} w-full text-left`}>
+                  <FileText size={16} className="shrink-0" aria-hidden="true" />
+                  <span className={labelClass}>论文研究</span>
+                  <ChevronDown size={14} aria-hidden="true" className={`${mobile ? "" : "hidden lg:block"} ml-auto shrink-0 ${researchOpen ? "" : "-rotate-90"}`} />
+                </button>
+                {researchOpen && <div id={researchId} className={mobile ? "research-navigation space-y-0.5" : "space-y-0.5 lg:pl-3"}>
+                  {researchLinks.map(([to, label, Icon]) => {
+                    const selected = to === "/papers?packs=1" ? packs : to === "/papers" ? pathname === to && !packs : pathname === to;
+                    return <Link key={to} to={to} title={label} aria-label={label} aria-current={selected ? "page" : undefined}
+                      className={`${linkClass}${selected ? " active" : ""}`} onClick={onNavigate}>
+                      <Icon size={16} className="shrink-0" aria-hidden="true" /><span className={labelClass}>{label}</span>
+                    </Link>;
+                  })}
+                </div>}
+              </>}
             </div>
           </div>
         ))}
@@ -93,6 +118,7 @@ export function Sidebar(props: NavigationProps) {
   const title = (() => {
     if (location.pathname === "/settings") return "设置";
     if (location.pathname === "/library") return "资料库";
+    if (location.pathname === "/papers" && new URLSearchParams(location.search).get("packs") === "1") return "知识包";
     if (location.pathname === "/papers/compare") return "论文对比";
     if (location.pathname === "/papers") return "论文分析";
     if (location.pathname.startsWith("/learning/")) return "学习";

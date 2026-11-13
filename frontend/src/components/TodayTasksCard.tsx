@@ -64,7 +64,7 @@ export function TodayTasksCard() {
               <span className="mt-1 text-[13px] leading-none text-muted">/{DAILY_XP_GOAL} XP</span>
             </span>
             {cartoon && (
-              <span className="cartoon-medal cartoon-pop absolute -right-3 -top-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold leading-none">
+              <span className="cartoon-medal cartoon-pop absolute -right-3 -top-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] font-bold leading-none">
                 <StarBurst size={13} color="var(--xp-ink)" outlined={false} />
                 +{xp} XP
               </span>

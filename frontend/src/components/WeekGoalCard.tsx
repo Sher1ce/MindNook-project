@@ -36,7 +36,7 @@ export function WeekGoalCard() {
               >
                 {day.label}
               </span>
-              {day.isToday ? <span className="text-[11px] font-medium text-accent">今天</span> : <span className="h-4" aria-hidden="true" />}
+              {day.isToday ? <span className="text-[13px] font-medium text-accent">今天</span> : <span className="h-4" aria-hidden="true" />}
             </li>
           ))}
         </ol>

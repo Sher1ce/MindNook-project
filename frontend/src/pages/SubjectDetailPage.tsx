@@ -337,7 +337,7 @@ export function SubjectDetailPage() {
       onClick={() => fileInput.current?.click()}
     >
       <UploadCloud size={16} aria-hidden="true" />
-      导入资料
+      上传资料
     </Button>
   );
   const stats = [
@@ -387,6 +387,7 @@ export function SubjectDetailPage() {
           <Button variant="ghost" disabled={!!busy || documents.loading} onClick={() => requireDocuments(() => setWizard(true))}>生成课程</Button>
           <Button variant="ghost" disabled={!!busy || documents.loading} onClick={generateQuiz}>生成自测</Button>
           <Button variant="ghost" disabled={!!busy} onClick={() => setImporting(true)}>导入文本</Button>
+          <Button variant="ghost" onClick={() => setTab("learning")}>学习方式</Button>
         </>}
       />
       <input
@@ -461,8 +462,8 @@ export function SubjectDetailPage() {
             {label}
           </Button>
         ))}
-        <ActionMenu label={tab === "records" ? "更多：记录" : tab === "archives" ? "更多：归档" : "更多"}>
-          {tabs.slice(3).map(({ id, label }) => <Button key={id} variant="ghost" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</Button>)}
+        <ActionMenu triggerLabel={tab === "records" ? "更多 · 记录" : tab === "archives" ? "更多 · 归档" : "更多"} label={tab === "records" ? "更多：记录" : tab === "archives" ? "更多：归档" : "更多分区"}>
+          {tabs.filter(({ id }) => id === "records" || id === "archives").map(({ id, label }) => <Button key={id} variant="ghost" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</Button>)}
         </ActionMenu>
       </nav>
       {tab === "documents" && (
@@ -543,7 +544,12 @@ export function SubjectDetailPage() {
       )}
       {tab === "courses" && (
         <section id="subject-courses" aria-label="课程">
-          <h2 className="mb-4 text-lg font-medium">课程与学习进度</h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-medium">课程与学习进度</h2>
+            <Button variant="secondary" className="min-h-11" onClick={() => navigate(`/learning/${encodeURIComponent(subjectId)}`)}>
+              <PlayCircle size={16} aria-hidden="true" />开始学习
+            </Button>
+          </div>
           <ResourceState {...courses}>
             {!courses.data?.length ? (
               <EmptyState

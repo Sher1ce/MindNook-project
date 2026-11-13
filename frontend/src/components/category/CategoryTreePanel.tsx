@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { assignSubjectCategory, deleteCategory, type CategoryNode, type CategorizedSubject } from "../../api/categories";
 import { Button } from "../Button";
+import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
 import { categoryCounts, categoryPath, rootCounts } from "../../utils/categories";
@@ -74,6 +75,7 @@ export function CategoryTreePanel({
   const [editing, setEditing] = useState<EditState>(null);
   const [moving, setMoving] = useState<CategoryNode | null>(null);
   const [assigning, setAssigning] = useState<CategorizedSubject | null>(null);
+  const [confirming, setConfirming] = useState<{ kind: "delete"; node: CategoryNode } | { kind: "unassign"; subject: CategorizedSubject } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -143,8 +145,6 @@ export function CategoryTreePanel({
       await assignSubjectCategory(subject.id, null);
       toast(`「${subject.name}」已移出分类`, "success");
       await onChanged();
-    } catch (cause) {
-      toast(cause);
     } finally {
       setBusy(false);
     }
@@ -152,15 +152,12 @@ export function CategoryTreePanel({
 
   async function remove(node: CategoryNode) {
     setMenu(null);
-    if (!window.confirm(`确定删除分类「${node.name}」？此操作无法撤销。`)) return;
     setBusy(true);
     try {
       await deleteCategory(node.id);
       toast("分类已删除", "success");
       if (selectedId === node.id) onSelect(null);
       await onChanged();
-    } catch (cause) {
-      toast(cause);
     } finally {
       setBusy(false);
     }
@@ -314,7 +311,7 @@ export function CategoryTreePanel({
               {menuSubjects.map((subject) => (
                 <div key={subject.id} className="flex items-center gap-2 rounded px-3 py-1.5">
                   <span className="min-w-0 flex-1 truncate text-[13px]" title={subject.name}>{subject.name}</span>
-                  <button type="button" disabled={busy} onClick={() => void unassign(subject)}
+                  <button type="button" disabled={busy} onClick={() => { setMenu(null); setConfirming({ kind: "unassign", subject }); }}
                     className="shrink-0 rounded-control px-2 py-1 text-[13px] text-muted hover:bg-surface hover:text-text disabled:opacity-50">
                     移出
                   </button>
@@ -323,7 +320,7 @@ export function CategoryTreePanel({
             </>
           )}
           <div className="mt-1 border-t border-line pt-1">
-            <MenuItem icon={<Trash2 size={15} />} disabled={blockedDelete || busy} onClick={() => void remove(menu.node)}>
+            <MenuItem icon={<Trash2 size={15} />} disabled={blockedDelete || busy} onClick={() => { setMenu(null); setConfirming({ kind: "delete", node: menu.node }); }}>
               删除分类
             </MenuItem>
             {blockedDelete && <p className="px-3 pb-1 text-[13px] text-muted">含子分类或学科，请先移空。</p>}
@@ -361,6 +358,15 @@ export function CategoryTreePanel({
       {assigning && (
         <SubjectAssignDialog subject={assigning} categories={categories} onClose={() => setAssigning(null)} onSaved={onChanged} />
       )}
+      {confirming && <ConfirmActionDialog
+        title={confirming.kind === "delete" ? "删除分类" : "移出分类"}
+        confirmLabel={confirming.kind === "delete" ? "确认删除" : "确认移出"}
+        description={confirming.kind === "delete"
+          ? `确定删除分类「${confirming.node.name}」？此操作无法撤销。`
+          : `确定将学科「${confirming.subject.name}」移出分类？学科及其资料将保留，可在未分类学科中找到。`}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => confirming.kind === "delete" ? remove(confirming.node) : unassign(confirming.subject)}
+      />}
     </div>
   );
 }

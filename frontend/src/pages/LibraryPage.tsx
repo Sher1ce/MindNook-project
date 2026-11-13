@@ -11,6 +11,8 @@ import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
 import { LibraryUploadZone } from "../components/library/LibraryUploadZone";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
+import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
+import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { QuoteStrip } from "../components/QuoteStrip";
@@ -84,7 +86,7 @@ export function LibraryPage() {
   const [subjectsFailed, setSubjectsFailed] = useState(false);
   const [creatingSubject, setCreatingSubject] = useState(false);
   const [moving, setMoving] = useState<Document | null>(null);
-  const [destination, setDestination] = useState("");
+  const [deleting, setDeleting] = useState<Document | null>(null);
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -491,8 +493,8 @@ export function LibraryPage() {
                   {["pdf", "arxiv", "url", "html"].includes(doc.source_type) && <Link to={`/papers?document_id=${encodeURIComponent(doc.id)}`}>论文分析</Link>}
                   <button disabled={busy || doc.status === "processing"} onClick={() => void operate(() => api.reparse(doc.id))}>重新解析</button>
                   <button disabled={busy || doc.status === "processing"} onClick={() => void operate(() => api.reindex(doc.id))}>重建索引</button>
-                  <button disabled={busy} onClick={() => { setMoving(doc); setDestination(doc.subject_id ?? ""); }}>移动到学科</button>
-                  <button disabled={busy} className="text-negative" onClick={() => { if (window.confirm(`确定删除“${doc.title}”？此操作无法撤销。`)) void operate(() => api.deleteDocument(doc.id)); }}>删除</button>
+                  <button disabled={busy || doc.status === "processing"} onClick={() => setMoving(doc)}>移动到分类</button>
+                  <button disabled={busy} className="text-negative" onClick={() => setDeleting(doc)}>删除</button>
                 </ActionMenu>
               </div>
             </Card>
@@ -508,24 +510,8 @@ export function LibraryPage() {
       {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
       {creatingCategory && <CategoryEditDialog mode="create" categories={categories} parent={activeCategory} onClose={() => setCreatingCategory(false)} onSaved={reloadAll} />}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
-      {moving && <Modal title={`移动“${moving.title}”到学科`} onClose={() => !busy && setMoving(null)}>
-        <form className="space-y-4" onSubmit={(event) => {
-          event.preventDefault();
-          if (!window.confirm(`确定将“${moving.title}”移动到“${subjects.find(subject => subject.id === destination)?.name ?? "未分类"}”？`)) return;
-          void operate(async () => {
-            await api.updateDocument(moving.id, { subjectId: destination || null, chapter_id: null });
-            setMoving(null);
-          });
-        }}>
-          <label className="block text-sm">目标学科
-            <select className="mt-2 w-full" disabled={busy} value={destination} onChange={(event) => setDestination(event.target.value)}>
-              <option value="">未分类</option>
-              {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.icon} {subject.name}</option>)}
-            </select>
-          </label>
-          <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setMoving(null)}>取消</Button><Button type="submit" busy={busy}>移动</Button></div>
-        </form>
-      </Modal>}
+      {moving && <DocumentMoveDialog document={moving} subjects={subjects} categories={categories} onClose={() => setMoving(null)} onMoved={async () => { refresh(); await loadSubjects(); }} />}
+      {deleting && <DocumentDeleteDialog document={deleting} onClose={() => setDeleting(null)} onDeleted={async () => { refresh(); await loadSubjects(); }} />}
       {preview && (
         <Modal title={preview.title} onClose={closePreview}>
           <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); refresh(); setChapterRetry((n) => n + 1); }} />
