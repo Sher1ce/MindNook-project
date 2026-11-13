@@ -1,0 +1,78 @@
+// API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
+import { checkDocumentImport, id, json, remove, request } from "./core";
+import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentDetail, OcrPreview, Question, Subject } from "../types";
+import { registerSubjectColors } from "../../utils/colors";
+
+export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
+
+export const archiveMarkdownUrl = (key: string) => `/api/archive/jobs/${id(key)}/markdown`;
+
+export const startSubjectArchive = (subjectId: string, maxBatches?: number) =>
+  request<ArchiveJob>(`/subjects/${id(subjectId)}/archive`, json("POST", maxBatches === undefined ? {} : { max_batches: maxBatches }));
+
+export const getArchiveJob = (jobId: string) => request<ArchiveJob>(`/archive/jobs/${id(jobId)}`);
+
+export const listSubjectArchives = (subjectId: string) => request<ArchiveJob[]>(`/subjects/${id(subjectId)}/archives`);
+
+export const deleteArchiveJob = (jobId: string) => remove(`/archive/jobs/${id(jobId)}`);
+
+export const ocrPreview = (file: File): Promise<OcrPreview> => {
+  const body = new FormData();
+  body.append("file", file);
+  return request<OcrPreview>("/ocr/preview", { method: "POST", body });
+};
+
+export type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;
+
+export type KnowledgeSort = "mastery" | "importance" | "recent";
+
+export const listDocuments = (params: { q?: string; tag?: string; subjectId?: string } = {}) => {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.tag) query.set("tag", params.tag);
+  if (params.subjectId) query.set("subject_id", params.subjectId);
+  return request<Document[]>(`/documents?${query}`);
+};
+
+export async function documentContent(id: string): Promise<{ text: string; char_count: number; chunk_count: number; truncated: boolean; source_type: string; filename: string | null }> {
+  return request(`/documents/${id}/content`);
+}
+export const documentsApi = {
+  startSubjectArchive,
+  getArchiveJob,
+  listSubjectArchives,
+  deleteArchiveJob,
+  archiveMarkdownUrl,
+  listChapters: (subjectId?: string) => request<Chapter[]>(`/chapters${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
+  createChapter: (body: { subject_id: string; name: string }) => request<Chapter>("/chapters", json("POST", body)),
+  classifyText: (body: { text: string; hint: "document" | "question" | "image" }) => request<Classification>("/classify", json("POST", body)),
+  updateQuestion: (key: string, body: Partial<ClassificationSelection>) => request<Question>(`/questions/${id(key)}`, json("PATCH", body)),
+  listSubjects: async () => {
+    const subjects = await request<Subject[]>("/subjects");
+    registerSubjectColors(subjects);
+    return subjects;
+  },
+  createSubject: (body: SubjectInput) => request<Subject>("/subjects", json("POST", body)),
+  updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),
+  deleteSubject: (key: string) => remove(`/subjects/${id(key)}`),
+  listDocuments,
+  documents: (q = "", tag = "") => listDocuments({ q, tag }),
+  document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
+  upload: (file: File, tags = "", subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("tags", tags);
+    if (options.auto_classify !== undefined) body.append("auto_classify", String(options.auto_classify));
+    if (options.chapter_id) body.append("chapter_id", options.chapter_id);
+    if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
+    return request<Document>("/documents/upload", { method: "POST", body }).then(checkDocumentImport);
+  },
+  text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean; source_url?: string } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
+  ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
+  ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })).then(checkDocumentImport),
+  updateDocument: (key: string, { subjectId, ...body }: { title?: string; tags?: string[]; subjectId?: string | null } & Partial<ClassificationSelection>) =>
+    request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
+  reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
+  reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
+  deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
+};

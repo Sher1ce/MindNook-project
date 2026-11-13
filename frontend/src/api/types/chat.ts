@@ -1,0 +1,145 @@
+// 共享类型：chat 域。统一由 ../types（barrel）对外导出，勿直接引用本文件。
+import type { Classification, Document } from "./document";
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  document_ids: string[];
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface Citation {
+  index: number;
+  document_id: string;
+  document_title: string;
+  locator?: string | null;
+  quote: string;
+}
+
+/** 流式接口接受的联网策略：off 不联网；auto 由后端按覆盖度判定；fallback 为旧版「联网兜底」取值。 */
+export type WebSearchMode = "auto" | "off" | "fallback";
+
+/** 旧版非流式接口仍只接受 off / fallback。 */
+export type LegacyWebSearchMode = "off" | "fallback";
+
+export type ResearchMode = "auto" | "material" | "tutor";
+
+type ResearchStageName = "local_search" | "query_rewrite" | "web_search" | "fetch" | "generate";
+
+export interface ResearchStage {
+  stage: ResearchStageName | string;
+  detail?: string;
+  current?: number;
+  total?: number;
+  page?: number;
+  at?: number;
+}
+
+export interface SuggestIngest {
+  url: string;
+  title?: string;
+  domain?: string;
+  snippet?: string;
+  reason?: string;
+  subject_id?: string | null;
+  subject_name?: string | null;
+}
+
+export interface ResearchMeta {
+  web_search_used?: boolean;
+  web_searches?: number;
+  pages_read?: number;
+  coverage?: number;
+  skip_reason?: string | null;
+  usage_today?: number;
+  usage_limit?: number;
+  suggest_ingest?: SuggestIngest[];
+  /** 后端实际生效的回答模式；旧后端可能不返回。 */
+  mode_used?: ResearchMode;
+}
+
+/**
+ * 「问 AI」随消息提交的页面上下文。只携带 id 与页面标识，不携带正文；
+ * 具体校验与去重由后端负责，前端不做假设。
+ */
+export type ChatContextPage = "library" | "subjects" | "knowledge" | "courses" | "lesson"
+  | "english" | "cram" | "chat" | "quiz" | "ocr" | "review" | "cards" | "today" | "papers";
+
+export interface ChatContext {
+  page: ChatContextPage;
+  subject_id?: string;
+  knowledge_point_id?: string;
+  question_id?: string;
+  course_id?: string;
+  lesson_id?: string;
+}
+
+export interface SendMessageInput {
+  content: string;
+  document_ids: string[];
+  web_search?: WebSearchMode;
+  mode?: ResearchMode;
+  context?: ChatContext;
+}
+
+export interface LegacySendMessageInput {
+  content: string;
+  document_ids: string[];
+  web_search?: LegacyWebSearchMode;
+  mode?: ResearchMode;
+  context?: ChatContext;
+}
+
+export interface WebCitation {
+  index: number;
+  title: string;
+  url: string;
+  domain: string;
+  fetched_at: string;
+}
+
+export interface ChatMessage {
+  saved_targets?: ("note" | "knowledge_point")[];
+  id: string;
+  session_id: string;
+  role: "user" | "assistant";
+  content: string;
+  citations?: Citation[];
+  web_citations?: WebCitation[];
+  web_search_used?: boolean;
+  web_search_skipped_reason?: string | null;
+  /** 研究过程与额度由流式事件补充，历史消息可能没有这些字段。 */
+  stages?: ResearchStage[];
+  suggest_ingest?: SuggestIngest[];
+  web_searches?: number;
+  pages_read?: number;
+  coverage?: number;
+  usage_today?: number;
+  usage_limit?: number;
+  stream_error?: string;
+  /** 回答实际采用的模式（本地发送时记录，或由后端 meta 补全）。 */
+  mode_used?: ResearchMode;
+  created_at: string;
+}
+
+export interface SendMessageResponse {
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
+  web_search_used?: boolean;
+  web_search_skipped_reason?: string | null;
+}
+
+export interface ResearchIngestInput {
+  url: string;
+  subject_id?: string | null;
+  tags?: string[];
+}
+
+/** 契约是 Document + classification；同时兼容 {document, classification} 包装。 */
+export interface ResearchIngestResult extends Partial<Document> {
+  document?: Document;
+  classification?: Classification | null;
+  already_exists?: boolean;
+}

@@ -1,0 +1,26 @@
+// API 客户端：chat 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
+import { id, json, remove, request } from "./core";
+import type { ArxivResult, ChatContext, ChatMessage, ChatSession, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, SendMessageResponse, WebResult } from "../types";
+
+export const chatApi = {
+  sessions: () => request<ChatSession[]>("/chat/sessions"),
+  createSession: (document_ids: string[] = [], title = "新对话") =>
+    request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
+  session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
+  messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
+  saveChatMessage: (sessionId: string, messageId: string, body: {
+    target: "note" | "knowledge_point"; subject_id?: string; name?: string; knowledge_point_id?: string;
+  }) => request<{ event_id: string; knowledge_point_id: string | null }>(
+    `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}/save`, json("POST", body),
+  ),
+  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext, signal?: AbortSignal) =>
+    request<SendMessageResponse>(
+      `/chat/sessions/${id(key)}/messages`,
+      { ...json("POST", { content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}), ...(context ? { context } : {}) } satisfies LegacySendMessageInput), signal },
+    ),
+  researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),
+  renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
+  deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),
+  searchWeb: (query: string) => request<{ results: WebResult[] }>("/search/web", json("POST", { query, max_results: 5 })),
+  searchArxiv: (query: string) => request<{ results: ArxivResult[] }>("/search/arxiv", json("POST", { query, max_results: 5 })),
+};
