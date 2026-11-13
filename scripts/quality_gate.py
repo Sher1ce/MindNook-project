@@ -232,7 +232,10 @@ def check_tests() -> Result:
     args = [str(venv_python()), "-m", "pytest", "-q", "--tb=no"]
     probe = command([str(venv_python()), "-c", "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('xdist') else 3)"], ROOT)
     if probe[0] == 0:
-        args += ["-n", "auto"]
+        # CPU 纪律：默认只用一半核心（可用 QG_PYTEST_WORKERS 覆盖），避免满载影响其他工作
+        import os as _os
+        workers = _os.environ.get("QG_PYTEST_WORKERS") or str(max(2, (_os.cpu_count() or 4) // 2))
+        args += ["-n", workers]
     return checked_command("Backend pytest", args, ROOT / "backend")
 
 
