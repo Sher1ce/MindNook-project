@@ -27,14 +27,11 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | --- | ---: | ---: | --- | --- | --- | --- |
 | backend/app/models.py | 834 | 834 | Codex / Lead | 2026-12-12 | 存量模型集中 | 按领域拆分模型并验证迁移兼容 |
 | backend/app/router_learning.py | 730 | 730 | Codex / Lead | 2026-12-12 | 存量学习接口 | 按学习用例拆分路由 |
-| backend/app/schemas.py | 1460 | 1460 | Codex / Lead | 2026-12-12 | 存量共享 schema | 按领域拆分并保留导出兼容 |
 | backend/app/services/archive.py | 691 | 691 | Codex / Lead | 2026-12-12 | 存量归档服务 | 分离导入与归档编排 |
 | backend/app/services/daily_plan.py | 750 | 750 | Codex / Lead | 2026-11-26 | B2 新增理由链与预算逻辑 | 分离路由预算与任务选择（S2 内完成） |
 | backend/app/services/mistake_states.py | 848 | 848 | Codex / Lead | 2026-11-26 | B2 新增三态与迁移逻辑 | 分离迁移与状态判定（S2 内完成） |
 | backend/app/services/paper_compare.py | 673 | 673 | Codex / Lead | 2026-12-12 | 存量论文对比 | 分离解析与对比编排 |
 | backend/app/services/teaching.py | 1080 | 1080 | Codex / Lead | 2026-12-12 | 存量教学服务 | 分离缓存校验与教学编排 |
-| frontend/src/api/client.ts | 1275 | 1275 | Codex / Lead | 2026-12-12 | 存量 API 客户端 | 按领域拆分请求模块 |
-| frontend/src/api/types.ts | 1411 | 1411 | Codex / Lead | 2026-12-12 | 存量共享类型 | 按领域拆分类型并保持导入兼容 |
 | frontend/src/pages/ChatPage.tsx | 755 | 755 | Codex / Lead | 2026-12-12 | S4 页头迁移新增 3 行（对话导出/删除进 PageHeader） | 抽取会话状态与消息组件（S4 内完成） |
 | frontend/src/pages/LearningPage.tsx | 1382 | 1382 | Codex / Lead | 2026-12-12 | 存量学习页面 | 按教学阶段抽取组件与 hooks |
 | frontend/src/pages/SubjectDetailPage.tsx | 1024 | 1024 | Codex / Lead | 2026-12-12 | 存量学科详情页 | 按领域面板抽取组件 |

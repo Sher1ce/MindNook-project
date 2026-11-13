@@ -1,0 +1,323 @@
+"""资料域与聊天域 schema：文档、归档、会话、联网检索、学科与文档摘要。"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .common import Nonempty, Output, Timestamp
+from .knowledge import KnowledgePointOut
+
+__all__ = [
+    "DocumentOut",
+    "DocumentDetail",
+    "ArchiveIn",
+    "ArchiveJobOut",
+    "ArchiveJobPage",
+    "TextIn",
+    "URLIn",
+    "ArxivIn",
+    "DocumentPatch",
+    "SessionIn",
+    "TitleIn",
+    "SessionOut",
+    "Citation",
+    "ContextString",
+    "ChatContext",
+    "MessageIn",
+    "StreamMessageIn",
+    "ResearchIngestIn",
+    "ResearchIngestOut",
+    "WebCitation",
+    "WebSearchStatus",
+    "MessageOut",
+    "ChatOut",
+    "SearchIn",
+    "WebResult",
+    "WebOut",
+    "ArxivResult",
+    "ArxivOut",
+    "SubjectIn",
+    "SubjectPatch",
+    "SubjectOut",
+    "DocumentSummaryOut",
+    "SummarizeOut",
+]
+
+class DocumentOut(Output):
+    chapter_id: str | None = None
+    chapter_name: str | None = None
+    classification: dict | None = None
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)
+    id: str
+    subject_id: str | None
+    subject_name: str | None
+    title: str
+    filename: str | None
+    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image", "archive", "pack"]
+    raw_available: bool = False
+    source_url: str | None
+    tags: list[str]
+    status: Literal["processing", "ready", "failed"]
+    summary_status: Literal["none", "ready", "failed"] = "none"
+    chunk_count: int
+    char_count: int
+    error: str | None
+    created_at: Timestamp
+
+
+class DocumentDetail(DocumentOut):
+    preview: str
+
+
+class ArchiveIn(BaseModel):
+    max_batches: int = Field(default=40, ge=1, le=120)
+    incremental: bool = Field(default=True, strict=True)
+
+
+class ArchiveJobOut(Output):
+    id: str
+    subject_id: str
+    subject_name: str
+    status: Literal["queued", "running", "ready", "failed"]
+    progress: int
+    stage: str
+    doc_count: int
+    chunk_count: int
+    error: str | None
+    document_id: str | None
+    elapsed_ms: int
+    created_at: Timestamp
+    updated_at: Timestamp
+    incremental: bool = True
+    mode: Literal["incremental", "full", "noop"] | None = None
+    base_job_id: str | None = None
+    archive_version_id: str | None = None
+    changed: int | None = None
+    unchanged: int | None = None
+    removed: int | None = None
+    fallback_reason: str | None = None
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ArchiveJobPage(Output):
+    items: list[ArchiveJobOut]
+    total: int
+
+
+class TextIn(BaseModel):
+    chapter_id: str | None = None
+    auto_classify: bool = False
+    subject_id: str | None = None
+    title: Nonempty
+    text: Nonempty
+    tags: list[str] = Field(default_factory=list)
+    source_url: str | None = None
+
+
+class URLIn(BaseModel):
+    chapter_id: str | None = None
+    auto_classify: bool = False
+    subject_id: str | None = None
+    url: Nonempty
+    tags: list[str] = Field(default_factory=list)
+
+
+class ArxivIn(BaseModel):
+    chapter_id: str | None = None
+    auto_classify: bool = False
+    subject_id: str | None = None
+    pdf_url: Nonempty
+    title: Nonempty | None = None
+
+
+class DocumentPatch(BaseModel):
+    chapter_id: str | None = None
+    subject_id: str | None = None
+    title: Nonempty | None = None
+    tags: list[str] | None = None
+
+
+class SessionIn(BaseModel):
+    title: Nonempty | None = None
+    document_ids: list[str] = Field(default_factory=list)
+
+
+class TitleIn(BaseModel):
+    title: Nonempty
+
+
+class SessionOut(Output):
+    id: str
+    title: str
+    document_ids: list[str]
+    created_at: Timestamp
+    updated_at: Timestamp
+    message_count: int
+
+
+class Citation(Output):
+    index: int
+    document_id: str
+    document_title: str
+    locator: str | None
+    quote: str = Field(max_length=200)
+
+
+ContextString = Annotated[str, Field(strict=True, max_length=64)]
+
+
+class ChatContext(BaseModel):
+    """客户端只提供页面与记录引用，不接受上下文正文。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: Literal[
+        "library", "subjects", "knowledge", "courses", "lesson", "english", "cram",
+        "chat", "quiz", "ocr", "review", "cards", "today", "papers",
+    ] | None = None
+    subject_id: ContextString | None = None
+    knowledge_point_id: ContextString | None = None
+    question_id: ContextString | None = None
+    course_id: ContextString | None = None
+    lesson_id: ContextString | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_null_fields(cls, value):
+        if isinstance(value, dict) and any(item is None for item in value.values()):
+            raise ValueError("上下文字段必须为字符串")
+        return value
+
+
+class MessageIn(BaseModel):
+    content: Nonempty
+    document_ids: list[str] = Field(default_factory=list)
+    web_search: Literal["off", "fallback"] = "off"
+    mode: Literal["auto", "material", "tutor"] = "auto"
+    context: ChatContext | None = None
+
+
+class StreamMessageIn(BaseModel):
+    """研究助理流式请求；默认 auto，显式 off 时绝不联网。"""
+
+    content: Nonempty
+    document_ids: list[str] = Field(default_factory=list)
+    web_search: Literal["auto", "off", "fallback"] = "auto"
+    mode: Literal["auto", "material", "tutor"] = "auto"
+    context: ChatContext | None = None
+
+
+class ResearchIngestIn(BaseModel):
+    url: Nonempty
+    subject_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class ResearchIngestOut(DocumentOut):
+    already_exists: bool = False
+    needs_confirmation: bool = False
+    candidates: dict | None = None
+
+
+class WebCitation(Output):
+    index: int = Field(ge=1)
+    title: str = Field(max_length=200)
+    url: str
+    domain: str
+    fetched_at: Timestamp
+
+
+class WebSearchStatus(Output):
+    web_search_used: bool = False
+    web_search_local_coverage: float = Field(default=0.0, ge=0, le=1)
+    web_search_query: str | None = None
+    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results", "fetch_failed", "budget_exceeded"] | None = "off"
+
+
+class MessageOut(WebSearchStatus):
+    saved_targets: list[Literal["note", "knowledge_point"]] = Field(default_factory=list)
+    id: str
+    session_id: str
+    role: Literal["user", "assistant", "system"]
+    content: str
+    citations: list[Citation]
+    web_citations: list[WebCitation] = Field(default_factory=list)
+    created_at: Timestamp
+
+
+class ChatOut(WebSearchStatus):
+    user_message: MessageOut
+    assistant_message: MessageOut
+    mode_used: Literal["material", "tutor"]
+
+
+class SearchIn(BaseModel):
+    query: Nonempty
+    max_results: int = Field(default=5, ge=1, le=20)
+
+
+class WebResult(Output):
+    title: str
+    url: str
+    snippet: str
+    score: float
+
+
+class WebOut(Output):
+    results: list[WebResult]
+
+
+class ArxivResult(Output):
+    title: str
+    authors: list[str]
+    summary: str
+    pdf_url: str
+    abs_url: str
+    published: str
+
+
+class ArxivOut(Output):
+    results: list[ArxivResult]
+
+
+class SubjectIn(BaseModel):
+    name: str = Field(max_length=100)
+    description: str | None = None
+    color: str = Field(default="#6366f1", pattern=r"^#[0-9a-fA-F]{6}$")
+    icon: str = Field(default="📘", min_length=1, max_length=8)
+
+
+class SubjectPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    description: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    icon: str | None = Field(default=None, min_length=1, max_length=8)
+
+
+class SubjectOut(Output):
+    id: str
+    name: str
+    description: str | None
+    color: str
+    icon: str
+    document_count: int
+    archive_count: int = 0
+    chunk_count: int
+    created_at: Timestamp
+
+
+class DocumentSummaryOut(Output):
+    summary: str | None
+    status: Literal["none", "ready", "failed"]
+    knowledge_points: list[KnowledgePointOut]
+    stale: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SummarizeOut(Output):
+    document_id: str
+    summary: str
+    knowledge_points: list[KnowledgePointOut]
+    elapsed_ms: int
