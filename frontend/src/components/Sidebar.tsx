@@ -6,7 +6,7 @@ import type { Health } from "../api/types";
 // 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
 const groups = [
   { label: "导航", links: [
-    ["/", "资料库", Library], ["/subjects", "学习", GraduationCap],
+    ["/", "首页", Library], ["/subjects", "学习", GraduationCap],
     ["/practice", "练习", ClipboardList],
     ["/knowledge/heatmap", "掌握热力图", Flame], ["/english", "英语", BookMarked],
     ["/chat", "对话", MessagesSquare],
@@ -43,7 +43,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
   return (
     <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
       <div className={`flex shrink-0 items-center ${mobile ? "justify-between px-4" : "justify-center lg:justify-start"}`}>
-      <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 资料库" className={`flex min-h-24 shrink-0 items-center gap-3 ${mobile ? "px-3" : "px-2 lg:px-5"}`}>
+      <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 首页" className={`flex min-h-24 shrink-0 items-center gap-3 ${mobile ? "px-3" : "px-2 lg:px-5"}`}>
         <img src="/icon.svg" alt="" aria-hidden="true" width={30} height={30} className="shrink-0 rounded-[9px]" />
         <div className={mobile ? "min-w-0" : "hidden min-w-0 lg:block"}>
           <p className="text-base font-medium text-text">AI-learner</p>
@@ -117,7 +117,7 @@ export function Sidebar(props: NavigationProps) {
   const close = useRef<HTMLButtonElement>(null);
   const title = (() => {
     if (location.pathname === "/settings") return "设置";
-    if (location.pathname === "/library") return "资料库";
+    if (location.pathname === "/library") return "首页";
     if (location.pathname === "/papers" && new URLSearchParams(location.search).get("packs") === "1") return "知识包";
     if (location.pathname === "/papers/compare") return "论文对比";
     if (location.pathname === "/papers") return "论文分析";
