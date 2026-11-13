@@ -51,6 +51,7 @@
 | `backend/app/router_courses.py` | 教 | router | 课程/课时生成、练习、状态推进和范围答疑 |
 | `backend/app/router_cram.py` | 复 | router | 知识点与生词的冲刺优先队列 |
 | `backend/app/router_curation.py` | 资 | router | 资料治理任务/建议查询、手动扫描、接受/拒绝与自动修改回滚 |
+| `backend/app/router_data.py` | 资 | router | 用户数据导出/导入/备份列表与恢复（zip 校验、自动备份、回滚） |
 | `backend/app/router_documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
 | `backend/app/router_good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/router_knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算及解释能力判定 |
@@ -96,6 +97,7 @@
 | `backend/app/services/curation_changes.py` | 资 | service | 治理快照/版本、历史 chunk 退休、按字段校验的原子应用与撤销 |
 | `backend/app/services/curation_queue.py` | 资 | service | ready 事务内入队、提交后调度与租约恢复循环 |
 | `backend/app/services/curation_gc.py` | 资 | service | 退休 chunk 的安全清理（dry-run 默认、显式确认、审计） |
+| `backend/app/services/data_portability.py` | 资 | service | 数据导出包构建与导入恢复（manifest 校验、路径穿越/炸弹防护、密钥排除） |
 | `backend/app/services/curation_rules.py` | 资 | service | 有界规则（标题/OCR/重复/误分类/知识点/公式线索）与只读模型辅助 |
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |

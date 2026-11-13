@@ -229,7 +229,11 @@ def check_architecture() -> Result:
 
 
 def check_tests() -> Result:
-    return checked_command("Backend pytest", [str(venv_python()), "-m", "pytest", "-q", "--tb=no"], ROOT / "backend")
+    args = [str(venv_python()), "-m", "pytest", "-q", "--tb=no"]
+    probe = command([str(venv_python()), "-c", "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('xdist') else 3)"], ROOT)
+    if probe[0] == 0:
+        args += ["-n", "auto"]
+    return checked_command("Backend pytest", args, ROOT / "backend")
 
 
 def main(argv: list[str] | None = None) -> int:
