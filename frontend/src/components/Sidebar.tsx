@@ -35,7 +35,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
   const [researchOpen, setResearchOpen] = useState(true);
   const researchId = mobile ? "mobile-research-navigation" : "research-navigation";
   const packs = pathname === "/papers" && new URLSearchParams(search).get("packs") === "1";
-  const version = health?.version ?? "Beta 1.21";
+  const version = health?.version ?? "Beta 1.22";
   const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";
