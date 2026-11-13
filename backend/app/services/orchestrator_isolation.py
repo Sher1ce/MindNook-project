@@ -13,6 +13,8 @@ SCALARS = {
     "verification", "confidence", "answer_basis", "evidence", "quote", "ref_no",
     "kp_analysis", "knowledge_point_ids", "learning_objectives", "objectives",
     "phase", "document_title", "retrieval_fallback", "block_id", "block_title",
+    "course_goal", "lesson_title", "lesson_objectives", "lesson_content_md",
+    "scope_instruction", "focus",
 }
 CONTAINERS = {
     "sources", "knowledge_points", "original_question", "questions", "items",
@@ -73,6 +75,7 @@ def reviewer_payload(value, context, rubric):
         key: whitelist(context[key]) for key in (
             "sources", "content_md", "source_data", "source_text", "lecture_md",
             "knowledge_points", "original_question", "types", "difficulty", "count",
+            "course_goal", "lesson_title", "lesson_objectives", "lesson_content_md", "focus",
         ) if key in context}}
     if isinstance(rubric, dict):
         # Rubric has its own narrow schema; it is never sent to the generator.

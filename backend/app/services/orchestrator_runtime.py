@@ -107,8 +107,10 @@ class Runtime:
 def record(name, steps, degraded, failed, reason):
     reviews = [step for step in steps if step.role.value == "reviewer"]
     calls = [step for step in steps if step.llm_called]
+    rejected = any(step.conclusion == "reject" for step in reviews)
     increment = Counter({
         "pipelines": 1, "completed": int(not failed), "failed": int(failed),
+        "approved": int(not failed and not degraded), "rejected": int(rejected),
         "degraded": int(degraded), "review_steps": len(reviews),
         "rejected_reviews": sum(step.conclusion == "reject" for step in reviews),
         "llm_calls": len(calls), "tokens": sum(step.tokens or 0 for step in calls),
@@ -134,11 +136,15 @@ def record(name, steps, degraded, failed, reason):
 
 
 def get_stats():
-    keys = ("pipelines", "completed", "failed", "degraded", "review_steps",
+    keys = ("pipelines", "completed", "failed", "approved", "rejected", "degraded", "review_steps",
             "rejected_reviews", "llm_calls", "tokens", "unknown_usage_calls")
     with _LOCK:
         counts = {key: _COUNTS[key] for key in keys}
-        return {"counts": counts,
+        return {"runs": counts["pipelines"], "approved": counts["approved"],
+                "rejected": counts["rejected"], "degraded": counts["degraded"],
+                "avg_rounds": counts["review_steps"] / counts["pipelines"]
+                if counts["pipelines"] else 0.0,
+                "reject_reasons": dict(_REJECTIONS), "counts": counts,
                 "reject_rate": counts["rejected_reviews"] / counts["review_steps"]
                 if counts["review_steps"] else 0.0,
                 "degraded_rate": counts["degraded"] / counts["pipelines"]

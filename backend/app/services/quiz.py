@@ -8,10 +8,12 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy import case, select
 from sqlalchemy.dialects.sqlite import insert
 
+from ..config import get_settings
 from ..llm import LLMError, get_llm
 from ..models import ReviewItem, new_id, now
 from ..schemas import GeneratedCard, GeneratedQuestion
-from . import prompts
+from . import orchestrator, prompts
+from .orchestrator_isolation import whitelist
 from .srs import review_date
 
 SUBJECTIVE_TYPES = {"short_answer", "calculation"}
@@ -80,7 +82,44 @@ def generate_json(llm, prompt: str, payload: dict, hits, item_type):
 
 
 def generate_questions(payload: dict, hits):
-    return generate_json(get_llm(), prompts.QUIZ, payload, hits, GeneratedQuestion)
+    if not get_settings().orchestrator_enabled:
+        return generate_json(get_llm(), prompts.QUIZ, payload, hits, GeneratedQuestion)
+    # Materialize ORM-backed hits before bounded worker calls. The validator is
+    # pure and checks the same schema, source ownership and requested types as
+    # the legacy generator; neither path writes questions here.
+    sources = {}
+    for hit in hits:
+        sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
+
+    def validate(candidate):
+        items = TypeAdapter(list[GeneratedQuestion]).validate_python(
+            parse_items(json.dumps(candidate, ensure_ascii=False)))
+        if not items:
+            raise ValueError("生成内容为空")
+        for item in items:
+            if not any(quote_matches(item.source_quote, text)
+                       for text in sources.get(item.source_document_id, [])):
+                raise ValueError("生成内容的原文引用不匹配")
+            if item.type not in payload["types"]:
+                raise ValueError("生成题型不符合请求")
+        return [item.model_dump(mode="json") for item in items[:payload["count"]]]
+
+    safe_payload = whitelist(payload)
+    original = safe_payload.get("original_question")
+    if isinstance(original, dict):
+        # Variant feedback may quote a student's submission. Retain only the
+        # original reference fields, never attempt-derived grading feedback.
+        original.pop("explanation", None)
+    messages = [{"role": "system", "content": prompts.QUIZ},
+                {"role": "user", "content": prompts.generation_message(safe_payload, hits)}]
+    try:
+        result = orchestrator.run_question_pipeline(
+            messages, get_llm(), validate,
+            name="variants" if payload.get("variant_instruction") else "quiz",
+        )
+    except orchestrator.PipelineError as exc:
+        raise HTTPException(502, "模型出题或审核失败，未保存，请重试") from exc
+    return TypeAdapter(list[GeneratedQuestion]).validate_python(result.value)
 
 
 def generate_cards(payload: dict, hits):

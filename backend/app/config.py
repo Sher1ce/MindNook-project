@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
+    orchestrator_enabled: bool = False
     ocr_llm_fix: bool = True
     pdf_ocr_fallback: bool = True
     ocr_llm_fix_timeout: float = Field(default=8.0, ge=1, le=10)

@@ -4,17 +4,18 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.skip(reason="S3 编排层接线暂缓：quiz/teaching 已恢复旧路径，待带开关 + 集成测试后启用")
 from sqlalchemy import func, select
 
 from app import db
+from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import Question, Quiz
 from app.services import orchestrator, quiz
 
 
 @pytest.fixture(autouse=True)
-def clean_pipeline_stats():
+def clean_pipeline_stats(monkeypatch):
+    monkeypatch.setattr(get_settings(), "orchestrator_enabled", True)
     orchestrator.reset_stats()
     yield
     orchestrator.reset_stats()

@@ -27,6 +27,7 @@ def health():
 
 
 @router.get("/orchestrator/stats")
+@router.get("/system/orchestrator/stats")
 def orchestrator_stats():
     """Process-local orchestration counters; never expose question/answer payloads."""
     return orchestrator.get_stats()
