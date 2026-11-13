@@ -343,7 +343,7 @@ export function LibraryPage() {
         <p>{documentError}</p>
         <Button variant="secondary" onClick={() => setDocumentRetry(value => value + 1)}>重试预览</Button>
       </div>}
-      <PageHeader title="资料库" description={copy.greeting}
+      <PageHeader title="首页" description={copy.greeting}
         primaryAction={<Link to="/subjects" className="button-primary rounded-control px-4 py-2 text-sm">开始学习</Link>}
         secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
         overflowActions={<>
