@@ -46,3 +46,7 @@ data/材料库.zip
 .b2_tmp/
 scripts/data/
 data/backups/
+tests/artifacts/**/*.db
+tests/artifacts/**/*.db-shm
+tests/artifacts/**/*.db-wal
+*.snapshot.db
