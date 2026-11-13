@@ -117,7 +117,7 @@ export const THEMES: readonly Theme[] = [
 const STORAGE_KEY = "ui_theme";
 const THEME_IDS = THEMES.map((theme) => theme.id);
 
-/** 按 id 取皮肤元数据（含文案），未知 id 回退 paper。 */
+/** 按 id 取皮肤元数据（含文案），未知 id 回退 cartoon。 */
 export function themeById(id: ThemeId): Theme {
   return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
 }
@@ -147,15 +147,15 @@ export function applyTheme(id: ThemeId, options: { persist?: boolean } = {}): vo
   }
 }
 
-/** 读取当前生效的主题 id（缺省 paper）。 */
+/** 读取当前生效的主题 id（缺省 cartoon）。 */
 export function resolveTheme(): ThemeId {
   const current = document.documentElement.dataset.theme;
-  return isThemeId(current) ? current : "paper";
+  return isThemeId(current) ? current : "cartoon";
 }
 
 /**
  * 启动时初始化：?theme= 查询参数作临时覆盖（不写入 localStorage，便于截图审计），
- * 其次读 localStorage('ui_theme')，均无则缺省 paper。
+ * 其次读 localStorage('ui_theme')，均无则缺省 cartoon。
  */
 export function initTheme(): void {
   const fromUrl = new URLSearchParams(window.location.search).get("theme");
@@ -163,7 +163,7 @@ export function initTheme(): void {
     applyTheme(fromUrl, { persist: false });
     return;
   }
-  applyTheme(readStoredTheme() ?? "paper", { persist: false });
+  applyTheme(readStoredTheme() ?? "cartoon", { persist: false });
 }
 
 export function setTheme(id: ThemeId): void {
