@@ -104,13 +104,15 @@ def _summary(db, job, skipped=None):
     skipped = skipped if skipped is not None else job.summary.get("warnings", [])
     automatic, pending = counts.get("auto_applied", 0), counts.get("pending", 0)
     # 已显式确认的高风险待核项（split/other）：只标记、不改原文，单独计入报告。
-    reviewed = db.scalar(select(func.count()).where(
+    reviewed_kinds = dict(db.execute(select(CurationItem.kind, func.count()).where(
         CurationItem.job_id == job.id, CurationItem.user_id == job.user_id,
         CurationItem.kind.in_(changes.REVIEW_KINDS), CurationItem.status == "accepted",
-        CurationItem.rolled_back_at.is_(None))) or 0
+        CurationItem.rolled_back_at.is_(None)).group_by(CurationItem.kind)).all())
+    reviewed = sum(reviewed_kinds.values())
     job.summary = {"automatic": automatic, "pending": pending, "skipped": len(skipped),
                    "accepted": counts.get("accepted", 0), "rejected": counts.get("rejected", 0),
-                   "reviewed": reviewed, "warnings": skipped,
+                   "reviewed": reviewed, "reviewed_kinds": reviewed_kinds,
+                   "warnings": skipped,
                    "text": f"自动{automatic}项、待确认{pending}项、已核对{reviewed}项、"
                            f"跳过{len(skipped)}项"}
 

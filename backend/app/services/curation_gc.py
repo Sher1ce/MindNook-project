@@ -101,12 +101,15 @@ def cleanup(db, user_id, document_id=None, confirm=False, limit=500):
             _owned(db, Document, document_id, user_id)
         collectible, protected = scan(db, user_id, document_id)
         doomed = collectible[:limit]
+        # 删除前先记下被删对象，审计日志里保留一批 id 便于事后追溯。
+        deleted_sample = [{"chunk_id": chunk.id, "document_id": chunk.document_id}
+                          for chunk in doomed[:SAMPLE_LIMIT]]
         for chunk in doomed:
             _purge(db, chunk)
         db.flush()
     else:
         collectible, protected = scan(db, user_id, document_id)
-        doomed = []
+        doomed, deleted_sample = [], []
     reasons = {}
     for entry in protected:
         for reason in entry["reasons"]:
@@ -116,7 +119,8 @@ def cleanup(db, user_id, document_id=None, confirm=False, limit=500):
         user_id=user_id, document_id=document_id, dry_run=not confirm,
         scanned=len(collectible) + len(protected), reclaimable=len(collectible),
         deleted=len(doomed), protected=len(protected),
-        details={"protected_reasons": reasons, "sample": sample, "limit": limit,
+        details={"protected_reasons": reasons, "sample": sample,
+                 "deleted_sample": deleted_sample, "limit": limit,
                  "deferred": max(0, len(collectible) - len(doomed))},
     )
     db.add(run)
@@ -131,6 +135,7 @@ def run_out(run):
             "deleted": run.deleted, "protected": run.protected,
             "reasons": details.get("protected_reasons", {}),
             "sample": details.get("sample", []),
+            "deleted_sample": details.get("deleted_sample", []),
             "deferred": details.get("deferred", 0), "created_at": run.created_at}
 
 

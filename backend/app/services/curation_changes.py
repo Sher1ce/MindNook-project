@@ -150,15 +150,25 @@ def apply_item(db, item, document):
         raise HTTPException(409, "该建议需人工编辑原文后重新扫描，不能直接自动执行")
 
 
+# 核对结论的书面理由：只做标记、不生成子文档，用户与审计都能看懂为什么。
+REVIEW_NOTES = {
+    "split": "已核对；该建议没有可拆分的边界与子文档正文，未生成子文档，"
+             "如确需拆分请编辑原文后重新扫描。",
+    "other": "已核对；该项只是待人工核对的提示（公式/页码/OCR 存疑），未改写原文。",
+}
+
+
 def acknowledge_review(item):
     """Accept a review-only suggestion as a durable mark without touching the document.
 
     ``split`` / ``other`` carry no boundaries or replacement text, so materialising a
-    child document would invent structure. The acknowledged mark is the auditable
-    decision: the item leaves the pending queue, rollback only clears ``rolled_back_at``.
+    child document would invent structure. The acknowledged mark (with an explicit
+    written reason) is the auditable decision: the item leaves the pending queue,
+    rollback only clears ``rolled_back_at``.
     """
     item.after = {**(item.after or {}), "acknowledged": True,
-                  "acknowledged_at": now().isoformat()}
+                  "acknowledged_at": now().isoformat(),
+                  "note": REVIEW_NOTES.get(item.kind, "已核对；未改写原文。")}
 
 
 def undo_item(db, item, document):

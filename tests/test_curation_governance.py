@@ -39,6 +39,14 @@ def reindex(client, monkeypatch, document_id, text):
     return response.json()
 
 
+def reindex_only(client, monkeypatch, document_id, text):
+    """Reindex without draining: keeps a queued job active for follow-up assertions."""
+    monkeypatch.setattr(documents, "parse_file", lambda *args: [ParsedPage(text, "p.1")])
+    response = client.post(f"/api/documents/{document_id}/reindex")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def jobs(client, document_id):
     return client.get(f"{BASE}/jobs", params={"document_id": document_id}).json()["items"]
 
@@ -117,6 +125,16 @@ def test_version_reads_are_user_scoped(client):
     assert response.status_code == 404, "跨用户版本号不能通过文档 ID 读取"
 
 
+def test_version_detail_is_scoped_to_its_own_document(client):
+    first = ingest(client, "版本归属甲")
+    second = ingest(client, "版本归属乙")
+    version = client.get(f"/api/documents/{second['id']}/versions").json()["items"][0]
+    # 本人的版本号挂到另一份文档下同样 404：文档与版本必须成对匹配。
+    assert client.get(f"/api/documents/{first['id']}/versions/{version['id']}").status_code == 404
+    own = client.get(f"/api/documents/{second['id']}/versions/{version['id']}")
+    assert own.status_code == 200 and own.json()["document_id"] == second["id"]
+
+
 # ------------------------------------------------------------ 退休片段清理
 
 def test_gc_dry_run_reports_without_deleting(client, monkeypatch):
@@ -164,6 +182,32 @@ def test_gc_confirm_deletes_only_collectible_and_is_idempotent(client, monkeypat
     assert again.status_code == 200, again.text
     assert again.json()["deleted"] == 0 and again.json()["reclaimable"] == 0
     assert again.json()["dry_run"] is False
+    assert client.get(f"{BASE}/gc/runs").json()["total"] == 2
+
+
+def test_gc_limit_defers_remaining_batches_and_audits(client, monkeypatch):
+    long_a = "第一批原文档正文，用于验证分批清理不会误删。" * 60
+    long_b = "重索引之后的新正文内容，同样不含任何特殊标记。" * 60
+    document = ingest(client, "分批清理资料", long_a)
+    reindex(client, monkeypatch, document["id"], long_b)
+    retired = retired_ids()
+    assert len(retired) >= 2, "需要有多个退休片段才能验证分批"
+
+    first = client.post(f"{BASE}/gc/retired-chunks",
+                        params={"confirm": "true", "limit": 1}).json()
+    assert first["dry_run"] is False and first["deleted"] == 1
+    assert first["reclaimable"] == len(retired)
+    assert first["deferred"] == len(retired) - 1, "超过 limit 的部分必须留到下一批"
+    assert len(first["deleted_sample"]) == 1, "审计记录保留被删片段样本"
+    removed = {entry["chunk_id"] for entry in first["deleted_sample"]}
+    assert removed <= retired and retired - retired_ids() == removed
+    assert first["audit_id"]
+
+    remaining = retired_ids()
+    second = client.post(f"{BASE}/gc/retired-chunks",
+                         params={"confirm": "true", "limit": 100}).json()
+    assert second["deleted"] == len(remaining) and second["deferred"] == 0
+    assert retired_ids() == set()
     assert client.get(f"{BASE}/gc/runs").json()["total"] == 2
 
 
@@ -253,6 +297,48 @@ def test_reindex_without_active_job_enqueues_curation_automatically(client, monk
     assert "补扫资料的新正文" in json.dumps(snapshot, ensure_ascii=False)
 
 
+def test_reindex_identical_content_reuses_previous_job(client):
+    document = ingest(client, "幂等重索引资料", PLAIN)
+    before = jobs(client, document["id"])
+    assert [job["status"] for job in before] == ["done"]
+
+    # 同一份原文件重新解析：内容与片段定位都不变，必须命中自动任务幂等键。
+    response = client.post(f"/api/documents/{document['id']}/reindex")
+    assert response.status_code == 200, response.text
+    drain()
+    after = jobs(client, document["id"])
+    assert len(after) == 1 and after[0]["id"] == before[0]["id"], (
+        "内容未变的重索引必须复用原自动任务，不得重复建 job")
+
+
+def test_reindex_during_active_job_follows_up_after_it_settles(client, monkeypatch):
+    document = ingest(client, "补扫资料", PLAIN)
+    initial = jobs(client, document["id"])[0]
+    with db.SessionLocal() as session:
+        active_id = curation.create_job(session, "local", document["id"], manual=True).id
+
+    reindex_only(client, monkeypatch, document["id"],
+                 "活动任务期间写入的新正文，旧任务结束后必须自动补扫。")
+    assert len(jobs(client, document["id"])) == 2, "活动任务期间不重复入队"
+    with db.SessionLocal() as session:
+        assert session.get(CurationJob, active_id).rescan_requested is True
+
+    # 旧任务带着过期输入开始，必然以失败收场，并在收尾时自行补扫新输入。
+    curation.run_job(active_id)
+    drain()
+
+    final = jobs(client, document["id"])
+    assert len(final) == 3, "旧任务 + 自动补扫各产生一个任务"
+    assert sorted(job["status"] for job in final) == ["done", "done", "failed"]
+    assert all(not job["rescan_requested"] for job in final), "补扫标记必须清掉"
+    follow_up = next(job for job in final
+                     if job["id"] not in {initial["id"], active_id})
+    with db.SessionLocal() as session:
+        snapshot = session.scalar(select(DocumentVersion.snapshot).where(
+            DocumentVersion.job_id == follow_up["id"]))
+    assert "活动任务期间写入的新正文" in json.dumps(snapshot, ensure_ascii=False)
+
+
 def test_rescan_flag_survives_active_job_and_recovery_scans_once(client, monkeypatch):
     document = ingest(client, "补扫资料")
     with db.SessionLocal() as session:
@@ -314,10 +400,12 @@ def test_split_accept_requires_confirm_and_only_marks(client):
     marked = accepted.json()
     assert marked["status"] == "accepted"
     assert marked["after"]["acknowledged"] is True and marked["after"]["acknowledged_at"]
+    assert "未生成子文档" in marked["after"]["note"], "标记必须写明不生成子文档的理由"
     assert client.get(f"/api/documents/{document['id']}/content").json()["text"] == body, (
         "确认待核项只做标记，不生成子文档、不改原文")
     summary = jobs(client, document["id"])[0]["summary"]
-    assert summary["reviewed"] == 1 and "已核对1项" in summary["text"]
+    assert summary["reviewed"] == 1 and summary["reviewed_kinds"] == {"split": 1}
+    assert "已核对1项" in summary["text"]
 
     repeat = client.post(f"{BASE}/items/{split['id']}/accept")
     assert repeat.status_code == 200, "重复确认同一项保持幂等"
@@ -336,6 +424,7 @@ def test_other_accept_requires_confirm_and_marks_only(client):
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["status"] == "accepted"
     assert accepted.json()["after"]["acknowledged"] is True
+    assert "未改写原文" in accepted.json()["after"]["note"]
     assert client.get(f"/api/documents/{document['id']}/content").json()["text"] == body
 
 
