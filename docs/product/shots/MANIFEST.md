@@ -11,3 +11,6 @@
 | review.png | /practice?tab=review | 错题本（三态） |
 | english.png | /english?tab=words | 英语单词卡 |
 | settings.png | /settings | 设置：五套皮肤 |
+
+| papers.png | /papers | 论文分析（结构化八字段） |
+| papers-compare.png | /papers/compare | 多篇对比（六维度+逐字证据） |
