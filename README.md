@@ -1,141 +1,116 @@
-# 📚 AI-learner
+# AI-learner
 
-**Beta 1.12** · [Beta 1.12 开发日志](docs/AI-learner-Beta1.12-开发日志.md) · [1.11](docs/AI-learner-Beta1.11-开发日志.md) · [1.10](docs/AI-learner-Beta1.10-开发日志.md) · [1.5](docs/AI-learner-Beta1.5-开发日志.md) · [1.4](docs/AI-learner-Beta1.4-开发日志.md) · [1.3](docs/AI-learner-Beta1.3-开发日志.md) · [1.2](docs/AI-learner-Beta1.2-开发日志.md) · [1.1](docs/AI-learner-Beta1.1-开发日志.md) · [1.0](docs/AI-learner-Beta1.0-开发日志.md)
+**Beta 1.22**（2026-11-13） · [开发日志](docs/AI-learner-Beta1.22-开发日志.md) · [当前状态](docs/STATUS.md)
 
-一个装在本机的个人学习 Agent：把课程资料（PDF / Word / Markdown / 网页 / arXiv 论文）按**学科**归档，变成**会教、会练、会记的学科助手**——每个学科有自己的助教人设、讲义与题目、学习记录；跨学科共享一份学习者档案。
+历史版本日志（1.0–1.21）同目录，按 `AI-learner-Beta<版本>-开发日志.md` 命名。
 
-> **Beta 1.11 新增**：教师团队 MVP（主讲教练讲+练+批）、助教人设卡片、学习页（讲义/配套题/判分反馈/学习记录）、学习事件流水、页面信息架构重做（6 项侧栏 + 学科工作台 + 知识点下钻）、联网搜索内嵌对话模式、应用图标。
+本机运行的单用户学习 Agent：把课程资料导入并按分类树整理，围绕「讲解 → 练习 → 判分 → 错题 → 复习」闭环学习。资料与学习记录保存在本地 `data/`，仅在调用模型时发送所需文本。
 
-> **不是通用知识库，而是会出题、会批改、会催你复习的学习教练。**
-> 单用户 · 本地运行 · 数据不出机器 · API Key 只存本地 `.env`
+## 核心能力
 
-![学科档案](docs/screenshots/subjects.png)
-
-## 功能
-
-- **学科档案**：按课程建档案（高数、数据结构、软工导论…），图标 / 颜色 / 描述自定义；资料归属到学科，删除学科不删资料。
-- **资料库**：上传 PDF / DOCX / MD / TXT，粘贴文本，抓网页正文，导入 arXiv 论文；标签、搜索、重建索引、跨学科移动。
-- **带出处问答**：多轮对话，可限定资料范围；回答中的 `[1][2]` 点开就是原文片段与位置（页码 / 段落）。
-- **出题自测**：按资料生成单选 / 判断 / 简答，自动判分并给解析与出处，错题立刻进入今日复习。
-- **错题本**：SM-2 简化间隔重复（1 / 3 / 7 / 15 / 30 天），答对推进、答错重置。
-- **知识卡片**：把资料压成问答卡片，点击翻转。
-- **知识点体系**：资料一键生成 AI 摘要 + 5~15 个知识点；错题自动归类并给出「答案解析 + 知识点解析」；`/cram` 考试救急按掌握度缺口推送今日复习，可开浏览器通知。
-- **英语学习**：单词本（离线查词/遗忘曲线/闪卡）＋ **写作助手**（四六级作文与翻译批改、AI 出题、15 分制报告、参考范文）。
-- **学科归档**：一键把整门课的资料分层总结成一份结构化归档（总览/大纲/知识点/考点/复习优先级），后台执行带进度，可下载 Markdown、可继续问答。
-- **自动归类**：识图/录题/上传资料时自动判断学科、章节、知识点；判不准就弹窗问你。
-- **知识包**：内置四六级写作/翻译、高数公式、软工导论原创学习包，可预览、选学科安装（幂等）。
-- **对话联网**：默认关；开启后本地覆盖不足才联网，网页引用独立标 `[W1]`。
-- **课程生成**：一份资料 → 4-8 课时课程，逐课上课/练习/判分/进度。
-- **论文对比**：2-5 篇论文六字段对齐 + 综述 + 导出。
-- **研究助理**：自动判断联网、抓正文阅读、[W] 独立引用、推荐入库。
-- **解题辅导**：tutor 六段结构 + KaTeX 公式。
-- **今日任务**：到期错题/单词/薄弱知识点一屏下发。
-- **论文分析**：PDF/网页 → 结构化解读 + 读懂检查题。
-- **单词本**：CET-4/6 核心词离线查词（中英双向）、生词本、遗忘曲线复习、闪卡/选择题、每日提醒，并接入考试救急。
-- **识图**：截图/拖拽/粘贴图片 → 本地 OCR 识别（可编辑）→ 存入资料库或直接用这张图提问；全程不上传第三方。
-- **语义检索**：装 `fastembed` 后自动启用「关键词 + 向量」混合检索（BM25 + BGE 中文模型 + RRF 融合），没装则自动退化为关键词检索。
-- **联网补充**：Tavily 搜索、arXiv 检索，一键入库（Tavily 需免费 Key，可选）。
-
-![资料库](docs/screenshots/library.png)
-![对话](docs/screenshots/chat.png)
+- **资料导入**：PDF / DOCX / Markdown / TXT、网页正文、arXiv 论文；图片 OCR；解析、分块与 SQLite FTS5 索引，可选本地 embedding 混合检索。
+- **分类树**：学科 / 分类支持多层（深度上限 12）；课程、资料、知识点、章节随学科归属；支持移动、同级重名检查与删除保护。
+- **讲解**：按资料生成知识点讲解与 4–8 课时课程；教学会话按阶段推进。
+- **练习**：按资料、章节或知识点生成单选、判断、简答与变式题。
+- **判分**：自动判分并给出解析与出处；作答写入统一证据与六档掌握度。
+- **错题**：错题本三态（待验证 / 已订正 / 已复做对）、理由链与复做验证。
+- **复习**：简化 SM-2 间隔重复（1 / 3 / 7 / 14 / 30 天），每日计划汇总到期错题与薄弱知识点。
+- **资料治理**：文档就绪后自动整理标题、OCR 错字、重复与分类；低风险自动应用、高风险待确认；提供版本快照、软删除、回滚与退役 chunk 回收。
+- **编排层**：`ORCHESTRATOR_ENABLED` 默认关闭；开启后出题走「生成 → 独立审核 → 修订（≤2 轮）→ 降级」，并输出运行统计。
+- **数据导出导入**：`/api/data/export`、`/api/data/import` 导出整库 zip（manifest + `study.db` 快照 + uploads + 非敏感配置）；导入前自动备份，失败回滚。
 
 ## 快速开始
 
-### 方式一：双击启动（推荐）
+要求 Python 3.11+（当前 `.venv` 为 3.12）与 Node.js；以下命令在项目根目录执行。
 
-1. 装 **Python 3.11+**（安装时勾选 *Add Python to PATH*）。
-2. 双击 `start.bat`：自动建虚拟环境 → 装依赖（含可选的语义检索依赖）→ 构建前端 → 打开浏览器。
-3. 首次会生成 `.env` 并弹出记事本，填入 `DEEPSEEK_API_KEY` 保存，再启动一次。
-
-### 方式二：手动
-
-```bash
+```bat
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r backend/requirements.txt
-copy .env.example .env      # 编辑，填入 DEEPSEEK_API_KEY
+pip install -r backend\requirements.txt
 
-cd frontend && npm install && npm run build && cd ..
-.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+copy .env.example .env
+REM 编辑 .env，填入 DEEPSEEK_API_KEY
+
+cd frontend
+npm install
+npm run build
+cd ..
+
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-打开 <http://127.0.0.1:8000>。
+打开 <http://127.0.0.1:8000>。前端已构建时后端直接托管 `frontend/dist`。
+
+Windows 也可双击 `start.bat`：自动创建 `.venv`、安装依赖、构建前端并启动；首次会生成 `.env` 供填写 Key。
+
+## 前端开发
+
+```bash
+cd frontend
+npm run dev      # Vite 开发服务器，/api 代理到 http://127.0.0.1:8000
+npm run build    # tsc --noEmit && vite build，产物在 frontend/dist
+```
+
+开发时需同时运行后端（上面的 uvicorn 命令）。
 
 ## 配置
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `DEEPSEEK_API_KEY` | ✅ | <https://platform.deepseek.com/api_keys> |
-| `OCR_LLM_FIX` | 选填 | 默认 `true`；预览时将所有 text 块按换行合并，一次请求校正标点与空格，code 块不参与；设为 `false` 关闭 |
-| `OCR_LLM_FIX_TIMEOUT` | 选填 | 默认 `8.0` 秒，可配范围 `1–10` 秒；整个校正流程共享超时预算，超时回退原文 |
-| `TAVILY_API_KEY` | 选填 | 联网搜索；不填则该功能提示未配置 |
-| `EMBEDDINGS` | 选填 | `auto`（默认，可用则混合检索）/ `off`（纯关键词） |
-| `EMBEDDING_MODEL` | 选填 | 默认 `BAAI/bge-small-zh-v1.5` |
-| `HF_ENDPOINT` | 选填 | 模型下载站，默认 `https://hf-mirror.com`（国内可用） |
+| `DEEPSEEK_API_KEY` | 是 | DeepSeek 开放平台 Key |
+| `DEEPSEEK_BASE_URL` | 否 | 默认 `https://api.deepseek.com` |
+| `DEEPSEEK_MODEL` | 否 | 默认 `deepseek-chat` |
+| `TAVILY_API_KEY` | 否 | 联网搜索；不填则联网功能提示未配置 |
+| `EMBEDDINGS` | 否 | `auto`（默认，依赖可用时混合检索）/ `off`（纯关键词） |
+| `EMBEDDING_MODEL` | 否 | 默认 `BAAI/bge-small-zh-v1.5` |
+| `HF_ENDPOINT` | 否 | 模型下载站，默认空；`.env.example` 预置 `https://hf-mirror.com` |
+| `HOST` / `PORT` | 否 | 默认 `127.0.0.1` / `8000`（命令行参数优先） |
+| `DATABASE_URL` | 否 | 默认 `sqlite:///./data/study.db` |
+| `DEFAULT_USER_ID` | 否 | 默认 `local`，单用户本地模式 |
 
-OCR 校正返回后，先检查总行数，再按各 text 块的原行数切片还原，逐块执行原有校验（受保护内容、逐行差异与 25% 长度限制）。行数不一致或任一块校验失败时，整次回退原文，返回 `calibrated=false`、`skip_reason="validation_failed"`。启用校正且已配置 Key 时，text 内容会发送给 DeepSeek。
+完整键位以 `.env.example` 与 `backend/app/config.py` 为准。
 
-## 技术栈
+## 质量门禁
 
+```bash
+python scripts/quality_gate.py
 ```
-backend/   Python · FastAPI · SQLAlchemy · SQLite（FTS5 全文索引）
-frontend/  React 18 · TypeScript · Vite · Tailwind CSS
-```
 
-无向量数据库、无 GPU 依赖；数据全部在 `data/`（已 gitignore）。
+在项目根目录用 `.venv` 的 Python 执行，约 140 秒（Beta 1.22 实测 139 秒）：Ruff、前端 `tsc`、行数治理、架构检查与全量 **2454 passed** 的 pytest（`-n auto` 并行）。Beta 1.22 门禁结果 PASS，架构检查 **0 errors**；前端 ESLint 尚未配置，门禁中记为 SKIP。
+
+`--fast` 只跑静态检查、显式跳过 pytest（此时不代表全量通过）。
+
+## 工程约定
+
+| 文档 | 作用 |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 后端领域地图与模块归属；`scripts/check_architecture.py` 校验 |
+| [docs/QUALITY-EXEMPTIONS.md](docs/QUALITY-EXEMPTIONS.md) | 文件行数治理与存量豁免（复核期限） |
+| [docs/RELEASE-CRITERIA.md](docs/RELEASE-CRITERIA.md) | Beta 退出条件（8 组）与正式版交付形态 |
+| [docs/STATUS.md](docs/STATUS.md) | 版本、真实数据、已知问题与下一步 |
 
 ## 项目结构
 
-```
-backend/app/       路由 · ORM · LLM 客户端 · 解析/分块/检索/出题/复习服务
-frontend/src/      7 个页面（学科/资料库/对话/自测/错题本/卡片/设置）
-docs/API.md        前后端接口契约
-docs/AI-learner-Beta1.0-开发日志.md   Beta 1.0 开发日志
-docs/AI-learner-Beta1.1-开发日志.md   Beta 1.1 开发日志（识图功能）
-docs/AI-learner-Beta1.2-开发日志.md   Beta 1.2 开发日志（知识点与考试救急）
-docs/AI-learner-Beta1.3-开发日志.md   Beta 1.3 开发日志（单词本）
-docs/AI-learner-Beta1.4-开发日志.md   Beta 1.4 开发日志（英语学习与自动归类）
-docs/AI-learner-Beta1.5-开发日志.md   Beta 1.5 开发日志（学科归档）
-docs/AI-learner-Beta1.6-开发日志.md   Beta 1.6 开发日志（视觉系统与动效）
-docs/AI-learner-Beta1.7-开发日志.md   Beta 1.7 开发日志（前端重新设计 + 识图/联网/知识包）
-docs/AI-learner-Beta1.8-开发日志.md   Beta 1.8 开发日志（流式/研究助理/双模式/多色彩/档案/今日任务/论文分析）
-docs/AI-learner-Beta1.9-开发日志.md   Beta 1.9 开发日志（课程生成/归档增量/论文对比/视觉收尾）
-docs/AI-learner-Beta1.10-开发日志.md  Beta 1.10 开发日志（B布局+五套皮肤/作业帮式讲解/答案对照/数学PDF质量）
-docs/tasks/        多智能体分工任务单（Codex 执行用）
-scripts/e2e_check.py  端到端验收脚本
-samples/           可直接导入的样例 PDF
-data/              运行时数据（sqlite、上传文件）
-start.bat          Windows 一键启动
+```text
+backend/app/          FastAPI 路由、ORM、LLM 客户端及解析/检索/教学/复习服务
+frontend/src/         React + TypeScript 页面与组件（Vite 构建）
+scripts/              quality_gate.py、check_architecture.py、验收与备份工具
+docs/                 架构、状态、质量豁免、发版条件与开发日志
+data/                 SQLite、上传文件与材料库（gitignore，不入库）
+samples/              可直接导入的样例 PDF
+start.bat             Windows 一键准备环境并启动
 ```
 
-## 验收与测试
-
-```bash
-# 后端单测（不联网、不花钱）
-cd backend && ..\.venv\Scripts\python -m pytest -q
-
-# 端到端（会真实调用模型，导入 samples/ 下 3 份 PDF）
-.venv\Scripts\python scripts\e2e_check.py --serve
-
-# 只想验证管道、不花钱
-.venv\Scripts\python scripts\e2e_check.py --serve --mock
-```
-
-当前状态：`77 passed`；真实链路 3 PDF → 10 题 → 判分 → 错题入本 → 复习调度全通。
+技术栈：Python 3.12 · FastAPI · SQLAlchemy · SQLite（FTS5）；React 18 · TypeScript · Vite · Tailwind CSS。无向量数据库；语义检索依赖可选的本地 `fastembed`。
 
 ## 已知限制
 
-- 扫描版 PDF 暂不支持 OCR（会提示"未提取到文字"）。
-- 语义检索需要本地 embedding（首次约 100MB 模型下载，默认走 hf-mirror 镜像）；没装时自动退化为 FTS5 关键词检索。
-- 单用户；数据表已预留 `user_id`，为后续多用户/上云留位。
-
-## 路线图
-
-- [ ] 扫描版 PDF 的 OCR
-- [ ] 图片 / 截图搜题（多模态）
-- [ ] 语义检索（本地 embedding 一键启用）
-- [ ] 学习计划与掌握度看板
-- [ ] 多用户登录 · Docker 部署
+- 单用户本地运行；多用户字段已预留，尚未实现登录与权限。
+- 前端 ESLint 未配置，前端静态检查目前只靠 `tsc`。
+- 编排层默认关闭，需显式设置 `ORCHESTRATOR_ENABLED=true`。
+- 手机真机未验证；`start.bat` 仅面向 Windows，其他平台按上文手动步骤执行。
+- 服务手动启动，未接入开机自启与自动备份；可用 `python scripts/backup_restore.py backup` 手动备份。
+- Beta 阶段接口与数据结构仍可能调整。
 
 ## 许可
 

@@ -4,6 +4,12 @@
 一个自包含 ZIP，装好正式版后导入；同一套接口也用于日常备份、换机恢复。
 只改 `backend/`、`tests/`、`docs/`，不涉及前端，不重启 8000。
 
+实现按域拆分（均低于门禁 600 行上限）：`services/data_common.py` 共享基座、
+`data_guard.py` 包校验、`data_export.py` 导出、`data_import.py` 导入/恢复；
+`services/data_portability.py` 只做稳定门面，router、测试和 monkeypatch 入口
+保持原路径不变。旧测试通过门面读取 `MAX_*` 与 `_run_migrations`，拆分后仍
+在调用时取门面当前值，避免容量上限/注入点被固化在导入时。
+
 ## 接口
 
 所有接口挂在 `/api/data`，用户身份始终取服务端 `default_user_id`；客户端不能
@@ -210,8 +216,10 @@ ZIP 布局按 §D2 定为根级 `study.db` / `config.json`，并增加 HTTP 接�
   用户隔离、导入一致性、dry-run、版本过高/过低迁移、路径穿越、大小/解压炸弹、
   敏感 config、并发锁、失败回滚、备份列表与按名恢复、跨用户行保留。
 - 真实闭环（临时端口 8013 + 现网 `data/study.db` 只读快照 + 59 个 uploads）：
-  info 计数 7 学科 / 39 文档 / 907 chunks；导出 11,048,890 字节；新增临时学科
+  info 计数 7 学科 / 39 文档 / 907 chunks；导出约 11.05MB（11,047,353 字节；现网库持续写入时每次导出略有差异）；新增临时学科
   后导入成功（counts_match=true，迁移执行）；自动备份包含 study.db、uploads、
   source.zip、meta.json；再按导出包恢复成功；故意把 schema_version 改成 99
   的包被 400 拒绝且数据不变。现网 8000 未重启、未写入。
-- 全量 pytest 结果见交付汇报（基线 2433 passed / 2 skipped）。
+- 全量 pytest（`-n auto`，与 `scripts/quality_gate.py` 一致）：**2471 passed**，
+  0 failed，0 skipped（含本批 17 个新测试；基线为 2433 passed / 2 skipped，之后
+  其他批次新增了测试）。行数门禁：拆分后四个实现模块均低于 600 行。
