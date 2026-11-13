@@ -277,7 +277,7 @@ def test_user_and_subject_isolation(client, block, monkeypatch):
 
 
 @pytest.mark.parametrize("failure", ["low", "malformed", "timeout", "missing_evidence", "fake_evidence", "incomplete", "blank", "missing_error_step"])
-def test_uncertain_grading_never_advances_and_retains_input(client, block, fake, failure):
+def test_uncertain_grading_never_advances_and_retains_input(client, block, fake, failure, caplog):
     path, _ = start(client, block)
     text = "自写依据"
     if failure == "low":
@@ -299,6 +299,9 @@ def test_uncertain_grading_never_advances_and_retains_input(client, block, fake,
     result = submit(client, path, text, idempotency_key="uncertain")
     assert result["verdict"] == ("hint_dependent" if failure == "incomplete" else "unknown")
     assert result["next_phase"] == "diagnose"
+    if failure in {"malformed", "timeout"}:
+        assert "teaching_grade_fallback" in caplog.text
+        assert text not in caplog.text
     with db.SessionLocal() as session:
         attempt = session.scalar(select(SessionTurn).where(SessionTurn.role == "student"))
         assert attempt.payload["answer"] == text

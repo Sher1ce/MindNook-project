@@ -1,5 +1,6 @@
 """资域：有界、可解释的治理规则；模型只生成带引文的待确认建议。"""
 import json
+import logging
 import re
 from difflib import SequenceMatcher
 from hashlib import sha256
@@ -10,6 +11,8 @@ from ..config import get_settings
 from ..curation_models import active_chunk
 from ..llm import get_llm
 from ..models import Chunk, Document, KnowledgePoint, Subject
+
+logger = logging.getLogger(__name__)
 
 MAX_CHUNKS = 200
 MAX_CHARS = 200_000
@@ -76,7 +79,8 @@ def _model_points(snapshot):
                                       evidence(snapshot["id"], chunk, quote=quote),
                                       "模型辅助提取，需核对原文后确认"))
         return valid, None if valid else "模型未提供有效引文，知识点辅助已跳过"
-    except Exception:
+    except Exception as exc:
+        logger.warning("curation_model_points_degraded error=%s", type(exc).__name__)
         return [], "模型超时或输出无效，已降级为规则治理"
 
 

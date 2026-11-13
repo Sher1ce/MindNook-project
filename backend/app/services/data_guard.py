@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import stat
 import zipfile
@@ -30,6 +31,8 @@ from .data_common import (
     DataPortabilityError,
     _runtime_attr,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # 密钥/凭据字段名匹配；config.json 与 manifest.json 中一律不允许出现。
@@ -154,6 +157,14 @@ def _validate_manifest(manifest: object) -> dict:
 
 
 def _inspect_package(zip_path: Path) -> dict:
+    try:
+        return _inspect_package_checked(zip_path)
+    except DataPortabilityError as exc:
+        logger.warning("data_package_rejected stage=inspect status=%s reason=%s", exc.status_code, exc)
+        raise
+
+
+def _inspect_package_checked(zip_path: Path) -> dict:
     max_zip_bytes = _runtime_attr("MAX_ZIP_BYTES", MAX_ZIP_BYTES)
     max_uncompressed_bytes = _runtime_attr(
         "MAX_UNCOMPRESSED_BYTES", MAX_UNCOMPRESSED_BYTES
@@ -248,6 +259,14 @@ def _inspect_package(zip_path: Path) -> dict:
 
 
 def _extract_verified(zip_path: Path, manifest: dict, stage_dir: Path) -> None:
+    try:
+        _extract_verified_checked(zip_path, manifest, stage_dir)
+    except DataPortabilityError as exc:
+        logger.warning("data_package_rejected stage=extract status=%s reason=%s", exc.status_code, exc)
+        raise
+
+
+def _extract_verified_checked(zip_path: Path, manifest: dict, stage_dir: Path) -> None:
     """逐条手工解压并重新计算 SHA-256；不使用 extractall，避免路径穿越。"""
     stage_dir.mkdir(parents=True, exist_ok=True)
     max_uncompressed_bytes = _runtime_attr(
@@ -283,6 +302,14 @@ def _extract_verified(zip_path: Path, manifest: dict, stage_dir: Path) -> None:
 
 
 def _read_package_config(stage_dir: Path) -> dict | None:
+    try:
+        return _read_package_config_checked(stage_dir)
+    except DataPortabilityError as exc:
+        logger.warning("data_package_rejected stage=config status=%s reason=%s", exc.status_code, exc)
+        raise
+
+
+def _read_package_config_checked(stage_dir: Path) -> dict | None:
     path = stage_dir / CONFIG_ENTRY
     if not path.is_file():
         return None

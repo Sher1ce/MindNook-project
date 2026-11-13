@@ -11,6 +11,8 @@ from ..models import Chunk, Document, new_id, now
 from . import curation_changes as changes
 from . import curation_rules as rules
 
+logger = logging.getLogger(__name__)
+
 LEASE_SECONDS = 120
 
 
@@ -29,11 +31,12 @@ def _write_lock(db):
 
 def _expire(db, **scope):
     conditions = [getattr(CurationJob, key) == value for key, value in scope.items()]
-    db.execute(update(CurationJob).where(
+    expired = db.execute(update(CurationJob).where(
         CurationJob.status == "running", *conditions,
         or_(CurationJob.lease_expires_at.is_(None), CurationJob.lease_expires_at <= now())
     ).values(status="queued", lease_token=None, lease_expires_at=None,
              error="租约中断，等待恢复", updated_at=now()))
+    return expired.rowcount
 
 
 def create_job(db, user_id, document_id, *, manual=False, commit=True):
@@ -80,7 +83,9 @@ def create_job(db, user_id, document_id, *, manual=False, commit=True):
 
 def recover_jobs():
     with database.SessionLocal() as db:
-        _expire(db)
+        expired = _expire(db)
+        if expired:
+            logger.warning("curation_leases_requeued count=%s", expired)
         identifiers = list(db.scalars(select(CurationJob.id).where(CurationJob.status == "queued")))
         db.commit()
         return identifiers
@@ -168,6 +173,9 @@ def run_job(job_id):
             db.commit()
         except Exception as exc:
             db.rollback()
+            logger.warning("curation_job_failed job_id=%s status=%s error=%s", job_id,
+                           exc.status_code if isinstance(exc, HTTPException) else 500,
+                           type(exc).__name__)
             # A worker whose lease was replaced must not fail the new owner.
             db.execute(update(CurationJob).where(
                 CurationJob.id == job_id, CurationJob.status == "running", CurationJob.lease_token == token
@@ -242,7 +250,7 @@ def rescan_after_job(job_id):
             db.commit()
             identifier, ready = created.id, created.status == "queued"
     except Exception:
-        logging.getLogger(__name__).error("治理补扫入队失败", exc_info=True)
+        logger.error("治理补扫入队失败", exc_info=True)
         return None
     if ready:
         from .curation_queue import submit_job
@@ -313,8 +321,10 @@ def decide_item(db, user_id, item_id, accept=True, confirm=False):
         _summary(db, job)
         db.commit()
         return item
-    except Exception:
+    except Exception as exc:
         db.rollback()
+        if not isinstance(exc, HTTPException):
+            logger.error("curation_decision_failed item_id=%s error=%s", item_id, type(exc).__name__)
         raise
     finally:
         db.info.pop("curation_suppress", None)
@@ -354,8 +364,11 @@ def rollback_job(db, user_id, job_id):
         _summary(db, job)
         db.commit()
         return job
-    except Exception:
+    except Exception as exc:
         db.rollback()
+        logger.log(logging.WARNING if isinstance(exc, HTTPException) else logging.ERROR,
+                   "curation_rollback_failed job_id=%s status=%s error=%s", job_id,
+                   getattr(exc, "status_code", 500), type(exc).__name__)
         raise
     finally:
         db.info.pop("curation_suppress", None)

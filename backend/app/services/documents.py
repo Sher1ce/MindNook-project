@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -14,6 +15,8 @@ from .chunking import chunk_pages
 from .parsing import ParsedPage, ParseError, parse_file
 
 STORAGE_ROOT = ROOT_DIR
+
+logger = logging.getLogger(__name__)
 
 
 def owned(session: Session, model, identifier: str):
@@ -159,6 +162,8 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
         else:
             session.flush()
     except Exception as exc:
+        logger.warning("document_index_failed document_id=%s source_type=%s commit=%s error=%s",
+                       identifier, document.source_type, commit, type(exc).__name__)
         if not commit:
             raise
         session.rollback()
@@ -210,7 +215,8 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
             session.commit()
         else:
             session.flush()
-    except OSError:
+    except OSError as exc:
+        logger.warning("document_save_failed document_id=%s error=%s", document.id, type(exc).__name__)
         if not commit:
             raise
         document.status = "failed"

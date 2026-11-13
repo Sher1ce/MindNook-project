@@ -112,21 +112,26 @@ def test_second_rejection_returns_rule_checked_degraded_candidate_without_loopin
 
 
 @pytest.mark.parametrize("failure", [TimeoutError("provider timeout"), "invalid reviewer JSON"])
-def test_review_failure_falls_back_to_rule_checked_candidate(failure):
+def test_review_failure_falls_back_to_rule_checked_candidate(failure, caplog):
     fake = ScriptedLLM([QUESTION], failure)
     result = run(fake)
     assert result.degraded is True
     assert result.value == [QUESTION]
     assert len(fake.calls) == 2
+    assert "orchestrator_degraded" in caplog.text
+    assert "orchestrator_role_failed" in caplog.text or "orchestrator_review_protocol_invalid" in caplog.text
+    assert "provider timeout" not in caplog.text and "invalid reviewer JSON" not in caplog.text
 
 
-def test_generation_timeout_without_candidate_fails_closed():
+def test_generation_timeout_without_candidate_fails_closed(caplog):
     fake = ScriptedLLM(TimeoutError("provider timeout"))
     with pytest.raises(orchestrator.PipelineError):
         run(fake)
     assert len(fake.calls) == 1
     counts = orchestrator.get_stats()["counts"]
     assert counts["failed"] == 1 and counts["completed"] == 0
+    assert "orchestrator_role_failed" in caplog.text and "orchestrator_failed" in caplog.text
+    assert "provider timeout" not in caplog.text
 
 
 def test_blocked_reviewer_exceeds_deadline_and_returns_without_waiting():

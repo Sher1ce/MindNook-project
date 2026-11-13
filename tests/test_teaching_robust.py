@@ -105,10 +105,12 @@ def test_bad_json_is_repaired_once_without_degrade(client, block, monkeypatch):
     assert "只返回修复后的严格 JSON" in repair[-1]["content"]
 
 
-def test_repeated_bad_json_degrades_lecture_and_checkpoints(client, block, monkeypatch):
+def test_repeated_bad_json_degrades_lecture_and_checkpoints(client, block, monkeypatch, caplog):
     llm = install(monkeypatch, ["坏一", "坏二", "坏三"])
     response = teach(client, block, depth="deep")
     assert response.status_code == 200, response.text
+    assert "teaching_generation_degraded" in caplog.text
+    assert "坏一" not in caplog.text
     data = response.json()
     assert data["degraded"] is True
     assert data["depth"] == "deep"

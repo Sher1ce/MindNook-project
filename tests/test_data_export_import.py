@@ -383,7 +383,7 @@ def test_import_rejects_oversize_zip_and_uncompressed_bomb(data_env, monkeypatch
         assert "解压后" in response.json()["detail"]
 
 
-def test_import_rejects_secret_config(data_env):
+def test_import_rejects_secret_config(data_env, caplog):
     client, data_dir = data_env
     _seed(client, data_dir)
     package = _export(client)
@@ -392,6 +392,8 @@ def test_import_rejects_secret_config(data_env):
     response = _post_import(client, rebuilt, confirm=False)
     assert response.status_code == 400
     assert "敏感字段" in response.json()["detail"]
+    assert "data_package_rejected" in caplog.text and "敏感字段" in caplog.text
+    assert "sk-leaked" not in caplog.text
 
 
 def test_import_lock_rejects_concurrent_import_and_export(data_env):

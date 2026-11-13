@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -46,6 +47,8 @@ from .data_guard import (
     _read_package_config,
     _version_tuple,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _dry_run_summary(manifest: dict, package_size: int, *, source: str) -> dict:
@@ -103,7 +106,8 @@ def _create_pre_import_backup(
             json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         return {"name": backup_dir.name, "path": str(backup_dir), **meta}
-    except Exception:
+    except Exception as exc:
+        logger.error("import_backup_failed reason=%s error=%s", reason, type(exc).__name__)
         shutil.rmtree(backup_dir, ignore_errors=True)
         raise
 
@@ -119,8 +123,9 @@ def _rollback(
     errors: list[str] = []
     try:
         db.engine.dispose()
-    except Exception:  # noqa: BLE001 - 回滚阶段尽量继续
-        pass
+    except Exception as exc:  # noqa: BLE001 - 回滚阶段尽量继续
+        logger.warning("import_rollback_engine_dispose_failed stage=before_restore error=%s",
+                       type(exc).__name__)
     backup_db = backup_dir / DB_ENTRY
     try:
         if backup_db.is_file():
@@ -128,6 +133,7 @@ def _rollback(
         else:
             errors.append("导入前备份缺少 study.db")
     except Exception as exc:  # noqa: BLE001
+        logger.error("import_rollback_database_failed error=%s", type(exc).__name__)
         errors.append(f"数据库回滚失败：{exc}")
     try:
         backup_uploads = backup_dir / UPLOADS_DIR
@@ -138,11 +144,13 @@ def _rollback(
         else:
             live_uploads.mkdir(parents=True, exist_ok=True)
     except Exception as exc:  # noqa: BLE001
+        logger.error("import_rollback_uploads_failed error=%s", type(exc).__name__)
         errors.append(f"上传资料回滚失败：{exc}")
     try:
         db.engine.dispose()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("import_rollback_engine_dispose_failed stage=after_restore error=%s",
+                       type(exc).__name__)
     if errors:
         raise DataPortabilityError(
             f"导入失败且回滚不完整：{original_exc}；"
@@ -176,13 +184,14 @@ def _apply_payload(
         verification = _validate_database_file(db_path)
         counts = _user_counts(db_path, get_settings().default_user_id)
     except Exception as exc:  # noqa: BLE001 - 统一回滚并转中文错误
+        logger.warning("import_apply_failed starting_rollback error=%s", type(exc).__name__)
         _rollback(Path(backup["path"]), db_path, live_uploads, exc)
         raise  # pragma: no cover - _rollback 总会抛出
     if store_source is not None and store_source.is_file():
         try:
             shutil.copy2(store_source, Path(backup["path"]) / "source.zip")
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("import_source_archive_failed error=%s", type(exc).__name__)
     expected_counts = manifest.get("counts") if isinstance(manifest.get("counts"), dict) else {}
     counts_match = all(
         expected_counts.get(key) == counts.get(key)
@@ -294,6 +303,7 @@ def _resolve_backup(name: str) -> Path:
     try:
         target.relative_to(backups_dir().resolve())
     except ValueError as exc:
+        logger.warning("backup_name_rejected error=%s name_chars=%s", type(exc).__name__, len(name))
         raise DataPortabilityError("备份路径越界", 400) from exc
     if not target.exists():
         raise DataPortabilityError(f"备份不存在：{name}", 404)
@@ -309,7 +319,8 @@ def _validate_backup_dir(path: Path) -> dict:
     if meta_path.is_file():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logger.warning("backup_meta_unreadable backup=%s error=%s", path.name, type(exc).__name__)
             meta = {}
         if not isinstance(meta, dict):
             meta = {}
@@ -451,22 +462,22 @@ def list_backups() -> dict:
                             "reason": meta.get("reason"),
                             "counts": meta.get("counts"),
                         })
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                    pass
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    logger.warning("backup_meta_unreadable backup=%s error=%s", path.name, type(exc).__name__)
             if not item["created_at"]:
                 try:
                     item["created_at"] = datetime.fromtimestamp(
                         path.stat().st_mtime
                     ).astimezone().isoformat(timespec="seconds")
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.debug("backup_mtime_unavailable backup=%s error=%s", path.name, type(exc).__name__)
             if not item["size"]:
                 try:
                     item["size"] = sum(
                         child.stat().st_size for child in path.rglob("*") if child.is_file()
                     )
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.debug("backup_size_unavailable backup=%s error=%s", path.name, type(exc).__name__)
             items.append(item)
             continue
         if not path.is_file() or path.suffix.lower() != ".zip":
@@ -512,8 +523,8 @@ def list_backups() -> dict:
                 item["created_at"] = datetime.fromtimestamp(
                     path.stat().st_mtime
                 ).astimezone().isoformat(timespec="seconds")
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug("backup_mtime_unavailable backup=%s error=%s", path.name, type(exc).__name__)
         items.append(item)
     items.sort(key=lambda entry: entry.get("created_at") or "", reverse=True)
     return {"backups": items, "count": len(items), "backup_dir": str(root)}

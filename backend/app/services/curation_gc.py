@@ -8,6 +8,8 @@
 4. 通过检查的片段删除实体，版本快照里的文本仍可审计；删除动作连同 dry-run 一起
    写入 curation_gc_runs，便于事后追溯。
 """
+import logging
+
 from sqlalchemy import delete, func, select, text
 
 from ..curation_models import (
@@ -15,6 +17,8 @@ from ..curation_models import (
 )
 from ..models import Chunk, Document
 from .curation import _owned, _write_lock
+
+logger = logging.getLogger(__name__)
 
 SAMPLE_LIMIT = 20
 
@@ -125,6 +129,8 @@ def cleanup(db, user_id, document_id=None, confirm=False, limit=500):
     )
     db.add(run)
     db.commit()
+    logger.info("curation_gc_run document_id=%s dry_run=%s scanned=%s deleted=%s protected=%s",
+                document_id, run.dry_run, run.scanned, run.deleted, run.protected)
     return run_out(run)
 
 

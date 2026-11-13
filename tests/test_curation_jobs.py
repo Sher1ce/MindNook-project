@@ -92,7 +92,7 @@ def test_change_during_analysis_fails_without_overwriting_user_content(client, m
     assert content(client, document_id)["title"] == "分析期间用户编辑"
 
 
-def test_failed_second_automatic_edit_rolls_back_first_and_keeps_input_snapshot(client, monkeypatch):
+def test_failed_second_automatic_edit_rolls_back_first_and_keeps_input_snapshot(client, monkeypatch, caplog):
     document_id, job_id, chunk_id = queued(client)
     original = curation.changes.apply_item
 
@@ -103,6 +103,8 @@ def test_failed_second_automatic_edit_rolls_back_first_and_keeps_input_snapshot(
 
     monkeypatch.setattr(curation.changes, "apply_item", fail_ocr)
     curation.run_job(job_id)
+    assert "curation_job_failed" in caplog.text
+    assert "模拟第二个修改失败" not in caplog.text
     with db.SessionLocal() as session:
         assert session.get(CurationJob, job_id).status == "failed"
         assert session.get(Document, document_id).title == "  网络   笔记  "

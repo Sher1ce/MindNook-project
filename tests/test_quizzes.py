@@ -34,7 +34,7 @@ def test_short_answer_partial_credit_preserves_reference(client, document):
     assert len(review) == 1 and review[0]["correct_answer"] == "测试参考答案"
 
 
-def test_generation_retries_and_invalid_json_502(client, document, monkeypatch):
+def test_generation_retries_and_invalid_json_502(client, document, monkeypatch, caplog):
     calls = []
     original = FakeLLM.chat
 
@@ -49,6 +49,8 @@ def test_generation_retries_and_invalid_json_502(client, document, monkeypatch):
     monkeypatch.setattr(FakeLLM, "chat", lambda *args, **kwargs: "{}")
     response = client.post("/api/quizzes/generate", json={})
     assert response.status_code == 502 and isinstance(response.json()["detail"], str)
+    assert "quiz_generation_failed" in caplog.text
+    assert "坏 JSON" not in caplog.text
 
 
 def test_fabricated_source_rejected(client, document, monkeypatch):

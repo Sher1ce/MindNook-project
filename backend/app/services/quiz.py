@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import timedelta
@@ -15,6 +16,8 @@ from ..schemas import GeneratedCard, GeneratedQuestion
 from . import orchestrator, prompts
 from .orchestrator_isolation import whitelist
 from .srs import review_date
+
+logger = logging.getLogger(__name__)
 
 SUBJECTIVE_TYPES = {"short_answer", "calculation"}
 
@@ -75,7 +78,8 @@ def generate_json(llm, prompt: str, payload: dict, hits, item_type):
                 if isinstance(item, GeneratedQuestion) and item.type not in payload["types"]:
                     raise ValueError("生成题型不符合请求")
             return items[:payload["count"]]
-        except (ValidationError, ValueError, TypeError):
+        except (ValidationError, ValueError, TypeError) as exc:
+            logger.warning("quiz_generation_failed attempt=%s error=%s", attempt + 1, type(exc).__name__)
             if attempt == 1:
                 raise HTTPException(502, "模型返回的 JSON 格式或原文引用不正确，请重试")
             messages.extend([{"role": "assistant", "content": content}, prompts.retry_message()])
@@ -221,6 +225,8 @@ def grade_question(question, answer: str, reference_answer: str | None = None,
         result = ShortGrade.model_validate_json(content)
         credit = {"对": 1.0, "半对": 0.5, "错": 0.0}[result.verdict]
     except (ValidationError, KeyError) as exc:
+        logger.warning("quiz_grade_format_invalid question_id=%s error=%s",
+                       getattr(question, "id", None), type(exc).__name__)
         raise LLMError("模型判分格式不正确，请重试") from exc
     return Grade(credit == 1, credit, result.feedback)
 

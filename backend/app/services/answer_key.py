@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 import unicodedata
 
@@ -14,6 +15,8 @@ from ..llm import LLMError, get_llm
 from ..models import AnswerCorrection, Document, new_id, now
 from .retrieval import retrieve
 from .sections import normalize_section
+
+logger = logging.getLogger(__name__)
 
 
 def normalized_stem(stem: str) -> str:
@@ -182,7 +185,9 @@ def resolve_answer(db, question, document_ids=None, allow_ai=True):
             if generated["confidence"] != "low":
                 return dict(result, **generated, source="ai")
             result["warnings"] = generated["warnings"]
-        except (LLMError, ValidationError, ValueError, TypeError):
+        except (LLMError, ValidationError, ValueError, TypeError) as exc:
+            logger.warning("answer_key_generation_failed question_hash=%s error=%s",
+                           question_hash(stem)[:12], type(exc).__name__)
             result["warnings"].append("AI 参考答案生成失败")
     result["warnings"].append("暂无可靠参考答案，需人工判分")
     return result

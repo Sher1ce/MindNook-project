@@ -24,11 +24,13 @@ def set_scheduler(scheduler):
 
 def submit_job(job_id):
     from .curation import run_job
-    if _scheduler is not None:
-        future = _scheduler(run_job, job_id)
-        with _lock:
-            _futures.add(future)
-        future.add_done_callback(_finished)
+    if _scheduler is None:
+        logger.warning("curation_scheduler_unavailable job_id=%s job_stays_queued", job_id)
+        return
+    future = _scheduler(run_job, job_id)
+    with _lock:
+        _futures.add(future)
+    future.add_done_callback(_finished)
 
 
 def _finished(future):

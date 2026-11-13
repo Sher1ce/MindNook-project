@@ -5,6 +5,7 @@ are returned. A failed independent review can use that rule-approved candidate,
 but is always marked degraded. This module performs no database writes.
 """
 import json
+import logging
 import math
 import time
 from copy import deepcopy
@@ -19,6 +20,8 @@ from .orchestrator_isolation import (
 from .orchestrator_runtime import BudgetExceeded, Runtime, bounded_call, record
 from .orchestrator_runtime import get_stats as get_stats
 from .orchestrator_runtime import reset_stats as reset_stats
+
+logger = logging.getLogger(__name__)
 
 
 class Role(str, Enum):
@@ -195,6 +198,8 @@ def run_question_pipeline(messages, llm, validate, config=None, rubric=None, nam
         except Exception as exc:
             step.reject_category = _reason(exc)
             step.basis = "Role call failed; rules fallback required."
+            logger.warning("orchestrator_role_failed pipeline=%s role=%s round=%s reason=%s",
+                           name, role.value, round_index, step.reject_category)
             raise
         finally:
             step.elapsed_ms = round((time.monotonic() - started) * 1000, 3)
@@ -235,6 +240,8 @@ def run_question_pipeline(messages, llm, validate, config=None, rubric=None, nam
                 except (ValueError, TypeError, KeyError):
                     step.conclusion, step.reject_category = "error", "protocol"
                     step.basis = "Independent review protocol failed."
+                    logger.warning("orchestrator_review_protocol_invalid pipeline=%s round=%s",
+                                   name, round_index)
                     raise
                 if decision == "approve":
                     # Check again immediately before release, including timeout.
@@ -259,11 +266,13 @@ def run_question_pipeline(messages, llm, validate, config=None, rubric=None, nam
                     revision_step.conclusion = "reject"
                     revision_step.reject_category = "revision_scope_or_rules"
                     revision_step.basis = "Revision was outside scope or failed domain rules."
+                    logger.warning("orchestrator_revision_rejected pipeline=%s round=%s", name, round_index)
                     raise
                 candidate = revised
                 revision_step.basis = "Only authorized fields applied; domain rules passed."
         except Exception as exc:
             reason = _reason(exc)
+            logger.warning("orchestrator_degraded pipeline=%s reason=%s", name, reason)
         degraded = True
         if config.failure_mode == "raise":
             raise ValueError("independent review failed; rules fallback disabled")
@@ -280,6 +289,7 @@ def run_question_pipeline(messages, llm, validate, config=None, rubric=None, nam
         return PipelineResult(candidate, True, steps)
     except Exception as exc:
         reason = _reason(exc)
+        logger.error("orchestrator_failed pipeline=%s reason=%s", name, reason)
         raise PipelineError("Question pipeline failed; no rule-approved result can be released.",
                             steps=steps, raw_output=raw_output, cause=exc) from exc
     finally:

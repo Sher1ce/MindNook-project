@@ -18,6 +18,8 @@ from ..models import (
     TeachingSession, now,
 )
 
+logger = logging.getLogger(__name__)
+
 PHASES = ("diagnose", "teach", "checkpoint", "practice", "variant", "summarize", "retest")
 KINDS = {"error_remedy": "remedy", "summarize": "summary", "retest": "variant"}
 RUBRIC_VERSION = "teaching-session/1.20.2"
@@ -134,8 +136,7 @@ def turns(db, row):
 
 
 def record(db, row, role, kind, payload):
-    idx = db.scalar(select(func.coalesce(func.max(SessionTurn.idx), 0)).where(
-        SessionTurn.session_id == row.id)) + 1
+    idx = db.scalar(select(func.coalesce(func.max(SessionTurn.idx), 0)).where(SessionTurn.session_id == row.id)) + 1
     db.add(SessionTurn(session_id=row.id, idx=idx, role=role, kind=kind, payload=payload))
     row.updated_at = now()
     db.flush()
@@ -206,11 +207,11 @@ def _observe_bank(outcome, reasons=()):
         if outcome in {"unsafe", "safe", "llm_error"}:
             _BANK_COUNTS["unsafe_streak"] = _BANK_COUNTS["unsafe_streak"] + 1 if outcome == "unsafe" else 0
         if outcome == "unsafe" and _BANK_COUNTS["unsafe_streak"] % UNSAFE_ALERT_THRESHOLD == 0:
-            logging.warning("teaching_bank_unsafe_streak N=%s conclusion=repeated_content_rejections_check_generation_and_reasons",
+            logger.warning("teaching_bank_unsafe_streak N=%s conclusion=repeated_content_rejections_check_generation_and_reasons",
                             _BANK_COUNTS["unsafe_streak"])
         if outcome in {"model", "template"}:
             total = _BANK_COUNTS["model"] + _BANK_COUNTS["template"]
-            logging.warning("teaching_bank_quality quality=%s model=%s template=%s model_ratio=%.3f reasons=%s",
+            logger.warning("teaching_bank_quality quality=%s model=%s template=%s model_ratio=%.3f reasons=%s",
                             outcome, _BANK_COUNTS["model"], _BANK_COUNTS["template"],
                             _BANK_COUNTS["model"] / total, {k: v for k, v in _BANK_COUNTS.items() if k.startswith("reason:")})
 
@@ -225,7 +226,7 @@ def freeze_bank(block):
             _observe_bank("model")
             return result
         except InvalidBank as exc:
-            logging.warning(
+            logger.warning(
                 "teaching_bank_rejected category=%s stage=%s attempt=%s block_id=%s",
                 exc.category, exc.stage, attempt + 1, getattr(block, "id", None),
                 extra={"category": exc.category, "stage": exc.stage, "attempt": attempt + 1,
@@ -309,7 +310,7 @@ def _freeze_bank_once(block, feedback):
                 break
             except (InvalidBank, ValidationError, ValueError, TypeError) as exc:
                 _observe_bank("llm_error")
-                logging.warning("teaching_bank_verifier_error category=llm_error attempt=%s", attempt + 1)
+                logger.warning("teaching_bank_verifier_error category=llm_error attempt=%s", attempt + 1)
                 if attempt == 1:
                     raise InvalidBank("llm_error", "semantic") from exc
         _observe_bank("safe" if checked.safe else "unsafe", checked.reasons)
@@ -459,8 +460,9 @@ def grade(question, answer):
         if result.anchor == "misconception" and result.first_error_step is None:
             return Grade(anchor="unknown", confidence=0)
         return result
-    except (LLMError, TimeoutError, ValidationError, ValueError, TypeError):
+    except (LLMError, TimeoutError, ValidationError, ValueError, TypeError) as exc:
         # The student input is still durably recorded on timeout/invalid JSON.
+        logger.warning("teaching_grade_fallback error=%s answer_chars=%s", type(exc).__name__, len(answer))
         return Grade(anchor="unknown", confidence=0)
 
 
@@ -479,10 +481,8 @@ def answer(db, row, text, hint_level_used):
     result = grade(question, text)
     previously_assisted = any(t.role == "student" and t.payload.get("question_id") == question_id
                               and t.payload.get("hint_level_used", 0) > 0 for t in turns(db, row))
-    assisted = (max(row.hint_level, hint_level_used or 0) > 0 or previously_assisted
-                or was_revealed(db, row, question_id))
-    verdict = {"correct_reasoning": "hint_dependent" if assisted else "independent",
-               "conclusion_only": "hint_dependent", "misconception": "wrong", "unknown": "unknown"}[result.anchor]
+    assisted = (max(row.hint_level, hint_level_used or 0) > 0 or previously_assisted or was_revealed(db, row, question_id))
+    verdict = {"correct_reasoning": "hint_dependent" if assisted else "independent", "conclusion_only": "hint_dependent", "misconception": "wrong", "unknown": "unknown"}[result.anchor]
     record(db, row, "student", KINDS.get(row.phase, row.phase), {
         "question_id": question_id, "answer": text, "hint_level_used": max(row.hint_level, hint_level_used or 0),
         "verdict": verdict, "confidence": result.confidence,
