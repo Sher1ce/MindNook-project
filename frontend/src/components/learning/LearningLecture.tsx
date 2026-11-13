@@ -7,7 +7,8 @@ import rehypeKatex from "rehype-katex";
 import type { Root, RootContent } from "mdast";
 import type { LearningCheckpoint, LearningStyle } from "../../api/types";
 import { learningOptions } from "../../utils/learning";
-import { MarkdownAnswer, mermaidComponents } from "../MarkdownAnswer";
+import { MarkdownAnswer } from "../MarkdownAnswer";
+import { mermaidComponents } from "../MarkdownAnswerBody";
 import { LearningCheckpointCard } from "./LearningCheckpointCard";
 import type { CheckpointState } from "./LearningCheckpointCard";
 

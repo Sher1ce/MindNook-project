@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { api } from "../api/client";
 import type { Health } from "../api/types";
 import { Sidebar } from "./Sidebar";
+import { RouteFallback } from "./RouteFallback";
 export function Layout({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   // 所有页面登记基础上下文，页面和详情组件可补充具体对象。
@@ -57,7 +58,10 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
         <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,64px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8">
           {!hasHeading && <h1 className="sr-only" data-page-fallback>{fallbackTitle}</h1>}
           <div ref={content} key={pathname} className="page-content min-w-0">
-            <Outlet />
+            {/* 懒加载页面的 loading 兜底放在内容列里：侧栏/顶栏保持挂载，不整屏白闪。 */}
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
           </div>
         </div>
       </main>

@@ -1,31 +1,36 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { lazy, useCallback, useLayoutEffect, useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { CommandPalette } from "./components/CommandPalette";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
-import { LibraryPage } from "./pages/LibraryPage";
-import { PaperAnalysisPage } from "./pages/PaperAnalysisPage";
-import { PaperComparePage } from "./pages/PaperComparePage";
-import { SubjectsPage } from "./pages/SubjectsPage";
-import { SubjectDetailPage } from "./pages/SubjectDetailPage";
-import { ChatPage } from "./pages/ChatPage";
-import { CoursesPage } from "./pages/CoursesPage";
-import { CourseDetailPage } from "./pages/CourseDetailPage";
-import { LessonPage } from "./pages/LessonPage";
-import { LearningPage } from "./pages/LearningPage";
-import { TeachingSessionPage } from "./pages/TeachingSessionPage";
-import { OcrPage } from "./pages/OcrPage";
-import { KnowledgePage } from "./pages/KnowledgePage";
-import KnowledgeHeatmapPage from "./pages/KnowledgeHeatmapPage";
-import { EnglishPage } from "./pages/EnglishPage";
-import { CardsPage } from "./pages/CardsPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import { EmptyState } from "./components/EmptyState";
 import { Link } from "react-router-dom";
-import { PracticePage } from "./pages/PracticePage";
-import { ToolsPage } from "./pages/ToolsPage";
-import { NotesArchivePage } from "./pages/NotesArchivePage";
 import { OnboardingProvider } from "./components/OnboardingGuide";
+
+// 首屏公共页（首页 / 学习）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
+// 其余 18 个页面按路由拆包，由 Layout 内容列里的 <Suspense> 兜底。
+import { LibraryPage } from "./pages/LibraryPage";
+import { SubjectsPage } from "./pages/SubjectsPage";
+
+const PaperAnalysisPage = lazy(() => import("./pages/PaperAnalysisPage").then(({ PaperAnalysisPage }) => ({ default: PaperAnalysisPage })));
+const PaperComparePage = lazy(() => import("./pages/PaperComparePage").then(({ PaperComparePage }) => ({ default: PaperComparePage })));
+const SubjectDetailPage = lazy(() => import("./pages/SubjectDetailPage").then(({ SubjectDetailPage }) => ({ default: SubjectDetailPage })));
+const ChatPage = lazy(() => import("./pages/ChatPage").then(({ ChatPage }) => ({ default: ChatPage })));
+const CoursesPage = lazy(() => import("./pages/CoursesPage").then(({ CoursesPage }) => ({ default: CoursesPage })));
+const CourseDetailPage = lazy(() => import("./pages/CourseDetailPage").then(({ CourseDetailPage }) => ({ default: CourseDetailPage })));
+const LessonPage = lazy(() => import("./pages/LessonPage").then(({ LessonPage }) => ({ default: LessonPage })));
+const LearningPage = lazy(() => import("./pages/LearningPage").then(({ LearningPage }) => ({ default: LearningPage })));
+const TeachingSessionPage = lazy(() => import("./pages/TeachingSessionPage").then(({ TeachingSessionPage }) => ({ default: TeachingSessionPage })));
+const OcrPage = lazy(() => import("./pages/OcrPage").then(({ OcrPage }) => ({ default: OcrPage })));
+const KnowledgePage = lazy(() => import("./pages/KnowledgePage").then(({ KnowledgePage }) => ({ default: KnowledgePage })));
+const KnowledgeHeatmapPage = lazy(() => import("./pages/KnowledgeHeatmapPage"));
+const EnglishPage = lazy(() => import("./pages/EnglishPage").then(({ EnglishPage }) => ({ default: EnglishPage })));
+const CardsPage = lazy(() => import("./pages/CardsPage").then(({ CardsPage }) => ({ default: CardsPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then(({ SettingsPage }) => ({ default: SettingsPage })));
+const PracticePage = lazy(() => import("./pages/PracticePage").then(({ PracticePage }) => ({ default: PracticePage })));
+const ToolsPage = lazy(() => import("./pages/ToolsPage").then(({ ToolsPage }) => ({ default: ToolsPage })));
+const NotesArchivePage = lazy(() => import("./pages/NotesArchivePage").then(({ NotesArchivePage }) => ({ default: NotesArchivePage })));
+
 export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
