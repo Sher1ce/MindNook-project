@@ -12,7 +12,6 @@ from ..llm import LLMError, get_llm
 from ..models import ReviewItem, new_id, now
 from ..schemas import GeneratedCard, GeneratedQuestion
 from . import prompts
-from .orchestrator import PipelineConfig, PipelineError, run_question_pipeline
 from .srs import review_date
 
 SUBJECTIVE_TYPES = {"short_answer", "calculation"}
@@ -58,35 +57,22 @@ def quote_matches(quote: str, text: str) -> bool:
 def generate_json(llm, prompt: str, payload: dict, hits, item_type):
     messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": prompts.generation_message(payload, hits)}]
-    def validate(value):
-        items = TypeAdapter(list[item_type]).validate_python(
-            parse_items(json.dumps(value, ensure_ascii=False)))
-        if not items:
-            raise ValueError("生成内容为空")
-        sources = {}
-        for hit in hits:
-            sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
-        for item in items:
-            if not any(quote_matches(item.source_quote, text)
-                       for text in sources.get(item.source_document_id, [])):
-                raise ValueError("生成内容的原文引用不匹配")
-            if isinstance(item, GeneratedQuestion) and item.type not in payload["types"]:
-                raise ValueError("生成题型不符合请求")
-        return [item.model_dump() for item in items[:payload["count"]]]
-
-    if item_type is GeneratedQuestion:
-        try:
-            result = run_question_pipeline(messages, llm, validate,
-                config=PipelineConfig(max_tokens_per_step=6000),
-                name="variants" if payload.get("variant_instruction") else "quiz")
-            # Final rules run again at the persistence boundary, including degraded candidates.
-            return TypeAdapter(list[item_type]).validate_python(validate(result.value))
-        except (PipelineError, ValidationError, ValueError, TypeError) as exc:
-            raise HTTPException(502, "模型返回的 JSON 格式或原文引用不正确，请重试") from exc
     for attempt in range(2):
         content = llm.chat(messages, json_mode=True, max_tokens=6000)
         try:
-            return TypeAdapter(list[item_type]).validate_python(validate(json.loads(content)))
+            items = TypeAdapter(list[item_type]).validate_python(parse_items(content))
+            if not items:
+                raise ValueError("生成内容为空")
+            sources = {}
+            for hit in hits:
+                sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
+            for item in items:
+                if not any(quote_matches(item.source_quote, text)
+                           for text in sources.get(item.source_document_id, [])):
+                    raise ValueError("生成内容的原文引用不匹配")
+                if isinstance(item, GeneratedQuestion) and item.type not in payload["types"]:
+                    raise ValueError("生成题型不符合请求")
+            return items[:payload["count"]]
         except (ValidationError, ValueError, TypeError):
             if attempt == 1:
                 raise HTTPException(502, "模型返回的 JSON 格式或原文引用不正确，请重试")

@@ -31,7 +31,6 @@ class FakeLLM(BaseFakeLLM):
     def __init__(self):
         self.bank = bank()
         self.calls = []
-        self.review_calls = []
         self.error = None
         self.safe = True
         self.barrier = None
@@ -43,11 +42,8 @@ class FakeLLM(BaseFakeLLM):
                        "evidence": "自写依据", "conclusion": True, "reasoning": True, "conditions": True}
 
     def chat(self, messages, **kwargs):
-        task = messages[0]["content"]
-        if "ORCHESTRATOR_REVIEW" in task:
-            self.review_calls.append(copy.deepcopy(messages))
-            return json.dumps({"conclusion": "approve", "basis": "题目与来源资料一致", "issues": []})
         self.calls.append(copy.deepcopy(messages))
+        task = messages[0]["content"]
         if "冻结题库" in task:
             if self.generation_error:
                 raise self.generation_error
