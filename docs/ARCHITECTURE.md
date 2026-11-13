@@ -95,6 +95,7 @@
 | `backend/app/services/curation.py` | 资 | service | 治理任务租约/恢复、规则与模型建议落库、用户决定及整任务回滚 |
 | `backend/app/services/curation_changes.py` | 资 | service | 治理快照/版本、历史 chunk 退休、按字段校验的原子应用与撤销 |
 | `backend/app/services/curation_queue.py` | 资 | service | ready 事务内入队、提交后调度与租约恢复循环 |
+| `backend/app/services/curation_gc.py` | 资 | service | 退休 chunk 的安全清理（dry-run 默认、显式确认、审计） |
 | `backend/app/services/curation_rules.py` | 资 | service | 有界规则（标题/OCR/重复/误分类/知识点/公式线索）与只读模型辅助 |
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |
@@ -115,6 +116,9 @@
 | `backend/app/services/ocr.py` | 入 | service | 本地 OCR 惰性加载、文字行与几何布局提取 |
 | `backend/app/services/ocr_calibrate.py` | 入 | service | 可选标点/空格校准，等价性失败整体保留原文 |
 | `backend/app/services/ocr_layout.py` | 入 | service | 仅用框几何重建阅读顺序，不补造文字 |
+| `backend/app/services/orchestrator.py` | 教 | service | 生成-审核-修订受控管线（轮次/超时/token 预算、降级与打回原因） |
+| `backend/app/services/orchestrator_isolation.py` | 教 | service | 角色信息隔离（审核见答案依据、生成不见锚点、不含学生作答） |
+| `backend/app/services/orchestrator_runtime.py` | 教 | service | 编排层运行时装配与统计（runs/approved/rejected/degraded） |
 | `backend/app/services/packs.py` | 入 | service | 惰性资料目录，通过现有文本入库管线安装 |
 | `backend/app/services/paper_compare.py` | 资 | service | 引用/指标校验、论文比较快照及原子保存索引笔记 |
 | `backend/app/services/papers.py` | 资 | service | 有时限的论文来源解析/分析与理解题，复用出题来源验证 |

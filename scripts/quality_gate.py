@@ -224,6 +224,10 @@ def check_typescript() -> Result:
     return checked_command("Frontend TypeScript", [npx, "tsc", "--noEmit"], ROOT / "frontend")
 
 
+def check_architecture() -> Result:
+    return checked_command("Architecture map", [str(venv_python()), str(ROOT / "scripts" / "check_architecture.py")], ROOT)
+
+
 def check_tests() -> Result:
     return checked_command("Backend pytest", [str(venv_python()), "-m", "pytest", "-q", "--tb=no"], ROOT / "backend")
 
@@ -237,7 +241,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print("S0 quality gate (report only; no automatic code fixes)", flush=True)
     checks = [("Backend Ruff", check_ruff), ("Frontend ESLint", check_eslint),
-              ("Frontend TypeScript", check_typescript), ("Line limits", check_lines)]
+              ("Frontend TypeScript", check_typescript), ("Line limits", check_lines),
+              ("Architecture map", check_architecture)]
     if not options.fast and not options.no_tests:
         checks.append(("Backend pytest", check_tests))
     results = []
