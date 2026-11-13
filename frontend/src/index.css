@@ -119,7 +119,8 @@
   --text: #1f241b; --muted: #556349; --accent: #14801b; --accent-ink: #ffffff;
   --active: #dcf3c6;
   --status-positive: #237a2c; --status-negative: #c0392b; --status-warning: #9a6a10;
-  --status-corrected: #2f7fe8;
+  /* 卡通皮肤：蓝色压深到 #1f63b8 —— 徽章 10% 浅底（#e9eeed）上文字对比度 5.07:1，达 WCAG AA。 */
+  --status-corrected: #1f63b8;
   --subject-blue: #2f7fe8; --subject-purple: #8b5cf6; --subject-teal: #10a394;
   --subject-ochre: #f0a202; --subject-rose: #f25c8a; --subject-slate: #4d6f8f;
   --border-strong: #1c2117; --ring-track: #dcebc4; --star: #ffc800;

@@ -293,10 +293,6 @@ export function nextCourseLesson(course: Course): CourseLesson | null {
     ?? null;
 }
 
-export function findLesson(course: Course, lessonId: string): CourseLesson | null {
-  return course.lessons?.find((lesson) => lesson.id === lessonId) ?? null;
-}
-
 export function formatMinutes(minutes: number | null | undefined): string {
   if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return "";
   if (minutes >= 60) {

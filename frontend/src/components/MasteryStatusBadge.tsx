@@ -42,11 +42,6 @@ export function normalizeMasteryStatus(value?: KnowledgePointStatus | string | n
   return "没接触过";
 }
 
-export function isMasteryStatus(value: string): value is MasteryStatus {
-  return (masteryStatuses as string[]).includes(value);
-}
-
-/** 格式化次要的百分比；返回 null 时不渲染，避免出现 NaN%。 */
 export function masteryPercent(value?: number | null): string | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   return `${Math.max(0, Math.min(100, value)).toFixed(0)}%`;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Flame, Trophy, ArrowRight } from "lucide-react";
+import { Trophy, ArrowRight } from "lucide-react";
 import { api } from "../api/client";
 import type { TodaySummary } from "../api/types";
 import { Button } from "./Button";

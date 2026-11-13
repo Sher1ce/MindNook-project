@@ -221,17 +221,6 @@ export function contextPayload(context: QuickAskState): ChatContext {
   };
 }
 
-/** 是否有值得展示/提交的具体对象（只有 page 时不显示上下文条）。 */
-export function contextHasTarget(context: QuickAskState): boolean {
-  return Boolean(
-    context.subject_id
-    || context.knowledge_point_id
-    || context.question_id
-    || context.course_id
-    || context.lesson_id,
-  );
-}
-
 export function contextDisplayText(context: QuickAskState): string {
   const label = context.label
     ?? (context.knowledge_point_id

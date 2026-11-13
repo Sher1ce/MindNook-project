@@ -40,6 +40,7 @@ export interface Theme {
   copy: ThemeCopy;
 }
 
+/** 设置页预览元数据；swatch / radius 必须与 index.css 的 :root[data-theme] token 同步。 */
 export const THEMES: readonly Theme[] = [
   {
     id: "paper",
@@ -102,9 +103,9 @@ export const THEMES: readonly Theme[] = [
     name: "卡通",
     description: "明艳多色 · 粗描边 · 大圆角",
     darkSidebar: false,
-    radius: "面板 28 / 行 16",
+    radius: "面板 28 / 行 18",
     displayFont: "无衬线（Instrument Sans）",
-    swatch: { canvas: "#f3f8ea", ground: "#ffffff", accent: "#2c8429", text: "#1f241b", sidebar: "#ffffff" },
+    swatch: { canvas: "#eaf4d3", ground: "#fffdf3", accent: "#14801b", text: "#1f241b", sidebar: "#fffdf3" },
     copy: {
       greeting: "冲鸭！今天的 XP 还差一点。",
       empty: "背包空空，先装满资料再出发！",

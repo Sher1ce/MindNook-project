@@ -37,11 +37,6 @@ export function normalizeQuestionKind(type: unknown): LearningQuestionKind {
   return "short_answer";
 }
 
-export function isObjectiveQuestion(type: unknown): boolean {
-  const kind = normalizeQuestionKind(type);
-  return kind === "single_choice" || kind === "true_false";
-}
-
 function optionText(raw: Record<string, unknown>, fallback: string): string {
   for (const key of ["text", "label", "content", "value"]) {
     if (typeof raw[key] === "string" && raw[key].trim()) return raw[key].trim();

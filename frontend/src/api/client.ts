@@ -1,9 +1,9 @@
 import type {
   GoodQuestion, GoodQuestionCategory, GoodQuestionScan,
-  UnderstandingStatus, KnowledgeEvidence, EvidenceContext, MasteryMap, MasteryStatus, ExplainAnchors, ExplainResult,
+  KnowledgeEvidence, EvidenceContext, MasteryMap, MasteryStatus, ExplainAnchors, ExplainResult,
   PaperAnalysis, PaperChecks, PaperComparison,
   TodaySummary,
-  LearnerProfile, ProfileInsights,
+  LearnerProfile,
   KnowledgePack, PackPreview, PackInstallResult,
   ArchiveJob,
   Chapter, Classification, ClassificationSelection, Question,
@@ -46,7 +46,6 @@ import type {
   Course,
   CourseGenerateInput,
   CourseLessonState,
-  CourseProgress,
   CourseTutorInput,
   CourseTutorReply,
   QuoteCategoryFilter,
@@ -75,7 +74,6 @@ import type {
   LearningWeeklyInsight,
   RetentionAnswer,
   RetentionDueItem,
-  RetentionScheduleInput,
   RetentionScheduleResult,
   RetentionSummary,
   MistakeState,
@@ -84,8 +82,6 @@ import type {
   MistakeTransition,
   MistakeCorrectionInput,
   MistakeCorrectionResult,
-  MistakeRedoVerificationInput,
-  MistakeRedoVerificationResult,
   DailyPlan,
   DailyPlanTask,
   SourceRef,
@@ -517,10 +513,6 @@ export async function generateCourseExercise(courseId: string, lessonId: string,
   return quiz;
 }
 
-export async function getCourseProgress(courseId: string): Promise<CourseProgress> {
-  return request<CourseProgress>(`${coursePath(courseId)}/progress`);
-}
-
 /**
  * 以本节课为范围向 AI 提问，复用对话的 SSE 协议。
  * 服务不支持流式（404/405/501、非 SSE、环境不支持）时抛 StreamUnsupportedError，调用方回退非流式。
@@ -708,7 +700,6 @@ export const ocrPreview = (file: File): Promise<OcrPreview> => {
   return request<OcrPreview>("/ocr/preview", { method: "POST", body });
 };
 type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;
-type KpInput = Pick<KnowledgePoint, "name"> & Partial<Pick<KnowledgePoint, "summary" | "detail" | "importance" | "subject_id">>;
 export type KnowledgeSort = "mastery" | "importance" | "recent";
 export const listDocuments = (params: { q?: string; tag?: string; subjectId?: string } = {}) => {
   const query = new URLSearchParams();
@@ -963,17 +954,6 @@ export const api = {
     if (!mistake) throw new ApiError("订正结果返回格式异常，请稍后重试。", 200);
     return { mistake, transition_id: textValue(data?.transition_id) };
   },
-  verifyMistakeRedo: async (key: string, body: MistakeRedoVerificationInput): Promise<MistakeRedoVerificationResult> => {
-    const data = asRecord(await request<unknown>(`/mistakes/${id(key)}/redo-verification`, json("POST", body)));
-    const mistake = normalizeMistakeState(data?.mistake ?? data, key);
-    if (!mistake) throw new ApiError("复做核验结果返回格式异常，请稍后重试。", 200);
-    return {
-      mistake,
-      verified: data?.verified === true,
-      rejection_reason: textValue(data?.rejection_reason),
-      evidence_ids: stringList(data?.evidence_ids),
-    };
-  },
   learningReport: (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ subject_id: subjectId, since, until });
     return request<LearningReport>(`/learning/report?${query}`, { signal });
@@ -1029,17 +1009,10 @@ export const api = {
   startSubjectArchive, getArchiveJob, listSubjectArchives, deleteArchiveJob, archiveMarkdownUrl,
   listChapters: (subjectId?: string) => request<Chapter[]>(`/chapters${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   createChapter: (body: { subject_id: string; name: string }) => request<Chapter>("/chapters", json("POST", body)),
-  updateChapter: (key: string, body: { name?: string; order_index?: number }) => request<Chapter>(`/chapters/${id(key)}`, json("PATCH", body)),
-  deleteChapter: (key: string) => remove(`/chapters/${id(key)}`),
   classifyText: (body: { text: string; hint: "document" | "question" | "image" }) => request<Classification>("/classify", json("POST", body)),
   updateQuestion: (key: string, body: Partial<ClassificationSelection>) => request<Question>(`/questions/${id(key)}`, json("PATCH", body)),
   generateWritingTask: (body: { type: WritingType; level: WritingLevel; topic?: string }) => writingRequest<WritingTask>("/writing/tasks/generate", body, 60000),
   createWritingTask: (body: WritingTaskInput) => request<WritingTask>("/writing/tasks", json("POST", body)),
-  listWritingTasks: (params: { type?: WritingType; level?: WritingLevel; limit?: number } = {}) => {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => { if (value !== undefined) query.set(key, String(value)); });
-    return request<WritingTask[]>(`/writing/tasks?${query}`);
-  },
   submitWriting: (body: WritingInput) => writingRequest<WritingReport>("/writing/submissions", body, 120000),
   listWritingSubmissions: (limit = 20, taskId?: string) => request<WritingSubmission[]>(`/writing/submissions?${new URLSearchParams({ limit: String(limit), ...(taskId ? { task_id: taskId } : {}) })}`),
   getWritingSubmission: (key: string) => request<WritingReport>(`/writing/submissions/${id(key)}`),
@@ -1090,10 +1063,6 @@ export const api = {
   getKnowledgePoint: (key: string) => request<KpDetail>(`/knowledge-points/${id(key)}`),
   knowledgeEvidence: (key: string) => request<KnowledgeEvidence[]>(`/knowledge-points/${id(key)}/evidence`),
   explainKnowledgePoint: (key: string, body: ExplainAnchors) => request<ExplainResult>(`/knowledge-points/${id(key)}/explain`, json("POST", body)),
-  recomputeKnowledgePoint: (key: string) => request<{ knowledge_point_id: string; understanding_status: UnderstandingStatus; score: number; independent_correct_count: number; evidence_count: number }>(`/knowledge-points/${id(key)}/recompute`, json("POST")),
-  createKp: (body: KpInput) => request<KnowledgePoint>("/knowledge-points", json("POST", body)),
-  updateKp: (key: string, body: Partial<KpInput>) => request<KnowledgePoint>(`/knowledge-points/${id(key)}`, json("PATCH", body)),
-  deleteKp: (key: string) => remove(`/knowledge-points/${id(key)}`),
   getDocumentSummary: (key: string) => request<DocumentSummary>(`/documents/${id(key)}/summary`),
   summarizeDocument: (key: string) => request<{ document_id: string; summary: string; knowledge_points: KnowledgePoint[]; elapsed_ms: number }>(`/documents/${id(key)}/summarize`, json("POST")),
   createMistake: (body: MistakeInput) => request<MistakeResult>("/mistakes", json("POST", body)),
@@ -1106,7 +1075,6 @@ export const api = {
   startLesson: startCourseLesson,
   completeLesson: completeCourseLesson,
   lessonExercise: generateCourseExercise,
-  courseProgress: getCourseProgress,
   courseTutor,
   learningStart: (subjectId: string, courseId?: string, lessonId?: string) => {
     const query = new URLSearchParams({ subject_id: subjectId });
@@ -1183,7 +1151,6 @@ export const api = {
   listDocuments,
   getProfile: () => request<LearnerProfile>("/profile"),
   updateProfile: (body: LearnerProfile) => request<LearnerProfile>("/profile", json("PUT", body)),
-  profileInsights: () => request<ProfileInsights>("/profile/insights"),
   health: () => request<Health>("/health"),
   stats: () => request<Stats>("/stats"),
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
@@ -1231,12 +1198,8 @@ export const api = {
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers, source })),
   generateVariant: (quizId: string, questionId: string) =>
     request<QuestionVariant>(`/quizzes/${id(quizId)}/questions/${id(questionId)}/variant`, json("POST")),
-  variant: (key: string) => request<QuestionVariant>(`/variants/${id(key)}`),
-  quizAttemptAnswers: (key: string, attemptId: string) =>
-    request<{ quiz_id: string; attempt_id: string; results: QuizResult["results"]; snapshot_available: boolean }>(`/quizzes/${id(key)}/attempts/${id(attemptId)}/answers`),
   correctQuizAnswer: (key: string, questionId: string, answer: string, reason?: string) =>
     request<Partial<QuizResult["results"][number]>>(`/quizzes/${id(key)}/questions/${id(questionId)}/answer-correction`, json("POST", { answer, reason })),
-  deleteQuiz: (key: string) => remove(`/quizzes/${id(key)}`),
   reviewItems: async (due = true, limit = 50, itemId?: string, subjectId?: string, ignoreQuota = false, quota?: number) => {
     const items = await request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ignore_quota: String(ignoreQuota), ...(itemId ? { item_id: itemId } : {}), ...(subjectId ? { subject_id: subjectId } : {}), ...(quota === undefined ? {} : { quota: String(quota) }) })}`);
     return items;
@@ -1256,9 +1219,6 @@ export const api = {
   },
   answerRetention: (key: string, answer: string) =>
     request<RetentionAnswer>(`/retention/${id(key)}/answer`, json("POST", { answer })),
-  /** 错题出现时调用：同一来源题+知识点只排一次 3 天后复测。 */
-  retentionFromWrong: (body: RetentionScheduleInput) =>
-    request<RetentionScheduleResult>("/retention/from-wrong", json("POST", body)),
   reviewQuota: (review_daily_quota: number) => request<{ review_daily_quota: number }>("/review/settings", json("PUT", { review_daily_quota })),
   deferReviews: (subject_id?: string) => request<{ ok: boolean }>("/review/defer", json("POST", { subject_id })),
   checkReview: (key: string, answer: string) => request<{ correct: boolean }>(`/review/items/${id(key)}/check`, json("POST", { answer })),
@@ -1266,7 +1226,6 @@ export const api = {
     const result = await request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", { answer, ...(quality === undefined ? {} : { quality }), ...evidence }));
     return result;
   },
-  deleteReview: (key: string) => remove(`/review/items/${id(key)}`),
   cards: (document_id = "") => request<Card[]>(`/cards?${new URLSearchParams({ document_id })}`),
   generateCards: (document_ids: string[], count: number) => request<Card[]>("/cards/generate", json("POST", { document_ids, count })),
   deleteCard: (key: string) => remove(`/cards/${id(key)}`),

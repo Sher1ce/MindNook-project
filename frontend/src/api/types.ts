@@ -29,7 +29,7 @@ export interface WritingTask {
   source: "ai" | "user";
   created_at: string;
 }
-export interface WritingDimension {
+interface WritingDimension {
   name: string;
   score: number;
   max: number;
@@ -194,7 +194,7 @@ export type WebSearchMode = "auto" | "off" | "fallback";
 /** 旧版非流式接口仍只接受 off / fallback。 */
 export type LegacyWebSearchMode = "off" | "fallback";
 export type ResearchMode = "auto" | "material" | "tutor";
-export type ResearchStageName = "local_search" | "query_rewrite" | "web_search" | "fetch" | "generate";
+type ResearchStageName = "local_search" | "query_rewrite" | "web_search" | "fetch" | "generate";
 export interface ResearchStage {
   stage: ResearchStageName | string;
   detail?: string;
@@ -365,7 +365,7 @@ export interface QuizResult {
     source_quote: string | null;
   }[];
 }
-export interface QuizAttempt extends QuizResult {
+interface QuizAttempt extends QuizResult {
   id: string;
   submitted_at: string;
   answers: Record<string, string>;
@@ -468,7 +468,7 @@ export interface MasteryMapPoint {
   last_activity_at: string | null;
   heat: 0 | 1 | 2 | 3 | 4;
 }
-export interface MasteryMapWeakPoint {
+interface MasteryMapWeakPoint {
   id: string;
   name: string;
   subject_name: string;
@@ -495,7 +495,7 @@ export interface EvidenceContext {
   duration_ms?: number;
   difficulty?: "easy" | "medium" | "hard";
 }
-export type EvidenceSource = "quiz" | "photo" | "lesson" | "self" | "review" | "variant" | "explain" | "correction";
+type EvidenceSource = "quiz" | "photo" | "lesson" | "self" | "review" | "variant" | "explain" | "correction";
 export interface KnowledgeEvidence {
   id: string;
   user_id?: string;
@@ -558,7 +558,7 @@ export interface KpDetail extends KnowledgePoint {
   documents: { id: string; title: string }[];
   questions: { id: string; stem: string; type: QuestionType; wrong_count: number }[];
 }
-export interface CramKnowledgeItem {
+interface CramKnowledgeItem {
   type?: "knowledge_point";
   knowledge_point: KnowledgePoint;
   priority: number;
@@ -567,14 +567,14 @@ export interface CramKnowledgeItem {
   importance: number;
   reason: string;
 }
-export interface CramWordItem {
+interface CramWordItem {
   type: "word";
   word: UserWord;
   priority: number;
   mastery: number;
   reason: string;
 }
-export type CramItem = CramKnowledgeItem | CramWordItem;
+type CramItem = CramKnowledgeItem | CramWordItem;
 export interface CramToday {
   generated_at: string;
   items: CramItem[];
@@ -628,7 +628,7 @@ export interface TodayTask {
   title: string;
   entry_url: string;
 }
-export interface TodayCategory {
+interface TodayCategory {
   count: number;
   estimated_minutes: number;
   entry_url: string;
@@ -716,12 +716,7 @@ export interface LearnerProfile {
   daily_minutes: number;
 }
 
-export interface ProfileInsights {
-  window_days: number;
-  weak_points: { id: string; name: string; mastery: number; wrong_count: number; last_activity_at: string }[];
-  recent_mistakes: { question_id: string; stem: string; wrong_count: number; last_activity_at: string }[];
-}
-export interface PaperContent {
+interface PaperContent {
   research_question: string;
   methods: string;
   data_and_experiments: string;
@@ -742,7 +737,7 @@ export interface PaperAnalysis {
   quiz_id: string | null;
   created_at: string;
 }
-export interface PaperCheckQuestion {
+interface PaperCheckQuestion {
   type: QuestionType;
   stem: string;
   options: Option[];
@@ -762,7 +757,7 @@ export interface PaperEvidence {
   locator: string;
   quote: string;
 }
-export interface CompareCell {
+interface CompareCell {
   ref_no: number;
   text: string;
   status: "reported" | "missing" | "inferred";
@@ -1079,10 +1074,10 @@ export interface LearningWeeklyInsight {
 }
 
 // ---- 今日名言 ----
-export type QuoteCategory = "inspiration" | "reflection";
+type QuoteCategory = "inspiration" | "reflection";
 export type QuoteCategoryFilter = QuoteCategory | "all";
 
-export interface Quote {
+interface Quote {
   id: string;
   text: string;
   author: string;
@@ -1162,7 +1157,7 @@ export interface LearningSuggestion {
   kind: "weak_point" | "continue" | "new";
 }
 
-export interface WeeklyReportStats {
+interface WeeklyReportStats {
   has_records: boolean;
   learning_days: number;
   learned_blocks: number;
@@ -1204,7 +1199,7 @@ export interface RetentionDueItem {
 }
 
 /** 近 7 天未通过的复测记录。 */
-export interface RetentionFailedItem {
+interface RetentionFailedItem {
   event_id: string;
   question: string;
   due_at: string | null;
@@ -1221,14 +1216,6 @@ export interface RetentionSummary {
 export interface RetentionAnswer {
   correct: boolean;
   feedback: string;
-}
-
-export interface RetentionScheduleInput {
-  block_id: string;
-  question?: string;
-  question_id?: string;
-  knowledge_point_id?: string;
-  subject_id?: string;
 }
 
 /** 错题排期结果；缺少可复测的题目或讲义块时 scheduled=false。 */
@@ -1264,7 +1251,7 @@ export interface AttemptRef {
   question_key?: string | null;
 }
 
-export interface MistakeOriginSnapshot {
+interface MistakeOriginSnapshot {
   stem?: string | null;
   /** 用户原始作答；手录错题时为 my_answer。 */
   answer?: string | null;
@@ -1338,19 +1325,6 @@ export interface MistakeCorrectionResult {
   transition_id?: string | null;
 }
 
-export interface MistakeRedoVerificationInput {
-  attempt_ref: AttemptRef;
-  version: number;
-  idempotency_key: string;
-}
-
-export interface MistakeRedoVerificationResult {
-  mistake: MistakeState;
-  verified: boolean;
-  rejection_reason?: string | null;
-  evidence_ids?: string[] | null;
-}
-
 /* ------------------------------------------------------------------ *
  * B2：每日任务理由链（GET /learning/plan）
  * 每条任务必须能解释为什么选它；预算与配对字段可能尚未就绪，全部可选。
@@ -1392,7 +1366,7 @@ export interface DailyPlanTask {
   completed_minutes?: number | null;
 }
 
-export interface DailyPlanDeferred {
+interface DailyPlanDeferred {
   candidate_id?: string | null;
   reason_code?: string | null;
   required_minutes?: number | null;

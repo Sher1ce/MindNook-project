@@ -13,10 +13,6 @@ export const planKindMeta: Record<PlanTaskKind, { label: string; action: string 
   redo: { label: "复做核验", action: "去复做" },
 };
 
-export function normalizePlanKind(value?: string | null): PlanTaskKind {
-  return value === "watch" || value === "practice" || value === "review" || value === "redo" ? value : "practice";
-}
-
 /** 保持服务端顺序；pair_id 相同且相邻的任务并成一组，watch/practice 成对展示。 */
 export function groupPlanTasks(tasks: DailyPlanTask[]): PlanTaskGroup[] {
   const groups: PlanTaskGroup[] = [];

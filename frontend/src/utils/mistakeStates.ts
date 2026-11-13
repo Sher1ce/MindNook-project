@@ -44,10 +44,6 @@ export function normalizeMistakeStatus(value?: string | null): MistakeStatus {
   return "pending";
 }
 
-export function mistakeStatusLabel(value?: string | null): string {
-  return mistakeStatusMeta[normalizeMistakeStatus(value)].label;
-}
-
 /** 详情优先用接口补的题干，其次原始快照。 */
 export function mistakeStem(mistake: MistakeState | null | undefined): string {
   const stem = mistake?.stem?.trim() || mistake?.origin_snapshot?.stem?.trim();
