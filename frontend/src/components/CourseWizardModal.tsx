@@ -240,7 +240,7 @@ export function CourseWizardModal({
                     ))}
                     {!filtered.length && (
                       <p className="px-3 py-8 text-center text-sm text-muted">
-                        {documents.length ? "没有匹配的资料" : "还没有资料，请先导入文档后再生成课程。"}
+                        {documents.length ? "没有匹配的资料" : "还没有资料，请先到资料库导入文档后再生成课程。"}
                       </p>
                     )}
                   </div>

@@ -100,7 +100,7 @@ export function App() {
               title="页面不存在"
               action={
                 <Link className="text-accent" to="/">
-                  返回首页
+                  返回资料库
                 </Link>
               }
             />

@@ -69,7 +69,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
     try {
       const document = await action();
       setImported((v) => [...v, key]);
-      toast("已导入资料", "success");
+      toast("已导入资料库", "success");
       await onImported(document);
     } catch (error) {
       setErrors((old) => ({ ...old, [key]: error instanceof Error ? error.message : "导入失败，请重试。" }));

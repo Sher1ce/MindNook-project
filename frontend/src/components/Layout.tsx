@@ -27,7 +27,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
     : pathname.startsWith("/subjects") ? "学科档案"
     : pathname.startsWith("/chat") ? "对话"
     : pathname.startsWith("/practice") ? "练习"
-    : pathname === "/" || pathname === "/library" ? "首页" : "学习工作台";
+    : pathname === "/" || pathname === "/library" ? "资料库" : "学习工作台";
   useEffect(() => {
     let live = true;
     const check = () =>

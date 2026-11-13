@@ -97,7 +97,11 @@
 | `backend/app/services/curation_changes.py` | 资 | service | 治理快照/版本、历史 chunk 退休、按字段校验的原子应用与撤销 |
 | `backend/app/services/curation_queue.py` | 资 | service | ready 事务内入队、提交后调度与租约恢复循环 |
 | `backend/app/services/curation_gc.py` | 资 | service | 退休 chunk 的安全清理（dry-run 默认、显式确认、审计） |
-| `backend/app/services/data_portability.py` | 资 | service | 数据导出包构建与导入恢复（manifest 校验、路径穿越/炸弹防护、密钥排除） |
+| `backend/app/services/data_common.py` | 资 | service | 导出/导入共享基座：版本常量、数据目录与操作锁、SQLite 快照与 uploads 底层操作 |
+| `backend/app/services/data_export.py` | 资 | service | 导出：manifest 构建、SQLite 快照、uploads 收集与 ZIP 写入 |
+| `backend/app/services/data_guard.py` | 资 | service | 导出/导入安全校验：路径穿越、解压炸弹与大小上限、manifest/密钥字段检查 |
+| `backend/app/services/data_import.py` | 资 | service | 导入/恢复：版本兼容、导入前备份、DB/uploads 恢复、迁移、失败回滚与备份列表 |
+| `backend/app/services/data_portability.py` | 资 | service | 用户数据导出/导入稳定门面，转导出拆分后的实现并保持原导入路径 |
 | `backend/app/services/curation_rules.py` | 资 | service | 有界规则（标题/OCR/重复/误分类/知识点/公式线索）与只读模型辅助 |
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |

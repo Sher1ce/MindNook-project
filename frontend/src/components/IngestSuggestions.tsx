@@ -107,7 +107,7 @@ function IngestModal({
   const recommendedName = recommendationText(recommendation, subjects, suggestion);
   const selectedName = subjects.find((subject) => subject.id === subjectId)?.name;
   return (
-    <Modal title="采纳到资料" onClose={() => { if (!busy) onClose(); }}>
+    <Modal title="采纳到资料库" onClose={() => { if (!busy) onClose(); }}>
       <div className="space-y-4">
         <div className="rounded-row bg-surface p-4">
           <p className="break-words text-sm font-medium">{suggestionTitle(suggestion)}</p>
@@ -239,11 +239,11 @@ export function IngestSuggestions({
             onImported(document);
             const needsConfirmation = document.needs_confirmation || document.classification?.needs_confirmation;
             const message = alreadyExists
-              ? `已有资料：${document.title}`
+              ? `资料库已有：${document.title}`
               : needsConfirmation
                 ? "已入库，学科分类待确认"
                 : `已入库：${document.title}`;
-            toast(message, "success", <Link className="text-accent underline underline-offset-2" to="/library">查看资料</Link>);
+            toast(message, "success", <Link className="text-accent underline underline-offset-2" to="/library">查看资料库</Link>);
           }}
         />
       )}

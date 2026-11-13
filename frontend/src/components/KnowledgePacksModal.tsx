@@ -68,7 +68,7 @@ export function KnowledgePacksModal({ onClose, onInstalled }: { onClose: () => v
   }
   return <Modal title="公共知识包" onClose={() => { if (!installing) onClose(); }}>
     <div className="space-y-4">
-      <p className="text-sm text-muted">选择知识包并安装到资料。重复安装会跳过已有文档，不会重复入库。</p>
+      <p className="text-sm text-muted">选择知识包并安装到资料库。重复安装会跳过已有文档，不会重复入库。</p>
       {installing && <p role="status" className="text-sm text-accent">正在安装，请稍候…</p>}
       {success && <p role="status" className="text-sm text-positive">{success}</p>}
       {installError && <p role="alert" className="text-sm text-negative">安装未完成：{installError}，请再次确认安装。</p>}
