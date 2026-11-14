@@ -50,3 +50,6 @@ tests/artifacts/**/*.db
 tests/artifacts/**/*.db-shm
 tests/artifacts/**/*.db-wal
 *.snapshot.db
+
+# 运行时产物（隐私卫生）
+tests/artifacts/
