@@ -10,7 +10,7 @@ from app import db, models
 
 
 def test_models_facade_cold_import_registers_original_tables():
-    """Importing app.models alone must register all 50 original tables."""
+    """Importing app.models alone must register all 51 tables (含 F1 paper_guides)."""
     code = """
 import json
 from app import models
@@ -29,7 +29,7 @@ assert all(hasattr(models, name) for name in models.__all__)
         daily_task_completions documents good_questions idempotent_requests
         knowledge_drafts knowledge_evidence knowledge_notes knowledge_points
         kp_documents kp_questions learning_events lecture_blocks lesson_points
-        mistake_states paper_analyses paper_comparisons profiles question_variants
+        mistake_states paper_analyses paper_comparisons paper_guides profiles question_variants
         questions quiz_attempts quizzes quote_favorites quote_preferences
         review_history review_items session_turns subject_assistants subjects
         teaching_sessions today_knowledge_completions user_settings user_words

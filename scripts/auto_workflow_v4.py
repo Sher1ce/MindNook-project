@@ -211,13 +211,21 @@ def codex_task(tid, prompt, message, retries=4):
 
 def main():
     status({"state": "running", "total": 3})
-    local_task_f1_close()
-    codex_task("f1-review", open(ROOT / "scripts" / "prompts" / "f1_review.txt",
-                                  encoding="utf-8").read(),
-               "docs(design): F1 后端 Codex 独立审查报告（过夜补）")
-    codex_task("f2-impl", open(ROOT / "scripts" / "prompts" / "f2_impl.txt",
-                               encoding="utf-8").read(),
-               "feat(F2): 交互式知识可视化 MVP——讲解附件契约+二项式组件（含预测下一项）+审核样例配置（过夜门禁 PASS）")
+    steps = [
+        (lambda: local_task_f1_close(), "f1-close"),
+        (lambda: codex_task("f1-review", open(ROOT / "scripts" / "prompts" / "f1_review.txt",
+                                              encoding="utf-8").read(),
+                            "docs(design): F1 后端 Codex 独立审查报告（过夜补）"), "f1-review"),
+        (lambda: codex_task("f2-impl", open(ROOT / "scripts" / "prompts" / "f2_impl.txt",
+                                            encoding="utf-8").read(),
+                            "feat(F2): 交互式知识可视化 MVP——讲解附件契约+二项式组件（含预测下一项）+审核样例配置（过夜门禁 PASS）"), "f2-impl"),
+    ]
+    for fn, name in steps:
+        if (PIPE / f"auto4-{name}.done").exists():
+            continue
+        if not fn():
+            status({"state": "failed", "current": name, "halted_at": name})
+            return 1
     status({"state": "finished", "current": None})
     return 0
 
