@@ -11,6 +11,9 @@ import { KnowledgeDetails, MasteryBar } from "../components/KnowledgeDetails";
 import { UnderstandingState } from "../components/UnderstandingState";
 import { useToast } from "../components/Toast";
 import { priorityTone } from "../utils/colors";
+import { DailyPlanPanel } from "../components/DailyPlanPanel";
+import { DailyPlanProvider } from "../hooks/useDailyPlan";
+import { r7PlanEnabled } from "../utils/r7";
 
 function notifyToday(count: number) {
   if (!count || !("Notification" in window) || Notification.permission !== "granted") return;
@@ -21,7 +24,21 @@ function notifyToday(count: number) {
   localStorage.setItem("cram_notify_date", today);
 }
 
+/** R7：冲刺视图使用同一计划状态，切 mode=cram；开关关闭时沿用旧聚合推荐。 */
 export function CramPage({ embedded = false }: { embedded?: boolean }) {
+  if (r7PlanEnabled) {
+    if (embedded) return <DailyPlanPanel mode="cram" />;
+    return (
+      <DailyPlanProvider initialMode="cram">
+        <PageHeader level="h2" title="考试救急" description="冲刺排序共用同一份计划与完成账" />
+        <DailyPlanPanel mode="cram" />
+      </DailyPlanProvider>
+    );
+  }
+  return <LegacyCramPage embedded={embedded} />;
+}
+
+function LegacyCramPage({ embedded }: { embedded: boolean }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [data, setData] = useState<CramToday | null>(null);

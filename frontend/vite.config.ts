@@ -1,6 +1,9 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
+// 未安装 @types/node；仅声明运行时注入的 process.env 读取形状。
+declare const process: { env: Record<string, string | undefined> };
+
 // No PWA dependency is installed. Generate a versioned worker from the final
 // output so public fonts/KaTeX and lazy chunks are cached before first use.
 function offlineShell(): Plugin {
@@ -79,9 +82,11 @@ self.addEventListener('fetch', event => {
     },
   };
 }
+// 本地联调可指向其它后端（如 R7 冒烟用当前代码实例 8011），默认生产 8000。
+const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || "http://127.0.0.1:8000";
 export default defineConfig({
   plugins: [react(), offlineShell()],
   base: "/",
-  server: { proxy: { "/api": "http://127.0.0.1:8000" } },
+  server: { proxy: { "/api": apiProxyTarget } },
   build: { outDir: "dist" },
 });

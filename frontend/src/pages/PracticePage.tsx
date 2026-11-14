@@ -13,6 +13,9 @@ import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { api } from "../api/client";
 import type { RetentionAnswer, RetentionDueItem, RetentionSummary } from "../api/types";
+import { DailyPlanProvider, useDailyPlan, useOptionalDailyPlan } from "../hooks/useDailyPlan";
+import { r7PlanEnabled } from "../utils/r7";
+import { planPendingCount } from "../utils/dailyPlan";
 
 function formatDue(value: string): string {
   const date = new Date(value);
@@ -26,6 +29,9 @@ function RetentionCard() {
   const [summary, setSummary] = useState<RetentionSummary | null>(null);
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
+  // R7：复测作答与计划共享状态，作答成功 / 关闭弹窗后统一失效计划缓存。
+  const planCtx = useOptionalDailyPlan();
+  const invalidatePlan = planCtx?.invalidate;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,7 +42,7 @@ function RetentionCard() {
       if (!controller.signal.aborted) setSummary(null);
     });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, invalidatePlan]);
 
   if (!summary || summary.due_today <= 0) return null;
   const rate = summary.passed_rate_7d === null ? "近 7 天暂无判定" : `近 7 天通过率 ${summary.passed_rate_7d}%`;
@@ -64,14 +70,20 @@ function RetentionCard() {
           onClose={() => {
             setOpen(false);
             setRevision((value) => value + 1);
+            planCtx?.invalidate();
           }}
+          onAnswered={() => planCtx?.invalidate()}
         />
       )}
     </section>
   );
 }
 
-function RetentionModal({ summary, onClose }: { summary: RetentionSummary; onClose: () => void }) {
+function RetentionModal({ summary, onClose, onAnswered }: {
+  summary: RetentionSummary;
+  onClose: () => void;
+  onAnswered?: () => void;
+}) {
   const [items, setItems] = useState<RetentionDueItem[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -103,6 +115,7 @@ function RetentionModal({ summary, onClose }: { summary: RetentionSummary; onClo
     try {
       const result = await api.answerRetention(item.event_id, answer);
       setResults((old) => ({ ...old, [item.event_id]: result }));
+      onAnswered?.();
       const next = items?.find((entry) => entry.event_id !== item.event_id
         && results[entry.event_id] === undefined);
       setActiveId(next?.event_id ?? null);
@@ -212,6 +225,55 @@ function RetentionModal({ summary, onClose }: { summary: RetentionSummary; onClo
 }
 
 export function PracticePage() {
+  if (r7PlanEnabled) return <R7PracticePage />;
+  return <LegacyPracticePage />;
+}
+
+/* ------------------------------ R7：单队列收敛 ------------------------------ */
+
+function PlanModeSync({ tab }: { tab: string }) {
+  const { setMode, mode } = useDailyPlan();
+  useEffect(() => {
+    const next = tab === "cram" ? "cram" : "normal";
+    if (next !== mode) setMode(next);
+    // tab 驱动模式；面板内的手动切换不被这里的 effect 覆盖（仅在 tab 变化时执行）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+  return null;
+}
+
+/** 计划空态时把学习推荐作为解释入口，不另算今日队列。 */
+function SuggestionWhenIdle() {
+  const { plan, loading } = useDailyPlan();
+  if (loading || !plan) return null;
+  if (planPendingCount(plan) > 0) return null;
+  return <LearningSuggestionCard />;
+}
+
+function R7PracticePage() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "review";
+  const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
+  return <DailyPlanProvider>
+    <PlanModeSync tab={tab} />
+    <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
+      primaryAction={tab !== "quiz" && <Button onClick={() => select("quiz")}>开始练习</Button>}
+      segments={<div role="tablist" aria-label="练习分区" className="flex flex-wrap gap-2">{([["review", "错题"], ["quiz", "自测"], ["retest", "复测"]] as const).map(([value, label]) => <Button key={value} variant="secondary" role="tab" aria-selected={tab === value} aria-controls="practice-content" onClick={() => select(value)}>{label}</Button>)}</div>}
+      overflowActions={<><Button variant="ghost" onClick={() => select("today")}>今日任务</Button><Button variant="ghost" onClick={() => select("good-questions")}>好题库</Button><Button variant="ghost" onClick={() => select("cram")}>考试救急</Button></>} />
+    <div id="practice-content" role="tabpanel" className="min-w-0">
+      {tab === "quiz" ? <QuizPage embedded />
+        : tab === "retest" ? <RetentionCard />
+        : tab === "today" ? <><DailyPlanPanel /><SuggestionWhenIdle /></>
+        : tab === "good-questions" ? <GoodQuestionsPage embedded />
+        : tab === "cram" ? <CramPage embedded />
+        : <ReviewPage embedded />}
+    </div>
+  </DailyPlanProvider>;
+}
+
+/* ------------------------------ 旧实现（开关关闭时完全沿用） ------------------------------ */
+
+function LegacyPracticePage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "review";
   const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };

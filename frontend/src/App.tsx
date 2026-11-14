@@ -1,11 +1,12 @@
 import { lazy, useCallback, useLayoutEffect, useState } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 import { CommandPalette } from "./components/CommandPalette";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { EmptyState } from "./components/EmptyState";
 import { Link } from "react-router-dom";
 import { OnboardingProvider } from "./components/OnboardingGuide";
+import { r7PlanEnabled } from "./utils/r7";
 
 // 首屏公共页（首页 / 学习）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
 // 其余 18 个页面按路由拆包，由 Layout 内容列里的 <Suspense> 兜底。
@@ -92,10 +93,11 @@ export function App() {
         <Route path="ocr" element={<OcrPage />} />
         <Route path="cards" element={<CardsPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        {/* 旧路径保留可用：统一落到练习页对应 Tab，避免两套入口各写一遍页面。 */}
-        <Route path="today" element={<Navigate to="/practice" replace />} />
+        {/* 旧路径保留可用：统一落到练习页对应 Tab，避免两套入口各写一遍页面。
+            R7：/today 直达今日分区；/review 的 item / subject_id 深链参数完整保留。 */}
+        <Route path="today" element={<Navigate to={r7PlanEnabled ? "/practice?tab=today" : "/practice"} replace />} />
         <Route path="quiz" element={<Navigate to="/practice?tab=quiz" replace />} />
-        <Route path="review" element={<Navigate to="/practice?tab=review" replace />} />
+        <Route path="review" element={<ReviewRedirect />} />
         <Route path="good-questions" element={<Navigate to="/practice?tab=good-questions" replace />} />
         <Route path="cram" element={<Navigate to="/practice?tab=cram" replace />} />
         <Route
@@ -115,4 +117,15 @@ export function App() {
     </Routes>
     </OnboardingProvider>
   );
+}
+
+/** /review 旧深链：item / subject_id 查询参数完整带到练习页错题分区。 */
+function ReviewRedirect() {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams({ tab: "review" });
+  const item = params.get("item");
+  const subjectId = params.get("subject_id");
+  if (item) next.set("item", item);
+  if (subjectId) next.set("subject_id", subjectId);
+  return <Navigate to={`/practice?${next.toString()}`} replace />;
 }

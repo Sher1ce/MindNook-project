@@ -11,12 +11,29 @@ import { CramPage } from "./CramPage";
 import { Skeleton } from "../components/Skeleton";
 import { WordPractice } from "../components/WordPractice";
 import { ReviewPage } from "./ReviewPage";
+import { DailyPlanPanel } from "../components/DailyPlanPanel";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+import { DailyPlanProvider } from "../hooks/useDailyPlan";
+import { r7PlanEnabled } from "../utils/r7";
 
 type Task = TodayTask & { kind: "review" | "word" | "knowledge" };
 const unchanged = () => {};
 
+/** R7：收缩为统一计划的兼容容器；开关关闭时沿用旧串行队列。 */
 export function TodayPage({ embedded = false }: { embedded?: boolean }) {
+  if (r7PlanEnabled) {
+    if (embedded) return <DailyPlanPanel />;
+    return (
+      <DailyPlanProvider>
+        <PageHeader title="今日任务" description="统一计划依次复习错题、练习单词，再回顾薄弱知识点" secondaryActions={<Link to="/library" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">返回资料库</Link>} />
+        <DailyPlanPanel />
+      </DailyPlanProvider>
+    );
+  }
+  return <LegacyTodayPage embedded={embedded} />;
+}
+
+function LegacyTodayPage({ embedded }: { embedded: boolean }) {
   if (embedded) return <TodayTasksContent />;
   return <>
     <PageHeader title="今日任务" description="依次复习错题、练习单词，再回顾薄弱知识点" secondaryActions={<Link to="/library" className="button-secondary inline-flex min-h-11 items-center rounded-control px-4 py-2 text-sm">返回资料库</Link>} />

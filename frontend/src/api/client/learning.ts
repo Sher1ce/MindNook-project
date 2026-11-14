@@ -1,19 +1,27 @@
 // API 客户端：learning 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { ApiError, asRecord, booleanValue, id, json, numberValue, request, stringList, textValue } from "./core";
 import { normalizeAttemptRef, normalizeSourceRef } from "./mistakes";
-import type { AttemptRef, DailyPlan, DailyPlanTask, LearningAssistant, LearningBlockDetail, LearningCheckpointResult, LearningDailyInsight, LearningDepth, LearningDraft, LearningDraftDecision, LearningDraftStatus, LearningDraftsConfirmation, LearningEvent, LearningEventFilters, LearningEventsPage, LearningReport, LearningStart, LearningStyle, LearningSubmitInput, LearningSubmitResult, LearningSuggestion, LearningSummarizeResult, LearningTeach, LearningWeeklyInsight, LearningWeeklyReport, RetentionScheduleResult, SearchResult } from "../types";
+import type { AttemptRef, DailyPlan, DailyPlanTask, PlanTaskCompleteInput, PlanTaskCompleteResult, LearningAssistant, LearningBlockDetail, LearningCheckpointResult, LearningDailyInsight, LearningDepth, LearningDraft, LearningDraftDecision, LearningDraftStatus, LearningDraftsConfirmation, LearningEvent, LearningEventFilters, LearningEventsPage, LearningReport, LearningStart, LearningStyle, LearningSubmitInput, LearningSubmitResult, LearningSuggestion, LearningSummarizeResult, LearningTeach, LearningWeeklyInsight, LearningWeeklyReport, RetentionScheduleResult, SearchResult } from "../types";
+
+const KNOWN_PLAN_KINDS = new Set(["watch", "practice", "review", "redo", "retention", "word"]);
 
 export function normalizeDailyPlanTask(value: unknown): DailyPlanTask | null {
   const record = asRecord(value);
   if (!record) return null;
   const id = textValue(record.id) ?? textValue(record.task_id);
   if (!id) return null;
-  const rawKind = textValue(record.kind);
-  const kind: DailyPlanTask["kind"] = rawKind === "watch" || rawKind === "practice" || rawKind === "review" || rawKind === "redo"
-    ? rawKind
-    : "practice";
+  const rawKind = textValue(record.kind) ?? "";
+  // R7：未知 kind 原样保留并交由 UI 展示不可执行提示，不再隐式兜底成 practice。
+  const kind: DailyPlanTask["kind"] = KNOWN_PLAN_KINDS.has(rawKind) ? rawKind as DailyPlanTask["kind"] : rawKind;
   const refs = Array.isArray(record.question_refs)
     ? record.question_refs.map(normalizeAttemptRef).filter((item): item is AttemptRef => item !== null)
+    : undefined;
+  const rawAction = asRecord(record.action);
+  const action = rawAction && (textValue(rawAction.kind) || textValue(rawAction.ref_id))
+    ? { kind: textValue(rawAction.kind) ?? "", ref_id: textValue(rawAction.ref_id) ?? "" }
+    : undefined;
+  const actionRefs = Array.isArray(record.action_refs)
+    ? record.action_refs.map(normalizeAttemptRef).filter((item): item is AttemptRef => item !== null)
     : undefined;
   return {
     id,
@@ -43,6 +51,16 @@ export function normalizeDailyPlanTask(value: unknown): DailyPlanTask | null {
     over_stage: booleanValue(record.over_stage),
     stage_exceeded: booleanValue(record.stage_exceeded),
     completed_minutes: numberValue(record.completed_minutes),
+    token_version: numberValue(record.token_version),
+    due_ids: stringList(record.due_ids),
+    action,
+    obligations: Array.isArray(record.obligations)
+      ? record.obligations.filter((entry): entry is Record<string, unknown> => !!asRecord(entry))
+      : undefined,
+    action_refs: actionRefs,
+    slot: numberValue(record.slot),
+    cycle: numberValue(record.cycle),
+    point_unmapped: booleanValue(record.point_unmapped),
   };
 }
 
@@ -62,8 +80,13 @@ export function normalizeDailyPlan(value: unknown): DailyPlan {
       reason_code: textValue(item.reason_code),
       required_minutes: numberValue(item.required_minutes),
       reason: textValue(item.reason),
+      subject_id: textValue(item.subject_id),
+      course_id: textValue(item.course_id),
+      due_ids: stringList(item.due_ids),
     };
   }).filter((item): item is NonNullable<typeof item> => item !== null);
+  const dueCounts = asRecord(wrapped.due_counts);
+  const quota = asRecord(wrapped.review_quota);
   return {
     day: textValue(wrapped.day),
     timezone: textValue(wrapped.timezone),
@@ -73,6 +96,41 @@ export function normalizeDailyPlan(value: unknown): DailyPlan {
     remaining_minutes: numberValue(wrapped.remaining_minutes),
     tasks,
     deferred,
+    mode: textValue(wrapped.mode) ?? "normal",
+    generated_at: textValue(wrapped.generated_at),
+    policy_version: textValue(wrapped.policy_version),
+    due_counts: dueCounts ? {
+      srs: numberValue(dueCounts.srs),
+      retention: numberValue(dueCounts.retention),
+      mistake_redo: numberValue(dueCounts.mistake_redo),
+    } : null,
+    review_quota: quota ? {
+      limit: numberValue(quota.limit),
+      used: numberValue(quota.used),
+      remaining: numberValue(quota.remaining),
+      retries: numberValue(quota.retries),
+    } : null,
+    unallocated_minutes: numberValue(wrapped.unallocated_minutes),
+    repair_summary: asRecord(wrapped.repair_summary) as Record<string, number> | null,
+  };
+}
+
+/** 计划完成结果归一化：v1 只有三个字段，v2 追加 outcome / verification_state / saved_action_refs。 */
+export function normalizePlanCompleteResult(value: unknown): PlanTaskCompleteResult | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const taskId = textValue(record.task_id);
+  if (!taskId) return null;
+  const saved = Array.isArray(record.saved_action_refs)
+    ? record.saved_action_refs.map(normalizeAttemptRef).filter((item): item is AttemptRef => item !== null)
+    : null;
+  return {
+    task_id: taskId,
+    completed_minutes: numberValue(record.completed_minutes) ?? 0,
+    remaining_minutes: numberValue(record.remaining_minutes) ?? 0,
+    outcome: textValue(record.outcome) ?? undefined,
+    verification_state: textValue(record.verification_state) ?? undefined,
+    saved_action_refs: saved,
   };
 }
 export const learningApi = {
@@ -82,14 +140,22 @@ export const learningApi = {
     return request<LearningWeeklyReport>(`/learning/insights/weekly-report?${query}`, { signal });
   },
   learningSuggest: (signal?: AbortSignal) => request<{ suggestion: LearningSuggestion | null }>("/learning/suggest", { signal }),
-  /** B2：只读预览每日计划；reason/source/minutes 由服务端调度生成。 */
-  learningPlan: async (params: { day?: string; subjectId?: string; courseId?: string } = {}, signal?: AbortSignal) => {
+  /** B2/R7：只读预览每日计划；reason/source/minutes 由服务端调度生成。mode=normal|cram。 */
+  learningPlan: async (params: { day?: string; subjectId?: string; courseId?: string; mode?: "normal" | "cram" } = {}, signal?: AbortSignal) => {
     const query = new URLSearchParams();
     if (params.day) query.set("day", params.day);
     if (params.subjectId) query.set("subject_id", params.subjectId);
     if (params.courseId) query.set("course_id", params.courseId);
+    if (params.mode) query.set("mode", params.mode);
     const suffix = query.toString();
     return normalizeDailyPlan(await request<unknown>(`/learning/plan${suffix ? `?${suffix}` : ""}`, { signal }));
+  },
+  /** R7：计划完成记账（幂等）。action_refs 为 v2 动作回执，旧路径允许缺省。 */
+  planComplete: async (body: PlanTaskCompleteInput) => {
+    const result = normalizePlanCompleteResult(await request<unknown>(
+      "/learning/plan/complete", json("POST", body)));
+    if (!result) throw new ApiError("服务响应异常：完成记账返回格式不正确，请稍后重试。", 200);
+    return result;
   },
   learningReport: (subjectId: string, since: string, until: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ subject_id: subjectId, since, until });

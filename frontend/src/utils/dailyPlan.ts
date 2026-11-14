@@ -1,4 +1,4 @@
-import type { DailyPlanTask, PlanTaskKind } from "../api/types";
+import type { AttemptRef, DailyPlan, DailyPlanTask, PlanTaskCompleteInput, PlanTaskKind } from "../api/types";
 
 export interface PlanTaskGroup {
   key: string;
@@ -11,7 +11,14 @@ export const planKindMeta: Record<PlanTaskKind, { label: string; action: string 
   practice: { label: "练习", action: "去练习" },
   review: { label: "到期复习", action: "去复习" },
   redo: { label: "复做核验", action: "去复做" },
+  retention: { label: "延迟复测", action: "去复测" },
+  word: { label: "单词复习", action: "去背单词" },
 };
+
+/** 未知 kind 不给默认执行动作：展示不可执行提示，不隐式当 practice。 */
+export function planKindMetaOf(kind: DailyPlanTask["kind"]): { label: string; action: string } {
+  return planKindMeta[kind as PlanTaskKind] ?? { label: "未知任务", action: "" };
+}
 
 /** 保持服务端顺序；pair_id 相同且相邻的任务并成一组，watch/practice 成对展示。 */
 export function groupPlanTasks(tasks: DailyPlanTask[]): PlanTaskGroup[] {
@@ -94,12 +101,93 @@ export function planTaskPoint(task: DailyPlanTask): string {
   return task.target_point_name?.trim() || task.point_name?.trim() || task.target_point?.trim() || "知识点待映射";
 }
 
-export function planTaskHref(task: DailyPlanTask): string | null {
-  if (task.kind === "review" || task.kind === "redo") return "/practice?tab=review";
-  if ((task.kind === "watch" || task.kind === "practice") && task.course_id && task.lesson_id) {
-    return `/courses/${encodeURIComponent(task.course_id)}/lessons/${encodeURIComponent(task.lesson_id)}`;
+/** 从 due_ids 里取某个前缀的 id，如 "retention:check-1" → "check-1"。 */
+export function planTaskDueId(task: DailyPlanTask, prefix: string): string | null {
+  for (const dueId of task.due_ids ?? []) {
+    const match = /^([^:]+):(.+)$/.exec(dueId);
+    if (match && match[1] === prefix && match[2]) return match[2];
   }
   return null;
+}
+
+/** 第一条符合 kind 的动作回执 / 问题引用 id。 */
+export function planTaskRefId(task: DailyPlanTask, kind: string): string | null {
+  return task.question_refs?.find((ref) => ref.kind === kind && ref.id)?.id ?? null;
+}
+
+/**
+ * R7 深链：定位到具体任务而非只落分区。
+ * review / redo 分 tab=review 并带 item / mistake 参数；retention 落 tab=retest + event；
+ * word 落到单词页；watch / practice 落到课程课时；未知 kind 不可执行返回 null。
+ */
+export function planTaskHref(task: DailyPlanTask): string | null {
+  const base = "/practice";
+  const planParam = `plan_task=${encodeURIComponent(task.id)}`;
+  switch (task.kind) {
+    case "review": {
+      const item = planTaskRefId(task, "review_item");
+      return `${base}?tab=review&${planParam}${item ? `&item=${encodeURIComponent(item)}` : ""}`;
+    }
+    case "redo": {
+      const mistake = planTaskRefId(task, "mistake");
+      const item = planTaskRefId(task, "review_item");
+      const locate = mistake ? `&mistake=${encodeURIComponent(mistake)}`
+        : item ? `&item=${encodeURIComponent(item)}` : "";
+      return `${base}?tab=review&${planParam}${locate}`;
+    }
+    case "retention": {
+      const event = planTaskDueId(task, "retention")
+        ?? (task.action?.kind === "retention_check" ? task.action.ref_id : null);
+      return `${base}?tab=retest&${planParam}${event ? `&event=${encodeURIComponent(event)}` : ""}`;
+    }
+    case "word": {
+      const word = planTaskDueId(task, "word")
+        ?? (task.action?.kind === "word" ? task.action.ref_id : null);
+      return `/english?tab=words&${planParam}${word ? `&word=${encodeURIComponent(word)}` : ""}`;
+    }
+    case "watch":
+    case "practice":
+      if (task.course_id && task.lesson_id) {
+        return `/courses/${encodeURIComponent(task.course_id)}/lessons/${encodeURIComponent(task.lesson_id)}`;
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * 完成记账请求构造（纯函数，便于断言）。
+ * idempotency_key 稳定包含任务身份与 slot / cycle：同一次完成重试复用同一 key，
+ * 服务端幂等去重，不会重复扣分钟。
+ */
+export function planCompleteIdempotencyKey(task: DailyPlanTask): string {
+  const slot = typeof task.slot === "number" ? task.slot : 0;
+  const cycle = typeof task.cycle === "number" ? task.cycle : 0;
+  const version = typeof task.token_version === "number" ? task.token_version : 1;
+  return `plan:${task.id}:v${version}:s${slot}:c${cycle}`;
+}
+
+export function buildPlanCompleteRequest(task: DailyPlanTask, idempotencyKey?: string): PlanTaskCompleteInput {
+  return {
+    task_id: task.id,
+    task_token: task.task_token ?? "",
+    idempotency_key: idempotencyKey ?? planCompleteIdempotencyKey(task),
+    action_refs: (task.action_refs ?? []).filter(
+      (ref): ref is AttemptRef => !!ref && !!ref.kind && !!ref.id,
+    ),
+  };
+}
+
+/** 待做任务数（按任务条目计，不按分钟）。 */
+export function planPendingCount(plan: DailyPlan | null | undefined): number {
+  return (plan?.tasks ?? []).filter((task) => !isPlanTaskCompleted(task)).length;
+}
+
+/** 待做分钟：未完成任务的分钟和。 */
+export function planPendingMinutes(plan: DailyPlan | null | undefined): number {
+  return (plan?.tasks ?? []).filter((task) => !isPlanTaskCompleted(task))
+    .reduce((sum, task) => sum + planTaskMinutes(task), 0);
 }
 
 export function planSourceText(task: DailyPlanTask): string {
@@ -143,6 +231,10 @@ export function deferredReasonLabel(code?: string | null): string {
       return "档位不足";
     case "quota":
       return "每日配额";
+    case "invalid_schedule":
+      return "排期数据异常";
+    case "source_changed":
+      return "来源已变更";
     default:
       return code?.trim() || "原因待补";
   }
