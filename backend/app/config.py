@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # B2 每日任务完成令牌的签名密钥；为空时使用内置常量（本地单用户足够，
     # 多用户部署应在 .env 配置独立随机值）。
     task_token_secret: str = ""
+    # R7 复习/今日入口收敛（docs/design/r7-entry-convergence.md）：M1 只建立
+    # 开关（默认关闭），due_service 尚未接入任何 router/plan，生产行为不变。
+    r7_plan_enabled: bool = False
 
     def resolved_database_url(self) -> str:
         url = make_url(self.database_url)

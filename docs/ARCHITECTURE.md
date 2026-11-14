@@ -11,12 +11,12 @@
 |---|---|---|
 | Router 源文件 | 35 | 含 S2 分类树与资料治理，每个文件只归一域 |
 | APIRouter 定义 / main 注册对象 | 36 / 36 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 75 | 含 S2 分类树、资料治理与迁移服务 |
-| 非包标记模块 | 74 | 73 常规服务 + 1 离线迁移 |
-| 常规服务 | 73 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Service 目录 Python 文件 | 76 | 含 S2 分类树、资料治理与迁移服务 |
+| 非包标记模块 | 75 | 74 常规服务 + 1 离线迁移 |
+| 常规服务 | 74 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 110 | 35 router + 75 service 目录文件，无漏项/重复 |
+| 完整映射 | 111 | 35 router + 76 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -48,7 +48,7 @@
 | 资 | 文档/章节/学科、索引检索、论文/归档、全局搜索 | 可追溯来源与受用户范围约束的资料读写 |
 | 入 | 下载、解析/OCR/分块、分类建议、资料包安装 | 校验后的文字/页定位/建议，通过资域持久化 |
 | 聊 | 会话/消息、页面上下文、研究助理/联网预算 | 答疑/来源与消息保存请求；聊天存在不是掌握证据 |
-| shared | 并发/幂等/资源限制、词项/章节规范化、集中模板 | 复用机制；跨域复用不自动等于 shared |
+| shared | 并发/幂等/资源限制、词项/章节规范化、集中模板、跨域到期事实归一化 | 复用机制；跨域复用不自动等于 shared |
 
 `documents.owned` 是混放在资域的通用所有权校验，不能因此把整个 documents 归 shared；后续可独立抽出所有权机制。`prompts` 仍含多域策略，列 shared 是对集中模板文件的现状描述，未来应按拥有者拆回各域。`coverage` 是词面匹配，不证明引文语义。`search` 被教学事件复用，仍归资域搜索能力。`daily_plan`、`research`、`archive` 等业务编排必须有明确主责，不能为规避依赖规则塞入 shared。
 
@@ -124,6 +124,7 @@
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |
 | `backend/app/services/downloads.py` | 入 | service | 逐跳校验并固定公开网络地址的有界下载 |
+| `backend/app/services/due_service.py` | shared | service | SRS/延迟复测/错题复做三类到期事实归一化为统一 DueItem 与只读诊断，不接配额/计划 |
 | `backend/app/services/embeddings.py` | 资 | service | 向量模型惰性加载、缓存及降级，健康检查不触发加载 |
 | `backend/app/services/good_questions.py` | 教 | service | 来源/答案/质量门禁、好题建议指纹版本与去重 |
 | `backend/app/services/idempotency.py` | shared | service | 数据库请求认领及同业务事务结果缓存 |
@@ -179,11 +180,12 @@
 4. 计划：`daily_plan` 共用 `learning_suggest.resolve_learning_target` 顺序，组合六档与复域到期/复做，校验来源/预算。`router_today` 旧队列仍存在，其完成标记与新计划签名预算记账尚未合并。
 5. 答疑：聊天→研究助理→本地检索（资）/联网搜索（聊，借入域下载/清洗）→引用过滤→SSE；消息保存可跨资/知域写入，不据聊天存在认证掌握。
 6. 归档/报告：`archive` 读取知识/复习并回写材料索引；`summarize` 是文档摘要，`summarizer` 是学习归纳草稿，不能仅按名称合并。`learning_report`↔`insights` 有包含函数内导入的双向依赖。
+7. 到期事实：`due_service`（shared，R7 M1）只读归一化复域 review_items / learning_events 排期 / mistake_states 复做候选为统一 DueItem 与诊断，不写库、不扣配额；`R7_PLAN_ENABLED` 默认关闭，旧入口仍走原实现。
 
 突出反向依赖：`services/papers.py` 延迟调用 `router_quizzes.quiz_out`，`router_courses.py` 也复用该 router 序列化函数；后续应将序列化下沉到契约/服务层。`router_learning.py` 复用 `router_subjects.subject_out` 也是跨入口耦合。`documents`↔`archive/chapters`、`knowledge`↔`knowledge_evidence`、`parsing`↔`pdf_layout/pdf_quality` 等循环常借局部导入避免启动冲突，仍未解耦。
 
 <!-- architecture-dependencies:start -->
-以下 57 个模块共 133 条跨域直引由 AST 提取，包含函数内导入和 shared。该清单不覆盖经模型、SQL 或事件形成的数据依赖；只记录既有边，不自动判为违规，也不等于运行时调用次数。
+以下 58 个模块共 135 条跨域直引由 AST 提取，包含函数内导入和 shared。该清单不覆盖经模型、SQL 或事件形成的数据依赖；只记录既有边，不自动判为违规，也不等于运行时调用次数。
 
 | 调用方完整路径 | 跨域直引（目标域:完整路径） |
 |---|---|
@@ -220,6 +222,7 @@
 | `backend/app/services/cram.py` | 知:`backend/app/services/knowledge.py` |
 | `backend/app/services/daily_plan.py` | 知:`backend/app/services/knowledge.py`<br>复:`backend/app/services/mistake_states.py`<br>知:`backend/app/services/profile.py`<br>复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py` |
 | `backend/app/services/documents.py` | 入:`backend/app/services/chunking.py`<br>入:`backend/app/services/classify.py`<br>知:`backend/app/services/knowledge.py`<br>shared:`backend/app/services/limits.py`<br>入:`backend/app/services/parsing.py` |
+| `backend/app/services/due_service.py` | 复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py` |
 | `backend/app/services/downloads.py` | shared:`backend/app/services/limits.py` |
 | `backend/app/services/good_questions.py` | 知:`backend/app/services/knowledge.py`<br>资:`backend/app/services/summarize.py` |
 | `backend/app/services/knowledge.py` | shared:`backend/app/services/concurrency.py` |
