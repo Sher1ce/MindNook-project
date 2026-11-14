@@ -6,6 +6,7 @@ import type { LearningDepth, LearningStyle, LearningTeach } from "../../api/type
 import type { CheckpointState } from "../../components/learning/LearningCheckpointCard";
 import { LEARNING_DEPTH_KEY } from "../../components/learning/LearningDepthControl";
 import { LEARNING_STYLE_KEY, normalizeCheckpoints } from "../../components/learning/LearningLecture";
+import { normalizeVisualizations } from "../../components/visualization/spec";
 import { normalizeLearningQuestions } from "../../utils/learning";
 import { errorMessage, isUnavailable, stripLeadingH1 } from "./helpers";
 import type { LearningSessionState, TeachSource } from "./helpers";
@@ -77,6 +78,7 @@ export function useLearningTeach({
         block_id: activeBlockId,
         lecture_md: stripLeadingH1(lesson?.content_md ?? ""),
         questions: [],
+        ...normalizeVisualizations({}),
       });
       setTeachSource("lesson");
       setTeachLoading(false);
@@ -97,6 +99,7 @@ export function useLearningTeach({
           depth: data.depth,
           style: data.style,
           checkpoints: normalizeCheckpoints(data.checkpoints),
+          ...normalizeVisualizations(data),
         });
         setTeachSource("api");
       } catch (cause) {
@@ -109,6 +112,7 @@ export function useLearningTeach({
               block_id: block.id || activeBlockId,
               lecture_md: typeof block.content_md === "string" ? block.content_md : "",
               questions: normalizeLearningQuestions(block.questions),
+              ...normalizeVisualizations({}),
             });
             setTeachSource("block");
           } catch {

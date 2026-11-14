@@ -85,3 +85,61 @@ export interface PaperComparison {
   warnings: string[];
   note_document_id: string | null;
 }
+
+// F1 论文四阶段导读（docs/tasks/F1_paper_four_stage_guide.md）：
+// 与 backend/app/paper_schemas.py 的 GuideOut / GuideStageOut 一一对应。
+
+export interface GuideBlock {
+  kind: "text" | "math";
+  text: string;
+}
+
+export interface GuideRef {
+  quote: string;
+  locator: string;
+}
+
+export interface GuideCheckpoint {
+  question: string;
+  answered: boolean;
+  attempts: number;
+  answer: string | null;
+  explanation: string | null;
+  misconception: string | null;
+}
+
+export interface GuideStage {
+  stage: number;
+  title: string;
+  locked: boolean;
+  goal: string | null;
+  content_blocks: GuideBlock[] | null;
+  analogy: string | null;
+  checkpoint: GuideCheckpoint | null;
+  source_refs: GuideRef[] | null;
+  passed: boolean;
+}
+
+export interface PaperGuide {
+  id: string;
+  analysis_id: string;
+  title: string;
+  degraded: boolean;
+  current_stage: number;
+  completed: boolean;
+  created_at: string;
+  stages: GuideStage[];
+}
+
+export interface GuideAnswerResult {
+  stage: number;
+  verdict: string;
+  passed: boolean;
+  feedback: string;
+  misconception: string;
+  suggestion: string;
+  answer: string;
+  explanation: string;
+  current_stage: number;
+  completed: boolean;
+}

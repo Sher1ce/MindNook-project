@@ -10,6 +10,7 @@ import { Skeleton } from "../components/Skeleton";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { paperNote, paperSections, paperSourceLink } from "../utils/papers";
 import { PaperCompareActions } from "../components/PaperComparePicker";
+import { PaperGuide } from "../components/paper/PaperGuide";
 import { EmptyState } from "../components/EmptyState";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
@@ -47,6 +48,8 @@ function PaperAnalysisResult() {
   const [busy, setBusy] = useState<"questions" | "quiz" | "note" | null>(null);
   const [actionError, setActionError] = useState("");
   const [noteId, setNoteId] = useState<string | null>(null);
+  // F1 四阶段导读：仅当后端开关开启且该分析可用时显示入口与目录锚点。
+  const [guideReady, setGuideReady] = useState(false);
   const source = paper ? paperSourceLink(paper.source_url) : undefined;
   // One in-flight analysis per source, including React StrictMode's effect replay.
   const pending = useRef<{ key: string; promise: Promise<PaperAnalysis> } | null>(null);
@@ -117,8 +120,11 @@ function PaperAnalysisResult() {
           {paper.warnings.map(warning => <p key={warning} className="text-sm text-warning">{warning}</p>)}
           <p className="text-sm text-muted">解读由模型依据提取文字生成，请对照原文核实数据、公式与结论。</p>
         </div>
+        <PaperGuide analysisId={paper.id} onAvailableChange={setGuideReady} />
         <nav aria-label="解读分区" className="flex flex-wrap gap-x-4 gap-y-3 text-sm">
-          {[...paperSections, ["glossary", "术语表"], ["key_formulas", "关键公式解释"], ["checks", "读懂检查"]].map(([key, title]) =>
+          {[...paperSections, ["glossary", "术语表"], ["key_formulas", "关键公式解释"],
+            ...(guideReady ? [["guide", "四阶段导读"] as [string, string]] : []),
+            ["checks", "读懂检查"]].map(([key, title]) =>
             <a key={key} href={`#${key}`} className="underline underline-offset-4">{title}</a>)}
         </nav>
         <article className="max-w-3xl space-y-8">

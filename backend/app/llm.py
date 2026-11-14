@@ -59,6 +59,25 @@ class LLMClient:
                     raise LLMError("模型服务调用失败，请稍后重试") from exc
                 time.sleep((1, 3)[attempt])
 
+    def chat_once(self, messages, json_mode=False, temperature=0.3,
+                  max_tokens=2000, timeout=60):
+        """Exactly one provider request: no hidden retries, errors normalized to LLMError.
+
+        F1 论文导读用本方法统一控制供应商请求次数（生成最多 2 次、判分最多 1 次），
+        请求 timeout 由调用方按剩余预算传入，避免后台继续重试产生额外计费。
+        """
+        try:
+            content = self.chat_with_usage(messages, json_mode=json_mode,
+                                           temperature=temperature,
+                                           max_tokens=max_tokens, timeout=timeout)["content"]
+        except LLMError:
+            raise
+        except Exception as exc:
+            raise LLMError("模型服务调用失败，请稍后重试") from exc
+        if not content:
+            raise LLMError("模型返回了空内容")
+        return content
+
     def chat_stream(self, messages, temperature=0.3, max_tokens=2000):
         """逐段产出模型增量；已经开始输出后不再重试，避免重复正文。"""
         stream = None
@@ -89,6 +108,18 @@ class LLMClient:
 
 
 class FakeLLM:
+    def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
+                        max_tokens=2000, timeout=60):
+        # 供应商边界由 chat_once 计数；usage 在测试模式下无意义。
+        return {"content": self.chat(messages, json_mode=json_mode, temperature=temperature,
+                                     max_tokens=max_tokens), "usage": None}
+
+    def chat_once(self, messages, json_mode=False, temperature=0.3,
+                  max_tokens=2000, timeout=60):
+        """与 LLMClient.chat_once 同契约的单次请求；测试在供应商边界计数。"""
+        return self.chat(messages, json_mode=json_mode, temperature=temperature,
+                         max_tokens=max_tokens)
+
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
         task = messages[0]["content"]
         if "ORCHESTRATOR_REVIEW" in task:
@@ -302,6 +333,47 @@ class FakeLLM:
             except (ValueError, KeyError, TypeError, AttributeError):
                 word = ""
             return json.dumps({"phonetic_uk": f"uk-{word}", "phonetic_us": f"us-{word}"}, ensure_ascii=False)
+        if "任务：论文四阶段导读" in task:
+            payload = json.loads(messages[1]["content"])
+            analysis = payload.get("analysis", {})
+
+            def field(name):
+                value = analysis.get(name)
+                if isinstance(value, list):
+                    value = "；".join(str(item) for item in value)
+                return str(value or "原文未说明").strip()
+
+            def build(index, field_name, question):
+                text = field(field_name)
+                return {
+                    "goal": f"（测试模式）理解本阶段（第{index + 1}阶段）。",
+                    "content_blocks": [{"kind": "text",
+                                        "text": f"（测试模式）依据原文：{text[:200]}"}],
+                    "analogy": f"（测试模式）第{index + 1}阶段的生活类比。",
+                    "checkpoint": {"question": question, "answer": "测试参考答案要点",
+                                   "explanation": "（测试模式）判分依据。",
+                                   "anchors": {"correct_reasoning": "正确推理要点",
+                                               "conclusion_only": "只有结论",
+                                               "misconception": "常见误解"}},
+                    "source_refs": [{"quote": text[:120], "locator": field_name}],
+                }
+
+            return json.dumps({"stages": [
+                build(0, "research_question", "请说明这篇论文要解决什么问题？"),
+                build(1, "methods", "请概括这篇论文的方法要点？"),
+                build(2, "data_and_experiments", "实验如何支持论文的结论？"),
+                build(3, "main_findings", "这篇论文的主要结论是什么？"),
+            ]}, ensure_ascii=False)
+        if "任务：论文导读检查点判分" in task:
+            payload = json.loads(messages[1]["content"])
+            answer = "".join(str(payload.get("answer", "")).casefold().split())
+            reference = "".join(str(payload.get("reference", "")).casefold().split())
+            if answer and answer == reference:
+                return json.dumps({"verdict": "对", "feedback": "（测试模式）与参考答案要点一致。",
+                                   "misconception": ""}, ensure_ascii=False)
+            return json.dumps({"verdict": "错", "feedback": "（测试模式）与参考答案要点不符。",
+                               "misconception": "（测试模式）可能误解了本阶段要点，建议重读讲解。"},
+                              ensure_ascii=False)
         if "任务：解题辅导" in task:
             return (
                 "## 考查要点\n本题主要考查导数的定义，需要掌握幂函数求导与代入计算。\n"

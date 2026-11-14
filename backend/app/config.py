@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     r7_plan_enabled: bool = False
     # 旧四入口只读兼容投影；关闭时保留原列表实现。
     r7_compat_projection: bool = False
+    # F1 论文四阶段导读（docs/tasks/F1_paper_four_stage_guide.md）：默认关闭，
+    # 关闭时导读三个接口返回 404，论文分析/检查题等旧行为完全不变。
+    paper_guide_enabled: bool = False
 
     def resolved_database_url(self) -> str:
         url = make_url(self.database_url)

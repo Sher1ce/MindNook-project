@@ -191,6 +191,10 @@ def init_db() -> None:
         ("quiz_attempts", "results", "JSON"),
         ("documents", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
         ("questions", "chapter_id", "VARCHAR(36) REFERENCES chapters(id) ON DELETE SET NULL"),
+        # F1 论文导读并发保护：生成/判分租约状态、可恢复租约与乐观锁版本。
+        ("paper_guides", "status", "VARCHAR(20) NOT NULL DEFAULT 'ready'"),
+        ("paper_guides", "lease_expires_at", "DATETIME"),
+        ("paper_guides", "version", "INTEGER NOT NULL DEFAULT 1"),
         ("chat_messages", "web_citations", "JSON NOT NULL DEFAULT '[]'"),
         ("chat_messages", "web_search_used", "BOOLEAN NOT NULL DEFAULT 0"),
         ("chat_messages", "web_search_local_coverage", "FLOAT NOT NULL DEFAULT 0"),

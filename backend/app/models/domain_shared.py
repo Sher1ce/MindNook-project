@@ -71,7 +71,7 @@ class QuoteFavorite(Base):
     quote_id: Mapped[str] = mapped_column(
         ForeignKey("daily_quotes.id", ondelete="CASCADE"), primary_key=True
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 
 
 class QuotePreference(Base):
@@ -81,7 +81,7 @@ class QuotePreference(Base):
     user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     quote_categories: Mapped[str] = mapped_column(String(20), default="all", server_default="all")
     quote_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class LearningEvent(Base):
@@ -109,5 +109,5 @@ class LearningEvent(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     idempotency_key: Mapped[str | None] = mapped_column(String(200), unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 

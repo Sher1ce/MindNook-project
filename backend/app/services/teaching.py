@@ -17,12 +17,15 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse
 from sqlalchemy import update
 
 from ..llm import LLMError, get_llm
 from ..models import ASSISTANT_STYLE_DEFAULT, LectureBlock
 from . import analogies
+from .teaching_visualization import (
+    _TeachingResponse, checkpoint_out, question_out, teaching_metadata, teaching_out,
+    reviewed_candidates,
+)
 from .adaptive import (
     MEDIUM_PLAN, DifficultyPlan, depth_for_block, normalize_difficulty, plan_for_block,
 )
@@ -215,66 +218,6 @@ def is_open_question(question: dict) -> bool:
         return False
     check = (question.get("meta") or {}).get("self_check") or {}
     return bool(check.get("fallback_used")) and not str(question.get("answer") or "").strip()
-
-
-def question_out(question: dict, default_difficulty: str | None = None) -> dict:
-    """对外给题面与难度；答案、判分依据与易错点在提交后才返回。"""
-    difficulty = (normalize_difficulty(question.get("difficulty"))
-                  or normalize_difficulty(default_difficulty) or "medium")
-    return {
-        "id": str(question.get("id") or ""),
-        "stem": str(question.get("stem") or ""),
-        "type": str(question.get("type") or "short_answer"),
-        "options": question.get("options") or [],
-        "difficulty": difficulty,
-    }
-
-
-class _TeachingResponse(dict, JSONResponse):
-    """兼容服务调用方的字典接口，并保留响应模型未声明的命中依据。"""
-
-    def __init__(self, content: dict):
-        from ..schemas import BlockTeachOut
-
-        validated = BlockTeachOut.model_validate(content).model_dump(mode="json")
-        validated["used_analogies"] = [
-            {**item, **({"matched_by": original["matched_by"]} if "matched_by" in original else {})}
-            for item, original in zip(validated["used_analogies"], content["used_analogies"])]
-        dict.__init__(self, validated)
-        JSONResponse.__init__(self, validated)
-
-
-def teaching_out(block, *, cached: bool, difficulty: str = "medium") -> dict:
-    plan_difficulty = normalize_difficulty(difficulty) or "medium"
-    metadata = teaching_metadata(block)
-    return _TeachingResponse({
-        "block_id": block.id,
-        "lecture_md": block.teaching_md or "",
-        "questions": [question_out(item, plan_difficulty) for item in (block.questions or [])
-                      if isinstance(item, dict)],
-        "difficulty": plan_difficulty,
-        "cached": cached,
-        "depth": metadata.get("depth", "standard"),
-        "style": metadata.get("style", "default"),
-        "checkpoints": [checkpoint_out(item) for item in metadata.get("checkpoints", [])],
-        "used_analogies": metadata.get("used_analogies", []),
-        "degraded": False,
-    })
-
-
-def teaching_metadata(block) -> dict:
-    """元数据随首题保存，保持 questions 列表及旧题目消费者兼容。"""
-    questions = getattr(block, "questions", None) or []
-    for question in questions:
-        if isinstance(question, dict):
-            metadata = question.get("_teaching")
-            return metadata if isinstance(metadata, dict) else {}
-    return {}
-
-
-def checkpoint_out(checkpoint: dict) -> dict:
-    """检查点统一采用字段白名单，服务端参考要点绝不进入响应。"""
-    return {key: checkpoint[key] for key in ("id", "after_paragraph", "prompt", "hint")}
 
 
 def _code_paragraph_flags(paragraphs: list[str]) -> list[bool]:
@@ -543,6 +486,7 @@ def _save_teaching_variant(db, block, depth, style, lecture_md, questions, used_
     """以块版本号合并 JSON，避免并发生成不同讲法时丢失其他缓存。"""
     snapshot = {"lecture_md": lecture_md, "questions": deepcopy(questions)}
     key = f"{depth}:{style}"
+    original_variant = teaching_variants(block).get(key)
     for _ in range(5):
         db.refresh(block)
         variants = teaching_variants(block)
@@ -562,7 +506,11 @@ def _save_teaching_variant(db, block, depth, style, lecture_md, questions, used_
                                getattr(block, "id", None), type(exc).__name__)
                 latest = None
             pending = snapshot["questions"][0]["_teaching"]["checkpoints"]
-            if latest is not None and latest == latest_raw and [
+            if latest is not None and latest == latest_raw and variants[key] != original_variant:
+                # 另一请求已修复此讲法：题目、检查点、附件一起沿用，避免撤销已返回的题 ID。
+                snapshot = deepcopy(variants[key])
+                used_rows = []
+            elif latest is not None and latest == latest_raw and [
                 {key: value for key, value in item.items() if key != "id"} for item in latest
             ] == [{key: value for key, value in item.items() if key != "id"} for item in pending]:
                 snapshot["questions"][0]["_teaching"]["checkpoints"] = latest
@@ -656,11 +604,16 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
         **(questions[0].get("_teaching") or {}),
         "depth": depth, "style": style, "checkpoints": checkpoints,
     }
+    snapshot = SimpleNamespace(id=block.id, teaching_md=lecture_md, questions=questions)
+    if "visualizations" not in questions[0]["_teaching"]:
+        candidates = reviewed_candidates(snapshot, db, block)
+        if candidates:
+            questions[0]["_teaching"]["visualizations"] = deepcopy(candidates)
     saved = _save_teaching_variant(db, block, depth, style, lecture_md, questions, used_rows,
                                   cache_hit=cache_hit)
     # 返回本次请求的快照，其他请求可能已切换数据库中的当前讲法。
     return teaching_out(SimpleNamespace(id=block.id, teaching_md=saved["lecture_md"], questions=saved["questions"]),
-                        cached=cache_hit, difficulty=plan.difficulty)
+                        cached=cache_hit, difficulty=plan.difficulty, db=db, authorized_block=block)
 
 
 def _answer_in_lecture(question: dict, lecture: str) -> bool:
@@ -851,6 +804,10 @@ def degraded_teaching_out(block, *, depth: str, difficulty: str,
         "checkpoints": [checkpoint_out(item) for item in checkpoints],
         "used_analogies": [],
         "degraded": True,
+        "visualizations": [],
+        "visualization_notices": ([{"code": "unavailable", "fallback_md":
+            "本附件暂不可用，请继续阅读讲解并完成原有检查点。"}]
+            if teaching_metadata(block).get("visualizations") else []),
     })
 
 

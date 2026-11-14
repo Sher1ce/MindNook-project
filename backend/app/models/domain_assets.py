@@ -5,7 +5,7 @@ from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignK
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, Created, Identity, Owned, now
 
-__all__ = ['Document', 'PaperAnalysis', 'PaperComparison', 'Chunk', 'ArchiveJob', 'GoodQuestion']
+__all__ = ['Document', 'PaperAnalysis', 'PaperGuide', 'PaperComparison', 'Chunk', 'ArchiveJob', 'GoodQuestion']
 
 
 class Document(Identity, Owned, Created, Base):
@@ -26,7 +26,7 @@ class Document(Identity, Owned, Created, Base):
     char_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
     warnings: Mapped[list] = mapped_column(JSON, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class PaperAnalysis(Identity, Owned, Created, Base):
@@ -38,6 +38,24 @@ class PaperAnalysis(Identity, Owned, Created, Base):
     warnings: Mapped[list] = mapped_column(JSON, default=list)
     questions: Mapped[list] = mapped_column(JSON, default=list)
     quiz_id: Mapped[str | None] = mapped_column(ForeignKey("quizzes.id", ondelete="SET NULL"))
+
+
+class PaperGuide(Identity, Owned, Created, Base):
+    """F1 论文四阶段导读：每份分析最多一份，同用户内幂等复用。
+
+    并发保护（F01/F05/F06）：status 记录生成/判分租约状态（generating/judging/ready），
+    lease_expires_at 允许失败占位被接管恢复，version 支撑判分提交的条件更新。
+    """
+    __tablename__ = "paper_guides"
+    analysis_id: Mapped[str] = mapped_column(
+        ForeignKey("paper_analyses.id", ondelete="CASCADE"), index=True)
+    result: Mapped[dict] = mapped_column(JSON)
+    degraded: Mapped[bool] = mapped_column(Boolean, default=False)
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="ready")
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    __table_args__ = (UniqueConstraint("user_id", "analysis_id"),)
 
 
 class PaperComparison(Identity, Owned, Created, Base):
@@ -90,7 +108,7 @@ class ArchiveJob(Identity, Owned, Created, Base):
     document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
     result: Mapped[dict | None] = mapped_column(JSON)
     elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
     # 同时到达的请求也只能创建一个活动任务。
     __table_args__ = (Index(

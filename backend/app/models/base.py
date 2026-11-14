@@ -48,5 +48,5 @@ class Owned:
 
 
 class Created:
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 

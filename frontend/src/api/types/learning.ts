@@ -1,3 +1,4 @@
+import type { VizTeachExtensionV1 } from "../../components/visualization/spec";
 // 共享类型：learning 域。统一由 ../types（barrel）对外导出，勿直接引用本文件。
 import type { Course, CourseLesson } from "./course";
 import type { Subject } from "./document";
@@ -75,7 +76,7 @@ export interface LearningRemedy {
   next_action?: string;
 }
 
-export interface LearningTeach {
+export interface LearningTeach extends Partial<VizTeachExtensionV1> {
   block_id?: string;
   lecture_md: string;
   questions: LearningQuestion[];

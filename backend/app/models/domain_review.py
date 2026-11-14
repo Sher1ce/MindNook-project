@@ -61,12 +61,12 @@ class UserWord(Identity, Owned, Created, Base):
     status: Mapped[str] = mapped_column(String(20), default="new")
     interval_days: Mapped[float] = mapped_column(Float, default=0)
     ease: Mapped[float] = mapped_column(Float, default=2.5)
-    due_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), index=True)
     review_count: Mapped[int] = mapped_column(Integer, default=0)
     correct_count: Mapped[int] = mapped_column(Integer, default=0)
     wrong_count: Mapped[int] = mapped_column(Integer, default=0)
     mastery: Mapped[float] = mapped_column(Float, default=50.0)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
     phonetic_uk: Mapped[str] = mapped_column(String(200), default="")
     phonetic_us: Mapped[str] = mapped_column(String(200), default="")
     examples: Mapped[list] = mapped_column(JSON, default=list)
@@ -79,7 +79,7 @@ class WordExampleCache(Base):
     user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     word: Mapped[str] = mapped_column(String(100), primary_key=True)
     examples: Mapped[list] = mapped_column(JSON, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class WordReview(Identity, Owned, Created, Base):
@@ -129,5 +129,5 @@ class MistakeState(Identity, Owned, Created, Base):
         ForeignKey("knowledge_evidence.id", ondelete="SET NULL"))
     calibration_reason: Mapped[str | None] = mapped_column(Text)
     origin_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 

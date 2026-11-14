@@ -1,5 +1,31 @@
 # AI-learner 当前状态看板
 
+## 2026-11-15 F2 交互式知识可视化 MVP（已实现、未提交；生产准入未开放）
+
+**交付状态复核**：本轮读完裁决、产品确认与实际接线；核对最近 Unicode 验收冻结清单的 **556 个源码/配置文件，变化 0**。沿用该清单对应的 F2 95 项、定向 289 passed、浏览器 100 checks、tsc/build PASS 与完整门禁 **2692 passed / 7 failed（FAIL）**，没有重复测试/构建，也不将旧日志表述为本轮执行。现有桌面/390 截图已查看；impeccable 机械检测返回 `[]`。对当前配置数据库以 SQLite `mode=ro` + `query_only` 重查二项/杨辉/组合数/binomial/pascal，知识点与讲义块仍无命中，`total_changes=0`；知识字段省略、生产 `bindings=[]`。证据：`tests/artifacts/f2/handoff-verification.json`。本轮未改业务源码、未提交、未重启 8000；真实审核组合、真机及产品验收仍待补，全仓门禁失败仍阻断发布。
+
+**最新 Unicode 契约收口**：修复前端 fallback/知识点 ID 计长与服务端不一致；共享夹具新增 5 项，F2 累计 **95 项**（后端94 + Node1），Node **4210断言**。指定及缓存回归 **289 passed**（4 workers）；本轮 tsc/build PASS、浏览器 **100 checks**（五皮肤1440/390，已查看截图）。完整门禁独占2 workers：**FAIL / exit 1，2692 passed / 7 failed，pytest289.63秒**，同七个R7失败名称，无F2失败；Ruff/tsc/行数/架构PASS，ESLint缺配置SKIP；源码变化0，CPU采样5%–11%。日志 `tests/artifacts/f2/unicode-*.log`。真实库只读重查知识点/讲义块仍无命中，total_changes=0，知识字段省略、`bindings=[]`。十条自查1–9自动PASS（逐项手动推进，390px为headless）；10完整门禁FAIL。未提交、未重启8000、未写生产库；生产审核组合/真机/产品验收仍未完成。完整文件清单、逐项表及限制见 `docs/tasks/f2-mvp-delivery.md` 最新节。以下为历史记录。
+
+**最新交付复核**：公开题目选项改为字段白名单，剔除选项内私有判分字段与嵌套对象，保留旧文本选项及公开别名；新增 5 项 HTTP 隔离反例，F2 累计 **90 项**（后端 89 + Node 1）。指定及缓存回归 **284 passed**（4 workers，17.63 秒）；本轮 TypeScript/build PASS（实际退出码 0）、浏览器 **100 checks**（五皮肤、1440/390，已复看截图）。完整门禁独占 2 workers：**FAIL / exit 1，2687 passed / 7 failed，pytest 288.70 秒**，同组七个 R7 用例，无 F2 失败；其他静态门禁 PASS、ESLint 缺配置 SKIP。冻结检查确认门禁期间源码变化 0；日志 `tests/artifacts/f2/current-*.log`。真实库只读重查仍无二项式相关知识点/讲义块，知识字段省略、生产 `bindings=[]`；未提交、未重启8000、未写生产库。十条功能自查 1–9 自动通过、10 指定回归通过/全仓失败；真机与真实审核组合未验。完整文件清单及逐项结果见 `docs/tasks/f2-mvp-delivery.md` 最新节，以下保留历史记录。
+
+**最终复核**：修复同讲法旧缓存并发修复时后写题组覆盖先返回题目 ID 的问题；题组/检查点/附件整体沿用先写快照，独立只读复核无新增阻断。F2 累计 **85 项**（后端 84 + Node 1）；F2 与指定/缓存回归 **279 passed**（4 workers）。本次 tsc/build PASS、浏览器 **100 checks**（五皮肤、1440/390，已复看截图）。独占完整门禁 2 workers：**FAIL / exit 1，2682 passed / 7 failed，289.35 秒**，同下述七个 R7 用例；Ruff、tsc、行数、架构 PASS，ESLint 缺配置 SKIP。日志 `tests/artifacts/f2/final-*.log`。真实库只读重查仍无相关知识点/讲义块，知识字段省略、`bindings=[]`；不开放生产附件。功能十条 1–9 自动 PASS，10 全仓 FAIL；手机真机/真实审核组合仍未验。teaching.py 1035/1080，未提高豁免、未提交/重启8000/写生产库；以下为历史记录，最新详见 `docs/tasks/f2-mvp-delivery.md`。
+
+**本次复核更新**：审核资产损坏/非法 bindings、摘要异常与附件位置越界隔离已补强，F2 累计 **83 项**；F2 + 指定回归 **214 passed**（4 workers），本轮 build/TypeScript PASS、浏览器 100 checks。完整门禁独占 2 workers：**FAIL，2680 passed / 7 failed，290.19 秒**，仍为下述七个 R7 项；其余门禁 PASS（ESLint 未配置 SKIP）。日志 `tests/artifacts/f2/recheck-*.log`。真实库只读重查无二项式相关知识点/讲义块，知识字段省略、生产审核 bindings 保持空。未提交或重启 8000；详见 `docs/tasks/f2-mvp-delivery.md` 的本次复核节。查询脚本首轮异常意外打印含密钥配置，已改正调用；相关 API 密钥需要轮换。下表为首轮实施记录。
+
+| 任务 | 状态 | 证据 |
+| --- | --- | --- |
+| 后端 | 严格 v1 Schema、逐项审核过滤、公开 teaching_ref、完整缓存快照接线完成 | `schemas/visualization.py`、`services/teaching_visualization.py`、`services/teaching.py`、私有审核资产 `assets/teaching/binomial_v1.json` |
+| 前端 | binomial 静态 Registry/守卫/Host、Pascal 纯模型、逐项手动播放、预测下一项、讲解附件插槽完成 | `components/visualization/`；原讲解与检查点后、阅读标记后折叠；局部操作零写请求 |
+| F2 与指定回归 | 新增 70 项；定向 349 passed | `tests/artifacts/f2/targeted-pytest.log`；包括 teaching_v2/courses/style/checkpoint_cache/knowledge_evidence/session_machine |
+| 前端与浏览器 | Node 4190 断言；浏览器 100 checks；tsc/build 子进程 exit 0 | 五皮肤实际主题，1440/390 无页面/Host 横向溢出；`tests/artifacts/f2/result.json`、截图与 build.log；手机真机未验 |
+| 架构与行数 | PASS，118/118 模块，0 errors；无提高豁免 | teaching.py 1030/1080；schema 588；新服务归教域 |
+| 完整门禁 | **FAIL / exit 1：2667 passed、7 failed** | `QG_PYTEST_WORKERS=2`；Ruff/tsc/行数/架构 PASS，ESLint 未配置 SKIP；`tests/artifacts/f2/quality-gate.log` |
+| 失败归因核对 | 同 7 项 R7 ACTION_MISMATCH 在撤回 F2 后端接线的隔离副本仍重现 | `tests/artifacts/f2/r7-baseline.log`：7 failed/3 passed；提示回执不属于当前学习日。固定 11/14 时钟与 ORM 默认日期未统一为疑似原因，未改 R7 |
+
+- **发布阻断/待补**：真实库 name/summary/detail 未查到“二项/杨辉/组合数/binomial/Pascal”相关知识点，也无对应审核讲义题组快照；样例知识字段留空、私有 `bindings=[]`，生产不发布关联或附件。遇未匹配缓存附件返回固定 notice。不得把离线夹具当作生产验收。
+- **十条自查**：用户功能 1–9 的自动验证 PASS（逐项采用裁决要求的手动推进，无 timer/rAF）；第 10 条全仓回归未通过。裁决 §13 的真实样例链路、人工参数域/题组审核、真机和产品验收仍未完成。
+- **边界**：未提交/未重启 8000/未写生产库；保留既有 F1 工作区改动。门禁源码冻结，重任务串行、2 worker；CPU 观测约 7%–20%。具体文件清单、失败项、偏差和恢复步骤见 `docs/tasks/f2-mvp-delivery.md` 与 `docs/checkpoints/2026-11-15-f2-mvp.md`。
+
 ## 2026-11-14 R7 M4 兼容投影（已实现，未提交，待 Lead 全量门禁）
 
 | 交付 / 验收 | 结果 / 证据 |

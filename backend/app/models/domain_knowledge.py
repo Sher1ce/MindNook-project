@@ -32,8 +32,8 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     wrong_count: Mapped[int] = mapped_column(Integer, default=0)
     review_count: Mapped[int] = mapped_column(Integer, default=0)
     review_correct: Mapped[int] = mapped_column(Integer, default=0)
-    last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class Analogy(Identity, Owned, Created, Base):
@@ -130,7 +130,7 @@ class KnowledgeNote(Base):
     batch_key: Mapped[str] = mapped_column(String(200), index=True)
     note_md: Mapped[str] = mapped_column(Text, default="")
     draft_count: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 
 
 class KnowledgeDraft(Base):
@@ -160,5 +160,5 @@ class KnowledgeDraft(Base):
     knowledge_point_id: Mapped[str | None] = mapped_column(
         ForeignKey("knowledge_points.id", ondelete="SET NULL")
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,11 +9,20 @@ from .models import PaperAnalysis, PaperComparison
 from .paper_compare_schemas import (
     CompareOut, ComparisonList, ComparisonNoteIn, ComparisonNoteOut, PaperCompareIn,
 )
-from .paper_schemas import PaperAnalyzeIn, PaperAnalysisOut, PaperQuestionsIn, PaperQuestionsOut
-from .services import paper_compare, papers
+from .paper_schemas import (
+    GuideAnswerIn, GuideAnswerOut, GuideOut, PaperAnalyzeIn, PaperAnalysisOut,
+    PaperQuestionsIn, PaperQuestionsOut,
+)
+from .services import paper_compare, paper_guide, papers
 from .services.documents import owned
 
 router = APIRouter(prefix="/papers", tags=["论文分析"])
+
+
+def _require_guide_enabled():
+    # F1 开关默认关闭：关闭时导读接口整体不存在，旧论文行为不变。
+    if not get_settings().paper_guide_enabled:
+        raise HTTPException(404, "未找到指定资源")
 
 
 @router.post("/analyze", response_model=PaperAnalysisOut)
@@ -72,3 +81,24 @@ def get_analysis(analysis_id: str, db: Session = Depends(get_db)):
 @router.post("/{analysis_id}/questions", response_model=PaperQuestionsOut)
 def generate_checks(analysis_id: str, body: PaperQuestionsIn, db: Session = Depends(get_db)):
     return papers.questions(db, owned(db, PaperAnalysis, analysis_id), body)
+
+
+@router.post("/{analysis_id}/guide", response_model=GuideOut, status_code=201)
+def create_paper_guide(analysis_id: str, db: Session = Depends(get_db)):
+    _require_guide_enabled()
+    return paper_guide.build_guide(db, owned(db, PaperAnalysis, analysis_id))
+
+
+@router.get("/{analysis_id}/guide", response_model=GuideOut)
+def get_paper_guide(analysis_id: str, db: Session = Depends(get_db)):
+    _require_guide_enabled()
+    return paper_guide.guide_out(db, paper_guide.owned_guide(
+        db, owned(db, PaperAnalysis, analysis_id).id, wait_generation=True))
+
+
+@router.post("/{analysis_id}/guide/{stage}/answer", response_model=GuideAnswerOut)
+def answer_paper_guide(analysis_id: str, stage: int, body: GuideAnswerIn,
+                       db: Session = Depends(get_db)):
+    _require_guide_enabled()
+    return paper_guide.answer_checkpoint(
+        db, owned(db, PaperAnalysis, analysis_id), stage, body.answer)

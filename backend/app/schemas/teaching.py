@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from .common import Nonempty, Output, Timestamp
 from .content import Citation, SubjectOut, WebCitation
 from .quiz import QuizOut
+from .visualization import VizTeachExtensionV1
 
 __all__ = [
     "CourseStatus",
@@ -458,7 +459,7 @@ class UsedAnalogyOut(Output):
     concept: str
 
 
-class BlockTeachOut(Output):
+class BlockTeachOut(Output, VizTeachExtensionV1):
     block_id: str
     lecture_md: str
     questions: list[TeachingQuestionOut]

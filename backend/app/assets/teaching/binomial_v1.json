@@ -1,0 +1,19 @@
+{
+  "asset_key": "binomial-v1-reviewed-gpt",
+  "reviewed_by": "product-owner",
+  "reviewed_at": "2026-11-14",
+  "review_source": "docs/tasks/f2-review-sample-gpt.md#八、产品负责人确认",
+  "public_spec": {
+    "id": "binomial-demo-01",
+    "schema_version": 1,
+    "kind": "binomial",
+    "params": {
+      "n": 3,
+      "a": 1,
+      "b": 1
+    },
+    "fallback_md": "二项式定理描述了两个数或代数式的和的整数次幂如何展开。通过这个交互，你可以调整指数 n，观察展开式中各项数量、组合数系数和字母幂次的变化。你还可以点击某一展开项，查看它对应的组合数，并逐步观察整个展开过程。建议先观察不同指数对应的展开结构，再尝试自己预测下一项的系数和幂次。"
+  },
+  "bindings": [],
+  "release_note": "No existing reviewed lecture/question snapshot or binomial knowledge point in production; exact private bindings are required before publication."
+}

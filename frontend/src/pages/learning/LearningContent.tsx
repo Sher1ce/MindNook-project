@@ -6,6 +6,7 @@ import { Card } from "../../components/Card";
 import { LearningQuestionCard } from "../../components/learning/LearningQuestionCard";
 import { LearningDepthControl } from "../../components/learning/LearningDepthControl";
 import { LearningLecture, LearningStyleControl } from "../../components/learning/LearningLecture";
+import { VisualizationHost } from "../../components/visualization/VisualizationHost";
 import { Skeleton } from "../../components/Skeleton";
 import type { LearningSessionState } from "./helpers";
 import type { LearningSessionController } from "./useLearningSession";
@@ -147,8 +148,11 @@ export function LearningContent({
                     blockId={activeBlockId}
                     checkpointStates={checkpointStates[activeBlockId]}
                     onCheckpointChange={updateCheckpoint}
+                    afterLecture={<>
+                      <div ref={lectureEnd} className="h-1" aria-hidden="true" />
+                      <VisualizationHost blockId={activeBlockId} extension={teach} />
+                    </>}
                   />
-                  <div ref={lectureEnd} className="h-1" aria-hidden="true" />
                 </article>
               ) : (
                 <div className="rounded-row bg-surface px-4 py-8 text-center">

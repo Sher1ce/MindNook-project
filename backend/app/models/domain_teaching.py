@@ -52,7 +52,7 @@ class QuizAttempt(Identity, Owned, Base):
     score: Mapped[float] = mapped_column(Float)
     answers: Mapped[dict | None] = mapped_column(JSON)
     results: Mapped[list | None] = mapped_column(JSON)
-    submitted_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 
 
 class AnswerCorrection(Identity, Owned, Created, Base):
@@ -107,7 +107,7 @@ class Course(Identity, Owned, Created, Base):
     goal: Mapped[str | None] = mapped_column(Text)
     total_lessons: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="draft")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class CourseLesson(Identity, Owned, Created, Base):
@@ -148,7 +148,7 @@ class SubjectAssistant(Base):
     style: Mapped[dict] = mapped_column(JSON, default=lambda: dict(ASSISTANT_STYLE_DEFAULT))
     contract: Mapped[str] = mapped_column(Text, default="")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class LectureBlock(Base):
@@ -174,7 +174,7 @@ class LectureBlock(Base):
     source_doc_ids: Mapped[list] = mapped_column(JSON, default=list)
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     status: Mapped[str] = mapped_column(String(20), default="ready")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 
 
 class BlockAttempt(Base):
@@ -193,7 +193,7 @@ class BlockAttempt(Base):
     correct: Mapped[bool] = mapped_column(Boolean, default=False)
     used_hint: Mapped[bool] = mapped_column(Boolean, default=False)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 
 
 class LessonPoint(Identity, Base):
@@ -226,7 +226,7 @@ class DailyTaskCompletion(Base):
     task_id: Mapped[str] = mapped_column(String(200), primary_key=True)
     minutes: Mapped[int] = mapped_column(Integer)
     task_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
-    completed_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
 
 
 class TeachingSession(Identity, Owned, Created, Base):
@@ -249,7 +249,7 @@ class TeachingSession(Identity, Owned, Created, Base):
     # A revision guards different simultaneous submissions, including reveal/finish.
     version: Mapped[int] = mapped_column(Integer, default=1)
     __mapper_args__ = {"version_id_col": version}
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class SessionTurn(Identity, Created, Base):

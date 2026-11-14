@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useMemo } from "react";
+import { createContext, useContext, useId, useMemo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -113,7 +113,8 @@ function normalizeDisplayMath(content: string): string {
   }).join("\n");
 }
 
-export function LearningLecture({ content, checkpoints, blockId, hideLeadingHeading = false, checkpointStates, onCheckpointChange }: {
+export function LearningLecture({ content, checkpoints, blockId, hideLeadingHeading = false, checkpointStates, onCheckpointChange, afterLecture }: {
+  afterLecture?: ReactNode;
   content: string;
   checkpoints: LearningCheckpoint[];
   blockId: string;
@@ -178,6 +179,9 @@ export function LearningLecture({ content, checkpoints, blockId, hideLeadingHead
     </div>
   ), [insertCheckpoints, source]);
 
-  if (!checkpoints.length) return <MarkdownAnswer content={content} />;
-  return <CheckpointContext.Provider value={context}>{lecture}</CheckpointContext.Provider>;
+  return <>
+    {!checkpoints.length ? <MarkdownAnswer content={content} />
+      : <CheckpointContext.Provider value={context}>{lecture}</CheckpointContext.Provider>}
+    {afterLecture}
+  </>;
 }

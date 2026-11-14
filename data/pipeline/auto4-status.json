@@ -1,0 +1,9 @@
+{
+  "state": "failed",
+  "total": 3,
+  "updated_at": "2026-11-15T01:38:02",
+  "current": "f2-impl",
+  "attempt": 4,
+  "quota_waits": 0,
+  "halted_at": "f2-impl"
+}

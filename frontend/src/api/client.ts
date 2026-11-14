@@ -7,6 +7,7 @@ export * from "./client/courses";
 export * from "./client/documents";
 export * from "./client/writing";
 export * from "./client/papers";
+export * from "./client/paperGuide";
 export * from "./client/words";
 export * from "./client/mistakes";
 export * from "./client/learning";
@@ -22,6 +23,7 @@ import { coursesApi } from "./client/courses";
 import { documentsApi } from "./client/documents";
 import { writingApi } from "./client/writing";
 import { papersApi } from "./client/papers";
+import { paperGuideApi } from "./client/paperGuide";
 import { wordsApi } from "./client/words";
 import { mistakesApi } from "./client/mistakes";
 import { learningApi } from "./client/learning";
@@ -38,6 +40,7 @@ export const api = {
   ...documentsApi,
   ...writingApi,
   ...papersApi,
+  ...paperGuideApi,
   ...wordsApi,
   ...mistakesApi,
   ...learningApi,

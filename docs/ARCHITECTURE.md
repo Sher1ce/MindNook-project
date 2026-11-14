@@ -11,12 +11,12 @@
 |---|---|---|
 | Router 源文件 | 36 | 含 S2 分类树、资料治理和 R7 计划路由，每个文件只归一域 |
 | APIRouter 定义 / main 注册对象 | 37 / 37 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 80 | 含 R7 策略、执行校验、完成记账及 shared 兼容投影模块 |
-| 非包标记模块 | 79 | 78 常规服务 + 1 离线迁移 |
-| 常规服务 | 78 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Service 目录 Python 文件 | 81 | 含 R7 策略、执行校验、完成记账、shared 兼容投影及 F1 论文导读 |
+| 非包标记模块 | 80 | 79 常规服务 + 1 离线迁移 |
+| 常规服务 | 79 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 116 | 36 router + 80 service 目录文件，无漏项/重复 |
+| 完整映射 | 117 | 36 router + 81 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -37,6 +37,12 @@
 四个 GET 和旧 today 回顾标记 POST 使用 OpenAPI `deprecated=True`、明确替代路径说明和 successor-version Link 头；不设置 Sunset。开启投影时响应另带 `X-R7-View: compat-projection`。日志 `r7_legacy_entry` 按路径/投影模式/due 参数支持调用统计，不存题面、答案或数据库审计行。review attempt/check/defer、retention summary/check/from-wrong/answer 继续保留原职责且不随列表废弃。投影只读，不写生产库、不补写计划完成账；关闭投影开关恢复旧行为，无数据迁移。计划层源 ID 解析保留冒号，保证旧 item 深链身份不被截断。
 
 本批验收：指定兼容/today/review/retention_loop 回归 **39 passed**；补充 due_service/review_v2/r7_plan 回归 **61 passed**，均 `-n 4`。隔离库所有表的完整行快照及 SQL 监听断言投影零写入；架构 **0 errors**，fast 门禁 **OVERALL PASS**（现有 ESLint 无配置 SKIP、pytest 按 --fast SKIP）。未跑全量门禁，未提交、未改前端、未重启 8000；完整命令与限制见 STATUS 的 M4 记录。
+
+### F1 论文四阶段导读（2026-11-14）
+
+新增资域服务 `paper_guide`（`services/paper_guide.py`），把 `papers` 的八字段分析映射为「问题/方法/证据/结论」四阶段教学导读；模型 `PaperGuide` 同属资域（`models/domain_assets.py`，`(user_id, analysis_id)` 唯一，`create_all` 建表）。接口挂在既有 `router_papers`：`POST /api/papers/{analysis_id}/guide`（幂等：同 analysis 复用同一行，不再计费）、`GET /api/papers/{analysis_id}/guide`、`POST /api/papers/{analysis_id}/guide/{stage}/answer`。开关 `PAPER_GUIDE_ENABLED` 默认 false，关闭时三个接口返回 404，旧论文分析/检查题行为完全不变。
+
+每阶段含固定标题（结构词防剧透）、goal、content_blocks（text/math 段落，公式取自 key_formulas）、analogy、checkpoint（题目+参考答案+判分锚点）与 source_refs（至少 1 条逐字来自 analysis 字段的原文引用，校验不过则整份重试）。防剧透：未解锁阶段只返回标题占位，未作答检查点不返回答案/锚点；答对进下一阶段，答错返回误解解释并建议重讲本阶段，作答历史存于导读行。成本：生成最多 2 次 LLM 调用，模型不可用/超时/格式不完整时降级为纯文本导读（degraded=True，直接复用分析字段）；每次判分独立 1 次模型调用，复用 `papers.bounded_call` 线程池，不新建引擎。分析不存在/非本人返回 404，阶段越界/跳答/重复作答已通过阶段返回 422。
 
 ### R6 模型包与学科页面归属
 
@@ -171,6 +177,7 @@
 | `backend/app/services/packs.py` | 入 | service | 惰性资料目录，通过现有文本入库管线安装 |
 | `backend/app/services/paper_compare.py` | 资 | service | 引用/指标校验、论文比较快照及原子保存索引笔记 |
 | `backend/app/services/papers.py` | 资 | service | 有时限的论文来源解析/分析与理解题，复用出题来源验证 |
+| `backend/app/services/paper_guide.py` | 资 | service | 八字段分析→四阶段导读生成、幂等复用、真实判分推进、防剧透投影与超时降级 |
 | `backend/app/services/parsing.py` | 入 | service | 文本/HTML/PDF/DOCX/图像解析、符号清理和弱页 OCR |
 | `backend/app/services/pdf_layout.py` | 入 | service | PDF 字符几何重建行顺序，保留不确定符号 |
 | `backend/app/services/pdf_quality.py` | 入 | service | PDF 页质量观测、合并 OCR 与局部弱页恢复 |
@@ -189,6 +196,7 @@
 | `backend/app/services/summarize.py` | 资 | service | 文档摘要/知识点提取、JSON 校验和章节生成 |
 | `backend/app/services/summarizer.py` | 知 | service | 学习归纳待确认草稿，确认才创建知识点，批次幂等 |
 | `backend/app/services/teaching.py` | 教 | service | 讲解/题/checkpoint、难度/类比/教法、换讲法缓存与隔离降级 |
+| `backend/app/services/teaching_visualization.py` | 教 | service | F2 审核绑定、附件过滤、公开讲解快照投影与摘要 |
 | `backend/app/services/variants.py` | 教 | service | 同知识点单题变式校验，成功后写入并关联父题/材料 |
 | `backend/app/services/websearch.py` | 聊 | service | 外部搜索和总时限正文抓取，支撑答疑与资料采纳 |
 | `backend/app/services/wordbook.py` | 复 | service | ECDICT、生词快照/例句和独立单词调度，不借用知识点六档 |
