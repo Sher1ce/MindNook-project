@@ -30,10 +30,17 @@ def newest_codex() -> str:
     return items[-1]
 
 
+import os as _os
+
 def run(cmd, cwd, timeout=10800):
+    env = dict(_os.environ)
+    node = str(Path(r"C:/Program Files/nodejs"))
+    env["PATH"] = node + _os.pathsep + env.get("PATH", "")
+    if cmd and cmd[0] == "npx":
+        cmd = ["npx.cmd"] + list(cmd[1:])
     try:
         p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                           encoding="utf-8", errors="ignore", timeout=timeout)
+                           encoding="utf-8", errors="ignore", timeout=timeout, env=env)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired:
         return 124, "timeout"
