@@ -111,10 +111,23 @@ class AnswerIn(EvidenceContext):
     answer: str
 
 
+class QuizPlanContext(BaseModel):
+    task_id: str = Field(min_length=1)
+    task_token: str = Field(min_length=1)
+
+
+class QuizActionRef(Output):
+    kind: str
+    id: str
+    question_key: str | None = None
+
+
 class SubmitIn(BaseModel):
     answers: list[AnswerIn]
     allow_ai: bool = True
     source: Literal["quiz", "variant"] = "quiz"
+    plan_context: QuizPlanContext | None = None
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class AnswerCorrectionIn(BaseModel):
@@ -167,6 +180,8 @@ class SubmitOut(Output):
     attempt_id: str | None = None
     graded_count: int = 0
     pending_count: int = 0
+    attempt_ref: QuizActionRef | None = None
+    attempt_refs: list[QuizActionRef] = Field(default_factory=list)
 
 
 class QuizAttemptOut(Output):

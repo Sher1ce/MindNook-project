@@ -399,30 +399,8 @@ def redo_tasks(db: Session, user_id: str, day: date,
 
 
 def _merge_due(reviews: list[PlanTask], redos: list[PlanTask]) -> tuple[list[PlanTask], list[PlanTask]]:
-    """同题 review + redo 合并成一条任务，保留双重理由，避免一天做两遍。"""
-    by_question: dict[str, PlanTask] = {}
-    for task in reviews:
-        for ref in task.question_refs:
-            key = ref.get("question_key")
-            if key:
-                by_question.setdefault(str(key), task)
-    remaining: list[PlanTask] = []
-    for task in redos:
-        key = next((ref.get("question_key") for ref in task.question_refs
-                    if ref.get("question_key")), None)
-        target = by_question.get(str(key)) if key else None
-        if target is None:
-            remaining.append(task)
-            continue
-        target.reason = _reason(
-            target.reason.rstrip("。")
-            + "；本条订正也到了复做时间，完成后一并提交复做核验")
-        for ref in task.question_refs:
-            if ref not in target.question_refs:
-                target.question_refs.append(ref)
-        if task.due_at is not None and (target.due_at is None or task.due_at < target.due_at):
-            target.due_at = task.due_at
-    return reviews, remaining
+    from .plan_policy import merge_legacy_due
+    return merge_legacy_due(reviews, redos)
 
 
 def weak_point_practice(db: Session, user_id: str, day: date, *,
@@ -548,7 +526,11 @@ def _has_earlier_unfinished(db: Session, lesson, user_id: str) -> bool:
 
 def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
                      subject_id: str | None = None,
-                     course_id: str | None = None) -> dict:
+                     course_id: str | None = None, mode: str = "normal") -> dict:
+    if get_settings().r7_plan_enabled:
+        from .plan_policy import build_daily_plan as build_r7
+        return build_r7(db, user_id=user_id, day=day, subject_id=subject_id,
+                        course_id=course_id, mode=mode)
     timestamp = now()
     day = day or review_date(timestamp)
     budget = max(1, int(read_profile(db).daily_minutes or 30))
@@ -556,6 +538,8 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
         DailyTaskCompletion.user_id == user_id, DailyTaskCompletion.day == day,
     ).order_by(DailyTaskCompletion.completed_at, DailyTaskCompletion.task_id)))
     completed_ids = {row.task_id for row in completions}
+    from .plan_completion import canonical_keys
+    completed_keys = set().union(*(canonical_keys(row.task_snapshot or {}) for row in completions))
     completed_minutes = sum(max(0, row.minutes) for row in completions)
     remaining = max(0, budget - completed_minutes)
 
@@ -584,7 +568,7 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
         # 已完成的任务从候选里剔除（不重复扣分钟）；配对里剩一半时另一半仍然保留。
         identifiers = [task_id_for(user_id, day, task.kind, task.key) for task in group]
         open_tasks = [task for task, identifier in zip(group, identifiers)
-                      if identifier not in completed_ids]
+                      if identifier not in completed_ids and not canonical_keys(task.snapshot()) & completed_keys]
         if not open_tasks:
             continue
         required = sum(task.minutes for task in open_tasks)

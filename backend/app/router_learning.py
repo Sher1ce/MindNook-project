@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -31,14 +31,14 @@ from .models import (
 from .router_subjects import subject_out
 from .schemas import (
     AssistantIn, AssistantOut, BlockSubmitIn, BlockSubmitOut, BlockTeachIn, BlockTeachOut,
-    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut, DailyPlanOut,
-    PlanTaskCompleteIn, PlanTaskCompleteOut,
+    CheckpointAnswerIn, CheckpointAnswerOut, DailyInsightOut,
     TeachingDepth, TeachingStyle,
     LearningBlockSummary, LearningDraftDecisionOut, LearningDraftDetail, LearningDraftOut, LearningEventIn,
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
 )
 from .services import adaptive, insights, learning_report, summarizer, teaching
+from .services import idempotency
 from .services.courses import (
     compute_progress, course_lessons, course_out, lesson_out, next_lesson,
 )
@@ -56,34 +56,6 @@ def get_learning_suggestion(db: Session = Depends(get_db)):
     from .services.learning_suggest import suggest_learning
 
     return {"suggestion": suggest_learning(db, get_settings().default_user_id)}
-
-
-# ---------------------------------------------------------------------------
-# T41 / B2：每日计划（只读预览 + 完成记账）
-# ---------------------------------------------------------------------------
-
-@router.get("/learning/plan", response_model=DailyPlanOut)
-def get_daily_plan(day: date | None = Query(None), subject_id: str | None = None,
-                   course_id: str | None = None, db: Session = Depends(get_db)):
-    """只读预览：不写任务、不写证据、不推进课程、不重复消耗预算。"""
-    from .services.daily_plan import build_daily_plan
-
-    return build_daily_plan(
-        db, user_id=get_settings().default_user_id, day=day,
-        subject_id=subject_id, course_id=course_id,
-    )
-
-
-@router.post("/learning/plan/tasks/{task_id}/complete", response_model=PlanTaskCompleteOut)
-def complete_plan_task(task_id: str, body: PlanTaskCompleteIn,
-                       db: Session = Depends(get_db)):
-    """按签名令牌记账；分钟数只能来自服务端令牌，客户端不能自报。"""
-    from .services.daily_plan import complete_task
-
-    return complete_task(
-        db, user_id=get_settings().default_user_id, task_id=task_id,
-        task_token=body.task_token, idempotency_key=body.idempotency_key,
-    )
 
 
 @router.get("/learning/insights/weekly-report")
@@ -505,6 +477,7 @@ def submit_response(event: LearningEvent) -> BlockSubmitOut:
     return BlockSubmitOut(
         correct=event.correct, feedback=detail.get("feedback", "已记录，等待批改"),
         attempt_id=detail.get("attempt_id"), event_id=event.id,
+        attempt_ref={"kind": "learning_event", "id": event.id, "question_key": event.question_id},
         question_id=event.question_id,
         explanation=detail.get("explanation") or "",
         reason=detail.get("reason"), pitfall=detail.get("pitfall"),
@@ -521,13 +494,27 @@ def existing_event(db: Session, key: str) -> LearningEvent | None:
 
 
 @router.post("/learning/blocks/{block_id}/submit", response_model=BlockSubmitOut)
-def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_db)):
+def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_db),
+                 idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+    if not get_settings().r7_plan_enabled and body.plan_context is None and idempotency_key is None:
+        result = _submit_block(block_id, body, db)
+        db.commit()
+        return result
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    return idempotency.execute(db, "block_submit:" + block_id, key, body.model_dump(),
+                               lambda: _submit_block(block_id, body, db))
+
+
+def _submit_block(block_id, body, db):
     user_id = get_settings().default_user_id
     block, course = owned_block(db, block_id)
     if body.idempotency_key:
         previous = existing_event(db, body.idempotency_key)
         if previous is not None:
             return submit_response(previous)
+    from .services.plan_execution import validate_plan_context
+    validate_plan_context(db, user_id=user_id, plan_context=body.plan_context,
+                          action_kind="lesson", ref_id=block_id, question_key=body.question_id)
     question = match_question(block.questions, body.question_id)
     if question is None:
         for variant in teaching.teaching_variants(block).values():
@@ -540,7 +527,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
     attempt = BlockAttempt(
         block_id=block.id, user_id=user_id, question_id=body.question_id,
         answer=body.answer, correct=bool(graded.correct), used_hint=body.used_hint,
-        duration_ms=body.duration_ms,
+        duration_ms=body.duration_ms, created_at=now(),
     )
     db.add(attempt)
     db.flush()
@@ -551,7 +538,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
             knowledge_point_id and db.get(KnowledgePoint, knowledge_point_id)
         ) else None,
         block_id=block.id, question_id=body.question_id, correct=graded.correct,
-        score=graded.score, duration_ms=body.duration_ms,
+        score=graded.score, duration_ms=body.duration_ms, created_at=now(),
         detail={
             "attempt_id": attempt.id, "answer": body.answer,
             "used_hint": body.used_hint, "used_answer": body.used_answer,
@@ -581,7 +568,7 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
                 source="block", reference_answer=str((question or {}).get("answer") or ""),
                 explanation=str((question or {}).get("explanation") or ""),
             )
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
         previous = existing_event(db, body.idempotency_key) if body.idempotency_key else None
@@ -638,22 +625,35 @@ class LearningSessionEventIn(LearningEventIn):
 
 
 @router.post("/learning/events", response_model=LearningEventOut)
-def create_event(body: LearningSessionEventIn, db: Session = Depends(get_db)):
+def create_event(body: LearningSessionEventIn, db: Session = Depends(get_db),
+                 idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    return idempotency.execute(db, "learning_event", key, body.model_dump(), lambda: _create_event(body, db))
+
+
+def _create_event(body, db):
+    if body.detail.get("event_type") in {"mistake_transition", "answer_revealed"}:
+        raise HTTPException(422, detail={"code": "ACTION_MISMATCH", "message": "该事件类型仅由事实服务写入"})
     subject = owned(db, Subject, body.subject_id)
     if body.block_id is not None:
         owned_block(db, body.block_id)
     if body.knowledge_point_id is not None:
         owned(db, KnowledgePoint, body.knowledge_point_id)
+    from .services.plan_execution import validate_plan_context
+    validate_plan_context(db, user_id=get_settings().default_user_id, plan_context=body.plan_context,
+                          action_kind="lesson", ref_id=body.block_id)
     event = LearningEvent(
         user_id=get_settings().default_user_id, subject_id=subject.id,
         kind=body.kind, knowledge_point_id=body.knowledge_point_id,
         block_id=body.block_id, detail=body.detail or {},
-        idempotency_key=None,
+        idempotency_key=body.idempotency_key, created_at=now(),
     )
     db.add(event)
     record_learning_event(db, event)
-    db.commit()
-    return event
+    db.flush()
+    result = LearningEventOut.model_validate(event)
+    result.attempt_ref = {"kind": "learning_event", "id": event.id, "question_key": event.question_id}
+    return result
 
 
 # ---------------------------------------------------------------------------

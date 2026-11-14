@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
@@ -19,6 +19,8 @@ from .services.chapters import chapter_name
 from .services.knowledge import points_for_question, question_refs, touch
 from .services.concurrency import atomic_update
 from .services.knowledge_evidence import record_question_evidence
+from .services import idempotency
+from .services.plan_execution import validate_plan_context
 
 router = APIRouter(prefix="/review", tags=["复习"])
 
@@ -79,14 +81,32 @@ def answer_revealed_today(db: Session, user_id: str, item_id: str) -> bool:
 
 
 @router.post("/items/{item_id}/attempt", response_model=AttemptOut)
-def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db)):
+def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db),
+                   idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    if key is None and body.plan_context is not None:
+        key = "plan:" + body.plan_context.task_id
+    try:
+        return idempotency.execute(db, "review_attempt:" + item_id, key, body.model_dump(),
+                                   lambda: _attempt_review(db, item_id, body))
+    except HTTPException as exc:
+        if exc.status_code == 409 and isinstance(exc.detail, str) and "不同的请求内容" in exc.detail:
+            raise HTTPException(409, detail={"code": "IDEMPOTENCY_CONFLICT", "message": exc.detail}) from exc
+        raise
+
+
+def _attempt_review(db, item_id, body):
+    plan_snapshot = validate_plan_context(db, user_id=get_settings().default_user_id,
+                                         plan_context=body.plan_context,
+                                         action_kind="review_item", ref_id=item_id)
     item = owned(db, ReviewItem, item_id)
     question = owned(db, Question, item.question_id)
     if item.last_review_date == review_date(now()) and item.reviews_today >= 2:
         raise HTTPException(409, "这道题今天已复习两次，请明天继续")
     revealed = answer_revealed_today(db, item.user_id, item.id)
     # Release the read transaction while grading. The version check protects the subsequent write.
-    db.commit()
+    if body.plan_context is None:
+        db.commit()
     grade = grade_question(question, body.answer)
     schedule(item, grade.correct, body.quality)
     for kp in points_for_question(db, question):
@@ -103,9 +123,11 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
         db, question, source="review", correct=grade.correct,
         dedupe_key="review:" + history.id, created_at=history.created_at,
         detail={"origin_table": "review_history", "origin_id": history.id,
-                "answer": body.answer, "question_summary": question.stem},
+                "answer": body.answer, "question_summary": question.stem,
+                "plan_srs_admitted": [obligation for obligation in (plan_snapshot or {}).get("obligations", [])
+                                      if obligation.get("kind") == "srs"]},
         **body.model_copy(update={"used_answer": used_answer}).model_dump(
-            exclude={"answer", "quality"}),
+            exclude={"answer", "quality", "plan_context", "idempotency_key"}),
     )
     if not grade.correct:
         # T41：复习答错同样进入错题三态；独立性沿用本次作答的服务端记录。
@@ -118,10 +140,11 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db))
             occurred_at=history.created_at, source="review",
             reference_answer=question.answer, explanation=question.explanation,
         )
-    db.commit()
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,
-                      interval_days=item.interval_days, ease=item.ease, status=item.status)
+                      interval_days=item.interval_days, ease=item.ease, status=item.status,
+                      attempt_ref={"kind": "review_history", "id": history.id,
+                                   "question_key": question.id})
 
 
 @router.get("/items/{item_id}/history", response_model=list[ReviewHistoryOut])

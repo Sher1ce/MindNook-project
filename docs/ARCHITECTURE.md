@@ -9,16 +9,24 @@
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| Router 源文件 | 35 | 含 S2 分类树与资料治理，每个文件只归一域 |
-| APIRouter 定义 / main 注册对象 | 36 / 36 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 76 | 含 S2 分类树、资料治理与迁移服务 |
-| 非包标记模块 | 75 | 74 常规服务 + 1 离线迁移 |
-| 常规服务 | 74 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Router 源文件 | 36 | 含 S2 分类树、资料治理和 R7 计划路由，每个文件只归一域 |
+| APIRouter 定义 / main 注册对象 | 37 / 37 | `router_quizzes.py` 另定义 `variants_router` |
+| Service 目录 Python 文件 | 79 | 含 R7 策略、执行校验、完成记账三个教域模块 |
+| 非包标记模块 | 78 | 77 常规服务 + 1 离线迁移 |
+| 常规服务 | 77 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 111 | 35 router + 76 service 目录文件，无漏项/重复 |
+| 完整映射 | 115 | 36 router + 79 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
+
+### R7 M2 计划入口与验证记录（2026-11-14）
+
+`R7_PLAN_ENABLED` 默认 false；关闭时保持旧预览合同，v1/v2 完成快照始终可读。开启后 `router_learning_plan` 调 `daily_plan → plan_policy → due_service.scan_due`，先形成全日配额与分钟预算，再按学科/课程过滤；normal 保留课程原子组，cram 只改变排序与推荐。三类 due 的事实计数不混入生词或薄弱推荐。独立薄弱补练按设计允许 `action=null`，以签名 `question_refs` 精确定位现有 Question，不新增公开 action.kind。
+
+`plan_execution` 在执行入口验证令牌、归属、来源、slot/cycle 和首题配额；`plan_completion` 只核验已保存的作答/阅读/复做核验回执。完成账统一存于原 `DailyTaskCompletion.task_snapshot`，含义务键及回执，不另写完成事件，不修改 retention 的作答/判定状态机。旧 SRS 快照映射 slot=1；新合并/拆分按义务去重，同题 SRS+redo 最长估时 4 分钟。完成 POST 同时支持原 `/learning/plan/tasks/{task_id}/complete` 和带 task_id 的 `/learning/plan/complete`；任务详情仅返回题面/阅读内容。关闭策略开关不清空学习事实或预算。
+
+验收：指定五文件回归加 `test_r7_plan_execution.py`、`test_retention_loop.py`、`test_learning_mvp.py`、`test_quizzes.py`，`pytest -q -n 4 --tb=short` **137 passed**（5 条既有 Starlette 弃用警告）。覆盖真实执行→回执→完成链、并发预算冲突、多题配套回执、开关回退；`check_architecture.py` **0 errors**，`quality_gate.py --fast` **OVERALL PASS**。快速门禁的前端 ESLint 因无配置明确 SKIP、pytest 按 --fast SKIP；本批未跑全量门禁，未提交、未改前端、未重启 8000。
 
 ### R6 模型包与学科页面归属
 
@@ -73,7 +81,8 @@
 | `backend/app/router_documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
 | `backend/app/router_good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/router_knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算及解释能力判定 |
-| `backend/app/router_learning.py` | 教 | router | 讲义/检查点/判分/事件、计划、草稿、人设、学情报告的混合协调入口 |
+| `backend/app/router_learning.py` | 教 | router | 讲义/检查点/判分/事件、草稿、人设、学情报告；块题/阅读执行支持计划上下文和动作回执 |
+| `backend/app/router_learning_plan.py` | 教 | router | R7 唯一计划预览、签名任务详情和 v1/v2 完成记账入口，由 main 独立注册 |
 | `backend/app/router_mastery.py` | 知 | router | 按用户/学科读取六档热力图 |
 | `backend/app/router_mistakes.py` | 复 | router | 手录、三态列表/详情、订正和复做验证 |
 | `backend/app/router_notes.py` | 知 | router | 学习笔记/确认草稿联合归档、查询与删除 |
@@ -95,6 +104,9 @@
 | `backend/app/router_words.py` | 复 | router | 离线词典、生词/例句、复习与统计 |
 | `backend/app/router_writing.py` | 教 | router | 四六级写作任务/批改与统计 |
 | `backend/app/services/__init__.py` | shared | package | 服务包标记，只有说明，无运行逻辑 |
+| `backend/app/services/plan_policy.py` | 教 | service | R7 三类到期事实接入、全日分钟/SRS 配额、slot/cycle 合并、生词与模式策略；关闭开关保留旧合并 |
+| `backend/app/services/plan_completion.py` | 教 | service | R7 已提交动作回执核验、canonical 义务防重、完成账与 v1/v2 兼容读取；只写 DailyTaskCompletion，不写完成事件 |
+| `backend/app/services/plan_execution.py` | 教 | service | R7 签名令牌、执行来源/slot/cycle 验证、事务配额与写锁；不取代复域状态机 |
 | `backend/app/services/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
 | `backend/app/services/analogies.py` | 教 | service | 类比抽取、范围校验、召回与使用计数 |
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |

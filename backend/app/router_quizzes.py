@@ -17,6 +17,7 @@ from .services.answer_key import answer_document_scope, reference_fields, resolv
 from .services.knowledge_evidence import record_question_evidence
 from .services.good_questions import auto_suggest_questions
 from .services.variants import generate_variant
+from .services.plan_execution import validate_plan_context
 
 router = APIRouter(prefix="/quizzes", tags=["自测"])
 variants_router = APIRouter(prefix="/variants", tags=["变式题"])
@@ -145,7 +146,31 @@ def get_variant(variant_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{quiz_id}/submit", response_model=SubmitOut)
-def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
+def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db),
+                 idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    if key is None and body.plan_context is not None:
+        key = "plan:" + body.plan_context.task_id
+    wrong_ids = []
+
+    def action():
+        result = _submit_quiz(quiz_id, body, db)
+        wrong_ids.extend(item.question_id for item in result.results
+                         if item.grading_status == "graded" and not item.correct)
+        return result
+
+    try:
+        result = idempotency.execute(db, "quiz_submit:" + quiz_id, key, body.model_dump(), action)
+    except HTTPException as exc:
+        if exc.status_code == 409 and isinstance(exc.detail, str) and "不同的请求内容" in exc.detail:
+            raise HTTPException(409, detail={"code": "IDEMPOTENCY_CONFLICT", "message": exc.detail}) from exc
+        raise
+    if wrong_ids:
+        auto_suggest_questions(db, wrong_ids)
+    return result
+
+
+def _submit_quiz(quiz_id, body, db):
     quiz = owned(db, Quiz, quiz_id)
     variant = db.scalar(select(QuestionVariant).where(
         QuestionVariant.quiz_id == quiz_id, QuestionVariant.user_id == quiz.user_id))
@@ -157,6 +182,18 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
     contexts = {answer.question_id: answer for answer in body.answers}
     if len(answers) != len(body.answers) or not set(answers).issubset({q.id for q in questions}):
         raise HTTPException(422, "答案包含重复题目或不属于本测验的题目")
+    if body.plan_context is not None:
+        if not answers or any(not value.strip() for value in answers.values()):
+            raise HTTPException(422, detail={"code": "ACTION_REQUIRED", "message": "请完成计划中的题目后提交"})
+        for identifier in answers:
+            snapshot = validate_plan_context(db, user_id=quiz.user_id, plan_context=body.plan_context,
+                                             action_kind="question", ref_id=identifier,
+                                             question_key=identifier, lock=False)
+        expected = {ref.get("question_key") or ref.get("id") for ref in snapshot.get("question_refs") or []}
+        if set(answers) != expected:
+            raise HTTPException(422, detail={"code": "ACTION_MISMATCH", "message": "作答题目与计划题目集合不一致"})
+        # A plan targets exact questions; untouched quiz siblings are not attempts.
+        questions = [question for question in questions if question.id in answers]
     if variant:
         if set(answers) != {q.id for q in questions} or not all(value.strip() for value in answers.values()):
             raise HTTPException(422, "请完成变式题后提交")
@@ -164,10 +201,13 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
         if variant.submitted:
             prior = quiz_out(db, quiz).last_attempt
             if prior and prior.answers == answers:
+                refs = [{"kind": "quiz_attempt", "id": prior.id, "question_key": identifier}
+                        for identifier in answers]
                 return SubmitOut(quiz_id=quiz_id, score=prior.score, correct_count=prior.correct_count,
                                  total=prior.total, results=prior.results, attempt_id=prior.id,
                                  graded_count=sum(r.grading_status == "graded" for r in prior.results),
-                                 pending_count=sum(r.grading_status == "pending" for r in prior.results))
+                                 pending_count=sum(r.grading_status == "pending" for r in prior.results),
+                                 attempt_ref=refs[0] if len(refs) == 1 else None, attempt_refs=refs)
             raise HTTPException(409, "这道变式题已提交，请查看反馈并按计划复习")
     document_ids = answer_document_scope(db, quiz.document_ids)
     db.commit()  # Release the read transaction before grading/model calls.
@@ -201,6 +241,11 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
             source_quote=question.source_quote, **reference,
         ))
     score = round(sum(credits) / len(credits) * 100, 2) if credits else 0
+    if body.plan_context is not None:
+        for identifier in answers:
+            validate_plan_context(db, user_id=quiz.user_id, plan_context=body.plan_context,
+                                  action_kind="question", ref_id=identifier,
+                                  question_key=identifier)
     owned(db, Quiz, quiz_id)
     if variant:
         claimed = db.execute(update(QuestionVariant).where(
@@ -251,11 +296,11 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db)):
             reference_answer=references.get(question.id),
         )
     attempt.results = saved_results
-    db.commit()
-    auto_suggest_questions(db, [question.id for question in wrong])
+    refs = [{"kind": "quiz_attempt", "id": attempt.id, "question_key": question.id} for question in questions]
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results, attempt_id=attempt.id,
-                     graded_count=len(credits), pending_count=len(questions) - len(credits))
+                     graded_count=len(credits), pending_count=len(questions) - len(credits),
+                     attempt_ref=refs[0] if len(refs) == 1 else None, attempt_refs=refs)
 
 
 @router.get("/{quiz_id}/attempts/{attempt_id}/answers")

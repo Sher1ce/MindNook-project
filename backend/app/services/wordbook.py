@@ -298,7 +298,7 @@ def generate_examples(db, user_id, word, regenerate=False):
     return examples, False, None
 
 
-def review(db, user_id, word, result):
+def review(db, user_id, word, result, *, commit=True):
     if result not in {"known", "fuzzy", "forgot"}:
         raise HTTPException(422, "复习结果必须为 known、fuzzy 或 forgot")
     item = get(db, user_id, word)
@@ -336,10 +336,14 @@ def review(db, user_id, word, result):
         "due_at": now() + timedelta(days=state.interval_days),
     }, {"review_count": 1, "correct_count": int(result == "known"),
         "wrong_count": int(result == "forgot")})
-    db.add(WordReview(user_id=user_id, word=item.word, result=result, interval_days=item.interval_days))
-    db.commit()
+    history = WordReview(user_id=user_id, word=item.word, result=result, interval_days=item.interval_days)
+    db.add(history)
+    db.flush()
+    if commit:
+        db.commit()
     return dict(next_due_at=item.due_at, interval_days=item.interval_days, ease=item.ease,
-                status=item.status, mastery=item.mastery)
+                status=item.status, mastery=item.mastery,
+                attempt_ref={"kind": "word_review", "id": history.id, "question_key": item.word})
 
 
 def due_condition(timestamp):

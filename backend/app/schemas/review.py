@@ -46,6 +46,9 @@ __all__ = [
     "DailyPlanOut",
     "PlanTaskCompleteIn",
     "PlanTaskCompleteOut",
+    "PlanContext",
+    "LegacyDailyPlanOut",
+    "LegacyPlanTaskCompleteOut",
 ]
 
 class ReviewOut(Output):
@@ -76,6 +79,8 @@ class ReviewOut(Output):
 class AttemptIn(EvidenceContext):
     answer: str
     quality: Literal[0, 1, 3, 5] | None = None
+    plan_context: "PlanContext | None" = None
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class AttemptOut(Output):
@@ -85,6 +90,7 @@ class AttemptOut(Output):
     interval_days: float
     ease: float
     status: Literal["learning", "mastered"]
+    attempt_ref: "AttemptRef | None" = None
 
 
 class ReviewStats(Output):
@@ -202,6 +208,7 @@ class WordReviewOut(Output):
     ease: float
     status: str
     mastery: float
+    attempt_ref: "AttemptRef | None" = None
 
 
 class CramItem(Output):
@@ -335,6 +342,7 @@ class MistakeRedoVerificationIn(BaseModel):
     attempt_ref: AttemptRef
     version: int = Field(default=0, ge=0)
     idempotency_key: str = ""
+    plan_context: "PlanContext | None" = None
 
 
 class MistakeRedoVerificationResult(Output):
@@ -342,6 +350,7 @@ class MistakeRedoVerificationResult(Output):
     verified: bool
     rejection_reason: str | None = None
     evidence_ids: list[str] = Field(default_factory=list)
+    attempt_ref: AttemptRef | None = None
 
 
 class DailyPlanTask(Output):
@@ -398,5 +407,70 @@ class PlanTaskCompleteOut(Output):
     remaining_minutes: int
 
 
+# Preserve the original response shape when R7 routing is disabled.
+LegacyDailyPlanOut = DailyPlanOut
+LegacyPlanTaskCompleteOut = PlanTaskCompleteOut
+
+
+class PlanContext(BaseModel):
+    task_id: str = Field(min_length=1)
+    task_token: str = Field(min_length=1)
+
+
+class PlanAction(Output):
+    kind: Literal["review_item", "retention_check", "mistake", "word", "lesson"]
+    ref_id: str
+
+
+PlanTaskKind = Literal["watch", "practice", "review", "redo", "retention", "word"]
+
+
+class DailyPlanTask(DailyPlanTask):
+    kind: PlanTaskKind
+    target_point: str | None = None
+    level: PlanLevel | None = "basic"
+    token_version: int | None = None
+    due_ids: list[str] = Field(default_factory=list)
+    action: PlanAction | None = None
+    obligations: list[dict] = Field(default_factory=list)
+    action_refs: list[AttemptRef] = Field(default_factory=list)
+    slot: int | None = None
+    cycle: int | None = None
+    point_unmapped: bool = False
+
+
+class DailyPlanDeferred(DailyPlanDeferred):
+    reason_code: str
+    subject_id: str | None = None
+    course_id: str | None = None
+    due_ids: list[str] = Field(default_factory=list)
+
+
+class DailyPlanOut(DailyPlanOut):
+    mode: Literal["normal", "cram"] = "normal"
+    generated_at: Timestamp | None = None
+    policy_version: str | None = None
+    due_counts: dict[str, int] = Field(default_factory=dict)
+    review_quota: dict[str, int] = Field(default_factory=dict)
+    unallocated_minutes: int = 0
+    repair_summary: dict[str, int] = Field(default_factory=dict)
+    tasks: list[DailyPlanTask] = Field(default_factory=list)
+    deferred: list[DailyPlanDeferred] = Field(default_factory=list)
+
+
+class PlanTaskCompleteIn(PlanTaskCompleteIn):
+    action_refs: list[AttemptRef] = Field(default_factory=list)
+
+
+class PlanTaskCompleteOut(PlanTaskCompleteOut):
+    outcome: Literal["completed", "needs_work"] = "completed"
+    verification_state: Literal["verified", "legacy_unverified"] = "legacy_unverified"
+    saved_action_refs: list[AttemptRef] = Field(default_factory=list)
+
+
 # MistakeOut 在文件前部，三态模型定义在后；导入期统一重建一次前向引用。
 MistakeOut.model_rebuild()
+AttemptIn.model_rebuild()
+AttemptOut.model_rebuild()
+WordReviewOut.model_rebuild()
+MistakeRedoVerificationIn.model_rebuild()

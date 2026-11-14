@@ -381,6 +381,7 @@ class LectureBlockOut(Output):
 
 
 class BlockSubmitIn(BaseModel):
+    plan_context: dict | None = None
     answer: str
     question_id: str | None = Field(default=None, max_length=36)
     used_hint: bool = False
@@ -397,6 +398,7 @@ class RemedyOut(Output):
 
 
 class BlockSubmitOut(Output):
+    attempt_ref: dict | None = None
     correct: bool | None
     feedback: str
     attempt_id: str | None = None
@@ -494,6 +496,8 @@ class LearningStartOut(Output):
 
 
 class LearningEventIn(BaseModel):
+    idempotency_key: str | None = None
+    plan_context: dict | None = None
     kind: Literal["note", "summary"]
     subject_id: str
     knowledge_point_id: str | None = None
@@ -502,6 +506,7 @@ class LearningEventIn(BaseModel):
 
 
 class LearningEventOut(Output):
+    attempt_ref: dict | None = None
     id: str
     subject_id: str | None
     kind: str

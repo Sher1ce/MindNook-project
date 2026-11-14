@@ -61,11 +61,15 @@ def _completed(db: Session, event: LearningEvent):
 
 
 def _save(db: Session, event: LearningEvent) -> LearningEvent:
+    return _store(db, event, commit=True)
+
+
+def _store(db: Session, event: LearningEvent, *, commit: bool) -> LearningEvent:
     """唯一键让并发请求只落一条事实，竞争失败者读取胜出结果。"""
     key, user_id, kind = event.idempotency_key, event.user_id, event.kind
     db.add(event)
     try:
-        db.commit()
+        db.commit() if commit else db.flush()
     except IntegrityError:
         db.rollback()
         existing = db.scalar(select(LearningEvent).where(
@@ -242,10 +246,12 @@ def summary(db: Session, subject_id: str | None = None):
 
 
 def _result(event: LearningEvent):
-    return {key: event.detail[key] for key in ("correct", "feedback", "next_action")}
+    return {**{key: event.detail[key] for key in ("correct", "feedback", "next_action")},
+            "attempt_ref": {"kind": "learning_event", "id": event.id,
+                            "question_key": event.detail.get("check_event_id")}}
 
 
-def submit_retention(db: Session, event_id: str, answer: str):
+def submit_retention(db: Session, event_id: str, answer: str, *, commit=True, before_save=None):
     answer = answer.strip()
     if not answer or len(answer) > 16000:
         raise HTTPException(422, "答案不能为空且不超过 16000 字")
@@ -256,7 +262,7 @@ def submit_retention(db: Session, event_id: str, answer: str):
     ))
     if check is None:
         raise HTTPException(404, "未找到指定记录")
-    block, _ = _block(db, check.block_id, user_id)
+    block, _ = _block(db, check.block_id or (check.detail or {}).get("block_id"), user_id)
     existing = _completed(db, check)
     if existing is not None:
         return _result(existing)
@@ -287,9 +293,12 @@ def submit_retention(db: Session, event_id: str, answer: str):
     knowledge_point_id = check.knowledge_point_id or check.detail.get("knowledge_point_id")
     if knowledge_point_id:
         detail["knowledge_point_id"] = knowledge_point_id
-    event = _save(db, LearningEvent(
+    if before_save is not None:
+        before_save()
+    event = LearningEvent(
         user_id=user_id, subject_id=check.subject_id, block_id=block.id,
         knowledge_point_id=knowledge_point_id, kind="retention", correct=grade.correct,
         detail=detail, idempotency_key=_key("answer", user_id, check.id),
-    ))
+    )
+    event = _save(db, event) if commit else _store(db, event, commit=False)
     return _result(event)

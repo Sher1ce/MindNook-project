@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,10 @@ from .config import get_settings
 from .db import get_db
 from .models import UserWord, WordReview, now
 from .schemas import UserWordOut, WordDetailOut, WordReviewOut
+from .schemas.review import PlanContext
 from .services import wordbook as service, websearch
+from .services import idempotency
+from .services.plan_execution import validate_plan_context
 
 router = APIRouter(tags=["单词本"])
 WordText = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=100)]
@@ -21,6 +24,8 @@ class WordIn(BaseModel):
 
 class ReviewIn(BaseModel):
     result: Literal["known", "fuzzy", "forgot"]
+    plan_context: PlanContext | None = None
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class ExamplesIn(BaseModel):
@@ -107,5 +112,16 @@ def remove(word: WordText, db: Session = Depends(get_db)):
 
 
 @router.post("/wordbook/{word}/review", response_model=WordReviewOut)
-def review(word: WordText, body: ReviewIn, db: Session = Depends(get_db)):
-    return service.review(db, user_id(), word, body.result)
+def review(word: WordText, body: ReviewIn, db: Session = Depends(get_db),
+           idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+    key = idempotency.request_key(idempotency_key, body.idempotency_key)
+    if key is None and body.plan_context is not None:
+        key = "plan:" + body.plan_context.task_id
+
+    def action():
+        item = service.get(db, user_id(), word)
+        validate_plan_context(db, user_id=user_id(), plan_context=body.plan_context,
+                              action_kind="word", ref_id=item.id if item else word)
+        return service.review(db, user_id(), word, body.result, commit=False)
+
+    return idempotency.execute(db, "word_review:" + word, key, body.model_dump(), action)

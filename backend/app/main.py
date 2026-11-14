@@ -48,6 +48,7 @@ from .router_today import router as today
 from .router_papers import router as papers
 from .router_courses import router as courses
 from .router_learning import router as learning
+from .router_learning_plan import router as learning_plan
 from .router_teaching_session import router as teaching_sessions
 from .router_retention import router as retention
 from .router_notes import router as notes
@@ -106,7 +107,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr,
+    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr, learning_plan,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
