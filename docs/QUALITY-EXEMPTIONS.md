@@ -33,7 +33,6 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | backend/app/services/paper_compare.py | 673 | 673 | Codex / Lead | 2026-12-12 | 存量论文对比 | 分离解析与对比编排 |
 | backend/app/services/teaching.py | 1080 | 1080 | Codex / Lead | 2026-12-12 | 存量教学服务 | 分离缓存校验与教学编排 |
 | frontend/src/pages/ChatPage.tsx | 755 | 755 | Codex / Lead | 2026-12-12 | S4 页头迁移新增 3 行（对话导出/删除进 PageHeader） | 抽取会话状态与消息组件（S4 内完成） |
-| frontend/src/pages/LearningPage.tsx | 1382 | 1382 | Codex / Lead | 2026-12-12 | 存量学习页面 | 按教学阶段抽取组件与 hooks |
 | frontend/src/pages/SubjectDetailPage.tsx | 1024 | 1024 | Codex / Lead | 2026-12-12 | 存量学科详情页 | 按领域面板抽取组件 |
 | scripts/acceptance_e2e.py | 1049 | 1049 | Codex / Lead | 2026-12-12 | 存量验收脚本 | 拆分验收场景与公共辅助 |
 | scripts/backup_restore.py | 614 | 614 | Codex / Lead | 2026-12-12 | 存量备份工具 | 分离校验与恢复操作 |
