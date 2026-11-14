@@ -18,7 +18,25 @@
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
 | 完整映射 | 110 | 35 router + 75 service 目录文件，无漏项/重复 |
 
-`models.py`、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单，但仍是跨域公共耦合面，未来拆包应连同模型/契约划分。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
+`models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
+
+### R6 模型包与学科页面归属
+
+`backend/app/models.py` 拆为下列包；`from app.models import X` 调用方不变。门面在导入时加载全部七域，统一使用 `base.Base`，不改变 `db.py` 的 `create_all`、幂等迁移及 SQLite UDF 注册。知识域保留 Analogy 的 `after_create` 索引修复监听；原有列、外键、约束和索引声明原样搬移。外部 `category_models.py`、`curation_models.py` 继续由原入口注册，本次不迁移它们。
+
+| 模块全路径 | 归属 | 职责 |
+|---|---|---|
+| `backend/app/models/__init__.py` | shared | 七域门面 re-export 与显式 `__all__`，导入时完整注册原 50 张表 |
+| `backend/app/models/base.py` | shared | 唯一 Base、Identity/Owned/Created、统一时钟及 ID 工具 |
+| `backend/app/models/domain_shared.py` | shared | 用户、档案、学科、设置、幂等、名言及跨域学习事件 |
+| `backend/app/models/domain_teaching.py` | 教 | 测验/题目/作答、写作、课程/课时、助教、讲义块、课时知识点映射、教学会话 |
+| `backend/app/models/domain_knowledge.py` | 知 | 知识点、类比、证据、知识点关联、笔记与草稿 |
+| `backend/app/models/domain_review.py` | 复 | 复习条目/历史、卡片、生词/例句缓存及错题三态 |
+| `backend/app/models/domain_assets.py` | 资 | 文档/片段、论文分析/比较、归档与好题 |
+| `backend/app/models/domain_ingest.py` | 入 | 导入章节结构 Chapter；按本次拆分边界单独归入入域 |
+| `backend/app/models/domain_chat.py` | 聊 | 聊天会话、消息及联网额度 |
+
+前端 `frontend/src/pages/SubjectDetailPage.tsx` 及新增 `frontend/src/pages/subject/` 归资域（学科聚合视图）。页面保留同名 export 与操作/弹窗编排；`useSubjectResource.ts`、`useSubjectData.ts` 承载资源加载和记录筛选状态，`ResourceState.tsx` 承载加载/错误状态；`SubjectHeader.tsx`、`SubjectTabs.tsx` 承载统计/操作及 URL 分区。六个 `Subject*Tab.tsx` 分别承载资料、知识点、课程、学习、记录、归档，保留原有跨域组件与 API 调用。知识点继续按 `subject_id` 筛选，原页没有独立筛选控件，本次不新增。
 
 ## 域边界
 

@@ -1,0 +1,40 @@
+"""chat: SQLAlchemy models; declarations preserved from models.py."""
+
+from datetime import datetime
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+from .base import Base, Created, Identity, Owned, now
+
+__all__ = ['ChatSession', 'ChatMessage', 'WebUsage']
+
+
+class ChatSession(Identity, Owned, Created, Base):
+    __tablename__ = "chat_sessions"
+    title: Mapped[str] = mapped_column(Text, default="新对话")
+    document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class ChatMessage(Identity, Owned, Created, Base):
+    __tablename__ = "chat_messages"
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(20))
+    content: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list] = mapped_column(JSON, default=list)
+    web_citations: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    web_search_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    web_search_local_coverage: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    web_search_query: Mapped[str | None] = mapped_column(Text)
+    web_search_skipped_reason: Mapped[str | None] = mapped_column(String(30).evaluates_none(), default="off", server_default="off")
+
+
+class WebUsage(Identity, Owned, Base):
+    """每日联网额度；同一天同一用户只有一行。"""
+
+    __tablename__ = "web_usage"
+    __table_args__ = (UniqueConstraint("user_id", "date"),)
+    date: Mapped[str] = mapped_column(String(10))
+    count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+

@@ -25,7 +25,6 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 <!-- quality-exemptions:start -->
 | Path | Baseline | Maximum | Owner | Review | Reason | Plan |
 | --- | ---: | ---: | --- | --- | --- | --- |
-| backend/app/models.py | 834 | 834 | Codex / Lead | 2026-12-12 | 存量模型集中 | 按领域拆分模型并验证迁移兼容 |
 | backend/app/router_learning.py | 730 | 730 | Codex / Lead | 2026-12-12 | 存量学习接口 | 按学习用例拆分路由 |
 | backend/app/services/archive.py | 691 | 691 | Codex / Lead | 2026-12-12 | 存量归档服务 | 分离导入与归档编排 |
 | backend/app/services/daily_plan.py | 750 | 750 | Codex / Lead | 2026-11-26 | B2 新增理由链与预算逻辑 | 分离路由预算与任务选择（S2 内完成） |
@@ -33,7 +32,6 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | backend/app/services/paper_compare.py | 673 | 673 | Codex / Lead | 2026-12-12 | 存量论文对比 | 分离解析与对比编排 |
 | backend/app/services/teaching.py | 1080 | 1080 | Codex / Lead | 2026-12-12 | 存量教学服务 | 分离缓存校验与教学编排 |
 | frontend/src/pages/ChatPage.tsx | 755 | 755 | Codex / Lead | 2026-12-12 | S4 页头迁移新增 3 行（对话导出/删除进 PageHeader） | 抽取会话状态与消息组件（S4 内完成） |
-| frontend/src/pages/SubjectDetailPage.tsx | 1024 | 1024 | Codex / Lead | 2026-12-12 | 存量学科详情页 | 按领域面板抽取组件 |
 | scripts/acceptance_e2e.py | 1049 | 1049 | Codex / Lead | 2026-12-12 | 存量验收脚本 | 拆分验收场景与公共辅助 |
 | scripts/backup_restore.py | 614 | 614 | Codex / Lead | 2026-12-12 | 存量备份工具 | 分离校验与恢复操作 |
 | scripts/teaching_eval.py | 681 | 681 | Codex / Lead | 2026-12-12 | 存量教学评测 | 按评测指标拆分 |
