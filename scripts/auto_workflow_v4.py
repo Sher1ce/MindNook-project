@@ -187,7 +187,7 @@ def codex_task(tid, prompt, message, retries=4):
             time.sleep(wait)
             continue
         attempt += 1
-        if is_network_error(out) or code != 0:
+        if code != 0:
             status({"current": tid, "state": f"retry (code={code})", "attempt": attempt})
             time.sleep(min(900, 120 * attempt))
             continue
