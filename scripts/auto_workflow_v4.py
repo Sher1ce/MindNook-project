@@ -80,23 +80,23 @@ def verify():
     return code2 == 0, out2[-1800:]
 
 
-def frontend_modified_files():
+def modified_files(prefixes=("frontend/", "backend/", "tests/")):
     code, out = run(["git", "status", "--short"], ROOT, 60)
     files = []
     for line in (out or "").splitlines():
         line = line.strip()
-        if line.startswith(("M ", "?? ", "A ", "D ")) and "frontend/" in line:
+        if line.startswith(("M ", "?? ", "A ", "D ")) and any(line[3:].startswith(p) for p in prefixes):
             files.append(ROOT / line[3:])
     return [f for f in files if f.exists()]
 
 
-def wait_frontend_settle(timeout_minutes=240):
+def wait_files_settle(timeout_minutes=240):
     """等前端改动静止 12 分钟且 tsc 通过（F1 前端子代理收尾检测）。"""
     deadline = time.time() + timeout_minutes * 60
     stable_since = None
     last_sig = None
     while time.time() < deadline:
-        files = frontend_modified_files()
+        files = modified_files()
         sig = tuple(sorted((str(f), f.stat().st_mtime) for f in files))
         if sig and sig == last_sig:
             if stable_since is None:
@@ -109,15 +109,15 @@ def wait_frontend_settle(timeout_minutes=240):
         else:
             stable_since = None
         last_sig = sig
-        status({"current": "f1-close", "state": f"waiting-frontend ({len(files)} files)"})
+        status({"current": "f1-close", "state": f"waiting-files ({len(files)} files)"})
         time.sleep(90)
     return False
 
 
 def local_task_f1_close():
-    status({"current": "f1-close", "state": "waiting-frontend"})
+    status({"current": "f1-close", "state": "waiting-files"})
     if not (PIPE / "auto4-f1-close.done").exists():
-        if not wait_frontend_settle():
+        if not wait_files_settle():
             (PIPE / "auto4-f1-close.failed").write_text("frontend not settled", encoding="utf-8")
             return False
         ok, vt = verify()
