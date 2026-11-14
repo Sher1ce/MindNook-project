@@ -1,5 +1,6 @@
 import { PageHeader } from "../components/PageHeader";
 import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
+import { DataManagementPanel } from "../components/DataManagementPanel";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Health, QuoteCategoryFilter, QuotePreferences } from "../api/types";
@@ -210,6 +211,7 @@ export function SettingsPage() {
           />
         </div>
       )}
+      <DataManagementPanel />
       <Card className="mb-6">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="font-semibold">今日联网用量</h2>

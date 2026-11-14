@@ -16,6 +16,7 @@ export * from "./client/chat";
 export * from "./client/quiz";
 export * from "./client/review";
 export * from "./client/misc";
+export * from "./client/dataPortability";
 
 import { coursesApi } from "./client/courses";
 import { documentsApi } from "./client/documents";
@@ -30,6 +31,7 @@ import { chatApi } from "./client/chat";
 import { quizApi } from "./client/quiz";
 import { reviewApi } from "./client/review";
 import { miscApi } from "./client/misc";
+import { dataPortabilityApi } from "./client/dataPortability";
 
 export const api = {
   ...coursesApi,
@@ -45,4 +47,5 @@ export const api = {
   ...quizApi,
   ...reviewApi,
   ...miscApi,
+  ...dataPortabilityApi,
 };

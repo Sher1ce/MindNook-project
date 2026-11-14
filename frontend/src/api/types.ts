@@ -18,3 +18,4 @@ export type * from "./types/report";
 export type * from "./types/mistake";
 export type * from "./types/plan";
 export type * from "./types/writing";
+export type * from "./types/data";
