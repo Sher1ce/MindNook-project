@@ -102,6 +102,7 @@ export interface GuideRef {
 export interface GuideCheckpoint {
   question: string;
   answered: boolean;
+  revealed: boolean;
   attempts: number;
   answer: string | null;
   explanation: string | null;
@@ -138,8 +139,12 @@ export interface GuideAnswerResult {
   feedback: string;
   misconception: string;
   suggestion: string;
-  answer: string;
-  explanation: string;
   current_stage: number;
   completed: boolean;
+}
+
+export interface GuideRevealResult {
+  stage: number;
+  answer: string;
+  explanation: string;
 }

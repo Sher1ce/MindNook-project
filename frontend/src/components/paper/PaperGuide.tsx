@@ -1,6 +1,6 @@
 // F1 论文四阶段导读（docs/tasks/F1_paper_four_stage_guide.md）
 // 入口 + 面板：阶段进度条、讲解段落（text|math）、生活类比、原文引用、
-// 检查点（未提交不显示答案；答对进下一阶段；答错显示误解解释 + 重讲这一段）。
+// 检查点（防剧透：未作答/未解锁不显示答案；判分响应不含答案，需点「查看解析」显式揭示）。
 // 后端开关关闭时（404 detail 非“尚未生成”）入口整体隐藏，旧页面行为不变。
 import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
@@ -8,12 +8,13 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  Eye,
   Lock,
   RefreshCw,
   RotateCcw,
   XCircle,
 } from "lucide-react";
-import type { GuideAnswerResult, GuideStage, PaperGuide } from "../../api/types";
+import type { GuideAnswerResult, GuideRevealResult, GuideStage, PaperGuide } from "../../api/types";
 import { ApiError, api } from "../../api/client";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
@@ -134,6 +135,9 @@ export function PaperGuide({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [review, setReview] = useState<GuideAnswerResult | null>(null);
+  const [reveals, setReveals] = useState<Record<number, GuideRevealResult>>({});
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState("");
   const [redoing, setRedoing] = useState(false);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [rereadStage, setRereadStage] = useState<number | null>(null);
@@ -216,6 +220,23 @@ export function PaperGuide({
       setSubmitError(err instanceof Error ? err.message : "检查点提交失败，请重试。");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function revealAnswer(stage: number) {
+    if (revealing) return;
+    setRevealing(true);
+    setRevealError("");
+    try {
+      const result = await api.paperGuideReveal(analysisId, stage);
+      setReveals(previous => ({ ...previous, [stage]: result }));
+      // 重新拉取导读：后端已按 revealed 状态投影 answer/explanation，刷新后仍保持。
+      const refreshed = await api.paperGuide(analysisId);
+      setGuide(refreshed);
+    } catch (err) {
+      setRevealError(err instanceof Error ? err.message : "查看解析失败，请重试。");
+    } finally {
+      setRevealing(false);
     }
   }
 
@@ -311,12 +332,16 @@ export function PaperGuide({
                     submitting={submitting}
                     submitError={submitError}
                     review={review}
+                    reveals={reveals}
+                    revealing={revealing}
+                    revealError={revealError}
                     redoing={redoing}
                     rereadStage={rereadStage}
                     stageRefs={stageRefs}
                     explainRefs={explainRefs}
                     onSubmit={answer => void submitAnswer(answer)}
-                    onRedo={() => { setReview(null); setRedoing(true); setSubmitError(""); }}
+                    onReveal={stage => void revealAnswer(stage)}
+                    onRedo={() => { setReview(null); setRedoing(true); setSubmitError(""); setRevealError(""); }}
                     onReread={() => reread(stage.stage)}
                     onNext={goNextStage}
                   />
@@ -338,11 +363,15 @@ function StageSection({
   submitting,
   submitError,
   review,
+  reveals,
+  revealing,
+  revealError,
   redoing,
   rereadStage,
   stageRefs,
   explainRefs,
   onSubmit,
+  onReveal,
   onRedo,
   onReread,
   onNext,
@@ -354,11 +383,15 @@ function StageSection({
   submitting: boolean;
   submitError: string;
   review: GuideAnswerResult | null;
+  reveals: Record<number, GuideRevealResult>;
+  revealing: boolean;
+  revealError: string;
   redoing: boolean;
   rereadStage: number | null;
   stageRefs: MutableRefObject<Record<number, HTMLElement | null>>;
   explainRefs: MutableRefObject<Record<number, HTMLElement | null>>;
   onSubmit: (stage: number) => void;
+  onReveal: (stage: number) => void;
   onRedo: () => void;
   onReread: () => void;
   onNext: () => void;
@@ -367,6 +400,10 @@ function StageSection({
   const myReview = review && review.stage === stage.stage ? review : null;
   const answeredNow = Boolean(myReview);
   const showComposer = isCurrent && !answeredNow && (!checkpoint?.answered || redoing);
+  const revealed = Boolean(checkpoint?.revealed) || Boolean(reveals[stage.stage]);
+  const reveal = reveals[stage.stage];
+  const answerText = reveal?.answer ?? checkpoint?.answer;
+  const explanationText = reveal?.explanation ?? checkpoint?.explanation;
   const body = (
     <div className="min-w-0 space-y-4 pt-1">
       {stage.goal && <p className="text-sm text-muted">目标：{stage.goal}</p>}
@@ -421,9 +458,24 @@ function StageSection({
                   onClick={() => onSubmit(stage.stage)}>
                   提交作答
                 </Button>
-                <span className="text-[12px] text-muted">提交后才显示参考答案与判分。</span>
+                {checkpoint?.answered ? (
+                  revealed ? null : (
+                    <Button variant="secondary" busy={revealing} disabled={revealing}
+                      onClick={() => onReveal(stage.stage)}>
+                      <Eye size={15} aria-hidden="true" />
+                      查看解析
+                    </Button>
+                  )
+                ) : (
+                  <Button variant="ghost" disabled title="先作答后才能查看解析">
+                    <Eye size={15} aria-hidden="true" />
+                    查看解析
+                  </Button>
+                )}
+                <span className="text-[12px] text-muted">提交后立即判分；答案与解析点「查看解析」才会显示。</span>
               </div>
               {submitError && <p role="alert" className="text-sm text-negative">{submitError}</p>}
+              {revealError && <p role="alert" className="text-sm text-negative">{revealError}</p>}
             </div>
           ) : (
             <div className="min-w-0 space-y-3">
@@ -461,17 +513,29 @@ function StageSection({
                   {myReview?.suggestion && (
                     <FeedbackBlock title="重讲建议">{myReview.suggestion}</FeedbackBlock>
                   )}
-                  <details className="mt-3 min-w-0 rounded-row bg-surface px-3 py-2.5">
-                    <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-medium text-accent">
-                      查看参考答案与解析
-                    </summary>
-                    <div className="mt-2 min-w-0 break-words">
-                      <p className="mb-2 text-sm">
-                        参考答案：{myReview?.answer || checkpoint.answer || "暂无"}
-                      </p>
-                      <MarkdownAnswer content={myReview?.explanation || checkpoint.explanation || ""} />
+                  {revealed ? (
+                    <div className="mt-3 min-w-0 rounded-row bg-surface px-3 py-2.5">
+                      <p className="text-[11px] font-medium text-muted">参考答案</p>
+                      <p className="mt-1 break-words text-[13px] leading-6">{answerText || "暂无"}</p>
+                      {explanationText && (
+                        <div className="mt-2 min-w-0 break-words">
+                          <p className="text-[11px] font-medium text-muted">解析</p>
+                          <div className="mt-1 text-[13px] leading-6">
+                            <MarkdownAnswer content={explanationText} />
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </details>
+                  ) : (
+                    <div className="mt-3 min-w-0 space-y-2">
+                      <Button variant="secondary" busy={revealing} disabled={revealing}
+                        onClick={() => onReveal(stage.stage)}>
+                        <Eye size={15} aria-hidden="true" />
+                        查看解析
+                      </Button>
+                      {revealError && <p role="alert" className="text-sm text-negative">{revealError}</p>}
+                    </div>
+                  )}
                   {(myReview ? myReview.passed : stage.passed) ? (
                     <div className="mt-4 flex flex-wrap gap-2">
                       <Button className="min-h-11" onClick={onNext}>进入下一阶段</Button>

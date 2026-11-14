@@ -10,8 +10,8 @@ from .paper_compare_schemas import (
     CompareOut, ComparisonList, ComparisonNoteIn, ComparisonNoteOut, PaperCompareIn,
 )
 from .paper_schemas import (
-    GuideAnswerIn, GuideAnswerOut, GuideOut, PaperAnalyzeIn, PaperAnalysisOut,
-    PaperQuestionsIn, PaperQuestionsOut,
+    GuideAnswerIn, GuideAnswerOut, GuideOut, GuideRevealOut, PaperAnalyzeIn,
+    PaperAnalysisOut, PaperQuestionsIn, PaperQuestionsOut,
 )
 from .services import paper_compare, paper_guide, papers
 from .services.documents import owned
@@ -102,3 +102,11 @@ def answer_paper_guide(analysis_id: str, stage: int, body: GuideAnswerIn,
     _require_guide_enabled()
     return paper_guide.answer_checkpoint(
         db, owned(db, PaperAnalysis, analysis_id), stage, body.answer)
+
+
+@router.post("/{analysis_id}/guide/{stage}/reveal", response_model=GuideRevealOut)
+def reveal_paper_guide(analysis_id: str, stage: int, db: Session = Depends(get_db)):
+    # N03：查看解析必须显式请求；判分响应与 GET 投影均不携带答案。
+    _require_guide_enabled()
+    return paper_guide.reveal_checkpoint(
+        db, owned(db, PaperAnalysis, analysis_id), stage)

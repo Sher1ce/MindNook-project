@@ -80,21 +80,33 @@ def test_wrong_answer_explains_and_correct_answer_advances(client, analysis, db_
     assert data["passed"] is False and data["verdict"] == "错"
     assert data["misconception"] and data["suggestion"]
     assert data["current_stage"] == 1 and data["completed"] is False
-    # 答错不推进；作答后检查点答案才对外揭示
+    # N03：判分响应不含答案/解析；判分后也不自动揭示，需显式查看解析
+    assert "answer" not in data and "explanation" not in data
     current = client.get(path).json()
     assert current["current_stage"] == 1
     checkpoint = current["stages"][0]["checkpoint"]
-    assert checkpoint["answered"] is True and checkpoint["answer"] == answer
+    assert checkpoint["answered"] is True and checkpoint["revealed"] is False
+    assert checkpoint["answer"] is None and checkpoint["explanation"] is None
     assert checkpoint["misconception"]
-    # 答对进下一阶段，并解锁阶段 2
+    # 显式查看解析后才可见答案与解析；重复查看幂等
+    reveal = client.post(f"{path}/1/reveal")
+    assert reveal.status_code == 200, reveal.text
+    assert reveal.json()["answer"] == answer and reveal.json()["explanation"]
+    assert client.post(f"{path}/1/reveal").status_code == 200
+    current = client.get(path).json()
+    checkpoint = current["stages"][0]["checkpoint"]
+    assert checkpoint["revealed"] is True and checkpoint["answer"] == answer
+    # 答对进下一阶段，并解锁阶段 2；答对响应同样不带答案
     ok = client.post(f"{path}/1/answer", json={"answer": answer})
     assert ok.status_code == 200, ok.text
     ok_data = ok.json()
     assert ok_data["passed"] is True and ok_data["current_stage"] == 2
+    assert "answer" not in ok_data and "explanation" not in ok_data
     current = client.get(path).json()
     assert current["current_stage"] == 2
     assert current["stages"][1]["locked"] is False
     assert current["stages"][1]["checkpoint"]["answered"] is False
+    assert current["stages"][1]["checkpoint"]["answer"] is None
     assert current["stages"][2]["locked"] is True
 
 
@@ -109,10 +121,18 @@ def test_full_walkthrough_completes_guide(client, analysis, db_session, guide_en
         assert data["passed"] is True
         assert data["current_stage"] == min(stage + 1, 4)
         assert data["completed"] is (stage == 4)
+        assert "answer" not in data and "explanation" not in data  # N03
     guide = client.get(path).json()
     assert guide["completed"] is True
     assert all(item["locked"] is False and item["passed"] for item in guide["stages"])
-    assert all(item["checkpoint"]["answered"] and item["checkpoint"]["answer"]
+    assert all(item["checkpoint"]["answered"] and item["checkpoint"]["answer"] is None
+               for item in guide["stages"])  # 未显式查看解析前不揭示
+    for stage in range(1, 5):
+        reveal = client.post(f"{path}/{stage}/reveal")
+        assert reveal.status_code == 200, reveal.text
+        assert reveal.json()["answer"]
+    guide = client.get(path).json()
+    assert all(item["checkpoint"]["revealed"] and item["checkpoint"]["answer"]
                for item in guide["stages"])
 
 

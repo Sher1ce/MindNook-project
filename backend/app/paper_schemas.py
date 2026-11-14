@@ -110,9 +110,10 @@ class GuideContent(BaseModel):
 
 
 class GuideCheckpointOut(BaseModel):
-    """公开形态：答案只在作答后揭示，anchors 不出现。"""
+    """公开形态：答案/解析只在显式“查看解析”后出现，anchors 永不出现。"""
     question: Text
     answered: bool = False
+    revealed: bool = False
     attempts: int = 0
     answer: str | None = None
     explanation: str | None = None
@@ -147,13 +148,19 @@ class GuideAnswerIn(BaseModel):
 
 
 class GuideAnswerOut(BaseModel):
+    """判分响应（N03）：只含判定与不泄漏锚点的反馈，不含答案/解析。"""
     stage: int
     verdict: str
     passed: bool
     feedback: str = Field(default="", max_length=1000)
     misconception: str = Field(default="", max_length=1000)
     suggestion: str = ""
-    answer: Text
-    explanation: Text
     current_stage: int
     completed: bool
+
+
+class GuideRevealOut(BaseModel):
+    """显式查看解析（N03）：判分不自动揭示答案，显式请求才返回。"""
+    stage: int
+    answer: Text
+    explanation: Text

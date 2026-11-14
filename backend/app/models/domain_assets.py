@@ -43,8 +43,9 @@ class PaperAnalysis(Identity, Owned, Created, Base):
 class PaperGuide(Identity, Owned, Created, Base):
     """F1 论文四阶段导读：每份分析最多一份，同用户内幂等复用。
 
-    并发保护（F01/F05/F06）：status 记录生成/判分租约状态（generating/judging/ready），
-    lease_expires_at 允许失败占位被接管恢复，version 支撑判分提交的条件更新。
+    并发保护（F01/F05/F06/N02）：status 记录生成/判分租约状态（generating/judging/ready），
+    lease_expires_at 允许失败占位被接管恢复，lease_token 标识生成持有者（接管更换 token，
+    旧持有者迟到提交被拒绝），version 支撑判分提交的条件更新。
     """
     __tablename__ = "paper_guides"
     analysis_id: Mapped[str] = mapped_column(
@@ -54,6 +55,7 @@ class PaperGuide(Identity, Owned, Created, Base):
     llm_calls: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="ready")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    lease_token: Mapped[str | None] = mapped_column(String(36))
     version: Mapped[int] = mapped_column(Integer, default=1)
     __table_args__ = (UniqueConstraint("user_id", "analysis_id"),)
 
