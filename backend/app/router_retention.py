@@ -9,6 +9,7 @@ from .config import get_settings
 from .db import get_db
 from .services import retention
 from .services import idempotency
+from .services import entry_compat
 from .services.plan_execution import validate_plan_context
 from .schemas.review import AttemptRef, PlanContext
 
@@ -68,8 +69,11 @@ def schedule(body: CheckIn, db: Session = Depends(get_db)):
     return retention.schedule_check(db, body.block_id, body.question, body.due_in_days)
 
 
-@router.get("/due")
+@router.get("/due", deprecated=True, description=entry_compat.DESCRIPTION,
+            dependencies=[Depends(entry_compat.compatibility_headers)])
 def due(subject_id: str | None = Query(default=None, min_length=1), db: Session = Depends(get_db)):
+    if get_settings().r7_compat_projection:
+        return entry_compat.retention_due(db, subject_id)
     return retention.due_retention(db, subject_id)
 
 

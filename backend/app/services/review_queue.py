@@ -47,12 +47,18 @@ def is_due(item, timestamp):
 
 def due_queue(db, subject_id=None, quota=None, ignore_quota=False, timestamp=None):
     timestamp = timestamp or now()
+    rows = [row for row in review_rows(db, subject_id) if is_due(row[0], timestamp)]
+    return select_due_rows(db, rows, quota, ignore_quota, timestamp)
+
+
+def select_due_rows(db, rows, quota=None, ignore_quota=False, timestamp=None):
+    """Apply the legacy quota/subject rotation to already eligible due rows."""
+    timestamp = timestamp or now()
     day = review_date(timestamp)
     remaining = max(0, (quota if quota is not None else quota_for(db)) - reviewed_today(db, timestamp))
     groups = defaultdict(deque)
-    for row in review_rows(db, subject_id):
-        if is_due(row[0], timestamp):
-            groups[row[2]].append(row)
+    for row in rows:
+        groups[row[2]].append(row)
     selected = []
     # Round-robin subjects, with earliest due items first within each subject.
     while groups:

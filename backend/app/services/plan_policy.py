@@ -63,6 +63,11 @@ def _obligation(due, ref_id, question_key, slot=None, cycle=None):
             "question_key": question_key, "slot": slot, "cycle": cycle}
 
 
+def _source_id(due):
+    identifier = due.id.split(":", 1)[1]
+    return identifier.rsplit(":", 1)[0] if due.kind == "mistake_redo" else identifier
+
+
 def _candidate(db, due, user_id, day):
     point = db.get(KnowledgePoint, due.knowledge_point_id) if due.knowledge_point_id else None
     minutes = 3 if due.kind == "srs" else 4
@@ -70,7 +75,7 @@ def _candidate(db, due, user_id, day):
         return None, _note(due.id, "point_unmapped", minutes,
                            "到期事实缺少唯一知识点映射，请先校准", due.subject_id, [due.id])
     block = question = None
-    identifier = due.id.split(":")[1]
+    identifier = _source_id(due)
     slot = cycle = None
     if due.kind == "srs":
         item = db.get(ReviewItem, identifier)
@@ -277,7 +282,7 @@ def build_daily_plan(db, *, user_id, day=None, subject_id=None, course_id=None, 
         notes.append(_note(issue["source_id"], "source_changed" if issue["reason_code"] == "source_mismatch"
                            else issue["reason_code"], subject_id=issue["subject_id"]))
     for due in scan.items:
-        if due.id.split(":")[1] in blocked:
+        if _source_id(due) in blocked:
             continue
         task, note = _candidate(db, due, user_id, day)
         if note:

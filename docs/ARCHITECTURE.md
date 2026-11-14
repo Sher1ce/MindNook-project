@@ -11,12 +11,12 @@
 |---|---|---|
 | Router 源文件 | 36 | 含 S2 分类树、资料治理和 R7 计划路由，每个文件只归一域 |
 | APIRouter 定义 / main 注册对象 | 37 / 37 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 79 | 含 R7 策略、执行校验、完成记账三个教域模块 |
-| 非包标记模块 | 78 | 77 常规服务 + 1 离线迁移 |
-| 常规服务 | 77 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Service 目录 Python 文件 | 80 | 含 R7 策略、执行校验、完成记账及 shared 兼容投影模块 |
+| 非包标记模块 | 79 | 78 常规服务 + 1 离线迁移 |
+| 常规服务 | 78 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 115 | 36 router + 79 service 目录文件，无漏项/重复 |
+| 完整映射 | 116 | 36 router + 80 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -27,6 +27,16 @@
 `plan_execution` 在执行入口验证令牌、归属、来源、slot/cycle 和首题配额；`plan_completion` 只核验已保存的作答/阅读/复做核验回执。完成账统一存于原 `DailyTaskCompletion.task_snapshot`，含义务键及回执，不另写完成事件，不修改 retention 的作答/判定状态机。旧 SRS 快照映射 slot=1；新合并/拆分按义务去重，同题 SRS+redo 最长估时 4 分钟。完成 POST 同时支持原 `/learning/plan/tasks/{task_id}/complete` 和带 task_id 的 `/learning/plan/complete`；任务详情仅返回题面/阅读内容。关闭策略开关不清空学习事实或预算。
 
 验收：指定五文件回归加 `test_r7_plan_execution.py`、`test_retention_loop.py`、`test_learning_mvp.py`、`test_quizzes.py`，`pytest -q -n 4 --tb=short` **137 passed**（5 条既有 Starlette 弃用警告）。覆盖真实执行→回执→完成链、并发预算冲突、多题配套回执、开关回退；`check_architecture.py` **0 errors**，`quality_gate.py --fast` **OVERALL PASS**。快速门禁的前端 ESLint 因无配置明确 SKIP、pytest 按 --fast SKIP；本批未跑全量门禁，未提交、未改前端、未重启 8000。
+
+### R7 M4 旧入口兼容投影（2026-11-14）
+
+新增 shared 服务 `entry_compat`，`R7_COMPAT_PROJECTION` 默认 false。关闭时四个旧 GET 保留原实现与序列化；开启时 `/today` 直接读取 R7 normal 策略的待做 review/word/独立弱点 practice，`/cram/today` 读取 cram 策略并按知识点组/词聚合，沿用旧响应形状。投影开关独立于公开 plan 的策略开关；两个投影都服从计划预算、配额与完成账，不能以兼容条目数声称完整计划或原始到期数。today 的 completed 只在计划无待做项且已有完成分钟时为真，避免隐藏任务仍待做却宣称全部完成。
+
+`/review/items?due=true` 读取 `due_service` 的 SRS ID，再复用 `review_queue.select_due_rows` 的学科轮转、全日首题配额与重试豁免，复用原 ReviewOut 序列化；保留 item_id/subject_id/quota/ignore_quota/limit。due=false 仍走原 review_rows，最多 500 条、可定位到被 limit 截断之外的目录项；写接口不改。`/retention/due` 读取同源 retention，不受计划分钟/知识点映射门禁裁剪，批量校验旧执行器所需的块/课程归属后投影 event_id/block_id/question/due_at；坏排期、缺块及越权来源不能成为可执行条目。
+
+四个 GET 和旧 today 回顾标记 POST 使用 OpenAPI `deprecated=True`、明确替代路径说明和 successor-version Link 头；不设置 Sunset。开启投影时响应另带 `X-R7-View: compat-projection`。日志 `r7_legacy_entry` 按路径/投影模式/due 参数支持调用统计，不存题面、答案或数据库审计行。review attempt/check/defer、retention summary/check/from-wrong/answer 继续保留原职责且不随列表废弃。投影只读，不写生产库、不补写计划完成账；关闭投影开关恢复旧行为，无数据迁移。计划层源 ID 解析保留冒号，保证旧 item 深链身份不被截断。
+
+本批验收：指定兼容/today/review/retention_loop 回归 **39 passed**；补充 due_service/review_v2/r7_plan 回归 **61 passed**，均 `-n 4`。隔离库所有表的完整行快照及 SQL 监听断言投影零写入；架构 **0 errors**，fast 门禁 **OVERALL PASS**（现有 ESLint 无配置 SKIP、pytest 按 --fast SKIP）。未跑全量门禁，未提交、未改前端、未重启 8000；完整命令与限制见 STATUS 的 M4 记录。
 
 ### R6 模型包与学科页面归属
 
@@ -100,7 +110,7 @@
 | `backend/app/router_subjects.py` | 资 | router | 学科 CRUD 与资料/片段/归档统计 |
 | `backend/app/router_system.py` | shared | router | 健康/统计，只读组合向量状态与复习到期数 |
 | `backend/app/router_teaching_session.py` | 教 | router | 会话创建/作答/揭示/恢复/结束与受控响应 |
-| `backend/app/router_today.py` | 复 | router | 旧今日队列和完成标记，独立于新计划预算记账 |
+| `backend/app/router_today.py` | 复 | router | 旧今日队列/normal 计划兼容投影；旧回顾标记不双写计划完成账 |
 | `backend/app/router_words.py` | 复 | router | 离线词典、生词/例句、复习与统计 |
 | `backend/app/router_writing.py` | 教 | router | 四六级写作任务/批改与统计 |
 | `backend/app/services/__init__.py` | shared | package | 服务包标记，只有说明，无运行逻辑 |
@@ -137,6 +147,7 @@
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |
 | `backend/app/services/downloads.py` | 入 | service | 逐跳校验并固定公开网络地址的有界下载 |
 | `backend/app/services/due_service.py` | shared | service | SRS/延迟复测/错题复做三类到期事实归一化为统一 DueItem 与只读诊断，不接配额/计划 |
+| `backend/app/services/entry_compat.py` | shared | service | R7 四旧入口只读兼容投影、旧 ReviewOut 序列化与弃用响应头/调用日志，不写事实或完成账 |
 | `backend/app/services/embeddings.py` | 资 | service | 向量模型惰性加载、缓存及降级，健康检查不触发加载 |
 | `backend/app/services/good_questions.py` | 教 | service | 来源/答案/质量门禁、好题建议指纹版本与去重 |
 | `backend/app/services/idempotency.py` | shared | service | 数据库请求认领及同业务事务结果缓存 |
@@ -214,11 +225,13 @@
 | `backend/app/router_questions.py` | 资:`backend/app/services/chapters.py`<br>资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py` |
 | `backend/app/router_quizzes.py` | 资:`backend/app/services/chapters.py`<br>资:`backend/app/services/documents.py`<br>shared:`backend/app/services/idempotency.py`<br>知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/knowledge_evidence.py`<br>复:`backend/app/services/mistake_states.py`<br>资:`backend/app/services/retrieval.py` |
 | `backend/app/router_research.py` | 资:`backend/app/router_documents.py`<br>资:`backend/app/services/documents.py`<br>shared:`backend/app/services/limits.py` |
-| `backend/app/router_review.py` | 资:`backend/app/services/chapters.py`<br>shared:`backend/app/services/concurrency.py`<br>资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/knowledge_evidence.py`<br>教:`backend/app/services/quiz.py` |
+| `backend/app/router_cram.py` | shared:`backend/app/services/entry_compat.py`<br>复:`backend/app/services/cram.py` |
+| `backend/app/router_retention.py` | shared:`backend/app/services/entry_compat.py`<br>复:`backend/app/services/retention.py`<br>教:`backend/app/services/plan_execution.py` |
+| `backend/app/router_review.py` | shared:`backend/app/services/entry_compat.py`<br>shared:`backend/app/services/concurrency.py`<br>资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/knowledge_evidence.py`<br>教:`backend/app/services/quiz.py` |
 | `backend/app/router_search.py` | 聊:`backend/app/services/websearch.py` |
 | `backend/app/router_system.py` | 资:`backend/app/services/embeddings.py`<br>复:`backend/app/services/review_queue.py` |
 | `backend/app/router_teaching_session.py` | shared:`backend/app/services/idempotency.py` |
-| `backend/app/router_today.py` | 资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py` |
+| `backend/app/router_today.py` | shared:`backend/app/services/entry_compat.py`<br>资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py` |
 | `backend/app/router_words.py` | 聊:`backend/app/services/websearch.py` |
 | `backend/app/router_writing.py` | shared:`backend/app/services/idempotency.py` |
 | `backend/app/services/analogies.py` | 资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py`<br>资:`backend/app/services/summarize.py` |
@@ -235,6 +248,7 @@
 | `backend/app/services/daily_plan.py` | 知:`backend/app/services/knowledge.py`<br>复:`backend/app/services/mistake_states.py`<br>知:`backend/app/services/profile.py`<br>复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py` |
 | `backend/app/services/documents.py` | 入:`backend/app/services/chunking.py`<br>入:`backend/app/services/classify.py`<br>知:`backend/app/services/knowledge.py`<br>shared:`backend/app/services/limits.py`<br>入:`backend/app/services/parsing.py` |
 | `backend/app/services/due_service.py` | 复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py` |
+| `backend/app/services/entry_compat.py` | shared:`backend/app/services/due_service.py`<br>教:`backend/app/services/plan_policy.py`<br>资:`backend/app/services/chapters.py`<br>知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/mastery_policy.py`<br>复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py`<br>复:`backend/app/services/wordbook.py` |
 | `backend/app/services/downloads.py` | shared:`backend/app/services/limits.py` |
 | `backend/app/services/good_questions.py` | 知:`backend/app/services/knowledge.py`<br>资:`backend/app/services/summarize.py` |
 | `backend/app/services/knowledge.py` | shared:`backend/app/services/concurrency.py` |

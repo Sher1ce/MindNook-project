@@ -1,6 +1,24 @@
 # AI-learner 当前状态看板
 
-## 2026-11-14 R7 复习 / 今日任务入口收敛（仅设计，未实施）
+## 2026-11-14 R7 M4 兼容投影（已实现，未提交，待 Lead 全量门禁）
+
+| 交付 / 验收 | 结果 / 证据 |
+| --- | --- |
+| 四旧 GET 投影 | 新增 shared `backend/app/services/entry_compat.py`；today → normal 待做 review/word/独立弱点 practice；cram/today → cram 按知识点组/词聚合；review/items 的 due=true → due_service SRS + 原配额选择器 + 原 ReviewOut；retention/due → 同源事实 + 旧四字段 |
+| 旧合同与写入边界 | due=false 目录、limit ≤500、quota/ignore_quota、item_id/subject_id 与深链保留；review attempt/check/defer 和 retention summary/check/from-wrong/answer 保留。旧 today 回顾标记 POST 保留原写法，不双写计划完成账；计划源 ID 解析修复含冒号 ID 被截断的问题 |
+| 弃用与调用统计 | 四 GET 及旧 today 回顾 POST 的 OpenAPI deprecated=True +「已弃用，推荐 /api/learning/plan」说明 + successor-version Link；无 Sunset。投影响应 X-R7-View=compat-projection；r7_legacy_entry 日志按路径/投影模式/due 统计，不写审计表 |
+| 指定回归 | `.venv/Scripts/python.exe -m pytest tests/test_r7_compat.py tests/test_today.py tests/test_review.py tests/test_retention_loop.py -q -n 4 --tb=short` → **39 passed**，9.18 秒，exit 0；含新兼容测试 23 项 |
+| 补充回归 | `.venv/Scripts/python.exe -m pytest tests/test_due_service.py tests/test_review_v2.py tests/test_r7_plan.py -q -n 4 --tb=short` → **61 passed**，11.78 秒，exit 0；验证共用配额选择器与源 ID 修复 |
+| 只读 | tmp DB 全部元数据表前后完整行快照一致（覆盖行数与字段值）；重复四入口及 due=false 无 INSERT/UPDATE/DELETE/REPLACE/DDL。测试隔离库写夹具/执行事实；本批不连接或写生产库 |
+| 架构 | `.venv/Scripts/python.exe scripts/check_architecture.py` → **0 errors**；116/116 模块，80 service 文件，entry_compat 已登记 shared |
+| fast 门禁 | `.venv/Scripts/python.exe scripts/quality_gate.py --fast` → **OVERALL PASS / exit 0**；Ruff、tsc、行数（533 文件、0 violations）、架构 PASS；ESLint 因现有无配置 SKIP，pytest 按 --fast SKIP；未跑全量门禁 |
+| 范围 / 资源 | 仅 backend/、tests/、ARCHITECTURE.md、STATUS.md；未提交，未改 frontend，未重启 8000。测试最多 4 workers，重任务串行；开测及门禁前 CPU 采样均低于 85%（fast 前 20%） |
+
+- 开关与回滚：`R7_COMPAT_PROJECTION=false` 默认关闭，关闭即回到原列表实现；它与 `R7_PLAN_ENABLED` 独立，开启投影直接读取 R7 策略。无迁移、不删学习事实或完成账。
+- 风险 / 待验收：today/cram 为预算内兼容子集，不能据其条目数表示完整计划/原始到期数；新版前端迁移与生产切流由 Lead 协调，本批不修改运行环境开关。全量门禁留给 Lead 独占验收；两组回归各有 5 条现有 Starlette 弃用警告。
+- 修复记录：首轮新增测试有 5 个失败项；4 个为新夹具缺 user_settings.user_id / documents.source_type 或违反缺块外键，1 个发现计划层冒号 ID 截断；已修复，失败项单跑 **5 passed**，随后指定回归与补充回归全部通过。未以首轮失败或旧基线冒称本批 PASS。
+
+## 2026-11-14 R7 复习 / 今日任务入口收敛（设计阶段记录）
 
 - 设计交付：`docs/design/r7-entry-convergence.md`；统一到期事实由 due_service 提供，learning/plan 作为唯一今日编排入口，含冲刺模式；前端先收敛，旧端点兼容保留并分阶段 deprecated。
 - 已只读核对源码及 `file:data/study.db?mode=ro`：4 条 SRS 现均映射知识点；45 条 check 中 43 条是课堂检查、2 条是延迟复测排期，不能混算；`/today` 实际沿用 SRS 默认配额。
@@ -22,7 +40,7 @@
 - 本批最终结果已并入「三、测试与门禁基线」：全量 **2454 passed**，门禁 **PASS 139 秒**。
 
 > 更新规则：**每批完成 / 每次暂停 / 每次发版**必须更新本文件。压缩上下文后先读 `PROJECT-CHARTER.md` 再读这里。
-> 最后更新：2026-11-13 20:02（Beta 1.22 发布；真实数据重生成）
+> 最后更新：2026-11-14（R7 M4 已实现、未提交；全量门禁待 Lead，线上版本未变）
 
 ## 一、版本与提交
 

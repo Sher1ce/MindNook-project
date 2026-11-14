@@ -16,6 +16,7 @@ from .services.knowledge import point_groups
 from .services.mastery_policy import weak_points
 from .services.wordbook import due_condition
 from .services.review_queue import due_queue
+from .services import entry_compat
 
 router = APIRouter(prefix="/today", tags=["今日任务"])
 
@@ -54,8 +55,12 @@ def category(items, minutes, entry_url):
                          entry_url=entry_url, items=items)
 
 
-@router.get("", response_model=TodayOut)
+@router.get("", response_model=TodayOut, deprecated=True,
+            description=entry_compat.DESCRIPTION + " total 仅指 review/word/弱点 practice 三类。",
+            dependencies=[Depends(entry_compat.compatibility_headers)])
 def get_today(db: Session = Depends(get_db)):
+    if get_settings().r7_compat_projection:
+        return entry_compat.today(db)
     user_id = get_settings().default_user_id
     timestamp = now()
     day = today_date(timestamp)
@@ -105,7 +110,9 @@ def get_today(db: Session = Depends(get_db)):
                     **categories)
 
 
-@router.post("/knowledge/{point_id}/complete", response_model=OK)
+@router.post("/knowledge/{point_id}/complete", response_model=OK, deprecated=True,
+             description=entry_compat.DESCRIPTION + " 仅保留旧已回顾标记，不写计划完成账。",
+             dependencies=[Depends(entry_compat.compatibility_headers)])
 def complete_knowledge(point_id: str, db: Session = Depends(get_db)):
     point = owned(db, KnowledgePoint, point_id)
     db.execute(insert(TodayKnowledgeCompletion).values(

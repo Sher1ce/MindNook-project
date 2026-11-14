@@ -15,38 +15,30 @@ from .services.documents import owned
 from .services.quiz import grade_question
 from .services.srs import review_date, schedule
 from .services.review_queue import due_queue, is_due, quota_for, review_rows, reviewed_today
-from .services.chapters import chapter_name
-from .services.knowledge import points_for_question, question_refs, touch
+from .services.knowledge import points_for_question, touch
 from .services.concurrency import atomic_update
 from .services.knowledge_evidence import record_question_evidence
 from .services import idempotency
 from .services.plan_execution import validate_plan_context
+from .services import entry_compat
 
 router = APIRouter(prefix="/review", tags=["复习"])
 
 
-@router.get("/items", response_model=list[ReviewOut])
+@router.get("/items", response_model=list[ReviewOut], deprecated=True,
+            description=entry_compat.DESCRIPTION + " due=false 全量目录暂保留；item_id/limit/quota/ignore_quota 保持兼容。",
+            dependencies=[Depends(entry_compat.compatibility_headers)])
 def list_review(due: bool = True, limit: int = Query(50, ge=1, le=500), item_id: str | None = None,
                 subject_id: str | None = None, quota: int | None = Query(None, ge=1, le=500),
                 ignore_quota: bool = False, db: Session = Depends(get_db)):
     timestamp = now()
-    rows = due_queue(db, subject_id, quota, ignore_quota, timestamp) if due else review_rows(db, subject_id)
+    queue = entry_compat.review_due_rows if get_settings().r7_compat_projection else due_queue
+    rows = queue(db, subject_id, quota, ignore_quota, timestamp) if due else review_rows(db, subject_id)
     if not due and not ignore_quota:
         rows = rows[:quota if quota is not None else quota_for(db)]
     if item_id is not None:
         rows = [row for row in rows if row[0].id == item_id]
-    return [ReviewOut(
-        id=item.id, question_id=item.question_id, document_id=item.document_id,
-        difficulty=question.difficulty,
-        stem=question.stem, type=question.type, options=question.options,
-        chapter_id=question.chapter_id, chapter_name=chapter_name(db, question),
-        subject_id=subject, subject_name=name, consecutive_correct=item.consecutive_correct,
-        reviews_today=item.reviews_today if item.last_review_date == review_date(timestamp) else 0,
-        correct_answer=question.answer, explanation=question.explanation,
-        kp_analysis=question.kp_analysis, knowledge_points=question_refs(db, question),
-        wrong_count=item.wrong_count, interval_days=item.interval_days, ease=item.ease,
-        due_at=item.due_at, status=item.status,
-    ) for item, question, subject, name in rows[:limit]]
+    return entry_compat.serialize_reviews(db, rows[:limit], timestamp)
 
 
 @router.post("/items/{item_id}/check")

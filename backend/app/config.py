@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # R7 复习/今日入口收敛（docs/design/r7-entry-convergence.md）：M1 只建立
     # 开关（默认关闭），due_service 尚未接入任何 router/plan，生产行为不变。
     r7_plan_enabled: bool = False
+    # 旧四入口只读兼容投影；关闭时保留原列表实现。
+    r7_compat_projection: bool = False
 
     def resolved_database_url(self) -> str:
         url = make_url(self.database_url)
