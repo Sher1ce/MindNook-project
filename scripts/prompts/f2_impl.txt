@@ -1,0 +1,37 @@
+你是 Codex，**F2 交互式知识可视化 MVP 的技术主导与核心实现者**（按 AGENTS 第十六节：你拥有最终技术裁决权）。任务：按已裁决方案实施 F2 MVP。禁止 git commit（由外部工作流提交）；不要重启 8000；CPU 纪律：build 一次一个、pytest 最多 -n 4。
+
+## 必读（先全部读完再动手）
+1. `docs/design/f2-negotiation/codex-ruling.md`（**你的裁决**：D1–D8、§4 最小 Schema/校验顺序、§5 Registry、§6 事件信封、§7 MVP 文件级变更窗口与所有权、§8 缓存接线保留项、§9 单消费者契约测试、§10 隔离、§13 十条验收、§14 验证命令与回退）
+2. `docs/tasks/f2-review-sample-gpt.md`（产品审核通过的样例 + §八 产品确认：**样例通过、「预测下一项」纳入 MVP、knowledge_point_id 绑定真实知识点**）
+3. `docs/tasks/F2_interactive_visualization.md`（需求总纲）
+4. 真实仓库相关文件：`frontend/src/components/learning/LearningLecture.tsx`、`frontend/src/pages/learning/LearningContent.tsx`、`frontend/src/pages/learning/useLearningTeach.ts`、`backend/app/services/teaching.py`（teaching_metadata/_save_teaching_variant/teaching_out）、`backend/app/schemas/teaching.py`（BlockTeachOut）、`frontend/src/api/types/learning.ts`
+
+## 实施范围（严格按裁决，不扩不缩）
+### 后端
+- 按 ruling §4：VizBaseV1/BinomialVizV1/VisualizationSpecV1/VizNoticeV1/VizTeachExtensionV1；`binomial` 唯一生产 kind；参数规则（n 整数 0–12；a、b ∈[-3,3] 有限；拒绝 bool/字符串数字/null/NaN/Infinity/多余键）
+- 逐项校验顺序（§4.3 顺序一到七）：元数据取自已授权 block 与请求快照，不读客户端自报归属；单项异常只隔离附件不推翻讲解；重复 id 全部降级；坏源返回 `[]`+通用 notice；附件 JSON UTF-8 ≤8KiB；visualizations+notices ≤2 项
+- `teaching_ref`：公开快照摘要（sha256，规范化规则按 §4.4；排除 cached/时间戳/数据库 version/answer/expect/anchors/评分解释）
+- 存储沿用首个字典题目 `_teaching.visualizations`，与 lecture/questions 一起保存；teaching_variants 的 CAS 合并整体保留快照元数据；降级讲解固定 `visualizations=[]`
+- 服务端审核绑定（§10）：未匹配审核材料 → 丢弃 + 固定 notice；`knowledge_point_id` 校验同用户/同学科/明确教学关联，**绑真实知识点**（真实库中找「二项式定理」相关知识点 id 写入生产样例；找不到则知识字段留空并按规则不发布关联，在汇报里说明）
+- 生产审核样例：把 `docs/tasks/f2-review-sample-gpt.md` 的 JSON 转成服务端审核材料（id=binomial-demo-01；fallback_md 用 GPT 版；按 §8/§10 的存储位置实现）
+- 不新增数据库列；不改 LectureBlock 结构；不建运行时 Registry
+
+### 前端
+- Registry=静态映射表+类型守卫+穷尽分派（§5）
+- 组件 `viz/binomial/BinomialViz.tsx`：初始 selected_k=0；n 变化约束 0–n；Pascal 递推整数系数；展示 C(n,k)·a^(n-k)·b^k 与文字含义；至多 32 个选择样本；n=0 空乘积=1；负号与选中态不只用颜色区分；**「预测下一项」**：播放到某步暂停，学生先输入/选择预测的系数与幂次，本地判定对错后揭晓（纯前端，不接证据、不接 AI、不持久化）
+- 挂载：LearningLecture 的讲解附件插槽；附件默认折叠、位于讲解正文与原检查点之后（D3）；无"我看明白了"按钮（D4）
+- 降级：坏附件/未知 kind/未知版本 → 受信固定说明「交互暂不可用，以下为文字说明」+ 已校验 fallback；ErrorBoundary 捕获单附件异常；正文失败沿用原讲解失败界面
+- 旧客户端/旧后端：双空数组归一，保留原正文与检查点；不影响任何旧路径
+- 五皮肤适配、390px 无横向溢出、无硬编码色；交互图形用 React 管理 SVG；公式走 MathText/KaTeX 现有管线，不动 KaTeX DOM
+
+## 测试（必须新增，可执行）
+- 后端：参数规则边界（n=0/12、a/b=±3、bool/字符串数字/NaN/Infinity/多余键/重复 id/超 8KiB/超 2 项）、校验顺序与隔离（单项异常不 500）、teaching_ref 稳定性（同快照重算一致、A→B→A 稳定）、CAS 合并保留附件元数据、knowledge_point_id 归属校验、审核绑定未匹配降级
+- 前端：类型守卫穷尽分派、BinomialViz 计算（Pascal 系数、n 变化约束、n=0、负数项）、预测下一项判定、fallback/未知 kind 降级（Node 渲染脚本或 vitest 风格，沿用项目现有 node cjs 测试方式）
+- 契约测试：正常/未知 kind/未知版本/坏 params/缺附件/渲染异常（§9 外壳不变量）
+- 回归：`pytest tests/test_teaching_v2.py tests/test_courses.py -q -n 4`；`npx tsc --noEmit`；`npm run build`
+
+## 验收（按 §13 十条，逐条自查并写入汇报）
+1 可调 n、2 帕斯卡正确、3 展开式动态计算、4 点系数联动、5 逐项播放、6 暂停/继续/重置、7 公式正确、8 桌面+移动端（390px）、9 组件可复用（类型守卫/映射表）、10 不破坏现有功能（回归全绿）
+
+## 汇报（200 字内）
+实现文件清单（后端/前端）、测试数、十条验收自查结果、真实知识点绑定结果（id 或留空原因）、与裁决的偏差（若有）、残留风险。

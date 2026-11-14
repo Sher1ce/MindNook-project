@@ -1,0 +1,20 @@
+你是 Codex，对 AI-learner 的 F1 论文四阶段导读**后端实现**做独立代码审查（过夜补交）。只读 + 写审查报告，禁止修改任何代码，禁止 git commit。
+
+## 审查对象（当前工作区未提交或已提交的 F1 后端）
+- 施工单：`docs/tasks/F1_paper_four_stage_guide.md`
+- `backend/app/services/paper_guide.py`（347 行）、`backend/app/paper_schemas.py`
+- `backend/app/router_papers.py`（3 接口）、`backend/app/models/domain_assets.py`（PaperGuide）
+- `backend/app/config.py`（PAPER_GUIDE_ENABLED）、`backend/app/llm.py`（FakeLLM 分支）、`tests/test_paper_guide.py`
+
+## 审查清单（逐条给结论 + 证据行号）
+1. 防剧透：answer/anchors 是否在任何公开投影泄漏（含幂等复用、GET guide、异常分支）
+2. 幂等与计费：并发两次 POST 只生成一次；生成≤2 次 LLM、判分 1 次
+3. 判分安全：student_answer 注入边界；判分失败是否静默放行（502）；判分结果是否被误当掌握度证据
+4. source_refs 逐字校验：是否真命中八字段文本、重试有限、不合格降级
+5. 数据模型：PaperGuide 字段/索引、detail JSON、孤儿与级联
+6. 开关语义：false 时三接口 404；前端未接入时的约定是否写清
+7. 边界：他人 analysis、不存在、stage 越界、非顺序提交、重复提交同阶段答案
+8. 代码质量：行数、异常吞没、日志（R8 口径）、SQL/权限过滤
+
+## 交付
+写 `docs/design/f1-review-codex.md`：每项结论（通过/缺陷/建议）+ 缺陷分级（P0 阻塞/P1 应修/P2 可后）+ 总体结论（可提交/需修后再提交）+ 150 字汇报。只写该文件；不跑全量 pytest；不改代码。
