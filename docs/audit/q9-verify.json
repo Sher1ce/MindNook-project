@@ -1,0 +1,541 @@
+{
+  "task": "Q9 首页 AI（学习总管）独立验收",
+  "script": "tests/frontend_q9_verify.cjs",
+  "status": "PASS",
+  "startedAt": "2026-11-15T07:17:55.397Z",
+  "finishedAt": "2026-11-15T07:18:09.830Z",
+  "durationMs": 14433,
+  "environment": {
+    "node": "v26.13.0",
+    "platform": "win32",
+    "frontendRoot": "D:\\Projects\\study-agent\\frontend",
+    "gitCommit": "91a4d27",
+    "gitDirtyFiles": 38,
+    "distBuiltAt": "2026-11-15T07:13:49.299Z",
+    "featureSourceNewestAt": "2026-11-15T07:13:25.290Z",
+    "base": "http://127.0.0.1:53822",
+    "port": 53822,
+    "browser": "Chromium 157.0.4341.46"
+  },
+  "plan": [
+    {
+      "id": "ENV1",
+      "name": "dist 晚于 Q9 源文件且含使用串"
+    },
+    {
+      "id": "ENV2",
+      "name": "临时 preview 端口，不与 8000 同源"
+    },
+    {
+      "id": "ENV3",
+      "name": "全部业务请求被 mock 拦截，外部请求为 0"
+    },
+    {
+      "id": "ENV4",
+      "name": "页面脚本错误与控制台错误为 0"
+    },
+    {
+      "id": "A1",
+      "name": "ask 结果：Markdown+KaTeX 公式、surface=home"
+    },
+    {
+      "id": "A2",
+      "name": "citations 可点且 href 正确"
+    },
+    {
+      "id": "A3",
+      "name": "建议动作卡点击只跳转、不发写请求"
+    },
+    {
+      "id": "D1",
+      "name": "degraded 显示「仅文字回答」文案与警示样式"
+    },
+    {
+      "id": "H1",
+      "name": "首页 ≤3 条提醒，每条现在处理/稍后，可稍后消失"
+    },
+    {
+      "id": "H2",
+      "name": "无 hints 时整块不占位"
+    },
+    {
+      "id": "S1",
+      "name": "设置开关 PUT 持久化"
+    },
+    {
+      "id": "S2",
+      "name": "关闭后首页零 /hints 请求"
+    },
+    {
+      "id": "R1",
+      "name": "390px 首页与问 AI 面板无横向溢出"
+    },
+    {
+      "id": "T1",
+      "name": "五皮肤 data-theme 生效且无硬编码色"
+    },
+    {
+      "id": "F1",
+      "name": "5 张证据截图落盘"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "ENV1",
+      "name": "dist 晚于 Q9 源文件且含使用串",
+      "expected": "dist 不早于 Q9 源文件且 bundle 含使用串",
+      "actual": "dist=2026-11-15T07:13:49.299Z / 源最新=2026-11-15T07:13:25.290Z / 标记=true",
+      "passed": true,
+      "evidence": "学习总管,仅文字回答,现在处理,AI 提醒",
+      "atMs": 240
+    },
+    {
+      "id": "ENV2",
+      "name": "临时 preview 端口，不与 8000 同源",
+      "expected": "随机端口且 ≠ 8000",
+      "actual": "port=53822",
+      "passed": true,
+      "evidence": "http://127.0.0.1:53822",
+      "atMs": 526
+    },
+    {
+      "id": "A1",
+      "name": "ask 结果：Markdown+KaTeX 公式、surface=home",
+      "expected": "ask 以 surface=home + anchors={} 发出；回答渲染 Markdown（标题/加粗）与 KaTeX 公式",
+      "actual": "surface=home，anchors={}，katex=1",
+      "passed": true,
+      "evidence": "学习总管 基于今日任务、进度、薄弱点与到期复习回答 今天该学什么 结论 先复习极限，再做两道题。 公式： lim ⁡ 𝑥 → 0 sin ⁡ 𝑥 𝑥 = 1 lim x→0 ​ x sinx ​ =1 依据 资料 第 12 页 错题 错题本 3-2 去练极限 重讲极限 生成笔记",
+      "atMs": 2946
+    },
+    {
+      "id": "A2",
+      "name": "citations 可点且 href 正确",
+      "expected": "citations 2 条都可点：资料→/library/document/doc-1、错题→/practice?tab=review",
+      "actual": "资料 第 12 页 | 错题 错题本 3-2",
+      "passed": true,
+      "evidence": "hrefs=/library/document/doc-1,/practice?tab=review",
+      "atMs": 2952
+    },
+    {
+      "id": "A3",
+      "name": "建议动作卡点击只跳转、不发写请求",
+      "expected": "恰好 3 张建议动作卡（去练/重讲/生成笔记）href 正确；点「生成笔记」只跳 /notes/archive，点击后 0 写请求",
+      "actual": "actions=去练极限→/practice?tab=review ; 重讲极限→/knowledge?kp=p1 ; 生成笔记→/notes/archive，url=http://127.0.0.1:53822/notes/archive，writes=0",
+      "passed": true,
+      "evidence": "点击只做站内跳转，写操作由目标页确认",
+      "atMs": 3541
+    },
+    {
+      "id": "D1",
+      "name": "degraded 显示「仅文字回答」文案与警示样式",
+      "expected": "degraded 回答显示「仅文字回答」警示条，样式为 warning 色且非普通正文色；无引用/动作",
+      "actual": "text=仅文字回答：本次没有可引用的来源，下面的结论不含引用，请谨慎参考。，color=rgb(137, 101, 43)，normal=rgb(31, 32, 29)",
+      "passed": true,
+      "evidence": "rounded-row bg-surface px-3 py-2 text-[13px] text-warning",
+      "atMs": 4926
+    },
+    {
+      "id": "H1",
+      "name": "首页 ≤3 条提醒，每条现在处理/稍后，可稍后消失",
+      "expected": "服务端 4 条被截为 3 条；标题「AI 提醒」、3 条各含现在处理+稍后；点稍后变 2 条且不再请求",
+      "actual": "rows=3→2，actions=3，dismiss=3，Y=116<443，hints 请求=3→3",
+      "passed": true,
+      "evidence": "AI 提醒 3 条 今天还有 2 项任务 先做 25 分钟的极限练习，再复习错题。 现在处理 稍后 3 个复习点今天到期 到期复习会掉档，建议今天内处理。 现在处理 稍后 第 1 讲笔记待确认 确认后进入复习材料。 现在处理 稍后",
+      "atMs": 6223
+    },
+    {
+      "id": "H2",
+      "name": "无 hints 时整块不占位",
+      "expected": "hints 为空时整块不渲染、无「AI 提醒」占位",
+      "actual": "sections=0，text=false",
+      "passed": true,
+      "evidence": "hints 返回 []",
+      "atMs": 7237
+    },
+    {
+      "id": "S1",
+      "name": "设置开关 PUT 持久化",
+      "expected": "设置开关初始开启；关闭触发 PUT {ai_proactive_hints:false} 并持久化为未选",
+      "actual": "before=true，PUT={\"ai_proactive_hints\":false}，state=false，after=false",
+      "passed": true,
+      "evidence": "PUT /api/ai/assistant/settings",
+      "atMs": 8579
+    },
+    {
+      "id": "S2",
+      "name": "关闭后首页零 /hints 请求",
+      "expected": "关闭后回首页：仍读设置但没有 /hints 请求，提醒区不展示",
+      "actual": "hints请求=0，settings读取=true，sections=0",
+      "passed": true,
+      "evidence": "关闭后零 /hints",
+      "atMs": 9375
+    },
+    {
+      "id": "R1",
+      "name": "390px 首页与问 AI 面板无横向溢出",
+      "expected": "390px 首页与打开的问 AI 面板都无横向溢出",
+      "actual": "首页=false，面板=false",
+      "passed": true,
+      "evidence": "390×844",
+      "atMs": 10797
+    },
+    {
+      "id": "T1",
+      "name": "五皮肤 data-theme 生效且无硬编码色",
+      "expected": "五皮肤 data-theme 生效、1280 无溢出；Q9 源码无硬编码色且计算色 ≥3 种签名",
+      "actual": "主题=paper:ok | sunny:ok | night:ok | mist:ok | cartoon:ok；源码=无；签名=5",
+      "passed": true,
+      "evidence": "rgb(255, 255, 255)|rgb(31, 32, 29) ; rgb(255, 255, 255)|rgb(15, 37, 54) ; rgb(255, 255, 255)|rgb(18, 22, 26) ; rgb(251, 252, 253)|rgb(28, 42, 48) ; rgb(255, 253, 243)|rgb(31, 36, 27)",
+      "atMs": 14107
+    },
+    {
+      "id": "F1",
+      "name": "5 张证据截图落盘",
+      "expected": "5 张截图都存在且 >5KB",
+      "actual": "q9-verify-hints.png:152253B | q9-verify-answer.png:155803B | q9-verify-degraded.png:152116B | q9-verify-settings.png:206922B | q9-verify-390.png:106209B",
+      "passed": true,
+      "evidence": "D:\\Projects\\study-agent\\docs\\audit",
+      "atMs": 14108
+    },
+    {
+      "id": "ENV3",
+      "name": "全部业务请求被 mock 拦截，外部请求为 0",
+      "expected": "外部请求 0",
+      "actual": "外部=0",
+      "passed": true,
+      "evidence": "无",
+      "atMs": 14108
+    },
+    {
+      "id": "ENV4",
+      "name": "页面脚本错误与控制台错误为 0",
+      "expected": "pageerror=0 且 console error=0",
+      "actual": "pageerror=0，console=0",
+      "passed": true,
+      "evidence": "无",
+      "atMs": 14108
+    },
+    {
+      "id": "META-CORE-ASK",
+      "name": "核心验收：ask 渲染 Markdown/公式 + citations + 动作只跳转",
+      "expected": "全部 3 条子断言通过",
+      "actual": "3/3",
+      "passed": true,
+      "evidence": "子断言=A1,A2,A3；失败=无",
+      "atMs": 14433
+    },
+    {
+      "id": "META-CORE-DEGRADED",
+      "name": "核心验收：degraded 文案与警示样式",
+      "expected": "全部 1 条子断言通过",
+      "actual": "1/1",
+      "passed": true,
+      "evidence": "子断言=D1；失败=无",
+      "atMs": 14433
+    },
+    {
+      "id": "META-CORE-HINTS",
+      "name": "核心验收：首页 ≤3 提醒：现在处理/稍后、无 hints 不占位",
+      "expected": "全部 2 条子断言通过",
+      "actual": "2/2",
+      "passed": true,
+      "evidence": "子断言=H1,H2；失败=无",
+      "atMs": 14433
+    },
+    {
+      "id": "META-CORE-SETTINGS",
+      "name": "核心验收：设置 PUT 持久化 + 关闭零 /hints",
+      "expected": "全部 2 条子断言通过",
+      "actual": "2/2",
+      "passed": true,
+      "evidence": "子断言=S1,S2；失败=无",
+      "atMs": 14433
+    },
+    {
+      "id": "META-CORE-RESPONSIVE",
+      "name": "核心验收：390 无溢出 + 五皮肤无硬编码色",
+      "expected": "全部 2 条子断言通过",
+      "actual": "2/2",
+      "passed": true,
+      "evidence": "子断言=R1,T1；失败=无",
+      "atMs": 14433
+    },
+    {
+      "id": "META-PLAN",
+      "name": "断言清单全部执行",
+      "expected": "15 条计划断言都执行",
+      "actual": "缺失=无",
+      "passed": true,
+      "evidence": "",
+      "atMs": 14433
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "q9-verify-answer.png",
+      "path": "docs\\audit\\q9-verify-answer.png",
+      "bytes": 155803
+    },
+    {
+      "name": "q9-verify-degraded.png",
+      "path": "docs\\audit\\q9-verify-degraded.png",
+      "bytes": 152116
+    },
+    {
+      "name": "q9-verify-hints.png",
+      "path": "docs\\audit\\q9-verify-hints.png",
+      "bytes": 152253
+    },
+    {
+      "name": "q9-verify-settings.png",
+      "path": "docs\\audit\\q9-verify-settings.png",
+      "bytes": 206922
+    },
+    {
+      "name": "q9-verify-390.png",
+      "path": "docs\\audit\\q9-verify-390.png",
+      "bytes": 106209
+    }
+  ],
+  "mock": {
+    "hints": 4,
+    "capped": 3,
+    "answer": {
+      "citations": 2,
+      "actions": 3
+    },
+    "degraded": true,
+    "settingsToggle": {
+      "from": true,
+      "to": false
+    }
+  },
+  "requests": {
+    "total": 225,
+    "external": 0,
+    "sample": [
+      {
+        "method": "GET",
+        "url": "/api/today",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/ai/assistant/settings",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/learning/plan?mode=normal",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/quotes/today",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/categories/tree?include_counts=true&depth=12",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/stats",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/wordbook/stats",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/knowledge-points",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/courses",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/documents/scopes?limit=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/subjects",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/health",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/chat/sessions",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/ai/assistant/hints",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "url": "/api/chat/sessions",
+        "body": {
+          "title": "快捷提问",
+          "document_ids": []
+        }
+      },
+      {
+        "method": "GET",
+        "url": "/api/chat/sessions/undefined/messages",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/documents",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/stats",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/wordbook/stats",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/knowledge-points",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "url": "/api/ai/assistant/ask",
+        "body": {
+          "surface": "home",
+          "anchors": {},
+          "question": "今天该学什么"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "/api/notes?limit=100",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/subjects",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/courses",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/today",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/ai/assistant/settings",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/learning/plan?mode=normal",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/quotes/today",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/categories/tree?include_counts=true&depth=12",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "url": "/api/stats",
+        "body": null
+      }
+    ]
+  },
+  "pageErrors": [],
+  "consoleErrors": [],
+  "fatal": null,
+  "required": [
+    {
+      "key": "META-CORE-ASK",
+      "label": "ask 渲染 Markdown/公式 + citations + 动作只跳转",
+      "ids": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-DEGRADED",
+      "label": "degraded 文案与警示样式",
+      "ids": [
+        "D1"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-HINTS",
+      "label": "首页 ≤3 提醒：现在处理/稍后、无 hints 不占位",
+      "ids": [
+        "H1",
+        "H2"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-SETTINGS",
+      "label": "设置 PUT 持久化 + 关闭零 /hints",
+      "ids": [
+        "S1",
+        "S2"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-RESPONSIVE",
+      "label": "390 无溢出 + 五皮肤无硬编码色",
+      "ids": [
+        "R1",
+        "T1"
+      ],
+      "passed": true,
+      "failed": []
+    }
+  ],
+  "summary": {
+    "planned": 15,
+    "total": 21,
+    "passed": 21,
+    "failed": 0,
+    "failedIds": [],
+    "corePassed": 5,
+    "coreTotal": 5
+  },
+  "verdict": "PASS"
+}
