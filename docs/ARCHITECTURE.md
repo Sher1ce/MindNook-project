@@ -1,5 +1,19 @@
 # 后端架构盘点（S0）
 
+### Q9 全局学习助手后端（2026-11-15，未部署）
+
+既有 `router_ai` 增加 `POST /ai/assistant/ask`、`GET /ai/assistant/hints`、
+`GET/PUT /ai/assistant/settings`；客户端只提交入口、实体引用与问题。
+`schemas/assistant.py`（shared）定义严格输入与输出，`assistant_context`（shared）
+消费知域 Q10 六档聚合、知域 Q11 公开笔记投影/片段、教域只读计划、shared 工具只读 handler。
+`assistant_ask` 调用 `chat_once`（≤2次实际请求）并验证 sources/动作，重新读取版本后才发布。
+工具含发布前复核共享请求级 ToolBudget（≤8次、单回合≤5），上下文含元信息≤8KiB。
+`assistant_hints` 消费证据只读事实、资域清洗统计、shared 到期事实，不调用LLM或后台任务。
+`models/domain_shared.py` 新增 AiHintLedger，扩展 UserSettings.ai_proactive_hints；
+`db.ensure_assistant_schema` 幂等建表/补列，复合主键+条件更新+CHECK 保证每日最多3次。
+助手不写证据、不更改六档、不执行动作、不改变原 quickAsk；存在未结束作答时保守锁定全用户问答。
+细节/前端接入/与完整提醒裁决的本批差异见 `docs/design/q9-assistant-design.md`。
+
 > 2026-11-12，按当前工作区源码静态核对。本文定义六域与 shared 的逻辑归属，不移动模块、不改变接口/运行行为，也不证明发布版本或运行数据库已包含这些实现。
 > 依据：`docs/PROJECT-CHARTER.md`（教学优先、证据说话、答案隔离）、`docs/STATUS.md`、`docs/audit/plugin-adoption-plan.md`。职责按实际函数、模型读写及调用核实，文件名仅用于定位。
 
@@ -49,6 +63,10 @@
 新增入域服务 `services/text_clean.py`：三层中的清洗层，只删装饰（emoji、颜文字、装饰符号、零宽、跨页重复页眉页脚、连续空行），保留公式/代码/表格/编号，未识别字形 `□`/`�` 标记为 `⟦?⟧` 并计数定位。`clean_text` 返回 `(text, stats)`；`clean_pages` 保留分页 locator。`documents.content_clean`（TEXT）与 `documents.clean_stats`（JSON）由 `init_db` 幂等补列（沿用现有 ALTER 风格，不引入 Alembic），老数据为空。
 
 入库接线：`documents.prepare_index` 在切片/向量化前调用清洗层，上传、粘贴、OCR、URL/arXiv、论文分析与资料包安装同一条链路；`index_document` 把清洗正文与片段同事务落库，`raw_pages` 在清洗层缺失时回退原始层重新解析（老数据重索引即可补齐）。`document.char_count` 保持原始层口径，清洗前后对比见 `clean_stats`。资料详情 `GET /api/documents/{id}` 新增 `has_clean` 与 `clean_stats`，其余字段语义不变。离线回填 `scripts/backfill_clean_text.py` 默认 dry-run，`--apply` 才写库，统计 processed/updated/skipped/failed。归档文档 `archive._write_document` 已改为同一 `prepare_index → index_document` 链路（commit=False 保持在任务事务内）：归档正文先净化再切片，`content_clean`/`clean_stats` 与片段同事务落库，Q4 归档绕过清洗层的遗留已关闭。
+
+**P0 数学符号误删修复（2026-11-15）**：旧规则把 `(ε)`/`(ω)`/`(Ω)`/`(°)`/`(∀)` 当颜文字删除，行首/行尾数学箭头 `→←↑↓↔↕⇒⇔` 被装饰规则吃掉。现已加数学白名单（希腊字母 α–ω/Α–Ω、×÷±∓≤≥≠≈∞∑∏∫√∂∇∈∉⊂⊃∪∩°′″−⋅…、数学箭头、上下标），并让 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 定界内容（含跨行 `$$` 与反斜杠方括号块）整段原样保留；空心形状 △▽○◎◊◇⊙ 保留，只删实心 ★☆◆■●▲ 与装饰箭头。`scripts/backfill_clean_text.py` 新增 `--reset`：忽略已有清洗层按原始层重算覆盖，dry-run 逐份输出 chars_before/after 与 emoji/decor/header/unknown 计数——已回填的 40 份需在低峰 `--reset --apply` 重算后，再执行 Q11 reindex。回归 `tests/test_text_clean_math.py`（符号不变 / 公式段逐字不变 / 真装饰仍删 / 数学 token 计数不变 / backfill reset 覆盖）。
+
+Q11 老 chunk 重索引（须在 P0 `--reset` 重算清洗层之后执行）：新增离线脚本 `scripts/reindex_clean_chunks.py`（默认 dry-run，`--apply` 才写；按 `content_clean` 重新切块并复用 `documents.index_document` 替换旧 chunk/FTS，不二次清洗、`content_clean`/`clean_stats` 原样保留；先比较 (text, heading) 序列实现幂等，逐文档独立事务隔离失败，存在未回滚 `ocr_fix` 订正的资料跳过并在报告标注；重索引后 locator 为「清洗层#N」，不再保留原页码）。脚本不自动执行，未对生产库运行 `--apply`。
 
 ### AI 只读工具层第一批（Codex 裁决 §4，2026-11-15）
 
@@ -124,7 +142,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 <!-- architecture-inventory:start -->
 | 模块全路径 | 归属 | 类型 | 实际职责 |
 |---|---|---|---|
-| `backend/app/router_ai.py` | 聊 | router | AI 工具层内部调试入口：POST /ai/tools/{name}，统一只读执行与结构化错误 |
+| `backend/app/router_ai.py` | 聊 | router | AI 工具调试与Q9单一助手：ask/hints/settings，统一只读问答与L1建议 |
 | `backend/app/router_analogies.py` | 教 | router | 类比 CRUD、材料抽取及关联检索 |
 | `backend/app/router_archive.py` | 资 | router | 归档任务创建、状态、下载与删除 |
 | `backend/app/router_cards.py` | 教 | router | 按检索片段生成/列出/删除记忆卡，不负责 SRS |
@@ -251,6 +269,9 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/writing.py` | 教 | service | 四六级写作出题、固定配分校正批改及个人统计 |
 | `backend/app/services/notes_agent.py` | 知 | service | Q11 章节笔记生成、两次供应商预算、草稿确认与复习关联 |
 | `backend/app/services/notes_context.py` | 知 | service | Q11 范围解析、公开引用白名单、作答隔离与安全学情投影 |
+| `backend/app/services/assistant_context.py` | shared | service | Q9 五入口白名单、归属/作答隔离、8KiB 优先级截断与来源原子保留 |
+| `backend/app/services/assistant_ask.py` | shared | service | Q9 固定只读配方后的受限生成、2次请求/8次工具预算、引用与L1动作校验、日志 |
+| `backend/app/services/assistant_hints.py` | shared | service | Q9 首页三信号按需评估、ai_hint_ledger 条件更新每日最多3次、设置开关 |
 <!-- architecture-inventory:end -->
 
 ## 调用链与跨域依赖

@@ -1,12 +1,12 @@
 """shared: SQLAlchemy models; declarations preserved from models.py."""
 
 from datetime import datetime
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from ..config import get_settings
 from .base import Base, Created, Identity, Owned, new_id, now
 
-__all__ = ['User', 'LearnerProfile', 'Subject', 'UserSettings', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
+__all__ = ['User', 'LearnerProfile', 'Subject', 'UserSettings', 'AiHintLedger', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
 
 
 class User(Identity, Owned, Created, Base):
@@ -36,6 +36,17 @@ class UserSettings(Base):
     __tablename__ = "user_settings"
     user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     review_daily_quota: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    ai_proactive_hints: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class AiHintLedger(Base):
+    """shared：提示签发记账；复合主键与条件更新防并发超发。"""
+    __tablename__ = "ai_hint_ledger"
+    __table_args__ = (CheckConstraint("count BETWEEN 0 AND 3"),)
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_kind: Mapped[str | None] = mapped_column(String(30))
 
 
 class IdempotentRequest(Identity, Owned, Created, Base):
