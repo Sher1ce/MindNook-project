@@ -11,12 +11,12 @@
 |---|---|---|
 | Router 源文件 | 37 | 含 S2 分类树、资料治理、R7 计划与 AI 工具入口，每个文件只归一域 |
 | APIRouter 定义 / main 注册对象 | 38 / 38 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 87 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读、AI 契约/只读工具、正文搜索与资料归属解析 |
-| 非包标记模块 | 86 | 85 常规服务 + 1 离线迁移 |
-| 常规服务 | 85 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Service 目录 Python 文件 | 88 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读、AI 契约/只读工具、正文搜索、资料归属解析与热力图/弱项数据 |
+| 非包标记模块 | 87 | 86 常规服务 + 1 离线迁移 |
+| 常规服务 | 86 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 124 | 37 router + 87 service 目录文件，无漏项/重复 |
+| 完整映射 | 125 | 37 router + 88 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -75,6 +75,15 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 证据优先级：`Course.source_document_ids` 直接列明资料（课程来源，置信 0.95）；标题/文件名 `lesson-NN` 或「第N讲」命中课时 `order_index`（0.7）；标题包含课时标题（0.6）；章节名「第N讲」/课时标题命中（0.6）；同分多课程取创建更早者并标 `ambiguous` 降置信。跨学科不归属：课程与资料 subject 必须一致，资料无学科返回 `no_subject`，仅他科课程声明来源返回 `subject_mismatch`。批量固定 4 条查询（资料/课程/课时/章节），与文档数无关，单次上限 50 条；`subject_id` 越权走 owned 校验 404。
 
 验收：`pytest tests/test_document_scope.py -q` **7 passed**（课程来源/课时标记/标题/章节/无法判定/跨学科/批量 50 条与查询预算 ≤6）；`pytest tests/test_archive_clean.py -q` **1 passed**（归档写入后 `content_clean` 非空、`clean_stats` 存在且装饰被删、FTS 片段可检索），归档回归 `tests/test_archive.py` **51 passed**。
+
+### 热力图/弱项数据统一口径（Q10，决策 §24，2026-11-15）
+
+新增知域只读服务 `services/mastery_overview.py`，挂既有 `router_mastery`：
+
+* `GET /api/mastery/overview`：按学科返回六档 `counts` 与 `ratios`（0–1，分母为 0 时固定 0.0，不产生 NaN）、`mastered`（后三档：能独立做/熟练稳定/能讲明白，整数 0 起）、`total`、`changed_recently`（近 14 天有证据的知识点数）；`summary` 给全站合计与 `pending_learn`（没接触过）。无学科知识点的历史数据归入「未归属学科」组。旧 `/mastery/map` 保留为兼容视图，新页面以 overview 为准。
+* `GET /api/mastery/weak?per_subject=3`：按学科分组、每科最多 3 条（1–10 可调）真薄弱：**有证据**、非"没接触过"，且错题数≥1 或档位≤能跟做；按"错题数 × 近期性（≤7d 1.0 / ≤14d 0.75 / ≤30d 0.5 / 更早 0.25）"降序、同分按最近证据时间。条目字段 point_id/name/subject/course/stage/wrong_count/error_cause_summary/last_at；错因经 shared `ai_contract.SafeErrorEnum` 确定性投影（如「计算 2 次、条件 1 次」）。另给全局 `pending_learn_count` 供"待学"入口；无证据点即使旧 wrong_count>0 也不入弱项。
+
+批量查询固定：学科 1 + 知识点 1 + 证据聚合 1 + 错因映射 1 + 课程映射 0/1；两个接口均为只读，无字段/迁移变更。验收：`pytest tests/test_mastery_overview.py -q` **8 passed**（空数据/全未接触/混合档位与 NaN 防护/无证据排除/错题优先/每科截断/跨学科与用户隔离/课程与错因），旧 `tests/test_mastery_map.py` 回归 **14 passed**。
 
 ### R6 模型包与学科页面归属
 
@@ -202,6 +211,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/limits.py` | shared | service | 下载/文档/图片/DOCX 资源预算，不管理每日学习预算 |
 | `backend/app/services/mastery_policy.py` | 知 | service | 六档唯一薄弱判据、统一查询排序与只读进度映射 |
 | `backend/app/services/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |
+| `backend/app/services/mastery_overview.py` | 知 | service | Q10 热力图六档计数/比例（无 NaN）、近 14 天变化与按学科分组的真薄弱/待学数，只读 |
 | `backend/app/services/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
 | `backend/app/services/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |
 | `backend/app/services/mistakes.py` | 复 | service | 手录/照片错题生成题目、参考/知识点/复习项，接入三态 |
@@ -255,7 +265,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 突出反向依赖：`services/papers.py` 延迟调用 `router_quizzes.quiz_out`，`router_courses.py` 也复用该 router 序列化函数；后续应将序列化下沉到契约/服务层。`router_learning.py` 复用 `router_subjects.subject_out` 也是跨入口耦合。`documents`↔`archive/chapters`、`knowledge`↔`knowledge_evidence`、`parsing`↔`pdf_layout/pdf_quality` 等循环常借局部导入避免启动冲突，仍未解耦。
 
 <!-- architecture-dependencies:start -->
-以下 59 个模块共 141 条跨域直引由 AST 提取，包含函数内导入和 shared。该清单不覆盖经模型、SQL 或事件形成的数据依赖；只记录既有边，不自动判为违规，也不等于运行时调用次数。
+以下 60 个模块共 142 条跨域直引由 AST 提取，包含函数内导入和 shared。该清单不覆盖经模型、SQL 或事件形成的数据依赖；只记录既有边，不自动判为违规，也不等于运行时调用次数。
 
 | 调用方完整路径 | 跨域直引（目标域:完整路径） |
 |---|---|
@@ -302,6 +312,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/knowledge.py` | shared:`backend/app/services/concurrency.py` |
 | `backend/app/services/knowledge_evidence.py` | shared:`backend/app/services/concurrency.py` |
 | `backend/app/services/mastery_map.py` | 资:`backend/app/services/documents.py` |
+| `backend/app/services/mastery_overview.py` | shared:`backend/app/services/ai_contract.py` |
 | `backend/app/services/mistake_states.py` | 知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/knowledge_evidence.py` |
 | `backend/app/services/mistakes.py` | 教:`backend/app/services/answer_key.py`<br>资:`backend/app/services/chapters.py`<br>入:`backend/app/services/classify.py`<br>资:`backend/app/services/documents.py`<br>教:`backend/app/services/good_questions.py`<br>知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/knowledge_evidence.py`<br>shared:`backend/app/services/prompts.py`<br>资:`backend/app/services/summarize.py` |
 | `backend/app/services/packs.py` | 资:`backend/app/services/documents.py` |
