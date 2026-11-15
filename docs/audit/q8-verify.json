@@ -1,0 +1,732 @@
+{
+  "task": "Q8 学科档案重构验收（分组列表 + 课程折叠 + 未分类入口显隐）",
+  "script": "tests/frontend_q8_subjects_verify.cjs",
+  "status": "PASS",
+  "startedAt": "2026-11-15T05:45:12.083Z",
+  "finishedAt": "2026-11-15T05:45:16.751Z",
+  "durationMs": 4668,
+  "environment": {
+    "node": "v26.13.0",
+    "platform": "win32",
+    "gitCommit": "45109dd",
+    "gitBranch": "master",
+    "gitDirtyFiles": 26,
+    "distBuiltAt": "2026-11-15T05:43:53.464Z",
+    "featureSourceNewestAt": "2026-11-15T05:40:01.961Z",
+    "allSourceNewestAt": "2026-11-15T05:42:54.296Z",
+    "sourceFileCount": 237,
+    "newerUnrelatedSources": [],
+    "base": "http://127.0.0.1:49747",
+    "port": 49747,
+    "browser": "Chromium 157.0.4341.46",
+    "playwright": "C:/Users/aa159/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright"
+  },
+  "plan": [
+    {
+      "id": "ENV1",
+      "name": "构建产物不早于源码（避免旧 dist 出假证据）"
+    },
+    {
+      "id": "ENV2",
+      "name": "临时 preview 端口，不与 8000 同源"
+    },
+    {
+      "id": "ENV3",
+      "name": "全部业务请求被 mock 拦截，外部请求为 0"
+    },
+    {
+      "id": "ENV4",
+      "name": "页面脚本错误与控制台错误为 0"
+    },
+    {
+      "id": "A1",
+      "name": "页面标题唯一「学科档案」"
+    },
+    {
+      "id": "A2",
+      "name": "学科总览依赖的 6 类接口都真实请求过"
+    },
+    {
+      "id": "B1",
+      "name": "大类分组存在（数量与分类树一致）"
+    },
+    {
+      "id": "B2",
+      "name": "分组名称与顺序正确（未分类兜底在最后）"
+    },
+    {
+      "id": "B3",
+      "name": "组头统计（学科数 / 资料数）由数据算出"
+    },
+    {
+      "id": "B4",
+      "name": "每个学科归属到正确的大类面板"
+    },
+    {
+      "id": "B5",
+      "name": "分组可折叠且只影响自己"
+    },
+    {
+      "id": "B6",
+      "name": "分组随分类数据变化（反静态硬编码）"
+    },
+    {
+      "id": "C1",
+      "name": "每个学科渲染为一行 li，而不是独立卡片"
+    },
+    {
+      "id": "C2",
+      "name": "行容器无圆角/无阴影/透明底，外层是唯一面板"
+    },
+    {
+      "id": "C3",
+      "name": "行与表头共用列网格（7 列 + sticky 表头）"
+    },
+    {
+      "id": "C4",
+      "name": "行高紧凑且一致（≤64px，差异≤4px）"
+    },
+    {
+      "id": "C5",
+      "name": "每行有学科详情链接与操作菜单"
+    },
+    {
+      "id": "C6",
+      "name": "所有学科行共享同一个列表容器"
+    },
+    {
+      "id": "D1",
+      "name": "课程入口在学科行内部"
+    },
+    {
+      "id": "D2",
+      "name": "课程默认收起，不渲染课程链接"
+    },
+    {
+      "id": "D3",
+      "name": "展开后课程链接在学科行内、行网格之外"
+    },
+    {
+      "id": "D4",
+      "name": "课程不是与学科平级的行"
+    },
+    {
+      "id": "D5",
+      "name": "课程入口数量与课程数据一致（无课程不显示入口）"
+    },
+    {
+      "id": "D6",
+      "name": "展开一个学科不影响其他学科"
+    },
+    {
+      "id": "D7",
+      "name": "再次点击可收起课程"
+    },
+    {
+      "id": "D8",
+      "name": "无归属课程不出现在本页"
+    },
+    {
+      "id": "E1",
+      "name": "未分类有数据时入口显示且指向资料库未分类筛选"
+    },
+    {
+      "id": "E2",
+      "name": "未分类有数据时显示真实数量（2 份）"
+    },
+    {
+      "id": "E3",
+      "name": "未分类数量随数据变化（1 份）"
+    },
+    {
+      "id": "E4",
+      "name": "未分类为 0 时入口隐藏"
+    },
+    {
+      "id": "E5",
+      "name": "隐藏是数据驱动：仍请求未分类资料且未分类学科分组保留"
+    },
+    {
+      "id": "E6",
+      "name": "未分类入口是页面级入口，不在分组列表内"
+    },
+    {
+      "id": "F1",
+      "name": "390px 无横向溢出"
+    },
+    {
+      "id": "F2",
+      "name": "390px 分组/学科行/课程折叠仍可用"
+    },
+    {
+      "id": "F3",
+      "name": "截图证据落盘（桌面/展开/空态/移动/卡通）"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "ENV1",
+      "name": "构建产物不早于源码（避免旧 dist 出假证据）",
+      "expected": "dist 不早于 Q8 四个交付源文件，且 dist bundle 含 Q8 组件标记",
+      "actual": "dist=2026-11-15T05:43:53.464Z / Q8源最新=2026-11-15T05:40:01.961Z / 全仓源最新=2026-11-15T05:42:54.296Z / bundle标记=true",
+      "passed": true,
+      "evidence": "dist晚于Q8源=true；命中标记=学科分组列表,门课程,未分类资料；晚于dist的非Q8文件=无",
+      "atMs": 371
+    },
+    {
+      "id": "ENV2",
+      "name": "临时 preview 端口，不与 8000 同源",
+      "expected": "127.0.0.1 随机端口且 ≠ 8000",
+      "actual": "port=49747",
+      "passed": true,
+      "evidence": "base=http://127.0.0.1:49747",
+      "atMs": 678
+    },
+    {
+      "id": "A1",
+      "name": "页面标题唯一「学科档案」",
+      "expected": "main 内真实 h1 恰好 1 个且文本为「学科档案」",
+      "actual": "h1 数量=1，文本=学科档案",
+      "passed": true,
+      "evidence": "排除 Layout 的 sr-only 兜底 h1",
+      "atMs": 2047
+    },
+    {
+      "id": "A2",
+      "name": "学科总览依赖的 6 类接口都真实请求过",
+      "expected": "6 类数据接口各至少请求 1 次",
+      "actual": "缺失=无",
+      "passed": true,
+      "evidence": "/api/categories/tree?include_counts=true&depth=12 ; /api/subjects ; /api/mastery/map ; /api/review/subjects ; /api/courses ; /api/documents?subject_id=none ; /api/health",
+      "atMs": 2047
+    },
+    {
+      "id": "B1",
+      "name": "大类分组存在（数量与分类树一致）",
+      "expected": "4",
+      "actual": "4",
+      "passed": true,
+      "evidence": "数学 2 个学科 · 14 份资料 | 计算机 1 个学科 · 4 份资料 | 英语 1 个学科 · 3 份资料 | 未分类学科 1 个学科 · 2 份资料",
+      "atMs": 2051
+    },
+    {
+      "id": "B2",
+      "name": "分组名称与顺序正确（未分类兜底在最后）",
+      "expected": "[\"数学\",\"计算机\",\"英语\",\"未分类学科\"]",
+      "actual": "[\"数学\",\"计算机\",\"英语\",\"未分类学科\"]",
+      "passed": true,
+      "evidence": "数学 2 个学科 · 14 份资料 | 计算机 1 个学科 · 4 份资料 | 英语 1 个学科 · 3 份资料 | 未分类学科 1 个学科 · 2 份资料",
+      "atMs": 2051
+    },
+    {
+      "id": "B3",
+      "name": "组头统计（学科数 / 资料数）由数据算出",
+      "expected": "[{\"subjects\":2,\"documents\":14},{\"subjects\":1,\"documents\":4},{\"subjects\":1,\"documents\":3},{\"subjects\":1,\"documents\":2}]",
+      "actual": "[{\"subjects\":2,\"documents\":14},{\"subjects\":1,\"documents\":4},{\"subjects\":1,\"documents\":3},{\"subjects\":1,\"documents\":2}]",
+      "passed": true,
+      "evidence": "数学 2 个学科 · 14 份资料 | 计算机 1 个学科 · 4 份资料 | 英语 1 个学科 · 3 份资料 | 未分类学科 1 个学科 · 2 份资料",
+      "atMs": 2051
+    },
+    {
+      "id": "B4",
+      "name": "每个学科归属到正确的大类面板",
+      "expected": "[[\"s-calc\",\"s-lin\"],[\"s-py\"],[\"s-en\"],[\"s-free\"]]",
+      "actual": "[[\"s-calc\",\"s-lin\"],[\"s-py\"],[\"s-en\"],[\"s-free\"]]",
+      "passed": true,
+      "evidence": "数学=/subjects/s-calc,/subjects/s-lin ; 计算机=/subjects/s-py ; 英语=/subjects/s-en ; 未分类学科=/subjects/s-free",
+      "atMs": 2051
+    },
+    {
+      "id": "B5",
+      "name": "分组可折叠且只影响自己",
+      "expected": "收起后 aria-expanded=false + 面板 hidden + 本组学科不可见；其他组仍可见；再展开恢复",
+      "actual": "aria=false，panelHidden=true，本组隐藏=true，其他组可见=true，恢复=true",
+      "passed": true,
+      "evidence": "<button type=\"button\" data-group-toggle=\"cat-math\" aria-expanded=\"false\" aria-controls=\"subject-group-cat-math\" class=\"flex min-h-11 w-full items-center gap-2 bg-surface px-3 text-left text-text md:px",
+      "atMs": 2344
+    },
+    {
+      "id": "B6",
+      "name": "分组随分类数据变化（反静态硬编码）",
+      "expected": "高等数学从数学组移到计算机组，数学组变为 1 个学科 / 4 份资料",
+      "actual": "分组=数学 | 计算机 | 英语 | 未分类学科；数学=数学 1 个学科 · 4 份资料；计算机=计算机 2 个学科 · 14 份资料",
+      "passed": true,
+      "evidence": "数学 1 个学科 · 4 份资料 ; 计算机 2 个学科 · 14 份资料 ; 英语 1 个学科 · 3 份资料 ; 未分类学科 1 个学科 · 2 份资料",
+      "atMs": 2583
+    },
+    {
+      "id": "C1",
+      "name": "每个学科渲染为一行 li，而不是独立卡片",
+      "expected": "5 行；每行都是分组面板 ul 下的 li，且全部在同一列表 section 内",
+      "actual": "行数=5，结构=LI/UL/true,LI/UL/true,LI/UL/true,LI/UL/true,LI/UL/true",
+      "passed": true,
+      "evidence": "/subjects/s-calc | /subjects/s-lin | /subjects/s-py | /subjects/s-en | /subjects/s-free",
+      "atMs": 2809
+    },
+    {
+      "id": "C2",
+      "name": "行容器无圆角/无阴影/透明底，外层是唯一面板",
+      "expected": "行圆角 0px、无阴影、透明底；唯一外层容器有圆角与边框",
+      "actual": "行 radius=0px，shadow=none，bg=rgba(0, 0, 0, 0)，列表 radius=22px，border=1px",
+      "passed": true,
+      "evidence": "高等数学",
+      "atMs": 2809
+    },
+    {
+      "id": "C3",
+      "name": "行与表头共用列网格（7 列 + sticky 表头）",
+      "expected": "表头 7 列 sticky；行网格 7 列且与表头列宽一致（±1px）",
+      "actual": "表头 cells=7，position=sticky，表头列=554,104,84,88,76,100,48，行列=554,104,84,88,76,100,48",
+      "passed": true,
+      "evidence": "学科 资料 / 片段 知识点 掌握度 到期复习 最近活动",
+      "atMs": 2811
+    },
+    {
+      "id": "C4",
+      "name": "行高紧凑且一致（≤64px，差异≤4px）",
+      "expected": "每行 44–64px 且最大差 ≤4px",
+      "actual": "行高=56/56/56/56/56（min=56, max=56）",
+      "passed": true,
+      "evidence": "高等数学 | 线性代数 | 蓝山 · Python 智能体 | 英语四级 | 我的研究",
+      "atMs": 2811
+    },
+    {
+      "id": "C5",
+      "name": "每行有学科详情链接与操作菜单",
+      "expected": "每行有 /subjects/<id> 链接，且操作菜单 aria-label 与学科名对应",
+      "actual": "菜单=高等数学的操作 | 线性代数的操作 | 蓝山 · Python 智能体的操作 | 英语四级的操作 | 我的研究的操作",
+      "passed": true,
+      "evidence": "高等数学→/subjects/s-calc ; 线性代数→/subjects/s-lin ; 蓝山 · Python 智能体→/subjects/s-py ; 英语四级→/subjects/s-en ; 我的研究→/subjects/s-free",
+      "atMs": 2811
+    },
+    {
+      "id": "C6",
+      "name": "所有学科行共享同一个列表容器",
+      "expected": "5 行全部落在同一个列表 section 内，不各自成卡片",
+      "actual": "section=SECTION，在列表内=true",
+      "passed": true,
+      "evidence": "表格型列表：表头 + 共享容器",
+      "atMs": 2811
+    },
+    {
+      "id": "D1",
+      "name": "课程入口在学科行内部",
+      "expected": "s-py 学科行内存在「2 门课程」按钮，默认 aria-expanded=false",
+      "actual": "row=LI，toggle=2 门课程，aria=false",
+      "passed": true,
+      "evidence": "<button type=\"button\" data-course-toggle=\"s-py\" aria-expanded=\"false\" class=\"flex min-h-11 w-full items-center gap-2 pr-4 text-left text-[13px] text-muted hover:text-text\"><svg xmlns=\"http://www.w3.or",
+      "atMs": 2812
+    },
+    {
+      "id": "D2",
+      "name": "课程默认收起，不渲染课程链接",
+      "expected": "收起状态不渲染可见课程链接",
+      "actual": "可见课程链接=0，DOM 课程链接=0",
+      "passed": true,
+      "evidence": "无",
+      "atMs": 2812
+    },
+    {
+      "id": "D3",
+      "name": "展开后课程链接在学科行内、行网格之外",
+      "expected": "展开后 2 门课程可见，均在学科 li 内、行网格之外（课程列表 ul 里）",
+      "actual": "可见=/courses/course-py-1,/courses/course-py-2；nested=true,true；insideRowGrid=false,false",
+      "passed": true,
+      "evidence": "蓝山 · Python 智能体实战 进行中 25% | 蓝山 · Python 异步编程 草稿 0%",
+      "atMs": 2845
+    },
+    {
+      "id": "D4",
+      "name": "课程不是与学科平级的行",
+      "expected": "课程显示后学科行数不变（仍 5），计算机组直接子 li 仍为 1（课程不是平级行）",
+      "actual": "学科链接=5，计算机组直接 li=1",
+      "passed": true,
+      "evidence": "/courses/course-py-1 | /courses/course-py-2",
+      "atMs": 2848
+    },
+    {
+      "id": "D5",
+      "name": "课程入口数量与课程数据一致（无课程不显示入口）",
+      "expected": "s-en 显示「1 门课程」，无课程的 s-lin 不显示课程入口",
+      "actual": "s-en=1 门课程，s-lin toggle=0",
+      "passed": true,
+      "evidence": "s-lin 无课程入口",
+      "atMs": 2852
+    },
+    {
+      "id": "D6",
+      "name": "展开一个学科不影响其他学科",
+      "expected": "展开 s-py 后 s-en 课程仍收起、无可见课程链接",
+      "actual": "s-en aria=false，可见链接=0",
+      "passed": true,
+      "evidence": "<button type=\"button\" data-course-toggle=\"s-en\" aria-expanded=\"false\" class=\"flex min-h-11 w-full items-center gap-2 pr-4 text-left text-[13px] text-muted hover:text-text\"><svg xmlns=\"http://www.w3.or",
+      "atMs": 2852
+    },
+    {
+      "id": "D7",
+      "name": "再次点击可收起课程",
+      "expected": "再次点击收起：aria-expanded=false，课程链接移除/不可见",
+      "actual": "aria=false，可见=0",
+      "passed": true,
+      "evidence": "<button type=\"button\" data-course-toggle=\"s-py\" aria-expanded=\"false\" class=\"flex min-h-11 w-full items-center gap-2 pr-4 text-left text-[13px] text-muted hover:text-text\"><svg xmlns=\"http://www.w3.or",
+      "atMs": 2933
+    },
+    {
+      "id": "D8",
+      "name": "无归属课程不出现在本页",
+      "expected": "0",
+      "actual": "0",
+      "passed": true,
+      "evidence": "无归属课程（subject_id=null）不进入学科页",
+      "atMs": 2935
+    },
+    {
+      "id": "E1",
+      "name": "未分类有数据时入口显示且指向资料库未分类筛选",
+      "expected": "恰好 1 个链接、可见、href=/library?subject=none",
+      "actual": "count=1，visible=true，href=/library?subject=none",
+      "passed": true,
+      "evidence": "<a class=\"mb-4 flex min-h-11 items-center gap-3 rounded-panel border border-line bg-ground px-4 text-[13px] hover:border-control\" href=\"/library?subject=none\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16…",
+      "atMs": 2937
+    },
+    {
+      "id": "E2",
+      "name": "未分类有数据时显示真实数量（2 份）",
+      "expected": "链接写出「未分类资料」与真实数量 2 份（mock 返回 2 条）",
+      "actual": "text=未分类资料 2 份，解析数量=2",
+      "passed": true,
+      "evidence": "<a class=\"mb-4 flex min-h-11 items-center gap-3 rounded-panel border border-line bg-ground px-4 text-[13px] hover:border-control\" href=\"/library?subject=none\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16…",
+      "atMs": 2937
+    },
+    {
+      "id": "E6",
+      "name": "未分类入口是页面级入口，不在分组列表内",
+      "expected": "未分类入口不在分组列表 section 内（页面级入口）",
+      "actual": "在分组 section 内=false",
+      "passed": true,
+      "evidence": "<a class=\"mb-4 flex min-h-11 items-center gap-3 rounded-panel border border-line bg-ground px-4 text-[13px] hover:border-control\" href=\"/library?subject=none\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16…",
+      "atMs": 2937
+    },
+    {
+      "id": "E3",
+      "name": "未分类数量随数据变化（1 份）",
+      "expected": "数量改为 1 后链接显示 1 份（不是固定文案）",
+      "actual": "text=未分类资料 1 份，解析数量=1",
+      "passed": true,
+      "evidence": "<a class=\"mb-4 flex min-h-11 items-center gap-3 rounded-panel border border-line bg-ground px-4 text-[13px] hover:border-control\" href=\"/library?subject=none\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16…",
+      "atMs": 3171
+    },
+    {
+      "id": "E4",
+      "name": "未分类为 0 时入口隐藏",
+      "expected": "未分类为 0 时链接消失且页面无「未分类资料」文案",
+      "actual": "links=0，文案出现=false",
+      "passed": true,
+      "evidence": "无链接",
+      "atMs": 3400
+    },
+    {
+      "id": "E5",
+      "name": "隐藏是数据驱动：仍请求未分类资料且未分类学科分组保留",
+      "expected": "仍请求 /api/documents?subject_id=none 判断数据；未分类学科分组与学科行仍在",
+      "actual": "重新请求=true，未分类学科组=true，分组=数学|计算机|英语|未分类学科",
+      "passed": true,
+      "evidence": "数学 2 个学科 · 14 份资料 | 计算机 1 个学科 · 4 份资料 | 英语 1 个学科 · 3 份资料 | 未分类学科 1 个学科 · 2 份资料",
+      "atMs": 3402
+    },
+    {
+      "id": "F1",
+      "name": "390px 无横向溢出",
+      "expected": "390px 页面 scrollWidth ≤ innerWidth",
+      "actual": "overflow=false",
+      "passed": true,
+      "evidence": "documentElement.scrollWidth 对比 innerWidth",
+      "atMs": 3925
+    },
+    {
+      "id": "F2",
+      "name": "390px 分组/学科行/课程折叠仍可用",
+      "expected": "390px 分组可见、学科行可见、课程可展开且链接可见",
+      "actual": "分组=4，学科行=true，课程=true",
+      "passed": true,
+      "evidence": "移动端 390×844",
+      "atMs": 3960
+    },
+    {
+      "id": "F3",
+      "name": "截图证据落盘（桌面/展开/空态/移动/卡通）",
+      "expected": "5 张截图都存在且 >5KB",
+      "actual": "q8-verify-desktop.png:73721B | q8-verify-courses-expanded.png:81054B | q8-verify-unclassified-empty.png:70605B | q8-verify-mobile-390.png:55547B | q8-verify-cartoon.png:77211B",
+      "passed": true,
+      "evidence": "D:\\Projects\\study-agent\\docs\\audit",
+      "atMs": 4335
+    },
+    {
+      "id": "ENV3",
+      "name": "全部业务请求被 mock 拦截，外部请求为 0",
+      "expected": "外部请求 0（所有请求 origin 都是临时 preview）",
+      "actual": "外部请求=0",
+      "passed": true,
+      "evidence": "无",
+      "atMs": 4335
+    },
+    {
+      "id": "ENV4",
+      "name": "页面脚本错误与控制台错误为 0",
+      "expected": "pageerror=0 且 console error=0",
+      "actual": "pageerror=0，console error=0",
+      "passed": true,
+      "evidence": "无",
+      "atMs": 4335
+    },
+    {
+      "id": "META-CORE-GROUPS",
+      "name": "核心验收：大类分组存在",
+      "expected": "全部 4 条子断言通过",
+      "actual": "4/4 通过",
+      "passed": true,
+      "evidence": "子断言=B1,B2,B3,B4；失败=无",
+      "atMs": 4668
+    },
+    {
+      "id": "META-CORE-ROWS",
+      "name": "核心验收：学科行为行（非卡片）",
+      "expected": "全部 6 条子断言通过",
+      "actual": "6/6 通过",
+      "passed": true,
+      "evidence": "子断言=C1,C2,C3,C4,C5,C6；失败=无",
+      "atMs": 4668
+    },
+    {
+      "id": "META-CORE-COURSES",
+      "name": "核心验收：课程折叠在学科行下",
+      "expected": "全部 8 条子断言通过",
+      "actual": "8/8 通过",
+      "passed": true,
+      "evidence": "子断言=D1,D2,D3,D4,D5,D6,D7,D8；失败=无",
+      "atMs": 4668
+    },
+    {
+      "id": "META-CORE-UNCLASSIFIED",
+      "name": "核心验收：未分类入口按数据显隐并显示数量",
+      "expected": "全部 6 条子断言通过",
+      "actual": "6/6 通过",
+      "passed": true,
+      "evidence": "子断言=E1,E2,E3,E4,E5,E6；失败=无",
+      "atMs": 4668
+    },
+    {
+      "id": "META-PLAN",
+      "name": "断言清单全部执行",
+      "expected": "35 条计划断言都执行",
+      "actual": "缺失=无",
+      "passed": true,
+      "evidence": "",
+      "atMs": 4668
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "q8-verify-desktop.png",
+      "path": "docs\\audit\\q8-verify-desktop.png",
+      "bytes": 73721
+    },
+    {
+      "name": "q8-verify-courses-expanded.png",
+      "path": "docs\\audit\\q8-verify-courses-expanded.png",
+      "bytes": 81054
+    },
+    {
+      "name": "q8-verify-unclassified-empty.png",
+      "path": "docs\\audit\\q8-verify-unclassified-empty.png",
+      "bytes": 70605
+    },
+    {
+      "name": "q8-verify-mobile-390.png",
+      "path": "docs\\audit\\q8-verify-mobile-390.png",
+      "bytes": 55547
+    },
+    {
+      "name": "q8-verify-cartoon.png",
+      "path": "docs\\audit\\q8-verify-cartoon.png",
+      "bytes": 77211
+    }
+  ],
+  "mock": {
+    "categoryNames": [
+      "数学",
+      "计算机",
+      "英语",
+      "未分类学科"
+    ],
+    "subjects": [
+      {
+        "id": "s-calc",
+        "category_id": "cat-calc",
+        "documents": 10
+      },
+      {
+        "id": "s-lin",
+        "category_id": "cat-math",
+        "documents": 4
+      },
+      {
+        "id": "s-py",
+        "category_id": "cat-py",
+        "documents": 4
+      },
+      {
+        "id": "s-en",
+        "category_id": "cat-en",
+        "documents": 3
+      },
+      {
+        "id": "s-free",
+        "category_id": null,
+        "documents": 2
+      }
+    ],
+    "courses": [
+      {
+        "id": "course-py-1",
+        "subject_id": "s-py"
+      },
+      {
+        "id": "course-py-2",
+        "subject_id": "s-py"
+      },
+      {
+        "id": "course-en-1",
+        "subject_id": "s-en"
+      },
+      {
+        "id": "course-orphan",
+        "subject_id": null
+      }
+    ],
+    "unclassifiedScenario": [
+      2,
+      1,
+      0
+    ]
+  },
+  "requests": {
+    "total": 56,
+    "api": 56,
+    "external": 0,
+    "unclassifiedChecks": 8,
+    "sample": [
+      "/api/categories/tree?include_counts=true&depth=12",
+      "/api/subjects",
+      "/api/mastery/map",
+      "/api/review/subjects",
+      "/api/courses",
+      "/api/documents?subject_id=none",
+      "/api/health",
+      "/api/categories/tree?include_counts=true&depth=12",
+      "/api/subjects",
+      "/api/mastery/map",
+      "/api/review/subjects",
+      "/api/courses",
+      "/api/documents?subject_id=none",
+      "/api/health",
+      "/api/categories/tree?include_counts=true&depth=12",
+      "/api/subjects",
+      "/api/mastery/map",
+      "/api/review/subjects",
+      "/api/courses",
+      "/api/documents?subject_id=none",
+      "/api/health",
+      "/api/categories/tree?include_counts=true&depth=12",
+      "/api/subjects",
+      "/api/mastery/map",
+      "/api/review/subjects",
+      "/api/courses",
+      "/api/documents?subject_id=none",
+      "/api/health",
+      "/api/categories/tree?include_counts=true&depth=12",
+      "/api/subjects",
+      "/api/mastery/map",
+      "/api/review/subjects",
+      "/api/courses",
+      "/api/documents?subject_id=none",
+      "/api/health",
+      "/api/categories/tree?include_counts=true&depth=12",
+      "/api/subjects",
+      "/api/mastery/map",
+      "/api/review/subjects",
+      "/api/courses"
+    ]
+  },
+  "pageErrors": [],
+  "consoleErrors": [],
+  "fatal": null,
+  "required": [
+    {
+      "key": "META-CORE-GROUPS",
+      "label": "大类分组存在",
+      "ids": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-ROWS",
+      "label": "学科行为行（非卡片）",
+      "ids": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-COURSES",
+      "label": "课程折叠在学科行下",
+      "ids": [
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "D8"
+      ],
+      "passed": true,
+      "failed": []
+    },
+    {
+      "key": "META-CORE-UNCLASSIFIED",
+      "label": "未分类入口按数据显隐并显示数量",
+      "ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E4",
+        "E5",
+        "E6"
+      ],
+      "passed": true,
+      "failed": []
+    }
+  ],
+  "summary": {
+    "planned": 35,
+    "total": 40,
+    "passed": 40,
+    "failed": 0,
+    "failedIds": [],
+    "corePassed": 4,
+    "coreTotal": 4
+  },
+  "verdict": "PASS"
+}
