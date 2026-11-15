@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from ..curation_models import active_chunk
+from ..curation_models import CurationRetiredChunk, active_chunk
 from ..config import ROOT_DIR, get_settings
 from ..models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Subject, new_id, now
 from ..schemas import DocumentOut
@@ -149,7 +149,14 @@ def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
     return PreparedIndex(pages, pieces, vectors, content_clean, clean_stats, source_chars)
 
 
-def index_document(session: Session, document: Document, *, commit: bool = True, prepared=None) -> Document:
+def index_document(session: Session, document: Document, *, commit: bool = True,
+                   prepared=None, replace: bool = False) -> Document:
+    """重建文档索引。
+
+    replace=False（默认/既有行为）：旧片段退休保留（引用可回溯），活动片段替换；
+    replace=True（清洗层重索引）：先硬删除该文档全部旧片段与 FTS（含历史退休行），
+    再写入新片段，保证 (document_id, ordinal) 全表唯一、重复重索引不增行。
+    """
     identifier = document.id
     previous_status = document.status
     try:
@@ -168,7 +175,21 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
             else:
                 session.flush()
             return document
-        curation_changes.retire_chunks(session, document.id)
+        if replace:
+            # 硬替换：先删旧片段（含历史退休行）再写，避免 retired+active 同 ordinal 重复。
+            # 版本快照先留存审计；chunks 无其它业务外键，chunk_fts 需手动同步删除。
+            if session.scalar(select(func.count()).select_from(Chunk).where(
+                    Chunk.document_id == document.id)):
+                curation_changes.save_version(session, document, "reindex")
+            session.execute(delete(CurationRetiredChunk).where(
+                CurationRetiredChunk.chunk_id.in_(select(Chunk.id).where(
+                    Chunk.document_id == document.id))))
+            session.execute(delete(Chunk).where(Chunk.document_id == document.id))
+        else:
+            curation_changes.retire_chunks(session, document.id)
+        if replace:
+            session.execute(text("DELETE FROM chunk_fts WHERE document_id=:id"),
+                            {"id": document.id})
         for index, piece in enumerate(pieces):
             chunk = Chunk(
                 id=new_id(), user_id=document.user_id, document_id=document.id,

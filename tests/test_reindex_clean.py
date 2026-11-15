@@ -69,6 +69,7 @@ def test_apply_rebuilds_chunks_from_clean_text_and_keeps_metadata(client, db_ses
     db_session.commit()
     document, legacy = make_legacy_document(db_session, title="脏资料",
                                             subject_id=subject.id)
+    legacy_id = legacy.id
     metadata = (document.id, document.title, document.subject_id,
                 document.source_type, document.content_clean,
                 dict(document.clean_stats), document.char_count)
@@ -88,14 +89,14 @@ def test_apply_rebuilds_chunks_from_clean_text_and_keeps_metadata(client, db_ses
     assert "应力集中" in "".join(chunk.text for chunk in chunks)
     assert all(chunk.locator and chunk.locator.startswith("清洗层") for chunk in chunks)
 
-    # 旧 chunk 退休保留、旧 FTS 行删除，新 FTS 与活跃片段一致。
+    # 硬替换：旧 chunk 行整体删除（不再保留退休行），旧 FTS 行同步删除。
     retired = db_session.scalar(text(
         "SELECT COUNT(*) FROM curation_retired_chunks WHERE chunk_id=:id"
-    ).bindparams(id=legacy.id))
-    assert retired == 1
+    ).bindparams(id=legacy_id))
+    assert retired == 0
     assert db_session.scalar(text(
         "SELECT COUNT(*) FROM chunk_fts WHERE chunk_id=:id"
-    ).bindparams(id=legacy.id)) == 0
+    ).bindparams(id=legacy_id)) == 0
     texts = list(db_session.scalars(text(
         "SELECT text FROM chunk_fts WHERE document_id=:id").bindparams(
         id=document.id)))
@@ -140,6 +141,11 @@ def test_apply_is_idempotent(client, db_session):
     db_session.expire_all()
     chunks_after_first = active_chunks(db_session, document.id)
     total_after_first = db_session.scalar(select(func.count()).select_from(Chunk))
+    assert total_after_first == len(chunks_after_first)
+    assert db_session.scalar(text(
+        "SELECT COUNT(*) FROM (SELECT document_id, ordinal FROM chunks "
+        "WHERE document_id=:id GROUP BY document_id, ordinal HAVING COUNT(*) > 1)"
+    ).bindparams(id=document.id)) == 0
     versions_after_first = db_session.scalar(
         select(func.count()).select_from(DocumentVersion))
     fts_after_first = sorted(fts_texts(db_session, document.id))
@@ -161,6 +167,7 @@ def test_failure_isolated_and_other_documents_reindexed(client, db_session, monk
     module = load_module()
     bad, _ = make_legacy_document(db_session, title="失败资料")
     good, good_legacy = make_legacy_document(db_session, title="正常资料")
+    good_legacy_id = good_legacy.id
     original = module._pieces
 
     def flaky(document):
@@ -178,7 +185,7 @@ def test_failure_isolated_and_other_documents_reindexed(client, db_session, monk
     assert [chunk.text for chunk in active_chunks(db_session, bad.id)] != []
     good_chunks = active_chunks(db_session, good.id)
     assert good_chunks and all("🐍" not in chunk.text for chunk in good_chunks)
-    assert good_legacy.id not in {chunk.id for chunk in good_chunks}
+    assert good_legacy_id not in {chunk.id for chunk in good_chunks}
 
 
 def test_curated_corrections_document_is_skipped(client, db_session):

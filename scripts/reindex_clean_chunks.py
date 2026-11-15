@@ -17,6 +17,8 @@ chunks，让检索/讲解读净化后正文；文档 id/标题/学科/来源/清
   清洗改写；清洗层是整篇正文，重索引后的 locator 为「清洗层#N」，不再保证原页码。
 - **幂等**：先比较目标片段与当前活跃 chunk 的 (text, heading) 序列；一致即
   unchanged，apply 不写库。重复执行不新增 chunk/DocumentVersion/FTS 行。
+  apply 走 `index_document(replace=True)`：先硬删除该文档旧片段（含历史退休行）
+  与 FTS，再写新片段，保证 (document_id, ordinal) 全表唯一。
 - **失败隔离**：逐文档独立事务；单条异常 rollback 并记录 failures，不影响其他资料。
 - **订正保护**：存在未回滚的 ``ocr_fix`` auto_applied 订正的资料默认跳过并列出，
   避免清洗层重建覆盖人工/自动订正文本。
@@ -143,7 +145,8 @@ def _apply(session, document, pieces) -> None:
         clean_stats=document.clean_stats or {},
         source_chars=document.char_count or len(document.content_clean or ""),
     )
-    documents.index_document(session, document, commit=False, prepared=prepared)
+    documents.index_document(session, document, commit=False, prepared=prepared,
+                             replace=True)
     # 替换必须真的生效：curation 保护等路径可能静默跳过，此处兜底不让报告说谎。
     if _signature(_active_chunks(session, session.get(Document, document.id))) \
             != _signature(pieces):
