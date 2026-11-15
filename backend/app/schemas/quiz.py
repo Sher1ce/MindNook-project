@@ -49,7 +49,7 @@ class QuestionOut(Output):
     options: list[Option]
     source_document_id: str | None
     source_quote: str | None
-    kp_analysis: str = ""
+    # kp_analysis is internal grading context; it stays in the DB column only.
     knowledge_points: list[KnowledgePointRef] = Field(default_factory=list)
 
 

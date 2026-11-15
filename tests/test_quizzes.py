@@ -9,9 +9,14 @@ def test_generate_hidden_answers_and_full_score(client, quiz):
     assert len(quiz["questions"]) == 2
     for question in quiz["questions"]:
         assert "answer" not in question and "explanation" not in question
+        assert "kp_analysis" not in question
         assert question["source_quote"]
-    detail = client.get(f"/api/quizzes/{quiz['id']}").json()
+    detail_response = client.get(f"/api/quizzes/{quiz['id']}")
+    detail = detail_response.json()
     assert detail == quiz
+    # 内部笔记不下发：题目接口（含详情与列表）字符串级不得出现 kp_analysis。
+    assert "kp_analysis" not in detail_response.text
+    assert "kp_analysis" not in client.get("/api/quizzes").text
     answers = [{"question_id": question["id"], "answer": " a " if question["type"] == "single_choice" else " TRUE "}
                for question in quiz["questions"]]
     result = client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": answers}).json()
@@ -78,3 +83,12 @@ def test_invalid_answers(client, quiz):
 def test_no_documents(client):
     assert client.post("/api/quizzes/generate", json={}).status_code == 422
     assert client.post("/api/cards/generate", json={}).status_code == 422
+
+
+def test_public_schemas_exclude_internal_notes():
+    """公开响应模型白名单：答案/解析语义保留，内部笔记列不再出现在响应模型。"""
+    from app.schemas import MistakeQuestion, QuestionOut, ReviewOut
+
+    for model in (QuestionOut, ReviewOut, MistakeQuestion):
+        assert "kp_analysis" not in model.model_fields
+    assert "answer" in MistakeQuestion.model_fields and "explanation" in ReviewOut.model_fields

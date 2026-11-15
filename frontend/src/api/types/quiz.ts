@@ -12,7 +12,6 @@ export interface Question {
   subject_id?: string | null;
   chapter_id?: string | null;
   chapter_name?: string | null;
-  kp_analysis?: string;
   knowledge_points?: { id: string; name: string }[];
   id: string;
   ordinal: number;

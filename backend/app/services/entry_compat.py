@@ -55,7 +55,7 @@ def serialize_reviews(db, rows, timestamp):
         subject_id=subject, subject_name=name, consecutive_correct=item.consecutive_correct,
         reviews_today=item.reviews_today if item.last_review_date == review_date(timestamp) else 0,
         correct_answer=question.answer, explanation=question.explanation,
-        kp_analysis=question.kp_analysis, knowledge_points=question_refs(db, question),
+        knowledge_points=question_refs(db, question),
         wrong_count=item.wrong_count, interval_days=item.interval_days, ease=item.ease,
         due_at=item.due_at, status=item.status,
     ) for item, question, subject, name in rows]

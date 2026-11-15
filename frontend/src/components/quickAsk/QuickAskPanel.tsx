@@ -6,6 +6,7 @@ import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Button } from "../Button";
 import { Spinner } from "../Spinner";
 import { useToast, useToastHost } from "../Toast";
+import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
 import {
   contextDisplayText,
   contextPayload,
@@ -73,6 +74,7 @@ function MessageBubble({ message, streaming = false }: { message: ChatMessage; s
 
 export function QuickAskPanel() {
   const { open, setOpen, context } = useQuickAsk();
+  const { locked } = useExamMode();
   const toast = useToast();
   const setToastHost = useToastHost();
   const titleId = useId();
@@ -95,6 +97,9 @@ export function QuickAskPanel() {
   const [streaming, setStreaming] = useState<StreamView | null>(null);
   const [sendError, setSendError] = useState("");
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+
+  // 考试模式开始锁定问答时立即收起面板；提交或离开页面后自动解除。
+  useEffect(() => { if (locked) setOpen(false); }, [locked, setOpen]);
 
   const payload = contextPayload(context);
   const contextKey = JSON.stringify({ ...payload, document_ids: context.document_ids });
@@ -502,6 +507,7 @@ export function QuickAskPanel() {
           </div>
 
           <div className="shrink-0 border-t border-line p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+            {locked ? <p role="status" data-exam-ask-lock className="py-2 text-[13px] text-muted">{EXAM_ASK_LOCK_TEXT}</p> : <>
             {sendError && <p role="alert" className="mb-2 text-[13px] text-negative">{sendError}</p>}
             <div className="flex items-end gap-2">
               <textarea
@@ -541,6 +547,7 @@ export function QuickAskPanel() {
               )}
             </div>
             <p className="mt-1.5 text-[12px] text-muted">Enter 发送 · Shift+Enter 换行</p>
+            </>}
           </div>
         </section>
       </div>

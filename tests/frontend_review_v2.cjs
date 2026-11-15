@@ -15,7 +15,7 @@ const { chromium } = require(process.argv[2] || 'playwright');
   const makeItem = (key, subject, name, mastered = false) => ({ id: key, question_id: key, document_id: null,
     subject_id: subject, subject_name: name, stem: subject === 'math' ? '计算极限，并说明使用的方法。' : '说明 TCP 的可靠传输机制。',
     type: 'short_answer', options: [], correct_answer: '答案', explanation: '先检查条件，再选择计算方法。',
-    kp_analysis: '注意定义域与适用条件。', wrong_count: 1, interval_days: mastered ? 14 : 0,
+    wrong_count: 1, interval_days: mastered ? 14 : 0,
     ease: 2.5, due_at: '2026-11-08T02:00:00Z', status: mastered ? 'mastered' : 'learning',
     consecutive_correct: mastered ? 4 : 0, reviews_today: 0 });
   const all = [makeItem('m1', 'math', '高数'), makeItem('n1', 'net', '网络'), makeItem('m2', 'math', '高数', true)];
@@ -58,11 +58,17 @@ const { chromium } = require(process.argv[2] || 'playwright');
     ]);
     await page.getByRole('heading', { name: '计算极限，并说明使用的方法。' }).waitFor();
     assert.equal(await page.getByRole('heading', { name: '说明 TCP 的可靠传输机制。' }).count(), 0);
+    await page.getByRole('timer', { name: '已用时' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '测验进行中，已锁定问答', exact: true }).isDisabled(), true);
     await page.getByLabel('你的答案').fill('错误答案');
     await page.getByRole('button', { name: '提交答案', exact: true }).click();
     await page.getByText('回答错误', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('timer', { name: '已用时' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '打开问 AI 面板', exact: true }).isEnabled(), true);
     assert.equal(await page.getByRole('heading', { name: '正确答案', exact: true }).count(), 1);
-    await page.getByText('知识点与易错点', { exact: true }).click();
+    // 内部笔记（kp_analysis）不再下发，复习页只保留答案与解析。
+    assert.equal(await page.getByText('知识点与易错点', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: '答案解析', exact: true }).count(), 1);
     await page.screenshot({ path: 'tests/artifacts/review-v2-desktop.png', fullPage: true });
     failAttempt = true;
     await page.getByRole('button', { name: '不会', exact: true }).click();

@@ -6,7 +6,6 @@ export interface ReviewItem {
   subject_name: string | null;
   consecutive_correct: number;
   reviews_today: number;
-  kp_analysis?: string;
   knowledge_points?: { id: string; name: string }[];
   id: string;
   question_id: string;

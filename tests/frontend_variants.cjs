@@ -37,6 +37,7 @@ React.useState = initial => {
   return [r.cells[i].value, value => { r.cells[i].value = typeof value === 'function' ? value(r.cells[i].value) : value; }];
 };
 React.useRef = initial => { const r = active, i = r.index++; return r.cells[i] ??= { current: initial }; };
+React.useContext = () => null;  // 契约：无 Provider 时组件使用默认值（如 ExamMode fallback）
 React.useId = () => `field-${active.index++}`;
 React.useMemo = (fn, deps) => {
   const r = active, i = r.index++;

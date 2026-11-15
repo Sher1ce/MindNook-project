@@ -174,7 +174,7 @@ export interface MistakeInput {
 
 export interface MistakeResult extends ClassificationResponse {
   good_question_scan?: GoodQuestionScan | null;
-  question: { id: string; stem: string; type: QuestionType; answer: string; explanation: string; kp_analysis: string };
+  question: { id: string; stem: string; type: QuestionType; answer: string; explanation: string };
   knowledge_points: KnowledgePoint[];
   review_item: { id: string; due_at: string; interval_days: number };
 }

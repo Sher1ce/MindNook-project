@@ -13,7 +13,9 @@ def submit_wrong(client, quiz):
 
 def test_wrong_upsert_due_filter_and_schedule(client, quiz, db_session):
     assert submit_wrong(client, quiz).json()["score"] == 0
-    items = client.get("/api/review/items").json()
+    items_response = client.get("/api/review/items")
+    assert "kp_analysis" not in items_response.text
+    items = items_response.json()
     assert len(items) == 2 and items[0]["wrong_count"] == 1
     # 刚做错的题立刻进入今日待复习
     assert len(client.get("/api/review/items?due=true").json()) == 2

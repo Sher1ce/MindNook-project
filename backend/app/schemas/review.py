@@ -67,7 +67,7 @@ class ReviewOut(Output):
     options: list[Option]
     correct_answer: str
     explanation: str
-    kp_analysis: str = ""
+    # kp_analysis is internal grading context; it stays in the DB column only.
     knowledge_points: list[KnowledgePointRef] = Field(default_factory=list)
     wrong_count: int
     interval_days: float
@@ -145,7 +145,6 @@ class MistakeQuestion(Output):
     type: QuestionType
     answer: str
     explanation: str
-    kp_analysis: str
 
 
 class MistakeReview(Output):

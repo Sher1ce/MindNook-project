@@ -14,6 +14,7 @@ import { MathText } from "../components/MathText";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+import { ExamEntryNotice, ExamStatusBar, examActive, useExamLock } from "../components/exam/ExamMode";
 const typeLabels: { value: QuestionType; label: string }[] = [
   { value: "single_choice", label: "单选" },
   { value: "true_false", label: "判断" },
@@ -47,6 +48,20 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
   const currentQuestion = quiz?.questions.find((question) => question.id === focusedQuestion)
     ?? quiz?.questions.find((question) => !answers[question.id]?.trim()) ?? quiz?.questions[0];
+  // 考试模式：载入题目且未提交时计时并锁定问答/交互附件；提交、返回出题或离开页面即解锁。
+  const answering = examActive(Boolean(quiz), Boolean(result));
+  const [examElapsedMs, setExamElapsedMs] = useState(0);
+  useExamLock(answering);
+  useEffect(() => {
+    if (!answering) {
+      setExamElapsedMs(0);
+      return;
+    }
+    const began = Date.now();
+    setExamElapsedMs(0);
+    const timer = window.setInterval(() => setExamElapsedMs(Date.now() - began), 1000);
+    return () => window.clearInterval(timer);
+  }, [answering, quiz?.id]);
   useQuickAskRegister(currentQuestion ? {
     question_id: currentQuestion.id,
     subject_id: currentQuestion.subject_id ?? undefined,
@@ -195,6 +210,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               </div>
             </fieldset>
             <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={busy} />
+            <ExamEntryNotice />
             <Button type="submit" variant="secondary" busy={busy} disabled={!types.length}>
               {busy ? "生成中…" : "生成题目"}
             </Button>
@@ -214,15 +230,18 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               {result.results.some(item => item.grading_status === "pending") && <p className="mt-2 text-sm text-muted">另有 {result.results.filter(item => item.grading_status === "pending").length} 题待人工判分，未计入总分</p>}
             </Card>
           ) : (
-            <div className="mb-5">
-              <div className="mb-2 flex justify-between text-sm">
-                <span className="num">
-                  第 {Math.min(completed + 1, quiz.questions.length)} / {quiz.questions.length} 题
-                </span>
-                <span className="num">已作答 {completed} 题</span>
+            <>
+              <ExamStatusBar elapsedMs={examElapsedMs} />
+              <div className="mb-5">
+                <div className="mb-2 flex justify-between text-sm">
+                  <span className="num">
+                    第 {Math.min(completed + 1, quiz.questions.length)} / {quiz.questions.length} 题
+                  </span>
+                  <span className="num">已作答 {completed} 题</span>
+                </div>
+                <progress className="h-2 w-full accent-accent" value={completed} max={quiz.questions.length} />
               </div>
-              <progress className="h-2 w-full accent-accent" value={completed} max={quiz.questions.length} />
-            </div>
+            </>
           )}
           <div className="stagger-list space-y-4">
             {quiz.questions.map((q) => {

@@ -23,7 +23,7 @@ TODAY_KEYS = {"date", "generated_at", "total", "estimated_minutes", "reviews", "
               "knowledge_points", "completed"}
 REVIEW_KEYS = {"id", "question_id", "document_id", "difficulty", "stem", "type", "options",
                "chapter_id", "chapter_name", "subject_id", "subject_name", "consecutive_correct",
-               "reviews_today", "correct_answer", "explanation", "kp_analysis", "knowledge_points",
+               "reviews_today", "correct_answer", "explanation", "knowledge_points",
                "wrong_count", "interval_days", "ease", "due_at", "status"}
 
 

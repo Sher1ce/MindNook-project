@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useLocation } from "react-router-dom";
 import type { ChatContext, ChatContextPage } from "../../api/types";
+import { useExamMode } from "../exam/ExamMode";
 
 export const QUICK_ASK_TITLE = "快捷提问";
 const PAGE_LABELS: Record<ChatContextPage, string> = {
@@ -99,10 +100,16 @@ const CONTEXT_KEYS = [
 
 export function QuickAskProvider({ children }: { children: ReactNode }) {
   const { pathname, key: route } = useLocation();
+  const { locked: examLocked } = useExamMode();
   const base = useMemo(() => pageContextFromPath(pathname), [pathname]);
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<{ route: string; value: QuickAskRegistration } | null>(null);
-  const ask = useCallback((value: QuickAskRegistration) => { setTarget({ route, value }); setOpen(true); }, [route]);
+  // 考试模式锁定问答：入口与全局快捷键都不打开面板；提交/离开后自动恢复。
+  const ask = useCallback((value: QuickAskRegistration) => {
+    if (examLocked) return;
+    setTarget({ route, value });
+    setOpen(true);
+  }, [examLocked, route]);
   useEffect(() => { if (!open) setTarget(null); }, [open]);
   const registry = useRef(new Map<string, RegistryEntry>());
   const order = useRef(0);
@@ -144,7 +151,10 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
     // revision 让 Map 的变更参与 memo。
   }, [base, route, revision, target]);
 
-  const toggle = useCallback(() => setOpen((value) => !value), []);
+  const toggle = useCallback(() => {
+    if (examLocked) return;
+    setOpen((value) => !value);
+  }, [examLocked]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -152,13 +162,13 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "k") {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) setOpen((value) => !value);
+        if (!event.repeat) toggle();
         return;
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+  }, [toggle]);
 
   // 审计/截图用的打开入口：?ask=open 或 ?ask=1。
   useEffect(() => {

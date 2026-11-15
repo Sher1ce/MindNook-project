@@ -5,6 +5,7 @@ import { MathText } from "../MathText";
 import { BinomialViz } from "./binomial/BinomialViz";
 import type { BinomialAction } from "./binomial/BinomialViz";
 import { normalizeVisualizations, UNAVAILABLE } from "./spec";
+import { EXAM_VIZ_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
 import type { VisualizationSpecV1 } from "./spec";
 
 export const VISUALIZATION_REGISTRY = {
@@ -83,8 +84,15 @@ export function VisualizationHost({ blockId, extension, answerLocked = false, on
   onEvent?: (event: BinomialLocalEventV1) => void;
 }) {
   const normalized = normalizeVisualizations(extension);
+  // 考试模式：交互附件一律不渲染，只保留标题与「测验中不可用」；讲解页不在考试模式，行为不变。
+  const { locked } = useExamMode();
+  const titles = normalized.visualizations.map(spec => VISUALIZATION_REGISTRY[spec.kind].title);
   return <div className="min-w-0" data-viz-host>
-    {normalized.visualizations.map(spec => <Attachment key={`${blockId}:${normalized.teaching_ref}:${spec.id}`}
+    {locked && titles.length > 0 && <section className="min-w-0 border-t border-line py-4" data-exam-viz-lock>
+      <p className="text-sm font-medium text-text">{titles.join("、")}</p>
+      <p role="status" className="mt-1 text-sm leading-6 text-muted">{EXAM_VIZ_LOCK_TEXT}</p>
+    </section>}
+    {!locked && normalized.visualizations.map(spec => <Attachment key={`${blockId}:${normalized.teaching_ref}:${spec.id}`}
       spec={spec} teachingRef={normalized.teaching_ref!} answerLocked={answerLocked} onEvent={onEvent} />)}
     {normalized.visualization_notices.map((item, index) => <VisualizationFallback key={index} text={item.fallback_md} />)}
   </div>;

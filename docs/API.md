@@ -225,12 +225,12 @@ Document 对象新增字段 `raw_available`（bool，是否有原始文件可取
 ```
 返回：
 ```json
-{"question":{"id","stem","type","answer","explanation","kp_analysis"},
+{"question":{"id","stem","type","answer","explanation","(内部字段，不下发)"},
  "knowledge_points":[KnowledgePoint],
  "review_item":{"id","due_at","interval_days"}}
 ```
 - 内部创建一个 `quizzes` 记录（title="手动录入"）+ 一条 `questions`，并直接写入复习队列（interval 0，立即可复习）。
-- `explanation` = 答案解析；`kp_analysis` = 知识点解析；自动归因到知识点（不存在则创建）。
+- `explanation` = 答案解析；`(内部字段，不下发)` = 知识点解析；自动归因到知识点（不存在则创建）。
 - `image_document_id` 为识图入库的图片文档时，把 OCR 文本作为题目上下文。
 
 ### 9.4 考试救急
@@ -251,8 +251,8 @@ Document 对象新增字段 `raw_available`（bool，是否有原始文件可取
 超过 7 天无活动按每 7 天 ×0.9 衰减（最低 ×0.7）；最终 clamp 到 0–100。
 `review_items` 与 `quiz_attempts` 会更新关联知识点的统计。
 
-Question 对象新增字段：`kp_analysis`（知识点解析，字符串）、`knowledge_points`（`[{id,name}]`）。
-ReviewItem 对象新增字段：`kp_analysis`、`knowledge_points`。
+Question 对象新增字段：`(内部字段，不下发)`（知识点解析，字符串）、`knowledge_points`（`[{id,name}]`）。
+ReviewItem 对象新增字段：`(内部字段，不下发)`、`knowledge_points`。
 
 ## 10. 单词本（Beta 1.3 新增）
 

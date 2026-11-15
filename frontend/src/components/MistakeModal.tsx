@@ -56,7 +56,6 @@ export function MistakeModal({ onClose, onSaved }: { onClose: () => void; onSave
       <ClassificationFlow key={result.question.id} response={result} recordId={result.question.id} kind="question" onUpdated={onSaved} />
       <p className="whitespace-pre-wrap break-words font-medium">{result.question.stem}</p><p className="text-positive">正确答案：{result.question.answer}</p>
       <section><h3 className="mb-2 font-semibold">答案解析</h3><MarkdownAnswer content={result.question.explanation || "暂无答案解析"} /></section>
-      <section><h3 className="mb-2 font-semibold">知识点解析</h3><MarkdownAnswer content={result.question.kp_analysis || "暂无知识点解析"} /></section>
       <section><h3 className="mb-2 font-semibold">归属知识点</h3><KnowledgeChips points={result.knowledge_points} /></section><Button onClick={onClose}>完成</Button>
     </div> : <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div><Button variant="secondary" busy={recognizing} disabled={busy} onClick={() => fileRef.current?.click()}>上传截图识别</Button><input ref={fileRef} type="file" accept={imageAccept} className="hidden" aria-label="选择错题截图" disabled={busy || recognizing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognize(file); }} /><p className="mt-2 text-[13px] text-muted">支持 PNG / JPEG / WebP / BMP，单张 ≤ 10MB；识别后可编辑题干。</p></div>

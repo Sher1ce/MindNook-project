@@ -167,7 +167,11 @@ def test_ladder_mastery_reset_and_history(client, reviews, clock):
 
 
 def test_check_is_readonly_and_defer_is_subject_scoped(client, reviews, clock):
-    assert client.post("/api/review/items/r0/check", json={"answer": "答案"}).json()["correct"]
+    reveal = client.post("/api/review/items/r0/check", json={"answer": "答案"})
+    revealed = reveal.json()
+    # 答案揭示语义不变（correct/correct_answer/explanation 仍在），内部笔记不下发。
+    assert revealed["correct"] and "correct_answer" in revealed and "explanation" in revealed
+    assert "kp_analysis" not in reveal.text
     assert client.get("/api/review/items/r0/history").json() == []
     assert client.get("/api/review/stats").json()["reviewed_today"] == 0
     assert client.post("/api/review/defer", json={"subject_id": "math"}).status_code == 200

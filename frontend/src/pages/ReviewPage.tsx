@@ -89,6 +89,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
     subject_id: item.subject_id ?? undefined,
     label: "当前错题",
   } : subjectId ? { subject_id: subjectId } : null);
+  // 复习/随堂测属形成性检查：不建立考试锁、不锁问答（decisions §15）。
   const due = stats?.due_today ?? 0;
   const reviewed = stats?.reviewed_today ?? 0;
   const total = reviewed + due;
@@ -213,6 +214,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
       ) : !item ? (
         <EmptyState title="当前没有待复习的错题" description="已达到每日配额，或题目尚未到期。答错的题目会在 10 分钟后再次到期。" action={onCompleted ? <Button onClick={onCompleted}>任务已更新，继续</Button> : <Link to="/quiz" className="button-secondary inline-block rounded-control px-4 py-2 text-sm">去自测</Link>} />
       ) : (
+        <>
         <section key={item.id} className="space-y-5 border-b border-line pb-6">
           <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
             <span>{item.subject_name ?? "未分类"}</span>
@@ -228,7 +230,6 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
               <p className={`font-medium ${feedback.correct ? "text-positive" : "text-negative"}`}>{feedback.correct ? "回答正确" : "回答错误"}</p>
               <section><h3 className="mb-2 font-medium">正确答案</h3><MarkdownAnswer content={item.correct_answer} /></section>
               <section><h3 className="mb-2 font-medium">答案解析</h3><MarkdownAnswer content={item.explanation || "暂无答案解析"} /></section>
-              <details><summary className="cursor-pointer font-medium">知识点与易错点</summary><div className="mt-3"><MarkdownAnswer content={item.kp_analysis || "暂无易错点解析"} /></div></details>
               <KnowledgeChips points={item.knowledge_points ?? []} />
               <p className="text-sm text-muted">可按实际掌握程度自评，或直接按作答结果保存。</p>
               <div className="flex flex-wrap gap-3">
@@ -239,6 +240,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
             </div>
           )}
         </section>
+        </>
       )}
       {!onCompleted && !loading && !failed && <>
         <div className="my-6 flex flex-wrap gap-3">

@@ -1,5 +1,6 @@
 import { MessageCircleQuestion } from "lucide-react";
 import { useQuickAsk } from "./QuickAskContext";
+import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
 
 /**
  * 全局「问 AI」悬浮按钮。
@@ -7,20 +8,23 @@ import { useQuickAsk } from "./QuickAskContext";
  */
 export function QuickAskFab() {
   const { open, toggle } = useQuickAsk();
+  const { locked } = useExamMode();
   return (
     <button
       type="button"
-      aria-label={open ? "关闭问 AI 面板" : "打开问 AI 面板"}
+      aria-label={locked ? EXAM_ASK_LOCK_TEXT : open ? "关闭问 AI 面板" : "打开问 AI 面板"}
       aria-expanded={open}
       aria-haspopup="dialog"
       aria-keyshortcuts="Control+K Meta+K"
       aria-controls="quick-ask-panel"
-      title="问 AI（Ctrl+K）"
+      aria-disabled={locked || undefined}
+      disabled={locked}
+      title={locked ? EXAM_ASK_LOCK_TEXT : "问 AI（Ctrl+K）"}
       onClick={toggle}
-      className="fixed bottom-[calc(var(--mobile-bottom-nav-height,64px)+16px+env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-12 items-center justify-center gap-2 rounded-control bg-accent px-4 text-accent-ink shadow-float transition-[transform,opacity] duration-150 ease-out hover:opacity-90 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 md:bottom-6 md:right-6 md:px-5"
+      className="fixed bottom-[calc(var(--mobile-bottom-nav-height,64px)+16px+env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-12 items-center justify-center gap-2 rounded-control bg-accent px-4 text-accent-ink shadow-float transition-[transform,opacity] duration-150 ease-out hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 md:bottom-6 md:right-6 md:px-5"
     >
       <MessageCircleQuestion size={20} aria-hidden="true" className="shrink-0" />
-      <span className="text-sm font-medium">问 AI</span>
+      <span className="text-sm font-medium">{locked ? "已锁定问答" : "问 AI"}</span>
     </button>
   );
 }

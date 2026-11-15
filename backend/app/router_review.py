@@ -53,8 +53,10 @@ def check_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db)):
                 "question_id": question.id},
     ))
     db.commit()
+    # Answer reveal keeps its original semantics (answer + explanation), but the
+    # internal kp_analysis notes stay server-side.
     return {"correct": grade.correct, "correct_answer": question.answer,
-            "explanation": question.explanation, "kp_analysis": question.kp_analysis}
+            "explanation": question.explanation}
 
 
 def answer_revealed_today(db: Session, user_id: str, item_id: str) -> bool:

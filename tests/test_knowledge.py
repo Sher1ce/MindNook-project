@@ -157,18 +157,21 @@ def test_manual_mistake_and_response_links(client, mistake, db_session):
     question, item = mistake["question"], mistake["review_item"]
     UUID(question["id"])
     assert question["stem"] == "求 x²-1 的零点" and question["type"] == "short_answer"
-    assert question["answer"] == "x=±1" and question["explanation"] and question["kp_analysis"]
+    assert question["answer"] == "x=±1" and question["explanation"]
+    assert "kp_analysis" not in question
+    # 列仍保留在库内，供内部判分/核验使用；只是不再下发。
+    assert db_session.get(Question, question["id"]).kp_analysis
     assert item["interval_days"] == 0 and datetime.fromisoformat(item["due_at"]) < datetime.now(timezone.utc)
     assert all(kp["wrong_count"] == 1 and kp["mastery"] == 35 for kp in mistake["knowledge_points"])
     review = client.get("/api/review/items?due=true").json()[0]
     assert review["id"] == item["id"] and review["document_id"] is None
-    assert review["kp_analysis"] == question["kp_analysis"]
+    assert "kp_analysis" not in review
     refs = [{"id": kp["id"], "name": kp["name"]} for kp in mistake["knowledge_points"]]
     assert review["knowledge_points"] == refs
     quizzes = client.get("/api/quizzes").json()
     assert len(quizzes) == 1 and quizzes[0]["title"] == "手动录入"
     fetched = client.get(f"/api/quizzes/{quizzes[0]['id']}").json()["questions"][0]
-    assert fetched["knowledge_points"] == refs and fetched["kp_analysis"] == question["kp_analysis"]
+    assert fetched["knowledge_points"] == refs and "kp_analysis" not in fetched
     assert "answer" not in fetched
     assert db_session.scalar(select(func.count()).select_from(Question)) == 1
 
