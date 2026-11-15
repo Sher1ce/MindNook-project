@@ -11,12 +11,12 @@
 |---|---|---|
 | Router 源文件 | 37 | 含 S2 分类树、资料治理、R7 计划与 AI 工具入口，每个文件只归一域 |
 | APIRouter 定义 / main 注册对象 | 38 / 38 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 86 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读、AI 契约/只读工具与正文搜索 |
-| 非包标记模块 | 85 | 84 常规服务 + 1 离线迁移 |
-| 常规服务 | 84 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Service 目录 Python 文件 | 87 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读、AI 契约/只读工具、正文搜索与资料归属解析 |
+| 非包标记模块 | 86 | 85 常规服务 + 1 离线迁移 |
+| 常规服务 | 85 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 123 | 37 router + 86 service 目录文件，无漏项/重复 |
+| 完整映射 | 124 | 37 router + 87 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -48,7 +48,7 @@
 
 新增入域服务 `services/text_clean.py`：三层中的清洗层，只删装饰（emoji、颜文字、装饰符号、零宽、跨页重复页眉页脚、连续空行），保留公式/代码/表格/编号，未识别字形 `□`/`�` 标记为 `⟦?⟧` 并计数定位。`clean_text` 返回 `(text, stats)`；`clean_pages` 保留分页 locator。`documents.content_clean`（TEXT）与 `documents.clean_stats`（JSON）由 `init_db` 幂等补列（沿用现有 ALTER 风格，不引入 Alembic），老数据为空。
 
-入库接线：`documents.prepare_index` 在切片/向量化前调用清洗层，上传、粘贴、OCR、URL/arXiv、论文分析与资料包安装同一条链路；`index_document` 把清洗正文与片段同事务落库，`raw_pages` 在清洗层缺失时回退原始层重新解析（老数据重索引即可补齐）。`document.char_count` 保持原始层口径，清洗前后对比见 `clean_stats`。资料详情 `GET /api/documents/{id}` 新增 `has_clean` 与 `clean_stats`，其余字段语义不变。离线回填 `scripts/backfill_clean_text.py` 默认 dry-run，`--apply` 才写库，统计 processed/updated/skipped/failed。归档文档首次生成仍由 `archive._write_document` 直接切片（未走清洗层，重索引后补齐），属已知残留。
+入库接线：`documents.prepare_index` 在切片/向量化前调用清洗层，上传、粘贴、OCR、URL/arXiv、论文分析与资料包安装同一条链路；`index_document` 把清洗正文与片段同事务落库，`raw_pages` 在清洗层缺失时回退原始层重新解析（老数据重索引即可补齐）。`document.char_count` 保持原始层口径，清洗前后对比见 `clean_stats`。资料详情 `GET /api/documents/{id}` 新增 `has_clean` 与 `clean_stats`，其余字段语义不变。离线回填 `scripts/backfill_clean_text.py` 默认 dry-run，`--apply` 才写库，统计 processed/updated/skipped/failed。归档文档 `archive._write_document` 已改为同一 `prepare_index → index_document` 链路（commit=False 保持在任务事务内）：归档正文先净化再切片，`content_clean`/`clean_stats` 与片段同事务落库，Q4 归档绕过清洗层的遗留已关闭。
 
 ### AI 只读工具层第一批（Codex 裁决 §4，2026-11-15）
 
@@ -67,6 +67,14 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 新增资域服务 `services/content_search.py` 与 `GET /api/documents/search?q=&subject_id=&limit=`：按正文片段命中聚合资料，返回 `[{document_id, title, subject, snippets[{text, locator}], score, engine}]`。FTS5（chunks 索引）优先，`engine="fts"`；FTS 表缺失、查询 <3 字或 FTS 无命中时 LIKE 降级并标 `engine="like"`（分数为命中片段数）。limit 1–20（默认 10），空查询 422，越权 subject_id 走 owned 校验 404；用户隔离由 Chunk/Document 双 user_id 与活跃片段过滤保证，退休片段与未就绪资料不进入结果。本接口只读，不写 FTS 索引或业务表。
 
 验收：`pytest tests/test_content_search.py -q` **7 passed**（中英文/公式片段/无结果/降级标注/limit/学科过滤/越权）。
+
+### 资料归属解析（决策 §20，2026-11-15）
+
+新增资域只读服务 `services/document_scope.py` 与 `GET /api/documents/scopes?subject_id=&limit=`：批量返回 `[{document_id, course_id, lesson_id, confidence, reason}]`，供资料库按「学科 → 课程 → 讲次」分组。**不改 `Document` 表、不新增字段/迁移**：每次按现有事实反推归属，判定不了就返回空归属并给 reason，避免把不确定归属硬写进资料表。
+
+证据优先级：`Course.source_document_ids` 直接列明资料（课程来源，置信 0.95）；标题/文件名 `lesson-NN` 或「第N讲」命中课时 `order_index`（0.7）；标题包含课时标题（0.6）；章节名「第N讲」/课时标题命中（0.6）；同分多课程取创建更早者并标 `ambiguous` 降置信。跨学科不归属：课程与资料 subject 必须一致，资料无学科返回 `no_subject`，仅他科课程声明来源返回 `subject_mismatch`。批量固定 4 条查询（资料/课程/课时/章节），与文档数无关，单次上限 50 条；`subject_id` 越权走 owned 校验 404。
+
+验收：`pytest tests/test_document_scope.py -q` **7 passed**（课程来源/课时标记/标题/章节/无法判定/跨学科/批量 50 条与查询预算 ≤6）；`pytest tests/test_archive_clean.py -q` **1 passed**（归档写入后 `content_clean` 非空、`clean_stats` 存在且装饰被删、FTS 片段可检索），归档回归 `tests/test_archive.py` **51 passed**。
 
 ### R6 模型包与学科页面归属
 
@@ -164,6 +172,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/classify.py` | 入 | service | 以现有候选校验 LLM 分类建议/置信度 |
 | `backend/app/services/concurrency.py` | shared | service | 版本检查、SQL 原子计数与并发更新，不定义学习状态 |
 | `backend/app/services/content_search.py` | 资 | service | 资料正文级搜索：FTS5 优先、无索引/无命中 LIKE 降级并标注 engine |
+| `backend/app/services/document_scope.py` | 资 | service | 只读反推资料课程/讲次归属（课程来源/课时标记/标题/章节），无法判定返回空与 reason |
 | `backend/app/services/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/coverage.py` | shared | service | 中文双字/英文词项和词面覆盖率，不证明语义支持 |
 | `backend/app/services/cram.py` | 复 | service | 知识点按六档派生进度、错误与重要度排序；生词保留独立策略 |

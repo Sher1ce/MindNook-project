@@ -24,8 +24,7 @@ from ..models import (
 )
 from ..schemas import ArchiveJobOut, Nonempty
 from . import papers, prompts
-from .chunking import chunk_pages
-from .documents import clear_chunks
+from .documents import clear_chunks, index_document, prepare_index
 from .knowledge import mastery_of
 from .parsing import ParsedPage
 
@@ -468,7 +467,9 @@ def render_markdown(subject_name, result):
 
 
 def _write_document(db, job, subject_name, result, markdown):
-    # Flush/index within the final job transaction: failure leaves no partial document or FTS rows.
+    # 与普通导入同一清洗+索引链路（Q4 遗留补齐）：prepare_index 先净化再切片，
+    # index_document 把 content_clean/clean_stats 与片段同事务落库。
+    # commit=False 保持最终任务事务原子性：失败时整份归档回滚，不留半成品。
     document = Document(
         user_id=job.user_id, subject_id=job.subject_id, title=f"{subject_name} 学科归档",
         source_type="archive", tags=["归档"], status="ready", summary_status="ready",
@@ -476,16 +477,8 @@ def _write_document(db, job, subject_name, result, markdown):
     )
     db.add(document)
     db.flush()
-    for piece in chunk_pages([ParsedPage(markdown, "归档正文")]):
-        chunk = Chunk(id=new_id(), user_id=job.user_id, document_id=document.id,
-                      ordinal=piece.ordinal, text=piece.text, heading=piece.heading, locator=piece.locator)
-        db.add(chunk)
-        db.execute(text(
-            "INSERT INTO chunk_fts(text, heading, locator, chunk_id, document_id) "
-            "VALUES (:text, :heading, :locator, :chunk_id, :document_id)"
-        ), {"text": chunk.text, "heading": chunk.heading, "locator": chunk.locator,
-            "chunk_id": chunk.id, "document_id": document.id})
-    db.flush()
+    prepared = prepare_index([ParsedPage(markdown, "归档正文")])
+    index_document(db, document, commit=False, prepared=prepared)
     return document
 
 

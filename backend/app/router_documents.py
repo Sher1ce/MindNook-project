@@ -19,7 +19,7 @@ from .schemas import (
     ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, DocumentSummaryOut,
     OK, SummarizeOut, TextIn, URLIn,
 )
-from .services import content_search
+from .services import content_search, document_scope
 from .services import documents as service
 from .services import ocr
 from .services import limits
@@ -83,6 +83,20 @@ def ingest_text(body: TextIn, db: Session = Depends(get_db)):
     document = service.new_document(db, title=body.title, source_type="text", tags=body.tags, source_url=body.source_url,
                                     subject_id=body.subject_id, chapter_id=body.chapter_id)
     return service.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"), body.auto_classify)
+
+
+@router.get("/scopes")
+def document_scopes(subject_id: str | None = None,
+                    limit: int = Query(50, ge=1, le=50),
+                    db: Session = Depends(get_db)):
+    """批量返回资料归属（课程/讲次）供分组用；无法判定的字段为空并给 reason。"""
+    identifier = (subject_id or "").strip()
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return document_scope.resolve_scopes(
+        db, get_settings().default_user_id,
+        subject_id=identifier or None, limit=limit,
+    )
 
 
 @router.get("/search")
