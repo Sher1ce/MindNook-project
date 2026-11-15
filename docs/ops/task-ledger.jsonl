@@ -7,3 +7,4 @@
 {"date": "2026-11-15", "task": "Q8 学科档案分组列表重构", "level": "L2", "owner": "子代理+qa-verify", "hours": 1.2, "rework": 0, "tests": "74 impl + 40 independent", "gate": "fast PASS", "codex_exec": 0, "note": "独立验收 40/40；掌握度口径与热力图不一致待 Q10 统一"}
 {"date": "2026-11-15", "task": "Q6 首页职责收敛", "level": "L2", "owner": "子代理+qa-verify", "hours": 1.5, "rework": 0, "tests": "11 logic + 16 browser + 27 independent", "gate": "fast PASS", "codex_exec": 0, "note": "独立验收 27/27；双 primary 按钮待统一"}
 {"date": "2026-11-15", "task": "Q5 资料库分组列表", "level": "L2", "owner": "fe-ui + qa-verify", "hours": 2, "rework": 0, "tests": "50 impl + 31 independent", "gate": "fast PASS", "codex_exec": 0, "note": "分组/同讲聚合/筛选URL/批量/详情路由；待升级课程层"}
+{"date": "2026-11-15", "task": "Q3 资料详情 + 三层分组 + Q8 视觉增强", "level": "L2", "owner": "fe-ui + qa-verify", "hours": 3, "rework": 0, "tests": "21+23+24+6+19 impl + 29 independent", "gate": "fast PASS", "codex_exec": 0, "note": "独立验收 29/29；LibraryPage 抽 hook 至 588 行"}
