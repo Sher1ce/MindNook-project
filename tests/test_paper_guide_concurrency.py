@@ -240,7 +240,7 @@ def test_guide_rejects_rewritten_and_cross_element_quotes(client, db_session,
                        "Results improved；Performance increased"),
         ]}, ensure_ascii=False)
 
-    monkeypatch.setattr(FakeLLM, "chat", fabricated)
+    monkeypatch.setattr(FakeLLM, "chat_once", fabricated)
     result = client.post(f"/api/papers/{analysis.id}/guide")
     assert result.status_code == 201, result.text
     assert result.json()["degraded"] is True  # 两次校验失败后降级
