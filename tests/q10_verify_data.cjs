@@ -16,6 +16,7 @@ const PLAN = [
   { id: 'M1', name: '390px 热力图无横向溢出' },
   { id: 'T1', name: '五皮肤 data-theme 生效且无硬编码色' },
   { id: 'F1', name: '5 张证据截图落盘' },
+  { id: 'S4', name: '其他已学独立折叠区：默认收起、展开 3 条、再收起' },
 ];
 
 const NOW = Date.now();

@@ -36,6 +36,8 @@ class AskIn(Strict):
 class Citation(Strict):
     source: str = Field(min_length=1, max_length=160)
     locator: str = Field(max_length=300)
+    # 公开引用补 document_id：由服务端按 read_sources 权威映射填充，不信任模型自报。
+    document_id: ID | None = None
 
 
 class SuggestedAction(Strict):

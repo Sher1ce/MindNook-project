@@ -1,5 +1,47 @@
 # AI-learner 当前状态看板
 
+## 2026-11-15 Q1 单词目标与两阶段会话（后端已实现，待 Lead 独立审查 / PO 验收）
+
+| 交付 / 检查 | 结果与证据 |
+| --- | --- |
+| 设计与模型 | `docs/design/q1-word-plan-design.md` **100 行**；复域新增 WordGoal、WordTaskCompletion、WordStageQuiz、WordPlanDay、WordLearningSession。沿用 create_all 幂等建表，旧 user_words 记录/语义不变；旧库重复建表保真测试 PASS。 |
+| API | 新 router_word_plan 注册在动态 words 路由前；goals、plan、sessions 开始/恢复/self-check/answer/finish、stages/{id}/quiz。单独模型文件与模型门面接线，不改共享 db.py；其他并行任务已有 db.py 改动原样保留。 |
+| 派生与自评 | 100/周→工作日20/天→10词×2组，周末不排；非整组保留尾组。CET4/CET6，本地未掌握词，到期复习优先，日分组快照稳定。认识抽最多2词，其余全测；自评及未测词零证据、零SRS变化。 |
+| 证据与复习 | 只有服务端选择题作答写 KnowledgeEvidence（source=lesson、detail.kind=word、独立/未提示），同时写 WordReview SRS，错词立即到期；SQLite BEGIN IMMEDIATE + 唯一约束保证开始/作答/结算幂等。同题改选409，重复结算不累加，失败整笔回滚。 |
+| 周测 | GET plan 按周一分周；工程默认阈值 min(10,周目标)，随机抽本周完成词最多10个去重词。独立单词会话、不进入通用 Quiz 作答锁；可作答/写证据/进复习，结算不增加每日进度；跨周重置。 |
+| 最终测试 | **134 passed / exit 0 / 23.08s**：Q1 **44项** + 旧单词/例句、B1/知识证据、模型包 **90项**；含真实 CET4 词库离线完整会话、用户隔离、422/409、并发首次 finish、原子回滚。命令使用 `-n 2`；日志 `docs/audit/q1-backend-tests.log`、JUnit `docs/audit/q1-backend-tests.xml`。 |
+| 架构 / fast | **133/133、0 errors**；最终 `quality_gate.py --fast` **OVERALL PASS / exit 0**（Ruff、tsc、行数、架构 PASS；无 ESLint 配置按既有规则 SKIP）。`word_plan.py` 159行、`word_sessions.py` 163行，均 <600；日志 `docs/audit/q1-quality-fast.log`。 |
+| 失败与修正 | 首轮扩展回归128过/1失败：模型冷导入测试旧表清单未含当前 Q1/Q9/Q11 新表，已更新精确集合断言；边界回归132过/1失败：小目标测试误把复习次数当去重词数，改为核对本周实际词集合。最终134项全绿；失败日志保留 q1-backend-tests-initial.log / q1-backend-tests-threshold.log。 |
+
+- 前端接入：plan 组索引从0起；flashcard 提交完整 ratings，choice 显示 stem 与 options；作答使用服务端判分，finish 后刷新 plan。周测返回的 quiz_id 是单词会话 ID，使用单词 answer/finish，不能交给通用 `/quizzes/{id}/submit`。
+- 风险 / 待验收：N 未在原规格定值，本批默认10（小目标取周目标）；已生成日快照保持词序，外部 SRS 后续变化不会重排旧分组。当前验证 SQLite，未验证 PostgreSQL；前端接线、Lead 独立审查、PO 产品验收及全量独占门禁待组织。
+- 范围与资源：只改 backend/、后端测试、docs/；无 frontend 改动、无 git commit、无8000重启、无生产库写入或真实模型调用。初始已有外部4-worker测试/重索引与85%负载，本批重任务排队；执行测试前确认无其他测试进程，fast前CPU约9.6%。按本次交付要求只跑定向测试与fast，未将其表述为全量门禁或发布验收通过。
+
+## 2026-11-15 Q11 个性化章节笔记（后端已实现，待 Lead 独立审查 / PO 验收）
+
+| 交付 / 检查 | 结果与证据 |
+| --- | --- |
+| 模型与接口 | 新增知域 AiNote，保留 KnowledgeNote；generate/list/detail/PATCH/confirm/DELETE 已接入 `/api/notes`，含分层筛选、version 乐观锁、跨用户隔离。设计：`docs/design/q11-notes-design.md`（91 行）。 |
+| 预算与降级 | 先持久化非空骨架抢占同范围 draft，再持久计数后调用 chat_once；最多 2 次，坏结构/坏引用重试一次，失败/超时/崩溃降级；同范围复用，不重复收费。notes_agent.py 220 行，notes_context.py 170 行，均 <600。 |
+| 结构与安全 | 存储严格遵循 DESIGN-SYSTEM §5，默认响应剥离例题/自测答案；公开活跃资料精确引用，空资料 422，无全库回退。活动教学 / 未提交测验锁定范围；不读判分答案、不注入原始提问内容。 |
+| 证据与复习 | 不写 KnowledgeEvidence、不改变六档或学习计分事件；ReviewItem.note_id 仅显式关联同用户、同点定稿材料。复习材料走 GET `/api/notes/review/{item_id}`，旧复习响应字段保持冻结。 |
+| 定向测试 | 7 文件 **146 passed / exit 0**（36.42s，2 workers）；含 Q11 **54 项**、旧档案及 review/review_v2/r7_compat/today/due_service 回归。最终最小投影调整后 Q11 重跑 **54 passed**（15.72s）。日志 `docs/audit/q11-pytest-final.log`、`q11-pytest-latest.log`。 |
+| 架构与 fast 门禁 | `check_architecture.py` **127/127、0 errors**；最终 `quality_gate.py --fast` **OVERALL PASS / exit 0**，Ruff/tsc/行数/架构 PASS，ESLint 无配置 SKIP、pytest 按 fast SKIP。日志 `docs/audit/q11-quality-fast-latest.log`。 |
+| 失败修正记录 | 扩展回归初次 142 passed / 4 failed：旧复习字段冻结冲突 3 项、SQLite 测试夹具删外键列失败 1 项；已改笔记专用读取接口及旧库夹具，最终回归全绿。保留 `docs/audit/q11-pytest.log`。架构初次新增两行编码失真已修正，最终 0 errors。 |
+| 范围与资源 | 本任务只改 backend/、后端测试、docs/；无 git commit、无 frontend 修改、无 8000 重启、无生产库/真实模型请求。按用户限制未跑全量门禁；所有 pytest `-n 2`，开跑前 CPU 0–20%，重任务串行。外部并行工作原样保留。 |
+
+- 前端接入：新 `/notes` 列表分层展示；按安全公开结构渲染/编辑，提交 version，409 刷新合并；degraded 显示骨架待补，确认由学生明确点击。未实现答案揭示/导出/独立笔记 SRS。
+- 风险 / 待验收：资料过滤及作答守卫保守，资料不足或整科活动教学会话会拒绝；内容语义仍需学生审核。真实供应商、前端接线及生产迁移未实测；Lead 独立审查、全量独占门禁及 PO 最终验收仍待组织，不将本次 fast PASS 表述为发版验收通过。
+
+## 2026-11-15 应用内 AI 智能化技术裁决（文档交付，未实施）
+
+- 交付：`docs/design/ai-intelligence-ruling.md`，518 行；替换 Lead 起草稿，覆盖五入口字段契约、5 个只读工具 schema / 权限、主动规则、预算、教学 / 证据整合、五项度量、分阶段文件清单与风险。
+- 核心裁决：沿用 L1 / 单一助手；服务端固定只读配方；第一批为 search_knowledge_points、search_chunks、get_mastery、get_mistakes、get_review_due。写动作只发起既有确认流程；主动提醒服务端原子计数，每日 ≤3、间隔 ≥2 小时，提醒不调用 LLM。
+- P0 风险：当前 chat_context 注入正确答案、快捷会话历史混用、空资料范围可退全库；求助事实须跨入口绑定题实例，服务端考试锁与答案隔离完成前不能开放受保护问答。实际供应商请求须共享预算，不能按上层函数调用数计费。
+- 本次文档检查 PASS：350–550 行约束、5 工具 schema、8 项主题覆盖、代码围栏配对、文件路径存在性 / 拟建清单、定向 `git diff --check`。这是文档自检，不替代 Lead 独立审查与 PO 验收。
+- 实际执行 `.venv/Scripts/python.exe scripts/quality_gate.py --fast`：**FAIL / exit 1**。Ruff / tsc / 行数 PASS；架构 **118/119、1 error**：`Unmapped module: backend/app/services/text_clean.py`；ESLint 无配置 SKIP，pytest 按 --fast SKIP。未修该外部并行新增模块，未将失败写成通过。
+- 完整门禁 / build / 真实链路未运行：本轮有活动 Codex exec 且其他执行者持续改源码，不满足独占与冻结条件；后续由 Lead 排独占窗口验收。当前工作区还有外部前后端 / 测试 / 清洗脚本改动，均保留；本任务只写裁决和本状态条目，无代码修改 / 提交 / 重启 / 生产库操作。
+
 ## 2026-11-15 F2-A V2：隔离决策已收到，运行契约仍阻断
 
 - 用户已明确三题放独立 quiz、附件仅挂无 checkpoint 讲解块；不再把产品决定列为待答。
@@ -173,3 +215,17 @@
 - 插件协商结论：`docs/audit/plugin-adoption-plan.md`
 - Codex：`C:\Users\aa159\AppData\Local\OpenAI\Codex\bin\<hash>\codex.exe`；额度恢复时间见日志；协商桥接超时 600s
 - Shell 需 `C:\Program Files\Git\bin` 在用户 PATH（已配置）
+
+
+## 2026-11-15 Q9 全局学习助手：后端交付，待 Lead 独立审查 / PO 验收
+
+- 接口：POST /api/ai/assistant/ask、GET /api/ai/assistant/hints、GET/PUT /api/ai/assistant/settings；未接前端、未部署。设计：docs/design/q9-assistant-design.md（113行）。
+- shared 新增 assistant_context（302行）/ assistant_ask / assistant_hints、schemas/assistant；既有 router_ai 接线；domain_shared 新增 AiHintLedger 与 UserSettings.ai_proactive_hints 默认 true，db.init_db 幂等升级旧库。设置升级向后兼容原复习配额。
+- 五入口白名单剥离答案/kp_analysis/expect/rubric/内部笔记；公开笔记剥离例题/自测答案；资料只取显式范围。上下文含元信息≤8192 UTF-8字节，按优先级原子保留事实与去重来源。
+- 固定只读配方；ToolBudget 跨生成及发布复核共享（≤8次、单回合≤5）；chat_once 无隐藏重试，实际LLM请求≤2。引用与动作目标白名单校验，发布前复核事实与版本。不写 KnowledgeEvidence、不改变六档、旧 quickAsk 不改。
+- hints：近24h同点最近两条有效去重证据均错、全量到期≥10、解析失败或 unknown_glyphs整数>20。北京时间日账，复合主键+条件UPDATE+CHECK保证并发≤3次/日；开关关闭不签发。只在首页GET评估，无后台LLM/推送。
+- 验证：扩展关联回归254 passed（含Q9专项46）；引用/统计类型等收紧后专项46 passed；最后发布事实一致性收紧后ask 16 passed。XML：q9-assistant-tests.xml、q9-assistant-final-tests.xml、q9-assistant-ask-final-tests.xml（均在本目录）。首次41项有1个测试长度常量错误，已改为按实际字符串长度断言，后续全绿。
+- check_architecture.py：130/130、0 errors。quality_gate.py --fast：OVERALL PASS / exit0；Ruff/tsc/行数/架构PASS；ESLint未配置SKIP，pytest按fast SKIP。日志：q9-assistant-fast-gate.log。未运行完整门禁，外部任务持续改动/回填，不满足独占冻结条件；不声称全量或产品验收。
+- CPU：扩展回归-n2期间观测到一次总CPU89%，发现外部回填；该轮随后完成，后续改用-n1；fast前采样25%。未终止外部任务或服务，未重启8000，未git commit，未修改前端。外部清洗/脚本/前端/测试改动均保留。
+- 风险：无attempt级assistance绑定时，新ask在任意未结束TeachingSession/未交Quiz存在时全用户409（含home），hints抑制，可能阻止无关问答。提醒按本任务简化ledger合同，不含完整delivery去重/2h冷却/分类静音；持续信号重复GET可再领取，前端不得轮询。真实供应商和生产链路未验收。
+- 前端：随页面传surface+anchors；引用展示出处；动作只导航/预览，练习/重讲/生成笔记等确认后走原接口；总开关走assistant/settings。action_clicked日志当前null，未伪报采纳。完整门禁与独立审查由Lead组织，最终产品验收归PO。

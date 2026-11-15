@@ -179,12 +179,12 @@ def test_saved_chat_note_and_confirmed_draft_appear_via_existing_apis(client, db
     assert read(client, q="截面惯性矩")["items"][0]["knowledge_point_id"] == response.json()["knowledge_point_id"]
 
 
-def test_missing_source_and_empty_text_remain_readable(client, db_session, archive):
+def test_missing_source_readable_but_empty_internal_notes_hidden(client, db_session, archive):
     db_session.delete(archive["chat"])
     db_session.add(LearningEvent(kind="note", detail={}))
     db_session.commit()
     result = read(client)
     item = next(item for item in result["items"] if item["id"] == archive["note"].id)
     assert item["session_id"] is None and item["title"] == "胡克定律笔记"
-    empty = next(item for item in result["items"] if item["title"] == "未命名笔记")
-    assert empty["summary"] == "" and empty["subject_id"] is None
+    assert all(item["title"] != "未命名笔记" and item["text"].strip() for item in result["items"])
+    assert result["total"] == 3

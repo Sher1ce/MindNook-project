@@ -43,6 +43,7 @@ def generate_variant(db, quiz_id, question_id):
         raise HTTPException(404, "未找到本次测验中的题目")
     attempt = db.scalar(select(QuizAttempt).where(
         QuizAttempt.quiz_id == quiz.id, QuizAttempt.user_id == quiz.user_id,
+        QuizAttempt.status == "submitted",
     ).order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()).limit(1))
     result = next((row for row in (attempt.results or []) if row.get("question_id") == question.id), None) if attempt else None
     if not result or result.get("grading_status", "graded") != "graded" or result.get("correct") is not False:

@@ -1,6 +1,7 @@
 """shared：Q9 五入口白名单、归属/作答隔离、UTF-8 总预算。只读取业务表。"""
 import json
 from contextvars import ContextVar
+from datetime import timedelta
 from types import SimpleNamespace
 
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from ..models import (
     AiNote, Chunk, Course, CourseLesson, Document, KnowledgePoint,
     KnowledgePointDocument, KnowledgePointQuestion, LessonPoint, MistakeState,
     Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem, Subject, TeachingSession,
+    now,
 )
 from ..schemas.assistant import Anchors
 from . import ai_tools, daily_plan, mastery_overview
@@ -28,20 +30,67 @@ SURFACE_ANCHORS = {
     "notes": {"subject_id", "course_id", "lesson_id", "point_id", "note_id"},
     "review": {"subject_id", "point_id", "review_item_id"},
 }
+ACTIVE_WINDOW = timedelta(hours=2)   # 仅近期作答活动才拦课程/复习入口
+STALE_HOURS = 24                     # 超 24h 未更新且未结束 → 视为 abandoned 并关闭
+BLOCKING_SURFACES = frozenset({"course", "review"})
+
 MODELS = {"subject_id": Subject, "course_id": Course, "lesson_id": CourseLesson,
           "point_id": KnowledgePoint, "doc_id": Document, "note_id": AiNote,
           "review_item_id": ReviewItem}
 
 
-def guard_assessment(db, user_id):
-    """新入口没有 attempt assistance 契约：有未结束作答即保守锁定，换 home 也不可绕过。"""
+def close_stale_in_session(db, *, user_id=None, hours=STALE_HOURS,
+                           dry_run=False) -> dict:
+    """幂等关闭超时未更新的教学会话：status→done（既有 CHECK 无 abandoned 值），
+    并在 rubric 记录 abandoned 标记；返回扫描/关闭清单。dry_run 不写库。"""
+    cutoff = now() - timedelta(hours=hours)
+    query = select(TeachingSession).where(
+        TeachingSession.status != "done", TeachingSession.updated_at < cutoff)
+    if user_id is not None:
+        query = query.where(TeachingSession.user_id == user_id)
+    sessions = list(db.scalars(query.order_by(TeachingSession.updated_at)))
+    identifiers = [session.id for session in sessions]
+    if sessions and not dry_run:
+        stamp = iso_utc(now())
+        for session in sessions:
+            session.status = "done"
+            session.rubric = {**(session.rubric or {}), "abandoned": True,
+                              "abandoned_at": stamp,
+                              "abandoned_reason": f"stale_{hours}h"}
+        db.commit()
+    return {"dry_run": dry_run, "hours": hours, "scanned": len(sessions),
+            "closed": 0 if dry_run else len(sessions), "sessions": identifiers}
+
+
+def close_stale_sessions(target_engine, *, hours=STALE_HOURS, dry_run=True,
+                         user_id=None) -> dict:
+    """离线清理入口（scripts/close_stale_sessions.py 默认 dry-run）。"""
+    from sqlalchemy.orm import sessionmaker
+    factory = sessionmaker(bind=target_engine, expire_on_commit=False)
+    with factory() as session:
+        return close_stale_in_session(session, user_id=user_id, hours=hours,
+                                      dry_run=dry_run)
+
+
+def guard_assessment(db, user_id, surface=None):
+    """按入口作答守卫：home/notes/document 不拦；course/review 仅拦近 2h 活动。
+
+    先惰性关闭 24h+ 未更新的会话（abandoned），避免历史 running 会话永久 409；
+    surface=None 视为旧调用方（保守拦截），新入口必须显式传 surface。
+    """
+    close_stale_in_session(db, user_id=user_id)
+    if surface is not None and surface not in BLOCKING_SURFACES:
+        return
+    recent = now() - ACTIVE_WINDOW
     active = db.scalar(select(TeachingSession.id).where(
-        TeachingSession.user_id == user_id, TeachingSession.status != "done").limit(1))
-    pending = db.scalar(select(Quiz.id).where(Quiz.user_id == user_id,
+        TeachingSession.user_id == user_id, TeachingSession.status != "done",
+        TeachingSession.updated_at >= recent).limit(1))
+    pending = db.scalar(select(Quiz.id).where(
+        Quiz.user_id == user_id, Quiz.created_at >= recent,
         ~exists(select(QuizAttempt.id).where(QuizAttempt.quiz_id == Quiz.id,
-                                           QuizAttempt.user_id == user_id))).limit(1))
+                                             QuizAttempt.user_id == user_id))).limit(1))
     if active or pending:
-        raise HTTPException(409, "有未结束的作答，请先完成作答或使用现有题目提示入口")
+        raise HTTPException(409, "有近期未结束的作答，请先完成作答或使用现有题目提示入口")
 
 
 def resolve(db, user_id, surface, anchors):
@@ -138,9 +187,13 @@ class Builder:
             self.context["context_meta"]["unavailable"] = True
             return {}
 
-    def add(self, key, value, kind, identifier, *, locator="", version="1"):
-        self.units.append((key, value, {"source": f"{kind}:{identifier}", "kind": kind,
-            "id": identifier, "version": str(version), "locator": locator}))
+    def add(self, key, value, kind, identifier, *, locator="", version="1",
+            document_id=None):
+        source = {"source": f"{kind}:{identifier}", "kind": kind,
+                  "id": identifier, "version": str(version), "locator": locator}
+        if document_id:
+            source["document_id"] = document_id
+        self.units.append((key, value, source))
 
     def finish(self):
         """单位按优先级入队，超限丢尾；数据与引用原子保留，永不留下悬空引用。"""
@@ -231,7 +284,8 @@ def _course(builder, rows):
                             document_ids=sorted(doc_ids))
     for src in read_sources(builder.db, scope)[:5]:
         builder.add("chunks", src, "chunk", src["source"].removeprefix("chunk:"),
-                    locator=src["locator"], version=src["version"])
+                    locator=src["locator"], version=src["version"],
+                    document_id=src.get("document_id"))
 
 
 def quality(doc):
@@ -248,7 +302,7 @@ def _document(builder, doc):
     builder.add("document", {"id": doc.id, "title": doc.title[:160], "subject_id": doc.subject_id,
         "status": doc.status, "source_type": doc.source_type, "version": iso_utc(doc.updated_at),
         "chunk_count": count, "quality": quality(doc)}, "document", doc.id,
-        version=iso_utc(doc.updated_at))
+        version=iso_utc(doc.updated_at), document_id=doc.id)
 
 
 def _notes(builder, note):
@@ -264,7 +318,8 @@ def _notes(builder, note):
     _mistakes(builder, note.scope_json.get("point_ids", []), note.subject_id)
     for src in read_sources(builder.db, scope_for_note(note))[:5]:
         builder.add("chapter_sources", src, "chunk", src["source"].removeprefix("chunk:"),
-                    locator=src["locator"], version=src["version"])
+                    locator=src["locator"], version=src["version"],
+                    document_id=src.get("document_id"))
 
 
 def _review(builder, rows):
@@ -287,7 +342,7 @@ def _review(builder, rows):
 
 def build_context(db, user_id, surface, anchors):
     rows = resolve(db, user_id, surface, anchors)
-    guard_assessment(db, user_id)
+    guard_assessment(db, user_id, surface)
     builder = Builder(db, user_id, surface)
     if surface == "home":
         _home(builder)

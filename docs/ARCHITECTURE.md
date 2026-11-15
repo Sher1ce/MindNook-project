@@ -1,5 +1,54 @@
 # 后端架构盘点（S0）
 
+### 小测验考试模式（2026-11-15，后端；未部署）
+
+教域 `exam_mode` 复用 QuizAttempt：开考即持久草稿，SQLite 写锁后采样 UTC，
+草稿 revision CAS；同用户部分唯一索引保证最多一场，开考/草稿/交卷沿用幂等请求表。
+`mode/time_limit_seconds/started_at/submitted_mode/timeout_unanswered/draft_json/judging_token/version`
+及状态、冻结题集、判分租约、揭示时间为新增列。`exam_migration` 幂等 ALTER，必要时事务重建
+score/submitted_at 可空性；旧 ID/分数/JSON/时间逐字保留，不推断旧卷活动类型。
+启动迁移失败阻断启动；正式库应先一致备份并在独占窗口部署，本批不操作运行库或 8000。
+
+`EXAM_MODE_ENABLED=false` 默认关闭新开考/估时（404），不阻止既有考试恢复/交卷。
+开关开启后新 `/quizzes/generate` 为 summative，准备响应只含元数据；课程/变式入口保持原语义。
+旧 standalone quiz 经显式 start 升为 summative，此后旧 submit 返回409；随堂测/变式禁止 start。
+`router_quizzes` 增加 estimate、attempts/start、attempts/current、attempts/{id} GET/PATCH、
+submit、reconcile 与全局 attempts/active。start 输入 mode=normal|strict、可选 time_limit_seconds；
+也支持 timing_choice 三选一。strict 必须给1–86400整数秒；normal 无秒数使用建议，无 deadline。
+建议依据由 `exam_projection` 按实际题型/难度计算，含600秒缓冲及规则版本。
+
+截止为 `started_at+time_limit_seconds`，`now>=deadline` 后任何 attempt 读写均以已确认草稿封卷，
+忽略迟到答案；GET 只做轻量封卷，不调用模型。提交前保存/最终答案必须带 draft_revision，冲突409。
+封卷先提交，`exam_grading` 再以可接管租约和 token fencing 判分；失败返回202且保留不可变答案，
+显式 reconcile 重试待判题，不重判已判题。未答/pending 不写证据或错题，正确率分母仅已答已判题。
+每次最多处理5道待判题；主观题开考时仅冻结已有官方/用户参考，没有可靠参考则保持pending，
+不在考试中生成新参考或用学生答案反推评分依据；模型/写入失败可恢复，缺参考须重新准备题卷。
+证据沿用知域 add_evidence+重算，冻结知识点关联；未知独立性留null，辅助标志累计不能撤销。
+knowledge_evidence 回放同样排除进行中、未答及待判考试，不把未答转成暴露/错误证据。
+
+题面/结果使用 `schemas/exam.py` 与 `exam_projection` 白名单，不包含答案、解析、原文引用或内部笔记。
+进行中 GET quiz 不含历史结果；提交结果仍不揭答案；显式 GET answers 或 POST reveal 设置 revealed_at，
+仅该接口提供冻结参考答案/解析，kp_analysis 始终不下发。旧 contract_version=0 结果维持兼容语义。
+get_db 请求守卫 `exam_guard` 从持久活动考试派生锁，阻止问答/可视化及可泄题辅助入口；
+不依赖浏览器开关，软关闭开关也不移除已开考的锁。辅助入口按用户保守拦截；普通随堂作答不建锁。
+问答流逐段输出前用新数据库连接复核；已开始的非流式问答返回前也复核。
+无请求/停机时只逻辑过期，恢复请求时物理封卷。
+
+受本批只改 backend/ 的边界约束，运维脚本位于 `backend/scripts/close_expired_attempts.py` 和
+`backend/scripts/migrate_exam_mode.py`，默认 dry-run；前者 --apply 只封卷不判分，后者 --apply 升级、
+--apply --reset 在无v1事实时安全回滚；有考试事实则拒绝有损回滚，使用一致备份恢复。
+前端接入：根据 server_now/deadline_at 展示计时；保存确认后更新版本；超时/网络恢复调用 reconcile，
+202 表示已交卷待判；分别展示未答/待判/错误、完成度和超时未答数；显式揭示后再展示解析。
+
+本批验证（2026-11-15）：`tests/test_exam_mode.py` **41 passed**；
+`quality_gate.py --fast` **OVERALL PASS**；完整门禁 `QG_PYTEST_WORKERS=4` **3004 passed**
+（291.23s、5条既有Starlette弃用警告），架构覆盖 **137/137、0 errors**，Ruff/tsc/行数均PASS。
+ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.log`、快速日志
+`backend/exam-quality-fast.log`；首轮日志 `backend/exam-quality-gate-initial.log` 如实保留FAIL：
+2998 passed、1 failed，原因是旧学科迁移测试全局禁用db.inspect误伤助手迁移；故障现限定documents表，
+原断言保留，另加考试必需迁移故障阻断测试。无生产库迁移、无提交、无8000重启；前端未改。
+本轮写入范围仅backend/、后端测试和本文；STATUS及任务台账由Lead收口时更新，PO最终验收待前端接入。
+
 ### Q1 单词目标与两阶段会话（2026-11-15，未部署）
 
 新增复域 `models/word_learning.py`，由 models 门面注册五张新表；沿用 create_all 幂等建表，
@@ -264,6 +313,10 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/profile.py` | 知 | service | 档案/薄弱点/近期错题及教学上下文，旧 mastery 仍参与画像 |
 | `backend/app/services/prompts.py` | shared | service | 多域集中提示模板/上下文，后续按策略拥有者拆分 |
 | `backend/app/services/quiz.py` | 教 | service | 资料支撑题/卡生成、引文验证、判分和错题入复习队列 |
+| `backend/app/services/exam_mode.py` | 教 | service | 开考幂等、草稿CAS、服务端截止与不可变惰性封卷 |
+| `backend/app/services/exam_projection.py` | 教 | service | 建议时长依据、考试题面与结果白名单投影 |
+| `backend/app/services/exam_grading.py` | 教 | service | 封卷后可恢复判分、租约fencing和证据副作用 |
+| `backend/app/services/exam_guard.py` | 教 | service | 持久考试问答/可视化锁及辅助答案入口守卫 |
 | `backend/app/services/quotes.py` | 资 | service | 北京时间日确定性名言、偏好/收藏和种子导入 |
 | `backend/app/services/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答 |
 | `backend/app/services/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |

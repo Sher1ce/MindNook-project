@@ -32,7 +32,7 @@ class ToolCallIn(BaseModel):
 
 
 @router.post("/tools/{name}")
-def call_tool(name: str, body: ToolCallIn) -> dict:
+def call_tool(name: str, body: ToolCallIn, db: Session = Depends(get_db)) -> dict:
     budget = (ai_tools.budget_for(body.budget_session_id)
               if body.budget_session_id else ToolBudget())
     budget.new_turn()  # 调试端点的一次请求按一个回合计
@@ -42,7 +42,10 @@ def call_tool(name: str, body: ToolCallIn) -> dict:
 
 @router.post("/assistant/ask", response_model=AskOut)
 def assistant_ask_route(body: AskIn, db: Session = Depends(get_db)):
-    return assistant_ask.ask(db, get_settings().default_user_id, body)
+    result = assistant_ask.ask(db, get_settings().default_user_id, body)
+    from .services.exam_guard import guard_output
+    guard_output(db)
+    return result
 
 
 @router.get("/assistant/hints")

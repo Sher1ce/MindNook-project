@@ -2,8 +2,10 @@ import logging
 from datetime import datetime
 from types import SimpleNamespace
 
+from fastapi import HTTPException, Request
+
 from sqlalchemy import create_engine, event, inspect, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -170,6 +172,8 @@ def ensure_performance_indexes() -> None:
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    from .exam_migration import migrate_exam_schema
+    migrate_exam_schema(engine)
     ensure_assistant_schema(engine)
     try:
         with engine.begin() as connection:
@@ -360,10 +364,18 @@ def init_db() -> None:
         seed_quotes(session)
 
 
-def get_db():
+def get_db(request: Request = None):
     with SessionLocal() as session:
         try:
+            if request is not None:
+                from .services.exam_guard import guard_request
+                guard_request(session, request)
             yield session
+        except OperationalError as exc:
+            session.rollback()
+            if "locked" in str(exc.orig).lower() or "busy" in str(exc.orig).lower():
+                raise HTTPException(503, "数据库忙，请重试", headers={"Retry-After": "2"}) from exc
+            raise
         except Exception:
             session.rollback()
             raise

@@ -10,7 +10,7 @@ from app import db, models
 
 
 def test_models_facade_cold_import_registers_original_tables():
-    """Importing app.models alone must register all 51 tables (含 F1 paper_guides)."""
+    """Cold import registers original tables and the Q1/Q9/Q11 additive models."""
     code = """
 import json
 from app import models
@@ -34,6 +34,8 @@ assert all(hasattr(models, name) for name in models.__all__)
         review_history review_items session_turns subject_assistants subjects
         teaching_sessions today_knowledge_completions user_settings user_words
         users web_usage word_example_cache word_reviews writing_submissions writing_tasks
+        ai_hint_ledger ai_notes word_goals word_task_completions word_stage_quizzes
+        word_plan_days word_learning_sessions
     """.split())
 
 

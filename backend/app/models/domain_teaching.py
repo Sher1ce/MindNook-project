@@ -1,7 +1,7 @@
 """teaching: SQLAlchemy models; declarations preserved from models.py."""
 
 from datetime import date, datetime
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 from ..config import get_settings
 from .base import Base, Created, Identity, Owned, new_id, now
@@ -13,6 +13,7 @@ class Quiz(Identity, Owned, Created, Base):
     __tablename__ = "quizzes"
     title: Mapped[str] = mapped_column(Text)
     document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    activity_kind: Mapped[str | None] = mapped_column(String(20))
 
 
 class Question(Identity, Owned, Base):
@@ -46,13 +47,39 @@ class QuestionVariant(Identity, Owned, Created, Base):
 
 class QuizAttempt(Identity, Owned, Base):
     __tablename__ = "quiz_attempts"
+    __table_args__ = (
+        Index("uq_exam_active_user", "user_id", unique=True,
+              sqlite_where=text("status='in_progress' AND contract_version=1")),
+        Index("uq_exam_start_key", "user_id", "start_key", unique=True),
+        Index("ix_exam_expiry", "status", "deadline_at"),
+    )
     quiz_id: Mapped[str] = mapped_column(
         ForeignKey("quizzes.id", ondelete="CASCADE"), index=True
     )
-    score: Mapped[float] = mapped_column(Float)
+    score: Mapped[float | None] = mapped_column(Float)
     answers: Mapped[dict | None] = mapped_column(JSON)
     results: Mapped[list | None] = mapped_column(JSON)
-    submitted_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime, default=lambda: now())
+    mode: Mapped[str] = mapped_column(String(20), default="normal", server_default="normal")
+    time_limit_seconds: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    submitted_mode: Mapped[str | None] = mapped_column(String(20))
+    timeout_unanswered: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    draft_json: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    judging_token: Mapped[str | None] = mapped_column(String(36))
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    status: Mapped[str] = mapped_column(String(20), default="submitted", server_default="submitted")
+    contract_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    activity_kind: Mapped[str] = mapped_column(String(20), default="legacy", server_default="legacy")
+    timing_choice: Mapped[str | None] = mapped_column(String(20))
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime)
+    draft_saved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    question_snapshot: Mapped[list | None] = mapped_column(JSON)
+    grading_state: Mapped[str] = mapped_column(String(20), default="complete", server_default="complete")
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    revealed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    start_key: Mapped[str | None] = mapped_column(String(200))
 
 
 class AnswerCorrection(Identity, Owned, Created, Base):

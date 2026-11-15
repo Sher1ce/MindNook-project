@@ -15,6 +15,8 @@ class StrictModel(BaseModel):
 class Citation(StrictModel):
     source: ID
     locator: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    # 公开引用补 document_id：服务端按 read_sources 映射填充，旧笔记允许为空。
+    document_id: ID | None = None
 
 
 class Example(StrictModel):

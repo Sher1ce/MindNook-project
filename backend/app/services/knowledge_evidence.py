@@ -166,8 +166,8 @@ def record_question_evidence(db, question, *, source, correct, used_hint=False,
 def _independence(data):
     if data.get("used_hint") is True or data.get("used_answer") is True:
         return False
-    if type(data.get("independent")) is bool:
-        return data["independent"]
+    if "independent" in data:
+        return data["independent"] if type(data["independent"]) is bool else None
     if type(data.get("used_hint")) is bool and type(data.get("used_answer")) is bool:
         return not data["used_hint"] and not data["used_answer"]
     return None
@@ -232,6 +232,10 @@ def record_learning_event(db, event, *, refresh=True):
             source, independent = "lesson", None
         else:
             result = next((r for r in original_quiz.results or [] if r.get("question_id") == qid), {})
+            if original_quiz.contract_version == 1 and (
+                original_quiz.status != "submitted" or result.get("grading_status") != "graded"
+                or not (original_quiz.answers or {}).get(qid, "").strip()):
+                return
             correct = result.get("correct") if result.get("grading_status") != "pending" else None
             independent = _independence(result)
             if qid not in (original_quiz.answers or {}) and not any(k in result for k in ("your_answer", "my_answer", "answer")):
@@ -310,12 +314,19 @@ def backfill_point(db, point):
         KnowledgePointQuestion.knowledge_point_id == point.id, Question.user_id == point.user_id))}
     existing = evidence_for_points(db, [point])
     for attempt in db.scalars(select(QuizAttempt).where(QuizAttempt.user_id == point.user_id,
+            QuizAttempt.status == "submitted",
             QuizAttempt.quiz_id.in_({q.quiz_id for q in questions.values()}))):
         results = {item.get("question_id"): item for item in (attempt.results or []) if isinstance(item, dict)}
         for qid, question in questions.items():
             if question.quiz_id != attempt.quiz_id:
                 continue
             result = results.get(qid, {})
+            if attempt.contract_version == 1 and (result.get("grading_status") != "graded"
+                    or not (attempt.answers or {}).get(qid, "").strip()):
+                continue
+            if attempt.contract_version == 1 and not any(
+                    q.get("id") == qid and point.id in q.get("point_ids", []) for q in attempt.question_snapshot or []):
+                continue
             if result.get("grading_status") == "pending":
                 continue
             if qid not in (attempt.answers or {}) and not result:

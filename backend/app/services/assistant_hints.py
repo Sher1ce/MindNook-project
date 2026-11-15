@@ -75,7 +75,7 @@ def hints(db, user_id):
         if not enabled(db, user_id) or used >= LIMIT:
             return empty
         try:
-            guard_assessment(db, user_id)
+            guard_assessment(db, user_id)  # 主动提醒在作答中静默（不 409），陈旧会话先被清理
         except HTTPException:
             return empty
         options = list(candidates(db, user_id, timestamp))

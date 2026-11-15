@@ -23,10 +23,13 @@ def test_emoji_and_kaomoji_removed_sentences_kept():
 
 
 def test_decoration_zero_width_and_arrows_removed():
-    raw = "★☆ 第一章 ◆ 绪论 ■\n● 知识点一\n→ 下一节\n零\u200b宽\u200d字符"
+    # 数学箭头 → 已被 P0 白名单保护，装饰性箭头改用 ➤ 验证删除。
+    raw = ("★☆ 第一章 ◆ 绪论 ■\n● 知识点一\n➤ 下一节\n"
+           "→ 保留数学箭头\n零\u200b宽\u200d字符")
     cleaned, stats = text_clean.clean_text(raw)
-    for char in "★☆◆■●→":
+    for char in "★☆◆■●➤":
         assert char not in cleaned
+    assert "→ 保留数学箭头" in cleaned
     assert "\u200b" not in cleaned and "\u200d" not in cleaned
     assert "第一章 绪论" in cleaned
     assert "知识点一" in cleaned and "下一节" in cleaned

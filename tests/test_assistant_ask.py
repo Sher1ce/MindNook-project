@@ -13,16 +13,20 @@ URL = "/api/ai/assistant/ask"
 
 
 class Model:
-    def __init__(self, modify=None):
+    def __init__(self, modify=None, prefix=None):
         self.calls = 0
         self.messages = []
         self.modify = modify
+        self.prefix = prefix
 
     def chat_once(self, messages, **kwargs):
         self.calls += 1
         self.messages.append(messages.copy())
         payload = json.loads(messages[1]["content"])
-        source = payload["context"]["context_meta"]["sources"][0]
+        sources = payload["context"]["context_meta"]["sources"]
+        source = (next(item for item in sources
+                       if item["source"].startswith(self.prefix))
+                  if self.prefix else sources[0])
         result = {"answer_md": "请先核对当前资料体检。", "citations": [
             {key: source[key] for key in ("source", "locator")}],
             "suggested_actions": payload["allowed_actions"][:1]}
@@ -46,7 +50,8 @@ def test_normal_and_metrics(client, assistant_data, monkeypatch, caplog):
     assert response.status_code == 200, response.text
     result = response.json()
     assert not result["degraded"]
-    assert result["citations"] == [{"source": "document:as-doc", "locator": ""}]
+    assert result["citations"] == [{"source": "document:as-doc", "locator": "",
+                                     "document_id": "as-doc"}]
     assert model.calls == 1
     assert set(result) == {"answer_md", "citations", "suggested_actions", "used_tools", "degraded"}
     assert "SECRET_" not in json.dumps(model.messages)
@@ -57,6 +62,19 @@ def test_normal_and_metrics(client, assistant_data, monkeypatch, caplog):
                       "llm_calls": 1, "cited": True, "action_clicked": None}
     assert "SECRET_" not in caplog.text
     assert db.scalar(select(func.count()).select_from(KnowledgeEvidence)) == before
+
+
+def test_chunk_citation_carries_document_id(client, assistant_data, monkeypatch):
+    model = Model(prefix="chunk:")
+    monkeypatch.setattr(assistant_ask, "get_llm", lambda: model)
+    response = client.post(URL, json={
+        "surface": "course",
+        "anchors": {"lesson_id": "as-lesson", "point_id": "as-point"},
+        "question": "极限怎么理解？"})
+    assert response.status_code == 200, response.text
+    citation = response.json()["citations"][0]
+    assert citation["source"].startswith("chunk:")
+    assert citation["document_id"] == "as-doc"
 
 
 @pytest.mark.parametrize("modify", [

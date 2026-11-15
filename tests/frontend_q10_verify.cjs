@@ -155,7 +155,19 @@ let server = null; let browser = null; let base = '';
     ok('S2', PLAN[5].name, '近 14 天点阵只含 p1/p2；30/40/60 天前的已学点不得混入', dotHrefs.length === 2
       && dotHrefs.includes('/knowledge?kp=p1') && dotHrefs.includes('/knowledge?kp=p2')
       && !dotHrefs.some((href) => /kp=p3|kp=p4|kp=p5/.test(href)),
-      `links=${dotHrefs.length}（${dotNames.join('、')}），caption=${snip(dotCaption, 80)}`, 'MasteryDots 的 visible = changed + others');
+      `links=${dotHrefs.length}（${dotNames.join('、')}），caption=${snip(dotCaption, 80)}`, 'changed 列表与 others 折叠区已分离');
+
+    // S4：其他已学独立折叠区（默认收起、独立 aria 标签、灰底、展开 3 条、再收起）
+    const othersButton = subjectRow('测试甲').getByRole('button', { name: /其他已学 3 个/ });
+    const othersCollapsed = await othersButton.getAttribute('aria-expanded');
+    const othersListBefore = await subjectRow('测试甲').locator('ul[aria-label^="其他已学"]').count();
+    await othersButton.click(); await page.waitForTimeout(140);
+    const othersOpen = await othersButton.getAttribute('aria-expanded');
+    const othersHrefs = await subjectRow('测试甲').locator('ul[aria-label^="其他已学"] a').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')));
+    const othersBg = await subjectRow('测试甲').locator('ul[aria-label^="其他已学"] a').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    await othersButton.click(); await page.waitForTimeout(120);
+    const othersListAfter = await subjectRow('测试甲').locator('ul[aria-label^="其他已学"]').count();
+    ok('S4', PLAN[14].name, '其他已学独立折叠区默认收起、独立 aria 标签、灰底；展开正好 p3/p4/p5 三条，再收起消失', othersCollapsed === 'false' && othersListBefore === 0 && othersOpen === 'true' && JSON.stringify(othersHrefs) === JSON.stringify(['/knowledge?kp=p3', '/knowledge?kp=p4', '/knowledge?kp=p5']) && othersBg !== 'rgba(0, 0, 0, 0)' && othersListAfter === 0, `aria=${othersCollapsed}→${othersOpen}，hrefs=${othersHrefs.join(',')}，bg=${othersBg}，收起后=${othersListAfter}`, 'aria-label="其他已学（近 14 天无变化）的知识点"');
 
     // S3：未接触折叠（5 个）与 70 个 ≤60 标注
     const rowA = subjectRow('测试甲');
@@ -257,7 +269,7 @@ let server = null; let browser = null; let base = '';
     if (server?.httpServer) await new Promise((resolve) => server.httpServer.close(resolve));
     const coreItems = [
       { id: 'META-CORE-STACK', label: '堆叠条四段 50/30/10/10', ids: ['S1'] },
-      { id: 'META-CORE-DOTS', label: '点阵只含近14天变化、未接触折叠≤60', ids: ['S2', 'S3'] },
+      { id: 'META-CORE-DOTS', label: '点阵只含近14天变化、其他已学独立折叠、未接触折叠≤60', ids: ['S2', 'S3', 'S4'] },
       { id: 'META-CORE-WEAK', label: '弱项每学科≤3 与空态', ids: ['W1', 'W2'] },
       { id: 'META-CORE-NEXT', label: '下一步恰好 5 条可点', ids: ['N1'] },
       { id: 'META-CORE-DATA', label: 'NaN 绝迹、390 无溢出、五皮肤无硬编码色', ids: ['X1', 'M1', 'T1'] },

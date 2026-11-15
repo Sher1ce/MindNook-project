@@ -154,6 +154,8 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         messages.append({"role": "user", "content": prompts.web_context(sources)})
     messages.append({"role": "user", "content": prepend_context(body.content, context_block)})
     content = llm.chat(messages)
+    from .services.exam_guard import guard_output
+    guard_output(db)
     available = {index: hit for index, hit in enumerate(hits, 1)}
     # 同时移除无效正文编号，使正文引用与返回的引用列表一致。
     content = re.sub(r"\[(\d+)\]", lambda match: match.group() if int(match[1]) in available else "", content)
@@ -207,10 +209,13 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
         try:
             with closing(research.run(stream_db, plan)) as stages:
                 for stage in stages:
+                    from .services.exam_guard import guard_output
+                    guard_output(stream_db)
                     yield _sse("stage", stage)
             parts = []
             with closing(research.stream_answer(plan)) as answer:
                 for delta in answer:
+                    guard_output(stream_db)
                     parts.append(delta)
                     yield _sse("delta", {"text": delta})
             content = "".join(parts)

@@ -148,13 +148,13 @@ def test_review_contains_only_submitted_student_text(assistant_data):
     assert result["facts"]["submission"][0]["student_answer"] == "学生提交内容"
 
 
-def test_home_cannot_bypass_assessment(assistant_data):
+def test_home_ignores_recent_assessment(assistant_data):
+    # P1：首页/资料/笔记入口不再被进行中作答拦截；只有课程/复习入口拦近期作答。
     db = assistant_data["db"]
     db.add(Quiz(title="未提交题组"))
     db.commit()
-    with pytest.raises(HTTPException) as exc:
-        build_context(db, "local", "home", {})
-    assert exc.value.status_code == 409
+    context = build_context(db, "local", "home", {})
+    assert "review_due" in context["facts"]
 
 
 def test_nested_options_are_not_stringified(assistant_data):

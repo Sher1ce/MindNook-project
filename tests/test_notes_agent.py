@@ -118,7 +118,9 @@ def test_structure_and_safe_personalization(client, scope, llm, db_session):
     stored = db_session.get(AiNote, result["id"])
     content = NoteContent.model_validate(stored.content_json)
     assert len(content.self_check) == 3 and len(content.points) == 3
-    assert result["citations_json"] == [{"source": "chunk:" + scope["chunk"].id, "locator": "第 2 页"}]
+    assert result["citations_json"] == [
+        {"source": "chunk:" + scope["chunk"].id, "locator": "第 2 页",
+         "document_id": scope["doc"].id}]
     assert result["content_json"]["example"] == {"question": content.example.question}
     assert all(set(item) == {"q"} for item in result["content_json"]["self_check"])
     assert "canary" not in json.dumps(result)

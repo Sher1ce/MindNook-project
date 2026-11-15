@@ -12,8 +12,8 @@ from ..llm import get_llm
 from ..models import AiNote, KnowledgePointQuestion, Question, ReviewItem, new_id, now
 from ..schemas.notes import NoteContent, NoteOut
 from .notes_context import (
-    check_citations, context_for, guard_assessment, owned, read_sources, resolve_scope,
-    scope_for_note,
+    attach_document_ids, check_citations, context_for, guard_assessment, owned,
+    read_sources, resolve_scope, scope_for_note,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,9 @@ def skeleton(context):
         "how_to_use": "先阅读引用资料，再补充方法步骤，最后用自己的话复述。",
         "pitfalls": ["待核对已记录疑难点；本提纲不代表已经掌握。"],
         "example": {"question": "请从引用资料选一个已公开的例子并说明适用条件。", "answer": "待依据资料补充。"},
-        "citations": [{key: item[key] for key in ("source", "locator")} for item in context["sources"]],
+        "citations": [{"source": item["source"], "locator": item["locator"],
+                       "document_id": item.get("document_id")}
+                      for item in context["sources"]],
         "self_check": [{"q": q, "a": "待根据引用资料自查。"} for q in (
             "本章核心概念是什么？", "主要方法有哪些使用条件？", "怎样发现并纠正自己的疑难点？")],
     })
@@ -125,7 +127,11 @@ def generate(db, user_id, body):
             try:
                 content = NoteContent.model_validate_json(raw)
                 check_citations(content, context["sources"])
-                result, degraded = content.model_dump(), False
+                # 公开 citation 统一补 document_id（以 read_sources 为准，不信任模型自报）。
+                result = {**content.model_dump(),
+                          "citations": attach_document_ids(content.citations,
+                                                           context["sources"])}
+                degraded = False
                 break
             except ValueError:
                 if attempt == 0:
@@ -136,11 +142,14 @@ def generate(db, user_id, body):
     # 生成期间资料撤回/活动测验开始也不能把在途内容发布给学生。
     current_sources = read_sources(db, scope)
     try:
-        check_citations(NoteContent.model_validate(result), current_sources)
+        current = NoteContent.model_validate(result)
+        check_citations(current, current_sources)
     except ValueError:
         db.execute(delete(AiNote).where(AiNote.id == note.id, AiNote.generation_token == token))
         db.commit()
         raise HTTPException(409, "公开资料已更新，请重新生成") from None
+    # 发布前用最新 sources 重新映射 document_id，避免在途资料版本变化留下旧跳转目标。
+    result = {**result, "citations": attach_document_ids(current.citations, current_sources)}
     updated = db.execute(update(AiNote).where(AiNote.id == note.id,
         AiNote.generation_token == token, AiNote.generation_expires_at > now()).values(
             content_json=result, citations_json=result["citations"], degraded=degraded,
@@ -174,16 +183,19 @@ def edit(db, note_id, user_id, body):
     content["self_check"] = [{**item, "a": next((q["a"] for q in old["self_check"] if q["q"] == item["q"]),
                                               "学生已编辑题干，解答待补充。")}
                              for item in content["self_check"]]
+    sources = read_sources(db, scope_for_note(note))
     try:
         validated = NoteContent.model_validate(content)
-        check_citations(validated, read_sources(db, scope_for_note(note)))
+        check_citations(validated, sources)
     except ValueError:
         raise HTTPException(422, "笔记结构或公开引用无效") from None
     title = body.title or note.title
     if title == "未命名笔记":
         raise HTTPException(422, "请填写章节或讲次标题")
-    return _change(db, note, body.version, title=title, content_json=validated.model_dump(),
-                   citations_json=content["citations"])
+    citations = attach_document_ids(validated.citations, sources)
+    return _change(db, note, body.version, title=title,
+                   content_json={**validated.model_dump(), "citations": citations},
+                   citations_json=citations)
 
 
 def confirm(db, note_id, user_id):

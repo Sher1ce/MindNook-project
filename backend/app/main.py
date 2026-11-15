@@ -37,6 +37,7 @@ from .router_mistakes import router as mistakes
 from .router_good_questions import router as good_questions
 from .router_cram import router as cram
 from .router_words import router as words
+from .router_word_plan import router as word_plan
 from .router_writing import router as writing
 from .router_chapters import router as chapters
 from .router_classify import router as classify
@@ -109,7 +110,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_methods=["*"], allow_headers=["*"],
     )
     for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr, learning_plan, ai,
-                   knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
+                   knowledge, mistakes, cram, word_plan, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
                    data_portability):

@@ -226,8 +226,21 @@ def test_legacy_migration_preserves_data_and_is_repeatable(tmp_path, monkeypatch
 
 
 def test_migration_failure_warns_and_startup_continues(client, monkeypatch, caplog):
+    original_inspect = db.inspect
+
     def fail_inspection(*args):
-        raise OperationalError("inspect", {}, sqlite3.OperationalError("模拟迁移失败"))
+        # This test covers the optional documents.subject_id migration. Other
+        # required startup schemas must remain inspectable (e.g. assistant).
+        inspector = original_inspect(*args)
+        original_columns = inspector.get_columns
+
+        def columns(table, *args, **kwargs):
+            if table == "documents":
+                raise OperationalError("inspect", {}, sqlite3.OperationalError("模拟迁移失败"))
+            return original_columns(table, *args, **kwargs)
+
+        inspector.get_columns = columns
+        return inspector
 
     monkeypatch.setattr(db, "inspect", fail_inspection)
     db.init_db()

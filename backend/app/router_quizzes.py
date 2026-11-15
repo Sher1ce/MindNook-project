@@ -5,14 +5,15 @@ from sqlalchemy.exc import IntegrityError
 
 from .config import get_settings
 from .db import get_db
-from .models import KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt
+from .models import KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt, now
+from .schemas.exam import ExamDraft, ExamStart, ExamSubmit
 from .schemas import AnswerCorrectionIn, AnswerReference, GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut, VariantOut
 from .services.documents import owned, validate_documents
 from .services.quiz import SUBJECTIVE_TYPES, generate_questions, grade_question, record_wrongs
 from .services.knowledge import question_refs, record_quiz_errors
 from .services.retrieval import retrieve
 from .services.chapters import chapter_name
-from .services import idempotency
+from .services import exam_mode, exam_projection, idempotency
 from .services.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
 from .services.knowledge_evidence import record_question_evidence
 from .services.good_questions import auto_suggest_questions
@@ -30,13 +31,31 @@ def questions_for(db: Session, quiz_id: str):
 
 
 def quiz_out(db: Session, quiz: Quiz):
+    exam_mode.reconcile_expired(db)
+    active = exam_mode.active_for(db)
+    if quiz.activity_kind == "summative" or (active and active.quiz_id == quiz.id):
+        frozen = active.question_snapshot if active and active.quiz_id == quiz.id else exam_mode.snapshot(db, quiz)
+        result = dict(id=quiz.id, title=quiz.title, created_at=exam_projection.iso(quiz.created_at),
+                      activity_kind="summative", question_count=len(frozen), **exam_projection.estimate(frozen),
+                      active_attempt_id=active.id if active and active.quiz_id == quiz.id else None)
+        if active and active.quiz_id == quiz.id:
+            result["questions"] = exam_projection.public_questions(frozen)
+        else:
+            latest = exam_mode.current(db, quiz.id)
+            if latest:
+                result["last_attempt"] = latest
+        return result
     questions = questions_for(db, quiz.id)
     attempt = db.scalar(select(QuizAttempt).where(
-        QuizAttempt.quiz_id == quiz.id, QuizAttempt.user_id == quiz.user_id,
+        QuizAttempt.quiz_id == quiz.id, QuizAttempt.user_id == quiz.user_id, QuizAttempt.status == "submitted",
     ).order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()).limit(1))
     last_attempt = None
     if attempt is not None:
         results = attempt.results or []
+        if attempt.revealed_at is None:
+            results = [{**item, "correct_answer": "", "reference_answer": "", "explanation": "",
+                        "source_quote": None, "reference_steps": [], "reference_citations": [],
+                        "reference_warnings": [], "answer_source": "none"} for item in results]
         last_attempt = QuizAttemptOut(
             id=attempt.id, submitted_at=attempt.submitted_at, quiz_id=quiz.id,
             score=attempt.score, answers=attempt.answers or {}, results=results,
@@ -52,7 +71,7 @@ def quiz_out(db: Session, quiz: Quiz):
     )
 
 
-@router.post("/generate", response_model=QuizOut)
+@router.post("/generate")
 def generate_quiz(body: QuizIn, db: Session = Depends(get_db),
                   idempotency_key: str | None = Header(None)):
     key = idempotency.request_key(idempotency_key, body.idempotency_key)
@@ -67,7 +86,8 @@ def _generate_quiz(body, db):
         raise HTTPException(422, "没有可用资料，请先导入文档")
     db.commit()
     generated = generate_questions(body.model_dump(exclude={"idempotency_key"}), hits)
-    quiz = Quiz(title="学习自测", document_ids=body.document_ids)
+    quiz = Quiz(title="学习自测", document_ids=body.document_ids,
+                activity_kind="summative" if get_settings().exam_mode_enabled else None)
     db.add(quiz)
     db.flush()
     for ordinal, item in enumerate(generated, 1):
@@ -96,7 +116,8 @@ def list_quizzes(limit: int = Query(100, ge=1, le=500), subject_id: str | None =
     attempts = select(QuizAttempt.quiz_id, QuizAttempt.score, func.row_number().over(
         partition_by=QuizAttempt.quiz_id,
         order_by=(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()),
-    ).label("rank")).where(QuizAttempt.quiz_id.in_(identifiers), QuizAttempt.user_id == user_id).subquery()
+    ).label("rank")).where(QuizAttempt.quiz_id.in_(identifiers), QuizAttempt.user_id == user_id,
+                           QuizAttempt.status == "submitted").subquery()
     rows = db.execute(select(
         quizzes.c.id, quizzes.c.title, quizzes.c.created_at,
         func.coalesce(counts.c.total, 0).label("question_count"), attempts.c.score.label("last_score"),
@@ -106,7 +127,67 @@ def list_quizzes(limit: int = Query(100, ge=1, le=500), subject_id: str | None =
     return [QuizSummary(**row) for row in rows]
 
 
-@router.get("/{quiz_id}", response_model=QuizOut)
+@router.get("/attempts/active")
+def active_exam(db: Session = Depends(get_db)):
+    exam_mode.reconcile_expired(db)
+    attempt = exam_mode.active_for(db)
+    if not attempt:
+        return None
+    result = exam_projection.progress(attempt, now())
+    result.pop("questions", None)
+    result.pop("draft", None)
+    return result
+
+
+@router.get("/{quiz_id}/estimate")
+def estimate_exam(quiz_id: str, db: Session = Depends(get_db)):
+    exam_mode.require_enabled()
+    owned(db, Quiz, quiz_id)
+    return exam_projection.estimate(questions_for(db, quiz_id))
+
+
+@router.post("/{quiz_id}/attempts/start")
+def start_exam(quiz_id: str, body: ExamStart, db: Session = Depends(get_db),
+               idempotency_key: str | None = Header(None)):
+    return exam_mode.start(db, quiz_id, body, idempotency.request_key(idempotency_key, None))
+
+
+@router.get("/{quiz_id}/attempts/current")
+def current_exam(quiz_id: str, db: Session = Depends(get_db)):
+    return exam_mode.current(db, quiz_id)
+
+
+@router.get("/{quiz_id}/attempts/{attempt_id}")
+def read_exam(quiz_id: str, attempt_id: str, db: Session = Depends(get_db)):
+    return exam_mode.read(db, quiz_id, attempt_id)
+
+
+@router.patch("/{quiz_id}/attempts/{attempt_id}")
+def save_exam(quiz_id: str, attempt_id: str, body: ExamDraft, db: Session = Depends(get_db),
+              idempotency_key: str | None = Header(None)):
+    return exam_mode.save(db, quiz_id, attempt_id, body, idempotency.request_key(idempotency_key, None))
+
+
+@router.post("/{quiz_id}/attempts/{attempt_id}/submit")
+def submit_exam(quiz_id: str, attempt_id: str, body: ExamSubmit, db: Session = Depends(get_db),
+                idempotency_key: str | None = Header(None)):
+    from fastapi.responses import JSONResponse
+    result = exam_mode.submit(db, quiz_id, attempt_id, body, idempotency.request_key(idempotency_key, None))
+    return JSONResponse(result, status_code=202 if result.get("grading_state") != "complete" else 200)
+
+
+@router.post("/{quiz_id}/attempts/{attempt_id}/reconcile")
+def reconcile_exam(quiz_id: str, attempt_id: str, body: ExamSubmit, db: Session = Depends(get_db),
+                   idempotency_key: str | None = Header(None)):
+    if body.answers is not None or body.draft_revision is not None:
+        raise HTTPException(422, "恢复接口不接受答案或客户端版本")
+    from fastapi.responses import JSONResponse
+    result = exam_mode.submit(db, quiz_id, attempt_id, body, idempotency.request_key(idempotency_key, None), reconcile=True)
+    pending = result.get("status") == "submitted" and result.get("grading_state") != "complete"
+    return JSONResponse(result, status_code=202 if pending else 200)
+
+
+@router.get("/{quiz_id}")
 def get_quiz(quiz_id: str, db: Session = Depends(get_db)):
     return quiz_out(db, owned(db, Quiz, quiz_id))
 
@@ -172,6 +253,9 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db),
 
 def _submit_quiz(quiz_id, body, db):
     quiz = owned(db, Quiz, quiz_id)
+    if quiz.activity_kind == "summative" or exam_mode.active_for(db, quiz_id):
+        exam_mode.reconcile_expired(db)
+        raise HTTPException(409, {"code": "EXAM_ATTEMPT_REQUIRED", "message": "请使用考试作答接口"})
     variant = db.scalar(select(QuestionVariant).where(
         QuestionVariant.quiz_id == quiz_id, QuestionVariant.user_id == quiz.user_id))
     if body.source == "variant" and variant is None:
@@ -258,7 +342,7 @@ def _submit_quiz(quiz_id, body, db):
     record_quiz_errors(db, wrong, get_settings().default_user_id)
     attempt = QuizAttempt(quiz_id=quiz_id, score=score,
                           answers={question.id: answers.get(question.id, "") for question in questions},
-                          results=[])
+                          results=[], revealed_at=now())
     db.add(attempt)
     db.flush()
     saved_results = []
@@ -304,12 +388,27 @@ def _submit_quiz(quiz_id, body, db):
 
 
 @router.get("/{quiz_id}/attempts/{attempt_id}/answers")
+@router.post("/{quiz_id}/attempts/{attempt_id}/reveal")
 def attempt_answers(quiz_id: str, attempt_id: str, db: Session = Depends(get_db)):
     owned(db, Quiz, quiz_id)
     attempt = owned(db, QuizAttempt, attempt_id)
     if attempt.quiz_id != quiz_id:
         raise HTTPException(404, "未找到指定记录")
+    exam_mode.reconcile_expired(db)
+    if exam_mode.active_for(db, quiz_id):
+        raise HTTPException(409, {"code": "EXAM_ACTIVE"})
+    if attempt.contract_version == 1:
+        # Explicit reveal is the sole operation that enables full answer projection.
+        if attempt.status != "submitted":
+            raise HTTPException(409, {"code": "EXAM_ACTIVE"})
+        attempt.revealed_at = attempt.revealed_at or now()
+        db.commit()
+        return dict(quiz_id=quiz_id, attempt_id=attempt_id,
+                    results=exam_projection.public_results(attempt, revealed=True),
+                    revealed_at=exam_projection.iso(attempt.revealed_at), snapshot_available=True)
     # Older attempts cannot prove where their built-in answers came from.
+    attempt.revealed_at = attempt.revealed_at or now()
+    db.commit()
     results = []
     for item in attempt.results or []:
         result = GradeResult.model_validate(item).model_dump(mode="json")
@@ -347,6 +446,9 @@ def correct_answer(quiz_id: str, qid: str, body: AnswerCorrectionIn, db: Session
 
 @router.delete("/{quiz_id}", response_model=OK)
 def delete_quiz(quiz_id: str, db: Session = Depends(get_db)):
+    exam_mode.reconcile_expired(db)
+    if exam_mode.active_for(db, quiz_id):
+        raise HTTPException(409, {"code": "EXAM_ACTIVE"})
     db.delete(owned(db, Quiz, quiz_id))
     db.commit()
     return OK()

@@ -168,3 +168,14 @@ def check_citations(content, sources):
     allowed = {(item["source"], item["locator"]) for item in sources}
     if not content.citations or any((item.source, item.locator) not in allowed for item in content.citations):
         raise ValueError("引用必须来自本次公开资料白名单，source 与 locator 须精确匹配")
+
+
+def attach_document_ids(citations, sources):
+    """公开 citation 补 document_id：以 read_sources 权威映射为准，覆盖模型自报值。"""
+    mapping = {(item["source"], item["locator"]): item.get("document_id") for item in sources}
+    enriched = []
+    for citation in citations:
+        data = citation.model_dump() if hasattr(citation, "model_dump") else dict(citation)
+        data["document_id"] = mapping.get((data["source"], data["locator"]))
+        enriched.append(data)
+    return enriched

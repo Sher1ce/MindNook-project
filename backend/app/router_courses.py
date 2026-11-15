@@ -18,6 +18,7 @@ from .schemas import (
     CourseStateIn, CourseTutorOut, OK,
 )
 from .services import courses, prompts, research
+from .services.exam_guard import guard_output
 from .services.documents import owned
 
 router = APIRouter(prefix="/courses", tags=["课程"])
@@ -160,6 +161,7 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
         if not content.strip():
             raise LLMError("模型返回了空内容，请重试")
         citations, web_citations = research.citations(plan, content)
+        guard_output(db)
         return CourseTutorOut(stable_version=current.stable_version, progress=current,
                               lesson_id=lesson_id, answer=content, citations=citations,
                               web_citations=web_citations)
@@ -169,12 +171,14 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
         try:
             with closing(research.run(stream_db, plan)) as stages:
                 for stage in stages:
+                    guard_output(stream_db)
                     yield _sse("stage", stage)
             courses._detach_hits(stream_db, plan.hits)
             stream_db.commit()
             parts = []
             with closing(research.stream_answer(plan)) as answer:
                 for delta in answer:
+                    guard_output(stream_db)
                     parts.append(delta)
                     yield _sse("delta", {"text": delta})
             content = "".join(parts)

@@ -404,6 +404,7 @@ def complete_lesson(db: Session, course: Course, lesson: CourseLesson,
     lessons = course_lessons(db, course)
     attempt = db.scalar(select(QuizAttempt).join(Quiz).where(
         QuizAttempt.quiz_id == lesson.quiz_id, QuizAttempt.user_id == course.user_id,
+        QuizAttempt.status == "submitted",
         Quiz.user_id == course.user_id,
     ).order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()).limit(1))
     if attempt is None and not mastered and not self_completed:

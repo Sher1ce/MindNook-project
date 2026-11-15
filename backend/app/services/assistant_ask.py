@@ -48,7 +48,8 @@ def allowed_actions(context):
 
 def validate_answer(raw, context, actions):
     result = ModelAnswer.model_validate_json(raw)
-    sources = {(s["source"], s["locator"]) for s in context["context_meta"]["sources"]}
+    meta_sources = context["context_meta"]["sources"]
+    sources = {(s["source"], s["locator"]) for s in meta_sources}
     if not result.citations or any((s.source, s.locator) not in sources for s in result.citations):
         raise ValueError("无有效引用")
     if any(action.model_dump() not in actions for action in result.suggested_actions):
@@ -56,7 +57,15 @@ def validate_answer(raw, context, actions):
     # URL 不属于本接口契约；导航由前端根据已验证 target 组装。
     if "http://" in result.answer_md or "https://" in result.answer_md:
         raise ValueError("正文不能包含模型生成链接")
-    return result.model_dump()
+    # 公开 citation 的 document_id 由服务端按 read_sources 权威映射填充，不信任模型自报。
+    mapping = {(item["source"], item["locator"]): item.get("document_id")
+               for item in meta_sources}
+    data = result.model_dump()
+    data["citations"] = [{**citation,
+                          "document_id": mapping.get((citation["source"],
+                                                      citation["locator"]))}
+                         for citation in data["citations"]]
+    return data
 
 
 def ask(db, user_id, body):
@@ -81,7 +90,7 @@ def ask(db, user_id, body):
             try:
                 llm = get_llm()
                 while llm_calls < MAX_LLM_CALLS and monotonic() < deadline:
-                    guard_assessment(db, user_id)
+                    guard_assessment(db, user_id, body.surface)
                     llm_calls += 1  # 每次实际 chat_once 前计数；禁用 chat 的隐藏重试
                     raw = llm.chat_once(messages, json_mode=True, temperature=0.2, max_tokens=2200,
                                         timeout=min(25, max(0.01, deadline - monotonic())))
