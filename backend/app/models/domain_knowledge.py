@@ -7,7 +7,7 @@ from sqlalchemy.schema import CreateIndex
 from ..config import get_settings
 from .base import Base, Created, Identity, Owned, new_id, now
 
-__all__ = ['KnowledgePoint', 'Analogy', 'KnowledgeEvidence', 'TodayKnowledgeCompletion', 'KnowledgePointDocument', 'KnowledgePointQuestion', 'KnowledgeNote', 'KnowledgeDraft']
+__all__ = ['KnowledgePoint', 'Analogy', 'KnowledgeEvidence', 'TodayKnowledgeCompletion', 'KnowledgePointDocument', 'KnowledgePointQuestion', 'KnowledgeNote', 'KnowledgeDraft', 'AiNote']
 
 
 class KnowledgePoint(Identity, Owned, Created, Base):
@@ -161,4 +161,32 @@ class KnowledgeDraft(Base):
         ForeignKey("knowledge_points.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
+
+
+class AiNote(Identity, Owned, Created, Base):
+    """章节学习材料；不与知识归纳批次、掌握证据混用。"""
+    __tablename__ = "ai_notes"
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="SET NULL"), index=True)
+    lesson_id: Mapped[str | None] = mapped_column(ForeignKey("course_lessons.id", ondelete="SET NULL"), index=True)
+    chapter_key: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(200))
+    content_json: Mapped[dict] = mapped_column(JSON)
+    citations_json: Mapped[list] = mapped_column(JSON)
+    scope_json: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    degraded: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    # 非空骨架先持久化抢占，供应商请求前计数；进程崩溃不重新发起收费请求。
+    generation_token: Mapped[str | None] = mapped_column(String(36))
+    generation_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0)
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'confirmed')"),
+        CheckConstraint("llm_calls BETWEEN 0 AND 2"),
+        CheckConstraint("length(trim(title)) > 0"),
+        Index("uq_ai_notes_draft_scope", "user_id", "chapter_key", unique=True,
+              sqlite_where=status == "draft", postgresql_where=status == "draft"),
+    )
 

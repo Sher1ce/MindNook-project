@@ -169,6 +169,7 @@ def init_db() -> None:
         logging.getLogger(__name__).warning("学科档案迁移失败，请检查数据库", exc_info=True)
     # 每列独立迁移：部分失败不影响其他列，重复启动也可安全重试。
     for table, column, definition in (
+        ("review_items", "note_id", "VARCHAR(36) REFERENCES ai_notes(id) ON DELETE SET NULL"),
         ("documents", "warnings", "JSON NOT NULL DEFAULT '[]'"),
         # 资料清洗层（决策 §19）：老库补列；老数据 content_clean 为空，由离线回填脚本补齐。
         ("documents", "content_clean", "TEXT"),

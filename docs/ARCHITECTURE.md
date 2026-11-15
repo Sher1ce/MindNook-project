@@ -143,7 +143,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_learning_plan.py` | 教 | router | R7 唯一计划预览、签名任务详情和 v1/v2 完成记账入口，由 main 独立注册 |
 | `backend/app/router_mastery.py` | 知 | router | 按用户/学科读取六档热力图 |
 | `backend/app/router_mistakes.py` | 复 | router | 手录、三态列表/详情、订正和复做验证 |
-| `backend/app/router_notes.py` | 知 | router | 学习笔记/确认草稿联合归档、查询与删除 |
+| `backend/app/router_notes.py` | 知 | router | Q11 章节笔记生成/编辑/确认/复习关联，兼容历史档案 |
 | `backend/app/router_ocr.py` | 入 | router | 有资源预算的 OCR 预览、版面重建和可选校准 |
 | `backend/app/router_packs.py` | 入 | router | 内置资料包目录/预览与安装 |
 | `backend/app/router_papers.py` | 资 | router | 论文分析/比较/理解题、笔记保存与导出 |
@@ -249,6 +249,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/websearch.py` | 聊 | service | 外部搜索和总时限正文抓取，支撑答疑与资料采纳 |
 | `backend/app/services/wordbook.py` | 复 | service | ECDICT、生词快照/例句和独立单词调度，不借用知识点六档 |
 | `backend/app/services/writing.py` | 教 | service | 四六级写作出题、固定配分校正批改及个人统计 |
+| `backend/app/services/notes_agent.py` | 知 | service | Q11 章节笔记生成、两次供应商预算、草稿确认与复习关联 |
+| `backend/app/services/notes_context.py` | 知 | service | Q11 范围解析、公开引用白名单、作答隔离与安全学情投影 |
 <!-- architecture-inventory:end -->
 
 ## 调用链与跨域依赖
@@ -332,7 +334,10 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/websearch.py` | 入:`backend/app/services/downloads.py`<br>入:`backend/app/services/parsing.py` |
 | `backend/app/services/wordbook.py` | shared:`backend/app/services/concurrency.py`<br>shared:`backend/app/services/prompts.py` |
 | `backend/app/services/writing.py` | shared:`backend/app/services/prompts.py`<br>资:`backend/app/services/summarize.py` |
+| `backend/app/services/notes_context.py` | shared:`backend/app/services/ai_contract.py` |
 <!-- architecture-dependencies:end -->
+
+Q11：知域 `AiNote` 独立于 `KnowledgeNote`、`KnowledgeEvidence`；`ReviewItem.note_id` 只关联已定稿学习材料，不改变 SRS 或六档。生成、编辑、确认沿 `router_notes`，默认响应剥离答案；复习材料读取走 `/notes/review/{item_id}`，旧复习响应字段保持冻结。完整契约见 `docs/design/q11-notes-design.md`。
 
 ## 重叠状态拥有者与收敛方向
 

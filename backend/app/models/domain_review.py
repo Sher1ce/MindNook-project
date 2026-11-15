@@ -10,6 +10,8 @@ __all__ = ['ReviewItem', 'ReviewHistory', 'Card', 'UserWord', 'WordExampleCache'
 
 class ReviewItem(Identity, Owned, Created, Base):
     __tablename__ = "review_items"
+    # Q11：只由已定稿笔记的显式关联操作写入，不改变 SRS/掌握度。
+    note_id: Mapped[str | None] = mapped_column(ForeignKey("ai_notes.id", ondelete="SET NULL"))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     __mapper_args__ = {"version_id_col": version}
     question_id: Mapped[str] = mapped_column(
