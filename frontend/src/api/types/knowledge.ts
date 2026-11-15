@@ -12,6 +12,51 @@ export type UnderstandingStatus = "未接触" | "初步理解" | "掌握中" | "
 /** 知识点接口可能同时收到新旧两套取值，展示前统一归一化。 */
 export type KnowledgePointStatus = MasteryStatus | UnderstandingStatus;
 
+/** 六档掌握度计数（决策 §24）：没接触过 / 见过 / 能跟做 / 能独立做 / 熟练稳定 / 能讲明白。 */
+export type MasteryStageCounts = Record<MasteryStatus, number>;
+
+export interface MasterySubjectRow {
+  subject_id: string | null;
+  subject_name: string;
+  total: number;
+  counts: MasteryStageCounts;
+  ratios: MasteryStageCounts;
+  /** 后三档（能独立做及以上）知识点数。 */
+  mastered: number;
+  /** 近 14 天有证据的知识点数。 */
+  changed_recently: number;
+}
+
+export interface MasteryOverview {
+  subjects: MasterySubjectRow[];
+  summary: { total: number; mastered: number; changed_recently: number; pending_learn: number };
+}
+
+export interface MasteryWeakItem {
+  point_id: string;
+  name: string;
+  subject: string;
+  course: string | null;
+  stage: MasteryStatus;
+  wrong_count: number;
+  error_cause_summary: string | null;
+  last_at: string | null;
+}
+
+export interface MasteryWeakGroup {
+  subject_id: string | null;
+  subject_name: string;
+  /** 该学科真薄弱总数（可能大于 items.length）。 */
+  total_weak: number;
+  items: MasteryWeakItem[];
+}
+
+export interface MasteryWeak {
+  per_subject: number;
+  pending_learn_count: number;
+  groups: MasteryWeakGroup[];
+}
+
 export interface MasteryMapSubject {
   id: string | null;
   name: string;

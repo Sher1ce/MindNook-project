@@ -1,7 +1,7 @@
 // API 客户端：knowledge 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, request } from "./core";
 import type { KnowledgeSort } from "./documents";
-import type { CramToday, DocumentSummary, ExplainAnchors, ExplainResult, GoodQuestion, GoodQuestionCategory, GoodQuestionScan, KnowledgeEvidence, KnowledgePoint, KpDetail, MasteryMap, MasteryStatus, MistakeInput, MistakeResult, TodaySummary } from "../types";
+import type { CramToday, DocumentSummary, ExplainAnchors, ExplainResult, GoodQuestion, GoodQuestionCategory, GoodQuestionScan, KnowledgeEvidence, KnowledgePoint, KpDetail, MasteryMap, MasteryOverview, MasteryStatus, MasteryWeak, MistakeInput, MistakeResult, TodaySummary } from "../types";
 
 export const knowledgeApi = {
   goodQuestions: (category?: GoodQuestionCategory, subjectId?: string) => {
@@ -15,10 +15,14 @@ export const knowledgeApi = {
   rejectGoodQuestion: (key: string) => request<GoodQuestion>(`/good-questions/${id(key)}/reject`, json("POST")),
   today: () => request<TodaySummary>("/today"),
   completeTodayKnowledge: (key: string) => request<{ ok: boolean }>(`/today/knowledge/${id(key)}/complete`, json("POST")),
+  /** 六档掌握度总览（决策 §24）：每学科计数/比例 + 已掌握 + 近期变化。 */
+  masteryOverview: () => request<MasteryOverview>("/mastery/overview"),
+  /** 真薄弱清单：每学科 ≤perSubject 条，另给全局待学数。 */
+  masteryWeak: (perSubject = 3) => request<MasteryWeak>(`/mastery/weak?per_subject=${perSubject}`),
   getMasteryMap: (subjectId?: string) => request<MasteryMap>(`/mastery/map${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
-  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus } = {}) => {
+  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus; limit?: number } = {}) => {
     const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });
+    Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, String(value)); });
     return request<KnowledgePoint[]>(`/knowledge-points?${query}`);
   },
   getKnowledgePoint: (key: string) => request<KpDetail>(`/knowledge-points/${id(key)}`),
