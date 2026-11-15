@@ -32,11 +32,13 @@ class Hit:
 
 
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
-             k: int = 8, section_filter: str | None = None) -> list[Hit]:
+             k: int = 8, section_filter: str | None = None,
+             user_id: str | None = None) -> list[Hit]:
+    """用户范围必须显式传入 user_id（AI 工具层/后台任务），缺省沿用本地用户。"""
     k = max(0, min(k, MAX_RETRIEVAL_K))
     if not k:
         return []
-    user_id = get_settings().default_user_id
+    user_id = user_id or get_settings().default_user_id
     scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
     if document_ids:
         scope.append(Document.id.in_(document_ids))

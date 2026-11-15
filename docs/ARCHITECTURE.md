@@ -50,15 +50,17 @@
 
 入库接线：`documents.prepare_index` 在切片/向量化前调用清洗层，上传、粘贴、OCR、URL/arXiv、论文分析与资料包安装同一条链路；`index_document` 把清洗正文与片段同事务落库，`raw_pages` 在清洗层缺失时回退原始层重新解析（老数据重索引即可补齐）。`document.char_count` 保持原始层口径，清洗前后对比见 `clean_stats`。资料详情 `GET /api/documents/{id}` 新增 `has_clean` 与 `clean_stats`，其余字段语义不变。离线回填 `scripts/backfill_clean_text.py` 默认 dry-run，`--apply` 才写库，统计 processed/updated/skipped/failed。归档文档首次生成仍由 `archive._write_document` 直接切片（未走清洗层，重索引后补齐），属已知残留。
 
-### AI 只读工具层第一批（裁决 §2，2026-11-15）
+### AI 只读工具层第一批（2026-11-15）
 
-新增聊域服务 `services/ai_tools.py` 与内部调试路由 `router_ai.py`（`POST /api/ai/tools/{name}`，前端不调用）。第一批按裁决固定 5 个只读工具：`search_knowledge_points`、`search_chunks`、`get_mistakes`、`get_mastery`、`get_review_due`，输出字段严格对齐裁决表；写操作与生成草稿不进入本层。
+新增 shared 域服务 `services/ai_tools.py` 与内部调试路由 `router_ai.py`（`POST /api/ai/tools/{name}`，前端不调用）。第一批按 Lead 任务书固定 5 个只读工具：`search_knowledge_points`、`search_chunks`、`get_mistakes`、`get_mastery`、`get_review_due`；写操作与生成草稿不进入本层。
 
 执行器 `call(name, arguments, user_id, timeout)` 是唯一入口：pydantic schema 校验拒绝未知字段与越界值；工具在独立线程 + 独立会话（`SessionLocal`，不 commit）中执行，因此不共享请求会话、也没有隐式写路径；单次 3s 超时（可注入，调试端点固定用默认值）；输出裁剪后仍超 8KB 时返回 `OUTPUT_TOO_LARGE` 而不是截断成功；失败统一返回 HTTP 200 + `{ok:false,error:{code,message}}`（`INVALID_ARGUMENTS`/`NOT_FOUND`/`TIMEOUT`/`TOOL_NOT_FOUND`/`OUTPUT_TOO_LARGE`/`INTERNAL_ERROR`），越权与不存在同为 `NOT_FOUND`，不会冒泡成 500。
 
 用户隔离：每个工具都显式接收 `user_id`（端点取 `settings.default_user_id`），知识点/错题/学科先验归属再查询；`retrieval.retrieve` 新增可选 `user_id`，AI 工具层与后台任务不再依赖进程级默认用户；`due_service.due_reviews` 沿用既有显式用户参数。审计只写结构化日志 `ai_tool_call`（tool/user_id/args_hash/duration_ms/result_size/ok），不新增表、不写库，因此本批无数据迁移与回填脚本。
 
 验收：`pytest tests/test_ai_tools.py -q` **31 passed**，覆盖正常字段契约、参数非法矩阵、越权/跨用户、超时、空结果、8KB 上限、内部异常降级与审计字段；检索回归 `tests/test_search.py` **57 passed**（`retrieve` 新增可选 user_id 后仍全绿）；`check_architecture.py` **0 errors**。`quality_gate.py --fast` 的 Backend Ruff / Frontend TypeScript / Architecture map 均 PASS，Line limits 因并行任务新增的未登记脚本 `tests/frontend_q8_subjects_verify.cjs`（756 行）FAIL，与本批文件无关，待该文件登记或拆分后复跑。本批未提交、未改前端、未重启 8000，未跑全量门禁。
+
+与 2026-11-15 Codex 新版裁决 §4 的差异（待 Lead 拆单后对齐，本批未生效）：未实现 §4.2 `ToolResult` 信封（`status` / `as_of_utc` / `source_versions` / `truncated`）、§4.3–4.7 的完整字段集合与 `limit` 默认值、`SafeErrorEnum` 错因投影；也未接 `TrustedExecution` / scope / 预算与 `chat_context` 安全投影。这些依赖 P0 安全契约与 `ai_assistant_policy` 薄层，现阶段直接按 §4 下发会绕过 P0。
 
 ### R6 模型包与学科页面归属
 
@@ -141,7 +143,7 @@
 | `backend/app/services/plan_completion.py` | 教 | service | R7 已提交动作回执核验、canonical 义务防重、完成账与 v1/v2 兼容读取；只写 DailyTaskCompletion，不写完成事件 |
 | `backend/app/services/plan_execution.py` | 教 | service | R7 签名令牌、执行来源/slot/cycle 验证、事务配额与写锁；不取代复域状态机 |
 | `backend/app/services/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
-| `backend/app/services/ai_tools.py` | 聊 | service | 5 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习）：参数 schema、用户隔离、3s 超时、8KB 上限、结构化错误与审计日志 |
+| `backend/app/services/ai_tools.py` | shared | service | 5 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习）：参数 schema、用户隔离、3s 超时、8KB 上限、结构化错误与审计日志 |
 | `backend/app/services/analogies.py` | 教 | service | 类比抽取、范围校验、召回与使用计数 |
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |
 | `backend/app/services/archive.py` | 资 | service | 租约/心跳保护的归档任务、批摘要与版本失效检查，生成物重新入库 |
@@ -231,7 +233,7 @@
 5. 答疑：聊天→研究助理→本地检索（资）/联网搜索（聊，借入域下载/清洗）→引用过滤→SSE；消息保存可跨资/知域写入，不据聊天存在认证掌握。
 6. 归档/报告：`archive` 读取知识/复习并回写材料索引；`summarize` 是文档摘要，`summarizer` 是学习归纳草稿，不能仅按名称合并。`learning_report`↔`insights` 有包含函数内导入的双向依赖。
 7. 到期事实：`due_service`（shared，R7 M1）只读归一化复域 review_items / learning_events 排期 / mistake_states 复做候选为统一 DueItem 与诊断，不写库、不扣配额；`R7_PLAN_ENABLED` 默认关闭，旧入口仍走原实现。
-8. AI 工具层：`router_ai`（聊）→ `ai_tools`（聊）在独立线程/独立会话中只读调用知域六档与证据计数、复域错题与统一到期事实、资域检索（`retrieval` 显式 user_id）；写操作仍走原有确认流程，不进入工具层。
+8. AI 工具层：`router_ai`（聊）→ `ai_tools`（shared）在独立线程/独立会话中只读调用知域六档与证据计数、复域错题与统一到期事实、资域检索（`retrieval` 显式 user_id）；写操作仍走原有确认流程，不进入工具层。
 
 突出反向依赖：`services/papers.py` 延迟调用 `router_quizzes.quiz_out`，`router_courses.py` 也复用该 router 序列化函数；后续应将序列化下沉到契约/服务层。`router_learning.py` 复用 `router_subjects.subject_out` 也是跨入口耦合。`documents`↔`archive/chapters`、`knowledge`↔`knowledge_evidence`、`parsing`↔`pdf_layout/pdf_quality` 等循环常借局部导入避免启动冲突，仍未解耦。
 

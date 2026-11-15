@@ -16,6 +16,7 @@ from . import db
 from .config import ROOT_DIR
 from .llm import LLMError, LLMNotConfigured
 from .router_cards import router as cards
+from .router_ai import router as ai
 from .router_analogies import router as analogies
 from .router_chat import router as chat
 from .router_data import router as data_portability
@@ -107,7 +108,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr, learning_plan,
+    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr, learning_plan, ai,
                    knowledge, mistakes, cram, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
