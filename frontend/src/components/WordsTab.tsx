@@ -3,8 +3,8 @@ import { api } from "../api/client";
 import type { UserWord, WordbookStats, WordExample } from "../api/types";
 import { Button } from "../components/Button";
 import { WordSearch } from "../components/WordSearch";
-import { WordPractice } from "../components/WordPractice";
 import { WordbookList } from "../components/WordbookList";
+import { WordPlanPanel } from "../components/words/WordPlanPanel";
 import { useToast } from "../components/Toast";
 import { useSearchParams } from "react-router-dom";
 
@@ -66,8 +66,8 @@ export function WordsTab() {
   return <>
     <div className="page-heading"><div><h2 className="text-lg font-semibold">单词本</h2><p className="page-subtitle num">CET-4 / CET-6 核心词，本地词库离线可查</p></div><Button variant="secondary" busy={requesting} disabled={permission === "unsupported" || (permission === "granted" && enabled)} onClick={() => void enable()}>{permission === "unsupported" ? "浏览器不支持通知" : permission === "granted" && enabled ? "每日提醒已开启" : "开启每日提醒"}</Button></div>
     <WordSearch revision={revision} members={members} onChanged={changed} onExamples={applyExamples} />
-    <div role="tablist" aria-label="单词本内容" className="mb-6 flex gap-4 border-b border-line">{([["today", "今日任务"], ["book", "生词本"]] as const).map(([value, label]) => <button key={value} id={`words-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`words-panel-${value}`} onClick={() => setTab(value)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-accent font-medium text-text" : "border-transparent text-muted"}`}>{label}</button>)}</div>
-    <div role="tabpanel" id="words-panel-today" aria-labelledby="words-tab-today" hidden={tab !== "today"}><div id="english-word-practice" tabIndex={-1} className="scroll-mt-6 outline-none"><WordPractice word={params.get("word") ?? undefined} onChanged={changed} onExamples={applyExamples} /></div></div>
+    <div role="tablist" aria-label="单词本内容" className="mb-6 flex gap-4 border-b border-line">{([["today", "今日计划"], ["book", "生词本"]] as const).map(([value, label]) => <button key={value} id={`words-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`words-panel-${value}`} onClick={() => setTab(value)} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-accent font-medium text-text" : "border-transparent text-muted"}`}>{label}</button>)}</div>
+    <div role="tabpanel" id="words-panel-today" aria-labelledby="words-tab-today" hidden={tab !== "today"}><div id="english-word-practice" tabIndex={-1} className="scroll-mt-6 outline-none"><WordPlanPanel /></div></div>
     <div role="tabpanel" id="words-panel-book" aria-labelledby="words-tab-book" hidden={tab !== "book"}><WordbookList words={words} stats={stats} loading={loading} error={error} onChanged={changed} onRetry={changed} onExamples={applyExamples} /></div>
   </>;
 }
