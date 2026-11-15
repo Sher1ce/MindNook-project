@@ -3,3 +3,4 @@
 {"date":"2026-11-15","task":"F2 MVP 可视化实现","level":"L3","owner":"Codex","hours":8,"rework":2,"tests":"95项+289回归","gate":"PASS","codex_exec":4,"note":"跨日bug误归因已澄清；内容待生产绑定"}
 {"date":"2026-11-15","task":"F2-A 生产上线（知识点/3题/绑定）","level":"L2","owner":"Codex","hours":null,"rework":0,"tests":"pending","gate":"pending","codex_exec":1,"note":"进行中"}
 {"date":"2026-11-15","task":"F1 并发测试对齐","level":"L1","owner":"子代理","hours":null,"rework":0,"tests":"pending","gate":"pending","codex_exec":0,"note":"进行中"}
+{"date":"2026-11-15","task":"F2-A V2 无检查点生产准入诊断","level":"L2","owner":"Codex","hours":null,"rework":1,"tests":"3项隔离诊断复现阻断；验收测试0","gate":"未运行：按用户第6条安全阻断停止，未完成上线批次","codex_exec":1,"note":"用户隔离决策已收到；空checkpoint被补2个，有checkpoint块仍可挂附件，无题块无缓存/元数据；生产零写入/绑定0，无提交/8000重启；需先修服务契约并安排正常重新加载"}

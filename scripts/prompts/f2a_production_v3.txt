@@ -1,0 +1,32 @@
+你是 AI-learner 全栈工程师。项目 D:\Projects\study-agent。任务：完成 F2-A 生产上线（用户已定稿：隔离用 Z——检查点作答时自动折叠附件；三题独立测验）。只改 frontend/src、tests/；**生产数据创建只走现有服务接口**（不直接写库、不加表列）；禁止 git commit；不要重启 8000。
+
+## 背景（必读）
+- `docs/tasks/f2-a-content.md`（现有审阅稿：三题、锚点、绑定方案、阻断说明）
+- `docs/design/f2-negotiation/codex-ruling.md` §4/§7/§10/§13
+- `backend/app/services/teaching_visualization.py`、`backend/app/assets/teaching/binomial_v1.json`、`frontend/src/components/visualization/*`
+- 已知约束：**教学管线自动为每个讲解块补 2 个检查点**（所以不能靠"无检查点块"）
+
+## 任务 A：前端折叠（Z 方案）
+- 在讲解放置附件的组件里：当**当前块处于检查点作答状态**时，附件自动折叠（不显示交互内容，仅保留标题/提示"作答中，附件已收起"）；作答完成/关闭检查点后自动恢复展开
+- 判定"作答中"用现有状态来源（检查点 open/submitted 状态或 useLearningSession 的对应字段），不改后端契约
+- 无检查点作答时保持默认折叠（D3）
+- 不引入全局状态、不新增依赖
+
+## 任务 B：生产上线（按审阅稿执行，全部走现有服务接口）
+1) 创建真实知识点「二项式定理」（高等数学下）
+2) 一个讲解块（可含自动检查点），挂 `binomial-demo-01` 附件（`_teaching.visualizations` 路径，走现有服务）
+3) 3 道审核题 → **独立 quiz**（不与可视化同屏）
+4) 1 条正式绑定：知识点 ↔ 讲解块 ↔ 附件
+5) 撤销验证：解绑后附件消失、块/题不受影响（实测一次并写回文档）
+6) 把实际 id、撤销步骤、验证结果写回 `docs/tasks/f2-a-content.md`
+
+## 验证
+- `npx tsc --noEmit`、`npm run build` 通过
+- 前端单测/Node 脚本：A) 检查点作答时附件折叠、作答后恢复；B) 无作答时默认折叠
+- 后端回归：`pytest tests/test_f2_visualization.py tests/test_teaching_v2.py -q -n 4` 全绿
+- 隔离环境下验证学习页返回该块带 visualizations（teaching_ref 稳定）；其他知识点不受影响
+- `python scripts/quality_gate.py --fast` PASS
+- CPU 纪律：build 一次一个；不跑全量 pytest
+
+## 汇报（150 字内）
+知识点/块/quiz 实际 id、绑定结果、折叠行为验证、撤销验证、测试数、残留风险。

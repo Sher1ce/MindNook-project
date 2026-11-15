@@ -1,0 +1,123 @@
+{
+  "task": "F1 论文四阶段导读 真实论文 E2E 验收",
+  "date": "2026-11-15",
+  "executor": "acceptance-subagent",
+  "verdict": "部分通过（降级可用）",
+  "verdict_detail": "四阶段机制全部走通（含答错回退、误解解释、防泄漏、reveal 投影）→ 机制 PASS；但真实 LLM 导读生成连续 2 次尝试未通过内容校验，降级为纯文本导读（degraded=true）→ 按判定规则整体记为部分通过（降级可用）。",
+  "paper": {
+    "name": "Attention Is All You Need",
+    "arxiv_abs": "https://arxiv.org/abs/1706.03762",
+    "arxiv_pdf": "https://arxiv.org/pdf/1706.03762",
+    "ingestion_path": "fallback_document_upload",
+    "ingestion_note": "URL 直链分析 2 次均 504（下载+解析共享 30s 预算；parse_pdf 用 pdfplumber rebuild_lines 解析 15 页需 ~102s，远超预算；非网络问题——curl 直连 2.6s、download() 独立 3.4s）。按预案降级：同一真实论文 PDF 经 POST /api/documents/upload 上传（同步解析 63s）后用 document_id 分析，全文真实 E2E。",
+    "document_id": "c8e64e90-1c92-4ce8-bb3e-74e482105c28"
+  },
+  "analysis": {
+    "analysis_id": "949ecd05-447a-4739-9594-72120cbe38a2",
+    "status": "ok",
+    "duration_s": 11.8,
+    "llm_calls": 1,
+    "fields": {
+      "research_question": 165,
+      "methods": 211,
+      "data_and_experiments": 333,
+      "main_findings": 5,
+      "limitations": 4,
+      "reproducibility": 5,
+      "glossary": 7,
+      "key_formulas": 7
+    },
+    "warnings": ["论文较长，本次基于全文均匀抽取的片段解读，请对照原文核实细节。"]
+  },
+  "guide": {
+    "guide_id": "e543e72d-b435-4163-9060-5faee79efc7d",
+    "generated_http": 201,
+    "duration_s": 25.1,
+    "degraded": true,
+    "llm_calls": 2,
+    "degrade_reason": "两次供应商请求均未通过 GuideContent 校验（逐字引用溯源 _validate_refs / 公开文本回显检查 check_public_bounds / 结构校验之一）后回退 fallback_content；后端降级路径按设计只记 paper_guide_degraded calls=2，不带 exc_info，无法从日志定位具体校验项（未改后端，未进一步插桩）。",
+    "degraded_quality_notes": [
+      "降级导读仍为四阶段结构，含 goal/blocks/checkpoint(答案+解释+anchors)/source_refs，判分与推进机制完整可用",
+      "阶段 1 与 4 的 content_blocks 大部分被安全占位符替换（公开文本与隐藏材料重叠被净化），教学可读性受损",
+      "阶段 1、4 的 source_refs 为空 quote + missing=true（降级专用形态，未捏造来源）"
+    ]
+  },
+  "stages": [
+    {
+      "stage": 1,
+      "title": "问题：论文要解决什么",
+      "wrong_answer_verdict": "错",
+      "wrong_answer_behavior": "passed=false，current_stage 停在 1，返回误解解释与重讲建议",
+      "right_answer_verdict": "对",
+      "result": "passed → 推进到阶段 2",
+      "attempts": 2
+    },
+    {
+      "stage": 2,
+      "title": "方法：作者怎么做",
+      "wrong_answer_verdict": "错",
+      "wrong_answer_behavior": "passed=false，停留；误解解释因回显参考答案被净化层替换为安全提示（防泄漏生效）",
+      "right_answer_verdict": "对",
+      "result": "passed → 推进到阶段 3",
+      "attempts": 2
+    },
+    {
+      "stage": 3,
+      "title": "证据：实验凭什么支持",
+      "wrong_answer_verdict": "错",
+      "wrong_answer_behavior": "passed=false，停留，返回误解解释",
+      "right_answer_verdict": "对",
+      "result": "passed → 推进到阶段 4",
+      "attempts": 2
+    },
+    {
+      "stage": 4,
+      "title": "结论：所以怎样",
+      "wrong_answer_verdict": "错",
+      "wrong_answer_behavior": "passed=false，停留",
+      "right_answer_verdict": "对",
+      "result": "passed → completed=true，全部完成",
+      "attempts": 2
+    }
+  ],
+  "grading": {
+    "calls": 8,
+    "per_call": "恰好 1 次供应商请求",
+    "avg_duration_s": 2.4,
+    "no_answer_leak_in_grading_response": "8/8 判分响应均不含 answer/explanation（N03）"
+  },
+  "reveal": {
+    "behavior": "显式请求才揭示；GET 投影按 revealed 逐阶段投影",
+    "before_reveal": "GET guide：4 阶段 checkpoint 均 answered=true、revealed=false、answer=None",
+    "reveal_stage1": "POST /guide/1/reveal → 200，返回该阶段 answer + explanation",
+    "after_reveal": "GET guide：仅阶段 1 answer 可见（revealed=true），阶段 2-4 仍为 None",
+    "unrevealed_answered_stages": "阶段 2-4 已作答但未 reveal，答案保持隐藏"
+  },
+  "grading_calls_total": 8,
+  "total_llm_calls_estimate": 11,
+  "timing": {
+    "start": "2026-11-15T07:24+08:00",
+    "end": "2026-11-15T07:38+08:00",
+    "total_wall_minutes": 14,
+    "key_durations": {
+      "db_copy": "1s（sqlite backup API，含 WAL）",
+      "pdf_download_curl": "2.6s",
+      "document_upload_parse": "63.2s",
+      "paper_analysis": "11.8s",
+      "guide_generation": "25.1s（2 次 LLM 尝试后降级）",
+      "grading_x8": "约 19s",
+      "reveal": "0.01s"
+    }
+  },
+  "environment": {
+    "server": "127.0.0.1:8011（临时进程，PAPER_GUIDE_ENABLED=true）",
+    "database": "data/pipeline/accept_f1.db（生产库副本，已删除）",
+    "production_db_untouched": true,
+    "production_db_check": "data/study.db mtime 未变，无本次 analysis/guide/document 记录"
+  },
+  "residual_risks": [
+    "真实 LLM 导读生成在 strict 校验下连续 2 次失败降级——需后端排查校验严格度（verbatim quote / 公开文本回显）或修复后复验真实生成路径",
+    "URL 直链分析对真实 arxiv PDF 必超时（30s 预算 vs parse_pdf ~102s），文档上传路径可用但体验受限",
+    "降级导读阶段 1/4 内容块被占位符替换，教学可读性差（降级可用但有损）"
+  ]
+}

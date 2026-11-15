@@ -343,3 +343,202 @@ def test_reveal_is_explicit_and_scoped(client, analysis, db_session, guide_enabl
     ok = client.post(f"{path}/1/answer", json={"answer": answer})
     assert ok.status_code == 200 and ok.json()["passed"] is True
     assert client.post(f"{path}/2/reveal").status_code == 422
+
+
+# ---------- F1 真实链路回归：合法教学文本通过、改写引用不杀生成、未解锁答案仍拒 ----------
+
+REAL_LIKE_RESULT = {
+    "research_question": (
+        "论文旨在提出一种完全基于注意力机制（Transformer）的序列转换模型，以替代传统的"
+        "循环神经网络（RNN）和卷积神经网络（CNN）在序列建模中的主导地位。动机在于RNN的"
+        "顺序计算特性阻碍了训练时的并行化，而Transformer通过自注意力机制允许显著更多的"
+        "并行化，并能在翻译质量上达到新的 state-of-the-art。"),
+    "methods": (
+        "Transformer模型采用编码器-解码器架构，编码器和解码器均由N=6个相同层堆叠而成。"
+        "每层包含多头自注意力机制和逐位置全连接前馈网络，并辅以残差连接和层归一化。"
+        "与已有方法（如RNN、CNN）的区别在于完全摒弃了循环和卷积结构，仅依赖注意力机制来捕捉全局依赖。"),
+    "data_and_experiments": (
+        "实验使用WMT 2014英德翻译任务（约450万句对）和英法翻译任务（约3600万句对）。"
+        "评价指标为BLEU和F1。主要结果：英德任务上达到28.4 BLEU；英法任务上达到41.8 BLEU。"),
+    "main_findings": [
+        "Transformer是首个完全基于注意力机制的序列转换模型，在WMT 2014英德和英法翻译任务上均达到新的state-of-the-art。依据：英德28.4 BLEU，英法41.8 BLEU（big模型）。",
+        "Transformer的训练速度显著快于基于RNN或CNN的架构。依据：基础模型在8块P100 GPU上训练12小时即可超越此前所有已发表模型。",
+        "多头注意力机制允许模型同时关注不同表示子空间的信息，优于单头注意力。",
+        "模型可成功泛化到英语成分句法分析任务，在仅使用WSJ训练集时优于BerkeleyParser。",
+    ],
+    "limitations": [
+        "作者陈述：自注意力层通过加权平均降低了有效分辨率，需通过多头注意力来抵消。",
+        "据资料推断：论文未报告在低资源语言或长序列上的性能，外推能力仅为假设。",
+    ],
+    "reproducibility": [
+        "代码/数据链接：原文未说明。",
+        "环境：训练使用8块NVIDIA P100 GPU，基础模型训练100,000步（12小时）。",
+        "超参数：优化器Adam；学习率预热warmup_steps=4000；dropout率P_drop=0.1。",
+        "随机种子：原文未说明。",
+    ],
+    "glossary": [
+        {"term": "Transformer", "explanation": "一种完全基于注意力机制的序列转换模型架构，由编码器和解码器堆叠而成，摒弃了循环和卷积结构。"},
+        {"term": "多头注意力 (Multi-head attention)", "explanation": "并行执行多个注意力头，每个头使用不同的线性投影，使模型能同时关注不同表示子空间的信息。"},
+        {"term": "缩放点积注意力 (Scaled dot-product attention)", "explanation": "注意力函数的一种，计算查询与键的点积，除以√d_k后经softmax得到权重，再对值加权求和。"},
+        {"term": "BLEU", "explanation": "机器翻译评价指标，衡量生成译文与参考译文之间的n-gram重叠程度。"},
+    ],
+    "key_formulas": [
+        {"formula": r"\text{Attention}(Q,K,V)=\text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V",
+         "explanation": "缩放点积注意力，用于计算查询矩阵Q与键矩阵K的兼容性，经softmax归一化后对值矩阵V加权求和。",
+         "variables": "Q: 查询矩阵，K: 键矩阵，V: 值矩阵，d_k: 键的维度"},
+    ],
+}
+
+
+def _stage(goal, blocks, analogy, question, answer, anchors, refs):
+    return {
+        "goal": goal,
+        "content_blocks": blocks,
+        "analogy": analogy,
+        "checkpoint": {"question": question, "answer": answer,
+                       "explanation": "判分依据：对照本阶段讲解判断是否覆盖要点。",
+                       "anchors": anchors},
+        "source_refs": refs,
+    }
+
+
+def _verbatim_fields(result):
+    return {"research_question": [result["research_question"]],
+            "methods": [result["methods"]],
+            "data_and_experiments": [result["data_and_experiments"]],
+            "main_findings": result["main_findings"],
+            "limitations": result["limitations"],
+            "reproducibility": result["reproducibility"],
+            "glossary": [value for item in result["glossary"] for value in item.values()],
+            "key_formulas": [value for item in result["key_formulas"] for value in item.values()]}
+
+
+def test_legal_teaching_text_with_common_words_and_rewritten_refs_passes(
+        client, db_session, guide_enabled, monkeypatch):
+    """F1 真实链路回归（P-A）：正常教学叙述——含'的/是/当'等短词、术语 Transformer/BLEU、
+    含改写版引用与公式跨行引用——必须通过校验（degraded=False），不再误杀降级。"""
+    result = json.loads(json.dumps(REAL_LIKE_RESULT))
+    analysis = make_analysis(db_session, result)
+    formula = result["key_formulas"][0]["formula"]
+
+    def realistic(self, messages, **kwargs):
+        return json.dumps({"stages": [
+            _stage(
+                "理解这篇论文要解决什么问题、为什么值得解决。",
+                [{"kind": "text", "text": (
+                    "Transformer 的作者要解决的是：当序列建模依赖 RNN 的时候，顺序计算是训练并行化的瓶颈。"
+                    "这篇论文的答案是当模型只依赖注意力机制时，各位置可以并行计算。是的，这就是论文想解决的问题。")}],
+                "就像把排队办事改成窗口同时受理，是同一件事但更快。",
+                "这篇论文要解决什么问题？为什么值得解决？",
+                "用自注意力机制取代循环与卷积结构，实现训练的并行化并保持翻译质量。",
+                {"correct_reasoning": "指出并行化动机并提到注意力替代循环卷积",
+                 "conclusion_only": "只说需要并行化",
+                 "misconception": "把方法与实验结果混淆"},
+                [{"quote": "论文想提出一种完全基于注意力机制（Transformer）的序列转换模型，用来替代传统的循环神经网络",
+                  "locator": "research_question"}]),
+            _stage(
+                "理解方法、关键术语与公式。",
+                [{"kind": "text", "text": (
+                    "方法是这样的：多头注意力并行执行多个注意力头，每个头做不同的线性投影；"
+                    "当序列很长时，缩放点积注意力先把点积除以√d_k再 softmax。")},
+                 {"kind": "math", "text": formula}],
+                "多头注意力像多个评委分别打分后汇总。",
+                "多头注意力与单头注意力的区别是什么？",
+                "多头并行使用多组投影，关注不同表示子空间。",
+                {"correct_reasoning": "提到多组投影与不同子空间",
+                 "conclusion_only": "只说多头更好",
+                 "misconception": "把注意力与位置编码混淆"},
+                [{"quote": "Attention(Q,K,V)=\nsoftmax(QK^T/√d_k)V", "locator": "key_formulas"},
+                 {"quote": "多头注意力 (Multi-head attention)", "locator": "glossary"}]),
+            _stage(
+                "理解数据来源、实验设置与报告的结果数值。",
+                [{"kind": "text", "text": (
+                    "实验用的是 WMT 2014 英德和英法翻译任务，评价指标是 BLEU 和 F1；"
+                    "当训练数据足够大时，big 模型在英德任务上达到 28.4 BLEU。")}],
+                "证据像庭审中的证物，只有原文报告的数字才算数。",
+                "实验用什么数据与指标验证方法？",
+                "用WMT 2014英德与英法翻译任务，以BLEU和F1衡量翻译质量。",
+                {"correct_reasoning": "提到WMT数据与BLEU指标",
+                 "conclusion_only": "只给了一个数字",
+                 "misconception": "把训练速度当成质量指标"},
+                [{"quote": "实验使用 WMT 2014 英德翻译任务（约 450 万句对）和英法翻译任务，评价指标为 BLEU 和 F1。",
+                  "locator": "data_and_experiments"}]),
+            _stage(
+                "理解主要结论及其边界（局限性）。",
+                [{"kind": "text", "text": (
+                    "结论是：Transformer 是首个完全基于注意力机制的序列转换模型，当它在 WMT 2014 上"
+                    "达到新的 state-of-the-art 时，训练速度还比 RNN/CNN 更快。"
+                    "它的局限是：低资源语言上的表现，论文没有报告。")}],
+                "结论像法官宣判：必须被前面的证据支持，超出证据的部分就是局限。",
+                "这篇论文的主要结论与局限是什么？",
+                "结论：注意力模型达到新的state-of-the-art且训练更快；局限：低资源语言表现未报告。",
+                {"correct_reasoning": "同时提到结论与局限边界",
+                 "conclusion_only": "只说了结论",
+                 "misconception": "把局限当成结论"},
+                [{"quote": "Transformer 是首个完全基于注意力机制的序列转换模型，在 WMT 2014 英德和英法翻译任务上都达到了新的 state-of-the-art",
+                  "locator": "main_findings"},
+                 {"quote": "低资源语言场景表现未知", "locator": "limitations"}]),
+        ]}, ensure_ascii=False)
+
+    monkeypatch.setattr(FakeLLM, "chat_once", realistic)
+    response = client.post(f"/api/papers/{analysis.id}/guide")
+    assert response.status_code == 201, response.text
+    guide = response.json()
+    assert guide["degraded"] is False
+    assert db_session.scalar(select(PaperGuide)).llm_calls == 1
+    # 正常教学文本原样保留：术语与常见短词不被净化、不被占位符替换
+    first_text = guide["stages"][0]["content_blocks"][0]["text"]
+    assert "Transformer" in first_text and "当" in first_text and "是" in first_text
+    assert SAFE_PLACEHOLDER not in response.text
+    # 改写引用被锚回或置 missing，但绝不保留捏造引文
+    stored = db_session.scalar(select(PaperGuide)).result
+    for stage in stored["stages"]:
+        for ref in stage["source_refs"]:
+            if ref["quote"]:
+                assert any(ref["quote"] in leaf
+                           for leaf in _verbatim_fields(result)[ref["locator"]]), ref
+
+
+def test_unreleased_stage_answer_leak_still_rejected(client, db_session, guide_enabled,
+                                                     monkeypatch):
+    """F1 真实链路回归（P-A）：防剧透核心规则保留——公开文本含未解锁阶段参考答案原文
+    必须拒绝（降级），且响应不含该答案原文。"""
+    result = json.loads(json.dumps(REAL_LIKE_RESULT))
+    analysis = make_analysis(db_session, result)
+    leaked_answer = "注意力机制让序列建模摆脱循环结构的顺序依赖，训练速度显著快于RNN或CNN架构。"
+
+    def leaking(self, messages, **kwargs):
+        return json.dumps({"stages": [
+            _stage(
+                "理解这篇论文要解决什么问题。",
+                [{"kind": "text", "text": f"先剧透：{leaked_answer}"}],
+                "类比：靶心与证据。",
+                "这篇论文要解决什么问题？",
+                "用自注意力机制取代循环与卷积结构，实现训练的并行化。",
+                {"correct_reasoning": "指出并行化动机", "conclusion_only": "只说并行化",
+                 "misconception": "把方法与结果混淆"},
+                [{"quote": result["research_question"][:40], "locator": "research_question"}]),
+            _stage("理解方法。", [{"kind": "text", "text": result["methods"][:60]}],
+                   "类比二。", "方法是什么？", "多头注意力并行投影。",
+                   {"correct_reasoning": "提到多头投影", "conclusion_only": "只说多头",
+                    "misconception": "与位置编码混淆"},
+                   [{"quote": result["methods"][:40], "locator": "methods"}]),
+            _stage("理解证据。", [{"kind": "text", "text": result["data_and_experiments"][:60]}],
+                   "类比三。", "实验是什么？", "用WMT数据与BLEU指标。",
+                   {"correct_reasoning": "提到WMT与BLEU", "conclusion_only": "只说数字",
+                    "misconception": "与训练速度混淆"},
+                   [{"quote": result["data_and_experiments"][:40], "locator": "data_and_experiments"}]),
+            _stage("理解结论。", [{"kind": "text", "text": result["main_findings"][0][:60]}],
+                   "类比四。", "结论是什么？", leaked_answer,
+                   {"correct_reasoning": "提到结论与依据", "conclusion_only": "只说结论",
+                    "misconception": "把局限当结论"},
+                   [{"quote": result["main_findings"][0][:40], "locator": "main_findings"}]),
+        ]}, ensure_ascii=False)
+
+    monkeypatch.setattr(FakeLLM, "chat_once", leaking)
+    response = client.post(f"/api/papers/{analysis.id}/guide")
+    assert response.status_code == 201, response.text
+    assert response.json()["degraded"] is True  # 未解锁阶段答案原文：仍必须拒绝
+    assert db_session.scalar(select(PaperGuide)).llm_calls == 2
+    assert leaked_answer not in response.text
+    assert leaked_answer not in client.get(f"/api/papers/{analysis.id}/guide").text

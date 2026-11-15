@@ -60,6 +60,9 @@ const lesson = { id: 'l', course_id: 'c', title: '二项式方法', content_md: 
           : broken === 'version' ? { schema_version: 2 } : { params: { n: true, a: 1, b: 1 }, fallback_md: 'PRIVATE_BAD_FALLBACK' }) }];
         return reply(data);
       }
+      if (/\/blocks\/b[12]\/checkpoint\/answer$/.test(url.pathname)) {
+        return reply({ correct: true, feedback: '项数与指数和都正确。', hint: '比较对象' });
+      }
       if (url.pathname === '/api/subjects') return reply([subject]);
       if (/\/subjects\/s$/.test(url.pathname)) return reply(subject);
       if (url.pathname === '/api/learning/insights/daily') return reply({ date: '2026-11-14', weak_points: [], learned_blocks: 0, answered: 0, correct: 0, duration_minutes: 0, summary: '', suggestion: '' });
@@ -125,6 +128,28 @@ const lesson = { id: 'l', course_id: 'c', title: '二项式方法', content_md: 
         return marker?.getAttribute('aria-hidden') === 'true' && !!el.querySelector('.markdown');
       }), 'body/checkpoints, reading marker, attachment order');
     }
+    // F2-A 方案 Z：检查点作答时附件自动收起，提交/跳过后恢复展开；无作答保持默认折叠。
+    await page.reload();
+    await page.getByRole('button', { name: '展开操作示例', exact: true }).waitFor();
+    ok(await page.getByText('作答中，附件已收起', { exact: true }).count() === 0, 'no answering keeps default collapsed state');
+    await page.getByRole('button', { name: '展开操作示例', exact: true }).click();
+    await page.getByRole('region', { name: '二项式定理交互' }).waitFor();
+    const checkpointInput = page.getByPlaceholder('写下你的理解…');
+    await checkpointInput.fill('展开式有 5 项，指数和恒为 4');
+    ok(await page.getByText('作答中，附件已收起', { exact: true }).count() === 1, 'answering folds attachment');
+    ok(await page.getByRole('region', { name: '二项式定理交互' }).count() === 0, 'attachment body hidden while answering');
+    ok(await page.getByText('二项式展开演示', { exact: true }).count() === 1, 'attachment title stays visible while folded');
+    ok(await page.getByRole('button', { name: '展开操作示例', exact: true }).count() === 0, 'no expand button while answering');
+    await page.getByRole('button', { name: '提交', exact: true }).click();
+    await page.getByText('作答中，附件已收起', { exact: true }).waitFor({ state: 'detached' });
+    ok(await page.getByRole('region', { name: '二项式定理交互' }).count() === 1, 'attachment restores after submit');
+    await page.reload();
+    await page.getByRole('button', { name: '展开操作示例', exact: true }).click();
+    await page.getByRole('region', { name: '二项式定理交互' }).waitFor();
+    await page.getByPlaceholder('写下你的理解…').fill('先跳过着');
+    await page.getByRole('button', { name: '跳过', exact: true }).click();
+    await page.getByText('作答中，附件已收起', { exact: true }).waitFor({ state: 'detached' });
+    ok(await page.getByRole('region', { name: '二项式定理交互' }).count() === 1, 'attachment restores after skip');
     checkpointBranch = false;
     await page.reload();
     await page.getByRole('button', { name: '展开操作示例', exact: true }).click();

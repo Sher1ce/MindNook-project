@@ -5,7 +5,7 @@ import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { LearningQuestionCard } from "../../components/learning/LearningQuestionCard";
 import { LearningDepthControl } from "../../components/learning/LearningDepthControl";
-import { LearningLecture, LearningStyleControl } from "../../components/learning/LearningLecture";
+import { LearningLecture, LearningStyleControl, checkpointContentKey, isCheckpointAnswering } from "../../components/learning/LearningLecture";
 import { VisualizationHost } from "../../components/visualization/VisualizationHost";
 import { Skeleton } from "../../components/Skeleton";
 import type { LearningSessionState } from "./helpers";
@@ -67,6 +67,10 @@ export function LearningContent({
   allCompleted, setConfirmDepth, alternateDepth, summarizeBlock, unansweredCurrent,
   finish,
 }: LearningContentProps) {
+  // 方案 Z：当前块任一检查点处于作答中时，文末附件只保留标题与收起提示。
+  const checkpointAnswering = (teach?.checkpoints ?? []).some(
+    (checkpoint) => isCheckpointAnswering(checkpointStates[activeBlockId]?.[checkpointContentKey(checkpoint)]),
+  );
   return (
     <>
       <Card className="!p-0 overflow-hidden">
@@ -150,7 +154,7 @@ export function LearningContent({
                     onCheckpointChange={updateCheckpoint}
                     afterLecture={<>
                       <div ref={lectureEnd} className="h-1" aria-hidden="true" />
-                      <VisualizationHost blockId={activeBlockId} extension={teach} />
+                      <VisualizationHost blockId={activeBlockId} extension={teach} answerLocked={checkpointAnswering} />
                     </>}
                   />
                 </article>

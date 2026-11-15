@@ -8,8 +8,11 @@ import { normalizeVisualizations, UNAVAILABLE } from "./spec";
 import type { VisualizationSpecV1 } from "./spec";
 
 export const VISUALIZATION_REGISTRY = {
-  binomial: { schemaVersion: 1, component: BinomialViz },
-} satisfies Record<VisualizationSpecV1["kind"], { schemaVersion: 1; component: typeof BinomialViz }>;
+  binomial: { schemaVersion: 1, component: BinomialViz, title: "二项式展开演示" },
+} satisfies Record<VisualizationSpecV1["kind"], { schemaVersion: 1; component: typeof BinomialViz; title: string }>;
+
+/** F2-A 隔离方案 Z：检查点作答期间附件收起，标题仍可见，作答结束后恢复原展开状态。 */
+export const ANSWERING_LOCK_TEXT = "作答中，附件已收起";
 
 export type BinomialLocalEventV1 = BinomialAction & {
   protocol_version: 1; run_id: string; seq: number; visualization_id: string;
@@ -50,28 +53,39 @@ function VisualizationRun({ spec, teachingRef, onEvent }: {
   }
   return dispatch(spec, onAction);
 }
-function Attachment({ spec, teachingRef, onEvent }: {
-  spec: VisualizationSpecV1; teachingRef: string; onEvent?: (event: BinomialLocalEventV1) => void;
+function Attachment({ spec, teachingRef, answerLocked, onEvent }: {
+  spec: VisualizationSpecV1; teachingRef: string; answerLocked: boolean;
+  onEvent?: (event: BinomialLocalEventV1) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // 折叠只作用于当前渲染；保留学习者的展开意图，作答结束后自动恢复。
+  const expanded = open && !answerLocked;
+  const title = VISUALIZATION_REGISTRY[spec.kind].title;
+  if (answerLocked) {
+    return <section className="min-w-0 border-t border-line py-4">
+      <p className="text-sm font-medium text-text">{title}</p>
+      <p role="status" className="mt-1 text-sm leading-6 text-muted">{ANSWERING_LOCK_TEXT}</p>
+    </section>;
+  }
   return <section className="min-w-0 border-t border-line py-4">
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+    <button type="button" aria-expanded={expanded} onClick={() => setOpen(!open)}
       className="min-h-11 text-left text-sm font-medium text-text underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-      {open ? "收起操作示例" : "展开操作示例"}
+      {expanded ? "收起操作示例" : "展开操作示例"}
     </button>
     <p className="mb-4 text-sm leading-6 text-muted">先阅读讲解，再调整参数，观察组合数与幂次的对应关系。</p>
-    {open && <VisualizationErrorBoundary fallback={spec.fallback_md}>
+    {expanded && <VisualizationErrorBoundary fallback={spec.fallback_md}>
       <VisualizationRun spec={spec} teachingRef={teachingRef} onEvent={onEvent} />
     </VisualizationErrorBoundary>}
   </section>;
 }
-export function VisualizationHost({ blockId, extension, onEvent }: {
-  blockId: string; extension: unknown; onEvent?: (event: BinomialLocalEventV1) => void;
+export function VisualizationHost({ blockId, extension, answerLocked = false, onEvent }: {
+  blockId: string; extension: unknown; answerLocked?: boolean;
+  onEvent?: (event: BinomialLocalEventV1) => void;
 }) {
   const normalized = normalizeVisualizations(extension);
   return <div className="min-w-0" data-viz-host>
     {normalized.visualizations.map(spec => <Attachment key={`${blockId}:${normalized.teaching_ref}:${spec.id}`}
-      spec={spec} teachingRef={normalized.teaching_ref!} onEvent={onEvent} />)}
+      spec={spec} teachingRef={normalized.teaching_ref!} answerLocked={answerLocked} onEvent={onEvent} />)}
     {normalized.visualization_notices.map((item, index) => <VisualizationFallback key={index} text={item.fallback_md} />)}
   </div>;
 }

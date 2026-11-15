@@ -1,4 +1,5 @@
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier, Event
@@ -285,3 +286,45 @@ def test_bounded_work_timeout_and_busy_do_not_write(client, monkeypatch):
     with pytest.raises(HTTPException) as error:
         papers.bounded_call(lambda: None, 0)
     assert error.value.status_code == 504
+
+
+# ---------- F1 验收 P-B：下载与解析分离预算 ----------
+
+def test_url_slow_parse_uses_separate_parse_budget(client, monkeypatch):
+    """P-B：解析不再挤占 30s 下载预算——慢解析（>下载预算、<解析预算）不再 504。"""
+    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
+    monkeypatch.setattr(papers, "download", lambda value: httpx.Response(
+        200, content=path.read_bytes(), headers={"content-type": "application/pdf"},
+        request=httpx.Request("GET", value)))
+    monkeypatch.setattr(papers, "DOWNLOAD_BUDGET", 0.5)
+    monkeypatch.setattr(papers, "PARSE_BUDGET", 20.0)
+    real_parse = papers.parse_source
+
+    def slow_parse(p, source_type):
+        time.sleep(1.2)  # 超过下载预算（0.5s），但在解析预算（20s）内
+        return real_parse(p, source_type)
+
+    monkeypatch.setattr(papers, "parse_source", slow_parse)
+    result = client.post("/api/papers/analyze", json={"url": "https://papers.example/paper.pdf"})
+    assert result.status_code == 200, result.text
+    assert result.json()["title"]
+
+
+def test_url_parse_beyond_parse_budget_times_out(client, db_session, monkeypatch):
+    """P-B：解析超过自身预算仍 504，且不写入任何 Document/Analysis 记录。"""
+    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
+    monkeypatch.setattr(papers, "download", lambda value: httpx.Response(
+        200, content=path.read_bytes(), headers={"content-type": "application/pdf"},
+        request=httpx.Request("GET", value)))
+    monkeypatch.setattr(papers, "PARSE_BUDGET", 0.5)
+
+    def slow_parse(p, source_type):
+        time.sleep(1.0)
+        raise AssertionError("解析超预算后不应继续")
+
+    monkeypatch.setattr(papers, "parse_source", slow_parse)
+    result = client.post("/api/papers/analyze", json={"url": "https://papers.example/slow.pdf"})
+    assert result.status_code == 504, result.text
+    assert "超时" in result.json()["detail"]
+    assert db_session.scalar(select(func.count()).select_from(Document)) == 0
+    assert db_session.scalar(select(func.count()).select_from(PaperAnalysis)) == 0

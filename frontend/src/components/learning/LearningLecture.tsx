@@ -63,6 +63,16 @@ export function checkpointContentKey(checkpoint: LearningCheckpoint): string {
   return JSON.stringify([normalize(checkpoint.prompt), options.map((option) => [option.value, normalize(option.text)])]);
 }
 
+/**
+ * 检查点是否处于「作答中」（F2-A 隔离方案 Z）：已起笔或正在提交，且尚无判定结果、未跳过。
+ * 只读现有 CheckpointState，不新增全局状态；提交判定或跳过即视为作答结束。
+ */
+export function isCheckpointAnswering(state?: CheckpointState): boolean {
+  if (!state || state.skipped) return false;
+  if (state.busy) return true;
+  return !state.result && Boolean(state.answer?.trim());
+}
+
 // 保持渲染组件身份稳定；输入时仅更新 context，避免 Markdown 重建卡片而丢失焦点。
 const lectureComponents: Components = {
   ...mermaidComponents,

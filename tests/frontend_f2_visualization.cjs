@@ -10,7 +10,7 @@ const built = buildSync({ stdin: {
     export * from './components/visualization/binomial/model';
     export * from './components/visualization/binomial/BinomialViz';
     export * from './components/visualization/VisualizationHost';
-    export { LearningLecture } from './components/learning/LearningLecture';`,
+    export { LearningLecture, checkpointContentKey, isCheckpointAnswering } from './components/learning/LearningLecture';`,
   resolveDir: path.join(frontend, 'src'), loader: 'tsx' },
   jsx: 'automatic', bundle: true, write: false, platform: 'node', format: 'cjs',
   external: ['react', 'react-dom', 'react/jsx-runtime'],
@@ -83,6 +83,34 @@ ok(zero.includes('空乘积为 1'));
 ok(!zero.includes('NaN'));
 ok(zero.includes('selected_k=0'));
 ok(zero.includes('预测下一项'));
+// F2-A 方案 Z：检查点作答期间附件收起，作答结束恢复；无作答时保持默认折叠（D3）。
+equal(lib.isCheckpointAnswering(undefined), false);
+equal(lib.isCheckpointAnswering({}), false);
+equal(lib.isCheckpointAnswering({ answer: '   ' }), false);
+equal(lib.isCheckpointAnswering({ answer: '共有 5 项' }), true);
+equal(lib.isCheckpointAnswering({ busy: true }), true);
+equal(lib.isCheckpointAnswering({ answer: '草稿', result: { correct: true } }), false);
+equal(lib.isCheckpointAnswering({ answer: '草稿', skipped: true }), false);
+const extension = lib.normalizeVisualizations({ visualizations: [spec], teaching_ref: ref });
+const answeringHost = render(React.createElement(lib.VisualizationHost,
+  { blockId: 'block', extension, answerLocked: true }));
+ok(answeringHost.includes('二项式展开演示'));
+ok(answeringHost.includes(lib.ANSWERING_LOCK_TEXT));
+ok(!answeringHost.includes('展开操作示例'));
+ok(!answeringHost.includes('二项式定理交互'));
+const idleHost = render(React.createElement(lib.VisualizationHost, { blockId: 'block', extension }));
+ok(idleHost.includes('展开操作示例'));
+ok(!idleHost.includes(lib.ANSWERING_LOCK_TEXT));
+ok(!idleHost.includes('二项式定理交互'));
+const foldCheckpoint = { id: 'cp', prompt: '解释选择', after_paragraph: 1 };
+const foldHtml = render(React.createElement(lib.LearningLecture, {
+  content: 'LECTURE_BODY', blockId: 'b', checkpoints: [foldCheckpoint],
+  checkpointStates: { [lib.checkpointContentKey(foldCheckpoint)]: { answer: '草稿' } },
+  onCheckpointChange() {},
+  afterLecture: React.createElement(lib.VisualizationHost, { blockId: 'b', extension, answerLocked: true }),
+}));
+ok(foldHtml.includes(lib.ANSWERING_LOCK_TEXT));
+ok(foldHtml.indexOf('LECTURE_BODY') < foldHtml.indexOf(lib.ANSWERING_LOCK_TEXT));
 // Both original lecture branches compose the same post-lecture slot.
 for (const checkpoints of [[], [{ id: 'cp', prompt: '解释选择', after_paragraph: 1 }]]) {
   const html = render(React.createElement(lib.LearningLecture, { content: 'LECTURE_BODY', blockId: 'b', checkpoints,
