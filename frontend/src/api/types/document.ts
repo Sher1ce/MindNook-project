@@ -55,6 +55,8 @@ export interface Document extends ClassificationResponse {
   chunk_count: number;
   char_count: number;
   error: string | null;
+  /** 后端标记索引已过期（内容更新后未重建）；旧数据可能没有该字段。 */
+  stale?: boolean;
   created_at: string;
 }
 

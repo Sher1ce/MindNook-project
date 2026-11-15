@@ -1,11 +1,11 @@
+import { CreateChapter } from "../components/ChapterControls";
 import { ClassificationFlow } from "../components/ClassificationFlow";
-import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Eye, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
-import { api, documentRawUrl } from "../api/client";
+import { Search, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
+import { api } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, DocumentDetail, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
+import type { Document, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
 import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
@@ -13,7 +13,6 @@ import { LibraryUploadZone } from "../components/library/LibraryUploadZone";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
-import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { QuoteStrip } from "../components/QuoteStrip";
 import { TodayTasksCard } from "../components/TodayTasksCard";
@@ -21,11 +20,9 @@ import { WeekGoalCard } from "../components/WeekGoalCard";
 import { ContinueLearningStrip } from "../components/home/ContinueLearningStrip";
 import { PendingPanel } from "../components/home/PendingPanel";
 import { StatTile } from "../components/StatTile";
-import { Badge } from "../components/Badge";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
-import { Modal } from "../components/Modal";
 import { ImportModal, type ImportMode } from "../components/ImportModal";
 import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
@@ -33,12 +30,18 @@ import { LibraryCategoryLayout } from "../components/category/LibraryCategoryLay
 import { useCategoryTree } from "../hooks/useCategoryTree";
 import { categorySubjectIds, findCategory } from "../utils/categories";
 import { categoryMasteryPercents } from "../utils/mastery";
+import {
+  anomalyCounts, buildGroups, courseByDocument, duplicateDocIds, filterGroups, presentTypes, recentSubjectKey,
+  type AnomalyKind, type DocumentContext, type DocumentFilters, type DocumentSort, type StatusFilter,
+} from "../utils/documentGroups";
+import { DocumentGroupList } from "../components/library/DocumentGroupList";
+import { DocumentFilterBar } from "../components/library/DocumentFilterBar";
+import { BulkActionBar } from "../components/library/BulkActionBar";
+import { BulkMoveDialog } from "../components/library/BulkMoveDialog";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
-import { useInitialEntrance } from "../hooks/useInitialEntrance";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
-import { ActionMenu } from "../components/ActionMenu";
 import { CategoryEditDialog } from "../components/category/CategoryDialogs";
 import { OnboardingGuide } from "../components/OnboardingGuide";
 export function LibraryPage() {
@@ -86,6 +89,13 @@ export function LibraryPage() {
   const [creatingSubject, setCreatingSubject] = useState(false);
   const [moving, setMoving] = useState<Document | null>(null);
   const [deleting, setDeleting] = useState<Document | null>(null);
+  // 分组列表的筛选/排序进 URL：详情页返回时靠 from 原样复原，链接也可分享。
+  const statusFilter = (params.get("status") ?? "") as StatusFilter;
+  const typeFilter = params.get("type") ?? "";
+  const anomalies = (params.get("anomaly") ?? "").split(",").filter(Boolean) as AnomalyKind[];
+  const sort = (params.get("sort") ?? "recent") as DocumentSort;
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkMoving, setBulkMoving] = useState(false);
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -117,7 +127,6 @@ export function LibraryPage() {
   }, []);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const entrance = useInitialEntrance(visibleDocuments(documents).map(doc => doc.id), !loading);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -136,51 +145,15 @@ export function LibraryPage() {
     delete state.onboardingImport;
     navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
   }, [location, navigate]);
-  const [preview, setPreview] = useState<DocumentDetail | null>(null);
+  // 旧深链 ?document=<id> 仍可能来自笔记来源、今日任务等页面：统一跳到详情路由，不再开弹窗。
   const requestedDocument = params.get("document");
-  const [documentError, setDocumentError] = useState("");
-  const [documentRetry, setDocumentRetry] = useState(0);
   useEffect(() => {
-    setPreview(null);
-    setDocumentError("");
-    if (!requestedDocument) return;
-    let live = true;
-    void api.document(requestedDocument)
-      .then(document => { if (live) setPreview(document); })
-      .catch(cause => { if (live) setDocumentError(cause instanceof Error ? cause.message : "资料加载失败，请重试。"); });
-    return () => { live = false; };
-  }, [requestedDocument, documentRetry]);
-  function closePreview() {
-    setPreview(null);
-    setParams(previous => { const next = new URLSearchParams(previous); next.delete("document"); return next; }, { replace: true });
-  }
-  const [previewContent, setPreviewContent] = useState<{ text: string; char_count: number; chunk_count: number; truncated: boolean; source_type: string; filename: string | null } | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  // 资料库：选中资料优先带 subject_id，否则用当前学科筛选。
-  useEffect(() => {
-    if (!preview) { setPreviewContent(null); return; }
-    let cancelled = false;
-    setPreviewLoading(true);
-    import("../api/client").then(({ documentContent }) => documentContent(preview.id))
-      .then((data) => { if (!cancelled) setPreviewContent(data); })
-      .catch(() => { if (!cancelled) setPreviewContent(null); })
-      .finally(() => { if (!cancelled) setPreviewLoading(false); });
-    return () => { cancelled = true; };
-  }, [preview]);
+    if (requestedDocument) navigate(`/library/document/${encodeURIComponent(requestedDocument)}`, { replace: true });
+  }, [requestedDocument, navigate]);
 
-  const quickAskSubjectId = preview
-    ? (preview.subject_id ?? (subjectId === "none" ? undefined : subjectId))
-    : activeSubject?.id;
   useQuickAskRegister(
-    preview
-      ? {
-        ...(quickAskSubjectId ? { subject_id: quickAskSubjectId } : {}),
-        label: `资料「${preview.title}」`,
-      }
-      : activeSubject
-        ? { subject_id: activeSubject.id, label: `学科「${activeSubject.name}」` }
-        : null,
-    preview ? 2 : 1,
+    activeSubject ? { subject_id: activeSubject.id, label: `学科「${activeSubject.name}」` } : null,
+    1,
   );
   const fileRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
@@ -272,6 +245,16 @@ export function LibraryPage() {
       { replace: true },
     );
   }
+  function setLibraryParam(key: string, value: string) {
+    setParams((old) => {
+      const next = new URLSearchParams(old);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    }, { replace: true });
+  }
+  // 默认排序不写进 URL，保持链接干净。
+  const setSort = (value: DocumentSort) => setLibraryParam("sort", value === "recent" ? "" : value);
   function clearSearchFilters() {
     setParams(
       (old) => {
@@ -329,16 +312,6 @@ export function LibraryPage() {
       setBusy(false);
     }
   }
-  async function view(key: string) {
-    setBusy(true);
-    try {
-      setPreview(await api.document(key));
-    } catch (error) {
-      toast(error);
-    } finally {
-      setBusy(false);
-    }
-  }
   const scopedCourses = categoryScope ? courses.filter((course) => Boolean(course.subject_id && categoryScope.has(course.subject_id))) : courses;
   // 分类树进度徽章：分类节点取子树下学科知识点的掌握度；没有数据（或 0%）的节点不显示。
   const categoryProgress = useMemo(
@@ -347,13 +320,86 @@ export function LibraryPage() {
   );
   // 选中空分类时不要误导成「资料库还空着」：0 学科和 0 资料是两种不同的空态。
   const categoryEmpty = Boolean(activeCategory && subjectsLoaded && !subjectsFailed && categoryScope && categoryScope.size === 0);
+
+  /* ---------------- 分组列表：学科 → 讲次 → 资料 ---------------- */
+  // 异常判定要靠「被知识点引用的资料」与「标题主干重复」，两者都从现有接口推导，不新增后端字段。
+  const docContext = useMemo<DocumentContext>(() => ({
+    knowledgeDocIds: new Set(knowledgePoints.flatMap((point) => point.document_ids ?? [])),
+    duplicateDocIds: duplicateDocIds(documents),
+    courseByDoc: courseByDocument(courses),
+  }), [knowledgePoints, documents, courses]);
+  // 章节筛选是前端做的（服务端只知道 q/tag/学科），分组必须基于同一份可见集合。
+  const visibleDocs = useMemo(() => visibleDocuments(documents), [documents, chapterId]);
+  const rawGroups = useMemo(() => buildGroups(visibleDocs, docContext, "recent"), [visibleDocs, docContext]);
+  const filters = useMemo<DocumentFilters>(() => ({ status: statusFilter, type: typeFilter, anomalies }), [statusFilter, typeFilter, anomalies]);
+  const groups = useMemo(() => filterGroups(buildGroups(visibleDocs, docContext, sort), filters), [visibleDocs, docContext, sort, filters]);
+  const docCounts = useMemo(() => anomalyCounts(rawGroups.flatMap((group) => group.lectures.flatMap((lecture) => lecture.rows))), [rawGroups]);
+  const types = useMemo(() => presentTypes(visibleDocs), [visibleDocs]);
+  const defaultSubject = useMemo(() => recentSubjectKey(rawGroups), [rawGroups]);
+  const shownCount = groups.reduce((sum, group) => sum + group.docCount, 0);
+  const detailState = useMemo(() => ({ from: `${location.pathname}${location.search}` }), [location.pathname, location.search]);
+
+  // 三个筛选项必须一次性写进 URL：分三次 setParams 会各自从旧参数重建，互相覆盖。
+  function applyFilters(next: DocumentFilters) {
+    setParams((old) => {
+      const params = new URLSearchParams(old);
+      const put = (key: string, value: string) => { if (value) params.set(key, value); else params.delete(key); };
+      put("status", next.status);
+      put("type", next.type);
+      put("anomaly", next.anomalies.join(","));
+      return params;
+    }, { replace: true });
+  }
+  function toggleSelect(id: string, checked: boolean) {
+    setSelected((old) => {
+      const next = new Set(old);
+      if (checked) next.add(id); else next.delete(id);
+      return next;
+    });
+  }
+  function selectMany(ids: string[], checked: boolean) {
+    setSelected((old) => {
+      const next = new Set(old);
+      for (const id of ids) { if (checked) next.add(id); else next.delete(id); }
+      return next;
+    });
+  }
+  async function runBulk(kind: "reparse" | "reindex") {
+    const ids = [...selected];
+    if (!ids.length || busy) return;
+    setBusy(true);
+    try {
+      const results = await Promise.allSettled(ids.map((id) => kind === "reparse" ? api.reparse(id) : api.reindex(id)));
+      const ok = results.filter((result) => result.status === "fulfilled").length;
+      toast(`${ok} / ${ids.length} 份${kind === "reparse" ? "已重新解析" : "已重建索引"}`, ok === ids.length ? "success" : "error");
+      setSelected(new Set());
+      refresh();
+      await loadSubjects();
+    } finally { setBusy(false); }
+  }
+  async function runBulkDelete() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    setBusy(true);
+    try {
+      const results = await Promise.allSettled(ids.map((id) => api.deleteDocument(id)));
+      const ok = results.filter((result) => result.status === "fulfilled").length;
+      toast(ok === ids.length ? `已删除 ${ok} 份资料` : `${ok} / ${ids.length} 份已删除，其余失败`, ok === ids.length ? "success" : "error");
+      setSelected(new Set());
+      refresh();
+      await loadSubjects();
+    } finally { setBusy(false); }
+  }
+  const resetFilters = () => {
+    setParams((old) => {
+      const next = new URLSearchParams(old);
+      ["status", "type", "anomaly"].forEach((key) => next.delete(key));
+      return next;
+    }, { replace: true });
+  };
   return (
     <>
-      {requestedDocument && !preview && !documentError && <p role="status" className="mb-4 text-sm text-muted">正在打开资料预览…</p>}
-      {documentError && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-sm text-negative">
-        <p>{documentError}</p>
-        <Button variant="secondary" onClick={() => setDocumentRetry(value => value + 1)}>重试预览</Button>
-      </div>}
+      {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader title="首页" description="今天该学什么、从哪继续"
         primaryAction={<Link to="/subjects" className="button-primary rounded-control px-4 py-2 text-sm">开始学习</Link>}
         secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
@@ -445,13 +491,14 @@ export function LibraryPage() {
           <Button variant="secondary" disabled={busy} onClick={() => void upload([failure.file])}>重试上传</Button>
         </div>)}
       </section>}
-      <div className="mb-6 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 basis-full lg:basis-0 lg:flex-1">
-          <Search size={16} className="absolute left-3 top-3 text-muted" />
+          <Search size={16} className="absolute left-3 top-3 text-muted" aria-hidden="true" />
           <input
             aria-label="搜索资料"
+            aria-describedby="library-search-hint"
             className="w-full !pl-9"
-            placeholder="搜索资料…"
+            placeholder="按标题 / 标签搜索…"
             value={q}
             onChange={(e) => filter("q", e.target.value)}
           />
@@ -463,70 +510,63 @@ export function LibraryPage() {
           ))}
         </select>
       </div>
+      <p id="library-search-hint" className="mb-3 text-[13px] text-muted">
+        当前只搜标题与标签；按内容检索需要后端接口，暂未开放。
+      </p>
+      {!loading && !failed && (
+        <DocumentFilterBar
+          filters={filters}
+          onChange={applyFilters}
+          sort={sort}
+          onSort={setSort}
+          types={types}
+          counts={docCounts}
+          total={visibleDocs.length}
+          shown={shownCount}
+          onReset={resetFilters}
+        />
+      )}
+      <BulkActionBar
+        count={selected.size}
+        busy={busy}
+        onReparse={() => void runBulk("reparse")}
+        onReindex={() => void runBulk("reindex")}
+        onMove={() => setBulkMoving(true)}
+        onDelete={runBulkDelete}
+        onClear={() => setSelected(new Set())}
+      />
       {loading ? (
         <Skeleton rowClassName="h-48" label="加载资料中…" />
       ) : failed ? (
         <EmptyState title="资料加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
-      ) : !visibleDocuments(documents).length ? (
+      ) : !visibleDocs.length ? (
         <LibraryEmptyState
           categoryName={activeCategory?.name} categoryEmpty={categoryEmpty} hasCategory={Boolean(activeCategory)}
           unassigned={subjectId === "none"}
           filtered={Boolean(q || tag)} onClearSearch={clearSearchFilters} onClearCategory={() => filter("category", "")}
           onUpload={() => fileRef.current?.click()} onCreateSubject={() => setCreatingSubject(true)}
         />
+      ) : !groups.length ? (
+        <EmptyState
+          title="当前筛选没有资料"
+          description="换一个状态/类型，或清空异常筛选再试。"
+          action={<Button variant="secondary" onClick={resetFilters}>清空筛选</Button>}
+        />
       ) : (
-        <div className="library-doc-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visibleDocuments(documents).map((doc) => (
-            <Card key={doc.id} {...entrance(doc.id)} interactive className={`flex min-w-0 flex-col ${entrance(doc.id).className ?? ""}`}>
-              <div className="mb-3 flex items-start justify-between gap-2">
-                <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={doc.title}>{doc.title}</h2>
-                <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-1">
-                  <Badge>{doc.source_type === "archive" ? "归档" : doc.source_type === "image" ? "图片" : doc.source_type}</Badge>
-                  {doc.chapter_name && <Badge>{doc.chapter_name}</Badge>}
-                  {doc.subject_name && <Badge>{doc.subject_name}</Badge>}
-                </div>
-              </div>
-              <div className="mb-3 flex items-center gap-2 text-[13px]">
-                <Badge danger={doc.status === "failed"}>
-                  {doc.status === "processing" ? (
-                    <>
-                      <Spinner />
-                      处理中
-                    </>
-                  ) : doc.status === "failed" ? (
-                    "处理失败"
-                  ) : (
-                    "已就绪"
-                  )}
-                </Badge>
-                <span className="num text-muted">{doc.chunk_count} 个片段</span>
-              </div>
-              {doc.error && <p className="mb-2 text-[13px] text-negative">{doc.error}</p>}
-              {!!doc.warnings?.length && <details className="mb-3 min-w-0 text-sm">
-                <summary className="cursor-pointer text-warning focus-visible:outline focus-visible:outline-2">解析质量警告（{doc.warnings.length}）</summary>
-                <ul className="mt-2 list-disc space-y-1 break-words pl-5 text-muted">
-                  {doc.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-                </ul>
-              </details>}
-              <div className="mb-3 flex flex-wrap gap-1">
-                {doc.tags.map((t) => (
-                  <Badge key={t}>{t}</Badge>
-                ))}
-              </div>
-              <p className="num mb-4 text-[13px] text-muted">{new Date(doc.created_at).toLocaleString("zh-CN")}</p>
-              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                <Button variant="ghost" disabled={busy} onClick={() => void view(doc.id)}><Eye size={14} />查看</Button>
-                <ActionMenu label={`${doc.title} 的更多操作`}>
-                  {["pdf", "arxiv", "url", "html"].includes(doc.source_type) && <Link to={`/papers?document_id=${encodeURIComponent(doc.id)}`}>论文分析</Link>}
-                  <button disabled={busy || doc.status === "processing"} onClick={() => void operate(() => api.reparse(doc.id))}>重新解析</button>
-                  <button disabled={busy || doc.status === "processing"} onClick={() => void operate(() => api.reindex(doc.id))}>重建索引</button>
-                  <button disabled={busy || doc.status === "processing"} onClick={() => setMoving(doc)}>移动到分类</button>
-                  <button disabled={busy} className="text-negative" onClick={() => setDeleting(doc)}>删除</button>
-                </ActionMenu>
-              </div>
-            </Card>
-          ))}
-        </div>
+        <DocumentGroupList
+          groups={groups}
+          selection={selected}
+          defaultSubject={defaultSubject}
+          onToggleSelect={toggleSelect}
+          onSelectMany={selectMany}
+          busy={busy}
+          onReparse={(doc) => void operate(() => api.reparse(doc.id))}
+          onReindex={(doc) => void operate(() => api.reindex(doc.id))}
+          onMove={setMoving}
+          onDelete={setDeleting}
+          detailHref={(id) => `/library/document/${encodeURIComponent(id)}`}
+          detailState={detailState}
+        />
       )}
       {busy && progress === null && (
         <p role="status" className="my-3 text-sm text-muted">
@@ -539,37 +579,7 @@ export function LibraryPage() {
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
       {moving && <DocumentMoveDialog document={moving} subjects={subjects} categories={categories} onClose={() => setMoving(null)} onMoved={async () => { refresh(); await loadSubjects(); }} />}
       {deleting && <DocumentDeleteDialog document={deleting} onClose={() => setDeleting(null)} onDeleted={async () => { refresh(); await loadSubjects(); }} />}
-      {preview && (
-        <Modal title={preview.title} onClose={closePreview}>
-          <DocumentChapter key={preview.id} document={preview} onUpdated={(updated) => { setPreview(updated); refresh(); setChapterRetry((n) => n + 1); }} />
-          <p className="num mb-3 text-[13px] text-muted">预览 · {preview.char_count.toLocaleString()} 字</p>
-          {preview.source_type === "image" && preview.raw_available && (
-            <img src={documentRawUrl(preview.id)} alt={preview.title} className="mb-4 max-h-96 max-w-full rounded object-contain" />
-          )}
-          {previewLoading ? (
-            <div className="space-y-2 py-4"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" /></div>
-          ) : previewContent ? (
-            <>
-              <div className="max-h-[62vh] overflow-y-auto rounded-row border border-line bg-canvas px-4 py-3">
-                {(previewContent.filename || "").match(/\.(md|markdown|txt)$/i) || previewContent.source_type === "archive" || previewContent.source_type === "text"
-                  ? <MarkdownAnswer content={previewContent.text || "暂无可预览内容"} />
-                  : <div className="whitespace-pre-wrap break-words text-sm leading-7">{previewContent.text || "暂无可预览内容"}</div>}
-              </div>
-              <p className="num mt-2 mb-3 text-[12px] text-muted">
-                全文 {previewContent.char_count.toLocaleString()} 字 · {previewContent.chunk_count} 个片段{previewContent.truncated ? "（已截断显示）" : ""}
-              </p>
-            </>
-          ) : (
-            <div className="max-h-[62vh] overflow-y-auto rounded-row border border-line bg-canvas px-4 py-3">
-              <div className="whitespace-pre-wrap break-words text-sm leading-7">{preview.preview || "暂无可预览内容"}</div>
-            </div>
-          )}
-          <DocumentSummarySection key={preview.id} document={preview} onStatus={(status) => {
-            setDocuments((old) => old.map((doc) => doc.id === preview.id ? { ...doc, summary_status: status } : doc));
-            setPreview((old) => old?.id === preview.id ? { ...old, summary_status: status } : old);
-          }} />
-        </Modal>
-      )}
+      {bulkMoving && <BulkMoveDialog documents={documents.filter((doc) => selected.has(doc.id))} subjects={subjects} onClose={() => setBulkMoving(false)} onMoved={async () => { setSelected(new Set()); refresh(); await loadSubjects(); }} />}
     </>
   );
 }

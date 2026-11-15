@@ -1,0 +1,276 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import clsx from "clsx";
+import { ChevronDown, ChevronRight, Layers } from "lucide-react";
+import type { Document } from "../../api/types";
+import type { DocumentRow, LectureGroup, SubjectGroup } from "../../utils/documentGroups";
+import { subjectStyle } from "../../utils/colors";
+import { ActionMenu } from "../ActionMenu";
+import { Badge } from "../Badge";
+
+const statusLabel: Record<Document["status"], string> = { ready: "已就绪", processing: "处理中", failed: "解析失败" };
+const statusTone: Record<Document["status"], "positive" | "neutral" | "negative" | "warning"> = {
+  ready: "positive", processing: "warning", failed: "negative",
+};
+const typeLabel: Record<string, string> = {
+  pdf: "PDF", docx: "Word", md: "Markdown", txt: "TXT", html: "网页", url: "网页",
+  text: "文本", arxiv: "arXiv", image: "图片", archive: "资料包", pack: "知识包",
+};
+
+function shortTime(value: string): string {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return "—";
+  const date = new Date(time);
+  return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+/** 单份资料行：标题不截断，右侧列在窄屏收进第二行。 */
+function Row({
+  row, selected, detailHref, detailState, onToggle, onReparse, onReindex, onMove, onDelete, busy,
+}: {
+  row: DocumentRow;
+  selected: boolean;
+  detailHref: string;
+  detailState?: unknown;
+  onToggle: (id: string, checked: boolean) => void;
+  onReparse: (doc: Document) => void;
+  onReindex: (doc: Document) => void;
+  onMove: (doc: Document) => void;
+  onDelete: (doc: Document) => void;
+  busy: boolean;
+}) {
+  const { doc } = row;
+  // 「未分讲次」不写在每一行里（学科组内重复且无信息量），有讲次才显示归属。
+  const attribution = [row.course, row.lecture === "未分讲次" ? "" : row.lecture].filter(Boolean).join(" · ");
+  // 行内只留「值得动手」的异常；未关联知识点/待确认归类是体检项，交给筛选与详情页。
+  const anomalyLabels = row.anomalies.filter((kind) => kind === "warning" || kind === "unindexed" || kind === "duplicate");
+  return (
+    <li className={clsx("flex min-w-0 items-start gap-3 border-t border-line px-3 py-3", selected && "bg-active")}>
+      <input
+        type="checkbox"
+        className="mt-1 h-4 w-4 shrink-0 accent-accent"
+        checked={selected}
+        disabled={busy}
+        aria-label={`选择「${doc.title}」`}
+        onChange={(event) => onToggle(doc.id, event.target.checked)}
+      />
+      <div className="min-w-0 flex-1">
+        <Link
+          to={detailHref}
+          state={detailState}
+          className="block break-words text-sm font-medium text-text hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {doc.title}
+        </Link>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 text-muted">
+          {attribution && <span>{attribution}</span>}
+          {attribution && <span aria-hidden="true">·</span>}
+          <span className="num">{doc.chunk_count} 片段</span>
+          <span aria-hidden="true" className="sm:hidden">·</span>
+          <span className="num sm:hidden">{shortTime(doc.created_at)}</span>
+          <span className="sm:hidden">{typeLabel[doc.source_type] ?? doc.source_type}</span>
+          <span className="sm:hidden">{statusLabel[doc.status]}</span>
+          {anomalyLabels.length > 0 && (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              {anomalyLabels.map((kind) => (
+                <span key={kind} className="rounded-control bg-surface px-1.5 text-[13px] leading-5 text-warning">
+                  {kind === "warning" ? "解析警告" : kind === "unindexed" ? "未建索引" : "疑似重复"}
+                </span>
+              ))}
+            </span>
+          )}
+        </p>
+      </div>
+      <span className="hidden w-14 shrink-0 items-center justify-end sm:flex">
+        <Badge>{typeLabel[doc.source_type] ?? doc.source_type}</Badge>
+      </span>
+      <span className="hidden w-20 shrink-0 justify-end sm:flex">
+        <Badge tone={statusTone[doc.status]}>{statusLabel[doc.status]}</Badge>
+      </span>
+      <span className="num hidden w-14 shrink-0 text-right text-[13px] leading-8 text-muted sm:block">{shortTime(doc.created_at)}</span>
+      <ActionMenu label={`${doc.title} 的更多操作`}>
+        <Link to={detailHref}>查看详情</Link>
+        <button disabled={busy || doc.status === "processing"} onClick={() => onReparse(doc)}>重新解析</button>
+        <button disabled={busy || doc.status === "processing"} onClick={() => onReindex(doc)}>重建索引</button>
+        <button disabled={busy} onClick={() => onMove(doc)}>移动到分类</button>
+        <button disabled={busy} className="text-negative" onClick={() => onDelete(doc)}>删除</button>
+      </ActionMenu>
+    </li>
+  );
+}
+
+type RowHandlers = Omit<Parameters<typeof Row>[0], "row" | "selected" | "detailHref"> & {
+  detailHref: (id: string) => string;
+};
+
+/** 讲次组：同讲多份资料折成一行组行，展开看明细。 */
+function Lecture({
+  group, expanded, onToggleOpen, selection, handlers,
+}: {
+  group: LectureGroup;
+  expanded: boolean;
+  onToggleOpen: () => void;
+  selection: Set<string>;
+  handlers: RowHandlers;
+}) {
+  // 单份资料的讲次不出组头：直接渲染成一条列表行，讲次名放在行的归属里。
+  if (group.rows.length === 1) {
+    const row = group.rows[0];
+    return (
+      <Row
+        row={row}
+        selected={selection.has(row.doc.id)}
+        {...handlers}
+        detailHref={handlers.detailHref(row.doc.id)}
+      />
+    );
+  }
+  const selectedCount = group.rows.filter((row) => selection.has(row.doc.id)).length;
+  const allSelected = selectedCount === group.rows.length;
+  return (
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-2 rounded-row bg-surface/60 px-2 py-1.5 hover:bg-surface">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "收起" : "展开"}「${group.label}」`}
+          onClick={onToggleOpen}
+          className="flex h-9 w-7 shrink-0 items-center justify-center rounded text-muted hover:text-text"
+        >
+          {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+        </button>
+        <input
+          type="checkbox"
+          className="h-4 w-4 shrink-0 accent-accent"
+          checked={allSelected}
+          disabled={handlers.busy}
+          aria-label={`选择讲次「${group.label}」下全部 ${group.rows.length} 份资料`}
+          onChange={(event) => {
+            for (const row of group.rows) handlers.onToggle(row.doc.id, event.target.checked);
+          }}
+        />
+        <button type="button" onClick={onToggleOpen} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="truncate text-[13px] font-medium text-text" title={group.label}>{group.label}</span>
+          <span className="num shrink-0 rounded-control bg-ground px-1.5 text-[13px] leading-5 text-muted">
+            同讲 {group.rows.length} 份
+          </span>
+        </button>
+        <span className="num hidden w-16 shrink-0 text-right text-[13px] text-muted sm:block">{group.chunks} 片段</span>
+        <span className="w-8 shrink-0" aria-hidden="true" />
+      </div>
+      {expanded && (
+        <ul className="ml-2 min-w-0 border-l border-line pl-1">
+          {group.rows.map((row) => (
+            <Row
+              key={row.doc.id}
+              row={row}
+              selected={selection.has(row.doc.id)}
+              {...handlers}
+              detailHref={handlers.detailHref(row.doc.id)}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 资料库分组列表：学科 → 讲次 → 资料。
+ * 默认展开「最近使用」的学科；折叠状态记在组件内，筛选变化不会把用户已展开的组收起来。
+ */
+export function DocumentGroupList({
+  groups, selection, defaultSubject, onToggleSelect, onSelectMany, busy,
+  onReparse, onReindex, onMove, onDelete, detailHref, detailState,
+}: {
+  groups: SubjectGroup[];
+  selection: Set<string>;
+  defaultSubject: string | null;
+  onToggleSelect: (id: string, checked: boolean) => void;
+  onSelectMany: (ids: string[], checked: boolean) => void;
+  busy: boolean;
+  onReparse: (doc: Document) => void;
+  onReindex: (doc: Document) => void;
+  onMove: (doc: Document) => void;
+  onDelete: (doc: Document) => void;
+  detailHref: (id: string) => string;
+  detailState?: unknown;
+}) {
+  const [openSubjects, setOpenSubjects] = useState<string[]>(() => (defaultSubject ? [defaultSubject] : []));
+  const [openLectures, setOpenLectures] = useState<string[]>([]);
+  const seeded = useRef(false);
+
+  useEffect(() => {
+    if (seeded.current || !defaultSubject) return;
+    seeded.current = true;
+    setOpenSubjects((old) => (old.includes(defaultSubject) ? old : [...old, defaultSubject]));
+    // 讲次默认收起：单份资料的讲次直接显示行，同讲多份的折成一行组等用户展开。
+  }, [defaultSubject]);
+
+  const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
+
+  return (
+    <ul className="space-y-2" aria-label="资料分组列表">
+      {groups.map((group) => {
+        const open = openSubjects.includes(group.key);
+        const ids = group.lectures.flatMap((lecture) => lecture.rows.map((row) => row.doc.id));
+        const selectedCount = ids.filter((id) => selection.has(id)).length;
+        return (
+          <li key={group.key} className="min-w-0 overflow-hidden rounded-panel border border-line bg-ground">
+            <div className="flex min-w-0 items-center gap-2 px-3 py-2">
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-label={`${open ? "收起" : "展开"}学科「${group.label}」`}
+                onClick={() => setOpenSubjects((old) => toggle(old, group.key))}
+                className="flex h-9 w-7 shrink-0 items-center justify-center rounded text-muted hover:text-text"
+              >
+                {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+              </button>
+              <input
+                type="checkbox"
+                className="h-4 w-4 shrink-0 accent-accent"
+                checked={selectedCount > 0 && selectedCount === ids.length}
+                disabled={busy}
+                aria-label={`选择学科「${group.label}」下全部 ${ids.length} 份资料`}
+                onChange={(event) => onSelectMany(ids, event.target.checked)}
+              />
+              <span className="subject-dot shrink-0" style={subjectStyle(group.key)} aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setOpenSubjects((old) => toggle(old, group.key))}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <span className="truncate text-sm font-medium text-text" title={group.label}>{group.label}</span>
+                <span className="num shrink-0 rounded-control bg-surface px-1.5 text-[13px] leading-5 text-muted">{group.docCount} 份</span>
+                {selectedCount > 0 && <span className="num shrink-0 text-[13px] text-accent">已选 {selectedCount}</span>}
+              </button>
+              <span className="num hidden shrink-0 text-[13px] text-muted sm:block">{group.chunks} 片段</span>
+            </div>
+            {open && (
+              <div className="min-w-0 border-t border-line bg-ground px-2 pb-2">
+                <div className="flex min-w-0 items-center gap-1 py-1 text-[13px] text-muted">
+                  <Layers size={14} aria-hidden="true" />
+                  <span>{group.lectures.length} 个讲次</span>
+                </div>
+                {group.lectures.map((lecture) => {
+                  const lectureOpen = lecture.rows.length === 1 || openLectures.includes(lecture.key);
+                  return (
+                    <Lecture
+                      key={lecture.key}
+                      group={lecture}
+                      expanded={lectureOpen}
+                      onToggleOpen={() => setOpenLectures((old) => toggle(old, lecture.key))}
+                      selection={selection}
+                      handlers={{ busy, detailHref, detailState, onToggle: onToggleSelect, onReparse, onReindex, onMove, onDelete }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
