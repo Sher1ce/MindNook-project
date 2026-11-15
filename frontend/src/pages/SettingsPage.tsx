@@ -109,6 +109,62 @@ function QuotePreferencesPanel() {
   );
 }
 
+/** AI 主动提醒开关（Q9）：关闭后首页不再请求 /assistant/hints。</summary> */
+function AssistantSettingsCard() {
+  const toast = useToast();
+  const [enabled, setEnabled] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void api.assistantSettings()
+      .then((settings) => { if (live) setEnabled(Boolean(settings.ai_proactive_hints)); })
+      .catch(() => { if (live) setFailed(true); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, []);
+
+  async function persist(next: boolean) {
+    setEnabled(next);
+    setSaving(true);
+    try {
+      const saved = await api.saveAssistantSettings({ ai_proactive_hints: next });
+      setEnabled(Boolean(saved.ai_proactive_hints));
+      toast(next ? "已开启 AI 主动提醒" : "已关闭 AI 主动提醒", "success");
+    } catch (cause) {
+      setEnabled(!next);
+      toast(cause, "error");
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <Card className="mb-6">
+      <h2 className="mb-3 font-semibold">AI 助手</h2>
+      <p className="mb-4 text-sm leading-7 text-muted">
+        首页的主动提醒只在打开首页时评估一次，每天最多 3 条，不会定时推送。
+      </p>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={enabled}
+          disabled={loading || saving}
+          onChange={(event) => void persist(event.target.checked)}
+        />
+        <span>
+          AI 主动提醒
+          <span className="mt-0.5 block text-[13px] text-muted">
+            关闭后首页不再请求提醒，也不显示「待你处理」卡片；问答仍可用。
+          </span>
+        </span>
+      </label>
+      {failed && <p role="status" className="mt-2 text-[13px] text-warning">读取设置失败，保存后会覆盖为当前选择。</p>}
+    </Card>
+  );
+}
+
 function SkinPicker() {
   const [current, setCurrent] = useState<ThemeId>(() => resolveTheme());
   return (
@@ -211,6 +267,7 @@ export function SettingsPage() {
           />
         </div>
       )}
+      <AssistantSettingsCard />
       <DataManagementPanel />
       <Card className="mb-6">
         <div className="flex flex-wrap items-baseline justify-between gap-3">

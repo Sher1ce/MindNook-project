@@ -7,6 +7,8 @@ import { Button } from "../Button";
 import { Spinner } from "../Spinner";
 import { useToast, useToastHost } from "../Toast";
 import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
+import { AssistantAskPanel } from "../assistant/AssistantAskPanel";
+import { isHomeSurface } from "../../utils/assistantView";
 import {
   contextDisplayText,
   contextPayload,
@@ -401,6 +403,9 @@ export function QuickAskPanel() {
   function close() {
     setOpen(false);
   }
+
+  // 首页无具体上下文：走 Q9 全局助手（surface="home"）；课程内问答保持原有 quickAsk 行为。
+  if (open && isHomeSurface(context)) return <AssistantAskPanel onClose={() => setOpen(false)} />;
 
   return (
     <dialog

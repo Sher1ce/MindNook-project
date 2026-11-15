@@ -18,6 +18,7 @@ import { QuoteStrip } from "../components/QuoteStrip";
 import { TodayTasksCard } from "../components/TodayTasksCard";
 import { WeekGoalCard } from "../components/WeekGoalCard";
 import { ContinueLearningStrip } from "../components/home/ContinueLearningStrip";
+import { AssistantHints } from "../components/assistant/AssistantHints";
 import { PendingPanel } from "../components/home/PendingPanel";
 import { StatTile } from "../components/StatTile";
 import { Skeleton } from "../components/Skeleton";
@@ -433,6 +434,7 @@ export function LibraryPage() {
       >
       {/* 首屏只放三块决策信息（DESIGN-SYSTEM §1）：今日任务 → 继续学习 → 待处理。 */}
       <TodayTasksCard />
+      <AssistantHints />
       <ContinueLearningStrip courses={scopedCourses} />
       <PendingPanel
         reviewDue={stats?.review_due ?? 0}
