@@ -30,7 +30,7 @@ type Props = {
 };
 
 /** 表头与数据行共用一套列宽，保证「表头常驻」时列始终对齐。 */
-const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_48px] items-center gap-x-3 xl:grid-cols-[minmax(0,1fr)_104px_84px_88px_76px_100px_48px] xl:gap-x-2";
+const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_48px] items-center gap-x-3 xl:grid-cols-[minmax(0,1fr)_104px_84px_96px_76px_100px_56px_44px] xl:gap-x-2";
 
 const COLUMNS = [
   { label: "学科", hint: "名称与一句话描述" },
@@ -39,6 +39,7 @@ const COLUMNS = [
   { label: "掌握度", hint: "能独立做及以上占全部知识点的比例", align: "text-right" },
   { label: "到期复习", hint: "今天到期的复习数", align: "text-right" },
   { label: "最近活动", hint: "最近一次作答证据的时间", align: "text-right" },
+  { label: "", hint: "进入学科" },
 ];
 
 function fullStamp(value: string | null): string | undefined {
@@ -83,25 +84,48 @@ function SubjectRow({ subject, metrics, courses, expanded, onToggleCourses, acti
   const stats = metrics ?? { documents: subject.document_count, chunks: subject.chunk_count, knowledge: null, mastered: null, mastery: null, due: null, activity: null };
   const due = stats.due ?? 0;
   return (
-    <li data-subject={subject.id} className="border-t border-line first:border-t-0">
-      <div className={clsx(ROW_GRID, "min-h-[52px] px-3 py-1 md:px-4")}>
-        <div className="min-w-0 py-0.5">
-          <Link to={`/subjects/${encodeURIComponent(subject.id)}`} style={subjectStyle(subject.id)}
-            className="flex min-w-0 items-center gap-2 text-[15px] font-medium leading-5 text-text hover:underline">
-            <span aria-hidden="true" className="subject-dot" />
-            <span className="min-w-0 break-words">{subject.name}</span>
-          </Link>
-          <p className="truncate text-[13px] leading-[18px] text-muted" title={subject.description || "暂无描述"}>
-            {subject.description || "—"}
-          </p>
+    <li data-subject={subject.id} style={subjectStyle(subject.id)} className="border-t border-line first:border-t-0">
+      <div className={clsx(ROW_GRID, "min-h-[60px] px-3 py-1.5 md:px-4")}>
+        <div className="flex min-w-0 items-stretch gap-2.5">
+          {/* §8：学科是主角 —— 4px 学科色条 + 17/700 名称 + 行内迷你进度条 */}
+          <span aria-hidden="true" className="w-1 shrink-0 rounded-full bg-[var(--subject-color)]" />
+          <div className="min-w-0 py-0.5">
+            <Link to={`/subjects/${encodeURIComponent(subject.id)}`}
+              className="flex min-w-0 items-center gap-2 text-[17px] font-bold leading-6 text-text hover:underline">
+              <span aria-hidden="true" className="subject-dot" />
+              <span className="min-w-0 break-words">{subject.name}</span>
+            </Link>
+            <p className="truncate text-[13px] leading-[18px] text-muted" title={subject.description || "暂无描述"}>
+              {subject.description || "—"}
+            </p>
+          </div>
         </div>
         <div className="num col-span-2 row-start-2 flex flex-wrap items-center gap-x-3 text-[13px] text-muted xl:contents">
           <Metric name="documents" label="资料">{stats.documents}<span className="text-muted"> / {stats.chunks}</span></Metric>
           <Metric name="knowledge" label="知识点">{dash(stats.knowledge)}</Metric>
           <Metric name="mastery" label="掌握" title={stats.mastery === null ? "还没有知识点" : `已掌握 ${stats.mastered} / 共 ${stats.knowledge} 个知识点`}>
-            <span className={clsx(stats.mastery !== null && stats.mastery >= 50 ? "text-positive" : "text-text")}>
-              {stats.mastery === null ? "—" : `${stats.mastery}%`}
-            </span>
+            {stats.mastery === null ? "—" : (
+              <>
+                {/* §8：进度条为主，旁边给一档小字百分比（0% 时条形为零宽，光靠条看不出进度） */}
+                <span className="hidden items-center gap-1.5 sm:inline-flex">
+                  <span
+                    role="progressbar"
+                    aria-label={`掌握度 ${stats.mastery}%`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={stats.mastery}
+                    className="inline-block h-1.5 w-12 overflow-hidden rounded-control bg-active align-middle"
+                  >
+                    <span
+                      className={clsx("block h-full rounded-control", stats.mastery >= 50 ? "bg-positive" : "bg-accent")}
+                      style={{ width: `${Math.max(0, Math.min(100, stats.mastery))}%` }}
+                    />
+                  </span>
+                  <span className="num text-[13px] text-muted">{stats.mastery}%</span>
+                </span>
+                <span className="num text-[13px] text-muted sm:hidden">{stats.mastery}%</span>
+              </>
+            )}
           </Metric>
           <Metric name="due" label="到期" title={stats.due === null ? "复习数据暂不可用" : `今天到期 ${due} 个复习点`}>
             <span className={clsx(due > 0 ? "font-medium text-warning" : "text-muted")}>{stats.due === null ? "—" : due}</span>
@@ -110,6 +134,10 @@ function SubjectRow({ subject, metrics, courses, expanded, onToggleCourses, acti
             {relativeDay(stats.activity)}
           </Metric>
         </div>
+        <Link to={`/subjects/${encodeURIComponent(subject.id)}`}
+          className="hidden min-h-9 items-center justify-self-end text-[13px] text-accent hover:underline xl:inline-flex">
+          进入
+        </Link>
         <div className="col-start-2 row-start-1 justify-self-end xl:col-auto xl:row-auto">
           <ActionMenu label={`${subject.name}的操作`}>
             <button disabled={actions.busy} onClick={() => actions.onEdit(subject)}>重命名 / 编辑</button>
@@ -122,9 +150,9 @@ function SubjectRow({ subject, metrics, courses, expanded, onToggleCourses, acti
         </div>
       </div>
       {courses.length > 0 && (
-        <div className="pb-1 pl-5 xl:pl-11">
+        <div className="pb-1 pl-2 xl:pl-6">
           <button type="button" data-course-toggle={subject.id} aria-expanded={expanded} onClick={onToggleCourses}
-            className="flex min-h-11 w-full items-center gap-2 pr-4 text-left text-[13px] text-muted hover:text-text">
+            className="flex min-h-12 w-full items-center gap-2 pl-6 pr-4 text-left text-[14px] font-semibold text-text hover:bg-surface">
             <ChevronRight size={14} aria-hidden="true" className={clsx("shrink-0 transition-transform duration-150", expanded && "rotate-90")} />
             {courses.length} 门课程
           </button>
@@ -133,7 +161,7 @@ function SubjectRow({ subject, metrics, courses, expanded, onToggleCourses, acti
               {courses.map((course) => (
                 <li key={course.id}>
                   <Link to={`/courses/${encodeURIComponent(course.id)}`}
-                    className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 pl-5 pr-4 text-[13px] hover:bg-surface">
+                    className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 pl-9 pr-4 text-[14px] font-semibold hover:bg-surface">
                     <span className="min-w-0 flex-1 break-words">{course.title}</span>
                     <CourseStatusBadge status={course.status} />
                     <span className="num w-10 shrink-0 text-right text-muted">{Math.round(coursePercent(course))}%</span>
@@ -162,17 +190,16 @@ export function SubjectArchiveList({ groups, metrics, courses, collapsedGroups, 
         {groups.map((group) => {
           const collapsed = collapsedGroups.includes(group.id);
           const panelId = `subject-group-${group.id}`;
-          const documents = group.subjects.reduce((total, subject) => total + subject.document_count, 0);
           return (
             <li key={group.id} data-group={group.id}>
               <h2 className="m-0">
                 <button type="button" data-group-toggle={group.id} aria-expanded={!collapsed} aria-controls={panelId}
                   onClick={() => onToggleGroup(group.id)}
-                  className="flex min-h-11 w-full items-center gap-2 bg-surface px-3 text-left text-text md:px-4">
-                  <ChevronRight size={16} aria-hidden="true"
+                  className="sticky top-0 z-[5] flex min-h-10 w-full items-center gap-2 bg-canvas px-3 text-left text-text md:px-4 xl:top-9">
+                  <ChevronRight size={14} aria-hidden="true"
                     className={clsx("shrink-0 text-muted transition-transform duration-150", !collapsed && "rotate-90")} />
-                  <span className="text-[15px] font-medium">{group.name}</span>
-                  <span className="num text-[13px] text-muted">{group.subjects.length} 个学科 · {documents} 份资料</span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-[0.02em]">{group.name}</span>
+                  <span className="num shrink-0 text-[13px] text-muted">{group.subjects.length} 个学科</span>
                 </button>
               </h2>
               <ul id={panelId} hidden={collapsed}>

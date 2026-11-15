@@ -1,32 +1,45 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, FileText } from "lucide-react";
-import { api } from "../api/client";
-import type { DocumentDetail } from "../api/types";
-import { Badge } from "../components/Badge";
+import { AlertTriangle, ArrowLeft, FolderInput, Link2, RefreshCw, Trash2 } from "lucide-react";
+import { api, documentContent } from "../api/client";
+import { categoryTree, type CategorizedSubject, type CategoryNode } from "../api/categories";
+import type { DocumentDetail, KnowledgePoint } from "../api/types";
 import { Button } from "../components/Button";
+import { DocumentContent } from "../components/library/DocumentContent";
+import { DocumentHealth } from "../components/library/DocumentHealth";
+import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
+import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
+import { KnowledgeLinkDialog } from "../components/library/KnowledgeLinkDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
-
-const statusLabel: Record<DocumentDetail["status"], string> = { ready: "已就绪", processing: "处理中", failed: "解析失败" };
-const statusTone: Record<DocumentDetail["status"], "positive" | "warning" | "negative"> = {
-  ready: "positive", processing: "warning", failed: "negative",
-};
+import { useToast } from "../components/Toast";
+import { duplicateDocIds } from "../utils/documentGroups";
+import { linkedKnowledgePoints } from "../utils/documentHealth";
 
 /**
- * 资料详情（独立路由 /library/document/:id）。
- * 本批只做「路由 + 基本信息 + 返回保留筛选」；体检报告与结构化内容在 Q3 下一批补。
+ * 资料详情（独立路由 /library/document/:id）：确认这份资料能不能用、怎么修。
+ * 数据全部来自现有接口：detail / content / subjects / categories / knowledge-points。
  */
 export function DocumentDetailPage() {
   const { documentId = "" } = useParams();
   const location = useLocation();
-  // 从列表点进来时带 from（含 q/tag/学科/章节），返回原样复原筛选。
+  const toast = useToast();
+  // 从列表点进来时带 from（含 q/tag/状态/异常/学科），返回原样复原筛选。
   const from = typeof (location.state as { from?: unknown } | null)?.from === "string"
     ? (location.state as { from: string }).from
     : "/library";
+
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [content, setContent] = useState<{ text: string; cleanText: string | null; truncated: boolean } | null>(null);
+  const [contentLoading, setContentLoading] = useState(true);
+  const [points, setPoints] = useState<KnowledgePoint[]>([]);
+  const [duplicates, setDuplicates] = useState<Set<string>>(() => new Set());
+  const [subjects, setSubjects] = useState<CategorizedSubject[]>([]);
+  const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState<null | "move" | "delete" | "knowledge">(null);
 
   useEffect(() => {
     let live = true;
@@ -38,12 +51,70 @@ export function DocumentDetailPage() {
     return () => { live = false; };
   }, [documentId, retry]);
 
+  useEffect(() => {
+    let live = true;
+    setContentLoading(true);
+    setContent(null);
+    void documentContent(documentId)
+      .then((data) => {
+        if (!live) return;
+        setContent({ text: data.text ?? "", cleanText: data.text_clean ?? null, truncated: Boolean(data.truncated) });
+      })
+      .catch(() => { if (live) setContent({ text: "", cleanText: null, truncated: false }); })
+      .finally(() => { if (live) setContentLoading(false); });
+    return () => { live = false; };
+  }, [documentId, retry]);
+
+  // 疑似重复 / 未关联知识点由现有列表接口推导，不新增后端字段。
+  useEffect(() => {
+    let live = true;
+    void Promise.allSettled([
+      api.listDocuments({}),
+      api.listKnowledgePoints(),
+      api.listSubjects(),
+      categoryTree(),
+    ]).then(([docs, kps, subs, tree]) => {
+      if (!live) return;
+      if (docs.status === "fulfilled") setDuplicates(duplicateDocIds(docs.value));
+      if (kps.status === "fulfilled") setPoints(kps.value);
+      if (subs.status === "fulfilled") setSubjects(subs.value);
+      if (tree.status === "fulfilled") setCategories(tree.value.items);
+    });
+    return () => { live = false; };
+  }, [documentId, retry]);
+
+  const linkedPoints = useMemo(() => linkedKnowledgePoints(points, documentId), [points, documentId]);
+  const processing = document?.status === "processing";
+
+  const runAction = useCallback(async (action: () => Promise<unknown>, label: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+      toast(label, "success");
+      setRetry((value) => value + 1);
+    } catch (cause) {
+      toast(cause, "error");
+    } finally { setBusy(false); }
+  }, [busy, toast]);
+
   return (
     <>
       <PageHeader
         title={document?.title ?? "资料详情"}
-        description="一份资料的基本信息；体检报告与结构化内容下一批补齐"
+        description="确认这份资料能不能用、怎么修"
         backTo={from}
+        primaryAction={
+          <Button disabled={busy || processing} onClick={() => void runAction(() => api.reparse(documentId), "已提交重新解析")}>
+            <RefreshCw size={16} aria-hidden="true" />重新解析
+          </Button>
+        }
+        overflowActions={<>
+          <button disabled={busy || processing} onClick={() => void runAction(() => api.reindex(documentId), "已提交重建索引")}>重建索引</button>
+          <button disabled={busy} onClick={() => setDialog("move")}>移动到分类</button>
+          <button disabled={busy} onClick={() => setDialog("knowledge")}>关联知识点</button>
+          <button disabled={busy} className="text-negative" onClick={() => setDialog("delete")}>删除资料</button>
+        </>}
       />
       <nav aria-label="面包屑" className="mb-4 flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-muted">
         <Link to={from} className="inline-flex min-h-9 items-center gap-1 text-accent hover:underline">
@@ -59,51 +130,75 @@ export function DocumentDetailPage() {
           <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
         </div>
       ) : !document ? (
-        <div role="status" aria-label="正在加载资料详情"><Skeleton rows={3} /></div>
+        <div role="status" aria-label="正在加载资料详情"><Skeleton rows={4} /></div>
       ) : (
         <div className="space-y-4">
-          <section aria-label="资料信息" className="rounded-panel border border-line bg-ground p-4">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <FileText size={18} className="shrink-0 text-muted" aria-hidden="true" />
-              <h2 className="min-w-0 flex-1 break-words text-base font-medium text-text">{document.title}</h2>
-              <Badge tone={statusTone[document.status]}>{statusLabel[document.status]}</Badge>
-              <Badge>{document.source_type}</Badge>
-            </div>
-            <dl className="mt-3 grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2">
-              <div className="flex min-w-0 gap-2"><dt className="shrink-0 text-muted">学科</dt><dd className="min-w-0 break-words">{document.subject_name ?? "未分类"}</dd></div>
-              <div className="flex min-w-0 gap-2"><dt className="shrink-0 text-muted">讲次 / 章节</dt><dd className="min-w-0 break-words">{document.chapter_name ?? "未分讲次"}</dd></div>
-              <div className="flex min-w-0 gap-2"><dt className="shrink-0 text-muted">片段</dt><dd className="num min-w-0">{document.chunk_count}</dd></div>
-              <div className="flex min-w-0 gap-2"><dt className="shrink-0 text-muted">字数</dt><dd className="num min-w-0">{document.char_count.toLocaleString()}</dd></div>
-              <div className="flex min-w-0 gap-2"><dt className="shrink-0 text-muted">导入时间</dt><dd className="num min-w-0">{new Date(document.created_at).toLocaleString("zh-CN")}</dd></div>
-              <div className="flex min-w-0 gap-2"><dt className="shrink-0 text-muted">章节</dt><dd className="min-w-0 break-words">{document.chapter_name ?? "未归章节"}</dd></div>
-            </dl>
-            {document.tags.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1">{document.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</div>
-            )}
-          </section>
+          <DocumentHealth document={document} linkedPoints={linkedPoints.length} duplicate={duplicates.has(documentId)} />
+
+          <DocumentContent
+            text={content?.text ?? ""}
+            cleanText={content?.cleanText ?? null}
+            loading={contentLoading}
+            truncated={Boolean(content?.truncated)}
+          />
 
           {document.error && (
-            <p role="alert" className="rounded-panel border border-line bg-ground px-4 py-3 text-[13px] text-negative">{document.error}</p>
-          )}
-          {!!document.warnings?.length && (
-            <section aria-label="解析质量警告" className="rounded-panel border border-line bg-ground px-4 py-3">
-              <h2 className="flex items-center gap-2 text-[13px] font-medium text-warning">
-                <AlertTriangle size={15} aria-hidden="true" />解析质量警告（{document.warnings.length}）
-              </h2>
-              <ul className="mt-2 list-disc space-y-1 break-words pl-5 text-[13px] text-muted">
-                {document.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-              </ul>
-            </section>
+            <p role="alert" className="flex items-start gap-2 rounded-panel border border-line bg-ground px-4 py-3 text-[13px] text-negative">
+              <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+              <span className="min-w-0 break-words">{document.error}</span>
+            </p>
           )}
 
-          <section aria-label="待补内容" className="rounded-panel border border-dashed border-line bg-ground px-4 py-5">
-            <h2 className="text-sm font-medium text-text">体检报告与结构化内容</h2>
-            <p className="mt-1 break-words text-[13px] leading-6 text-muted">
-              这里将放：资料体检（OCR 可信度、疑似重复、知识点覆盖）+ 净化后的结构化正文（可切原文）+ 操作区。
-              本批先落路由与返回保留筛选，内容在下一批提交。
-            </p>
-          </section>
+          {/* L3：修复与整理，默认收起；删除走二次确认。 */}
+          <details className="rounded-panel border border-line bg-ground">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-muted">
+              <span className="min-w-0 flex-1">修复与整理</span>
+              <span className="hidden text-muted sm:block">重解析 · 重建索引 · 移动 · 关联知识点 · 删除</span>
+            </summary>
+            <div className="flex flex-wrap gap-2 border-t border-line p-4">
+              <Button variant="secondary" disabled={busy || processing} onClick={() => void runAction(() => api.reparse(documentId), "已提交重新解析")}>
+                <RefreshCw size={14} aria-hidden="true" />重新解析
+              </Button>
+              <Button variant="secondary" disabled={busy || processing} onClick={() => void runAction(() => api.reindex(documentId), "已提交重建索引")}>
+                <RefreshCw size={14} aria-hidden="true" />重建索引
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={() => setDialog("move")}>
+                <FolderInput size={14} aria-hidden="true" />移动到分类
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={() => setDialog("knowledge")}>
+                <Link2 size={14} aria-hidden="true" />关联知识点
+              </Button>
+              <Button variant="secondary" className="!text-negative" disabled={busy} onClick={() => setDialog("delete")}>
+                <Trash2 size={14} aria-hidden="true" />删除资料
+              </Button>
+            </div>
+          </details>
         </div>
+      )}
+
+      {dialog === "move" && document && (
+        <DocumentMoveDialog
+          document={document}
+          subjects={subjects}
+          categories={categories}
+          onClose={() => setDialog(null)}
+          onMoved={() => { setDialog(null); setRetry((value) => value + 1); }}
+        />
+      )}
+      {dialog === "delete" && document && (
+        <DocumentDeleteDialog
+          document={document}
+          onClose={() => setDialog(null)}
+          onDeleted={async () => { setDialog(null); setRetry((value) => value + 1); }}
+        />
+      )}
+      {dialog === "knowledge" && document && (
+        <KnowledgeLinkDialog
+          documentId={documentId}
+          subjectId={document.subject_id ?? null}
+          onClose={() => setDialog(null)}
+          onSaved={() => setRetry((value) => value + 1)}
+        />
       )}
     </>
   );

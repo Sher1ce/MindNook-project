@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentDetail, OcrPreview, Question, Subject } from "../types";
+import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentDetail, DocumentScope, OcrPreview, Question, Subject } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -34,10 +34,30 @@ export const listDocuments = (params: { q?: string; tag?: string; subjectId?: st
   return request<Document[]>(`/documents?${query}`);
 };
 
-export async function documentContent(id: string): Promise<{ text: string; char_count: number; chunk_count: number; truncated: boolean; source_type: string; filename: string | null }> {
+/** 资料归属（学科 → 课程 → 讲次）：后端启发式反推，批量上限 50。 */
+export async function documentScopes(params: { subjectId?: string; limit?: number } = {}): Promise<DocumentScope[]> {
+  const query = new URLSearchParams();
+  if (params.subjectId) query.set("subject_id", params.subjectId);
+  if (params.limit) query.set("limit", String(params.limit));
+  const suffix = query.toString();
+  const data = await request<DocumentScope[]>(`/documents/scopes${suffix ? `?${suffix}` : ""}`);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function documentContent(id: string): Promise<{
+  text: string;
+  /** 净化后正文；后端尚未提供该字段时缺席，页面回退到原文并提示。 */
+  text_clean?: string | null;
+  char_count: number;
+  chunk_count: number;
+  truncated: boolean;
+  source_type: string;
+  filename: string | null;
+}> {
   return request(`/documents/${id}/content`);
 }
 export const documentsApi = {
+  documentScopes,
   startSubjectArchive,
   getArchiveJob,
   listSubjectArchives,

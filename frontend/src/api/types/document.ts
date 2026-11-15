@@ -60,6 +60,17 @@ export interface Document extends ClassificationResponse {
   created_at: string;
 }
 
+/** GET /documents/scopes 的一项：后端按现有事实反推的课程/讲次归属（不落库）。 */
+export interface DocumentScope {
+  document_id: string;
+  course_id: string | null;
+  lesson_id: string | null;
+  /** 0–1，越低越可能是猜的；reason 说明依据。 */
+  confidence: number;
+  reason: "course_source" | "lesson_marker" | "title_match" | "chapter_marker" | "chapter_match"
+    | "ambiguous" | "unidentified" | "no_subject" | "subject_mismatch" | string;
+}
+
 export interface OcrPreview {
   calibrated?: boolean;
   blocks?: { type: "text" | "code"; text: string }[];
@@ -99,4 +110,16 @@ export interface Subject {
 
 export interface DocumentDetail extends Document {
   preview: string;
+  /** Q4 清洗层：老数据没有 content_clean 时为 false。 */
+  has_clean?: boolean;
+  /** 清洗统计（干净正文的删减计数与未识别字形位置）；老数据可能为 null。 */
+  clean_stats?: {
+    removed_emoji?: number;
+    removed_decor?: number;
+    removed_headers?: number;
+    unknown_glyphs?: number;
+    chars_before?: number;
+    chars_after?: number;
+    unknown_positions?: { page?: number; line?: number; column?: number; glyph?: string }[];
+  } | null;
 }

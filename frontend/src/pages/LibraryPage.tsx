@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { Search, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, Chapter, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
+import type { Document, Chapter, DocumentScope, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
 import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
@@ -28,12 +28,10 @@ import { useToast } from "../components/Toast";
 import { SubjectModal } from "../components/SubjectModal";
 import { LibraryCategoryLayout } from "../components/category/LibraryCategoryLayout";
 import { useCategoryTree } from "../hooks/useCategoryTree";
+import { useDocumentGrouping } from "../hooks/useDocumentGrouping";
 import { categorySubjectIds, findCategory } from "../utils/categories";
 import { categoryMasteryPercents } from "../utils/mastery";
-import {
-  anomalyCounts, buildGroups, courseByDocument, duplicateDocIds, filterGroups, presentTypes, recentSubjectKey,
-  type AnomalyKind, type DocumentContext, type DocumentFilters, type DocumentSort, type StatusFilter,
-} from "../utils/documentGroups";
+import type { AnomalyKind, DocumentFilters, DocumentSort, StatusFilter } from "../utils/documentGroups";
 import { DocumentGroupList } from "../components/library/DocumentGroupList";
 import { DocumentFilterBar } from "../components/library/DocumentFilterBar";
 import { BulkActionBar } from "../components/library/BulkActionBar";
@@ -96,6 +94,8 @@ export function LibraryPage() {
   const sort = (params.get("sort") ?? "recent") as DocumentSort;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [bulkMoving, setBulkMoving] = useState(false);
+  // 课程/讲次归属由后端 /documents/scopes 反推；接口不可用时自动退回两层分组。
+  const [scopes, setScopes] = useState<Map<string, DocumentScope>>(() => new Map());
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -136,6 +136,18 @@ export function LibraryPage() {
   const refresh = useCallback(() => {
     setRefreshVersion((version) => version + 1); reloadCategories();
   }, [reloadCategories]);
+  // 课程归属：接口 404/失败时保持空表，分组自动退回两层。
+  useEffect(() => {
+    let live = true;
+    void api.documentScopes({ limit: 50 })
+      .then((list) => {
+        if (!live) return;
+        setScopes(new Map(list.map((scope) => [scope.document_id, scope])));
+      })
+      .catch(() => { if (live) setScopes(new Map()); }); // 404/失败：退回「学科 → 讲次」两层
+    return () => { live = false; };
+  }, [refreshVersion]);
+
   const [mode, setMode] = useState<ImportMode | null>(null);
   useEffect(() => {
     if (location.state?.onboardingImport !== true) return;
@@ -323,20 +335,11 @@ export function LibraryPage() {
 
   /* ---------------- 分组列表：学科 → 讲次 → 资料 ---------------- */
   // 异常判定要靠「被知识点引用的资料」与「标题主干重复」，两者都从现有接口推导，不新增后端字段。
-  const docContext = useMemo<DocumentContext>(() => ({
-    knowledgeDocIds: new Set(knowledgePoints.flatMap((point) => point.document_ids ?? [])),
-    duplicateDocIds: duplicateDocIds(documents),
-    courseByDoc: courseByDocument(courses),
-  }), [knowledgePoints, documents, courses]);
   // 章节筛选是前端做的（服务端只知道 q/tag/学科），分组必须基于同一份可见集合。
   const visibleDocs = useMemo(() => visibleDocuments(documents), [documents, chapterId]);
-  const rawGroups = useMemo(() => buildGroups(visibleDocs, docContext, "recent"), [visibleDocs, docContext]);
-  const filters = useMemo<DocumentFilters>(() => ({ status: statusFilter, type: typeFilter, anomalies }), [statusFilter, typeFilter, anomalies]);
-  const groups = useMemo(() => filterGroups(buildGroups(visibleDocs, docContext, sort), filters), [visibleDocs, docContext, sort, filters]);
-  const docCounts = useMemo(() => anomalyCounts(rawGroups.flatMap((group) => group.lectures.flatMap((lecture) => lecture.rows))), [rawGroups]);
-  const types = useMemo(() => presentTypes(visibleDocs), [visibleDocs]);
-  const defaultSubject = useMemo(() => recentSubjectKey(rawGroups), [rawGroups]);
-  const shownCount = groups.reduce((sum, group) => sum + group.docCount, 0);
+  const { filters, groups, docCounts, types, defaultSubject, shownCount } = useDocumentGrouping({
+    documents, visibleDocs, knowledgePoints, courses, scopes, statusFilter, typeFilter, anomalies, sort,
+  });
   const detailState = useMemo(() => ({ from: `${location.pathname}${location.search}` }), [location.pathname, location.search]);
 
   // 三个筛选项必须一次性写进 URL：分三次 setParams 会各自从旧参数重建，互相覆盖。
