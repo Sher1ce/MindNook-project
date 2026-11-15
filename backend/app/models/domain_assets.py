@@ -24,6 +24,9 @@ class Document(Identity, Owned, Created, Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     summary_status: Mapped[str] = mapped_column(String(20), default="none")
     char_count: Mapped[int] = mapped_column(Integer, default=0)
+    # 清洗层（决策 §19）：原始层仍是原件/归档正文；老数据为空，由离线回填脚本补齐。
+    content_clean: Mapped[str | None] = mapped_column(Text)
+    clean_stats: Mapped[dict | None] = mapped_column(JSON)
     error: Mapped[str | None] = mapped_column(Text)
     warnings: Mapped[list] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())

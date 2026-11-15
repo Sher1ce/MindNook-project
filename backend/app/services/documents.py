@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -9,7 +10,7 @@ from ..curation_models import active_chunk
 from ..config import ROOT_DIR, get_settings
 from ..models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Subject, new_id, now
 from ..schemas import DocumentOut
-from . import embeddings
+from . import embeddings, text_clean
 from .limits import check_bytes
 from .chunking import chunk_pages
 from .parsing import ParsedPage, ParseError, parse_file
@@ -17,6 +18,23 @@ from .parsing import ParsedPage, ParseError, parse_file
 STORAGE_ROOT = ROOT_DIR
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PreparedIndex:
+    """清洗层准备好的索引原料：片段/向量来自净化后的分页正文。
+
+    ``content_clean`` 与 ``clean_stats`` 随同一次解析落库，保证切片、检索与详情页
+    读的是同一份清洗结果；``source_chars`` 保留原始层字符数（document.char_count
+    语义不变）。
+    """
+
+    pages: list[ParsedPage]
+    pieces: list
+    vectors: list
+    content_clean: str
+    clean_stats: dict
+    source_chars: int
 
 
 def owned(session: Session, model, identifier: str):
@@ -104,14 +122,31 @@ def clear_chunks(session: Session, document_id: str) -> None:
     session.execute(delete(Chunk).where(Chunk.document_id == document_id))
 
 
-def prepare_index(pages):
+def raw_pages(session: Session, document: Document) -> list[ParsedPage]:
+    """读取原始层（永久保留）：归档正文或原件；清洗层缺失时索引回退到这里。"""
+    if document.source_type == "archive":
+        result = session.scalar(select(ArchiveJob.result).where(
+            ArchiveJob.document_id == document.id, ArchiveJob.user_id == document.user_id,
+            ArchiveJob.status == "ready",
+        ))
+        if not result or not result.get("markdown"):
+            raise ParseError("归档正文不存在")
+        return [ParsedPage(result["markdown"], "归档正文")]
+    return parse_file(STORAGE_ROOT / document.file_path, document.source_type)
+
+
+def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
+    """原始层分页 → 清洗层 → 切片/向量；索引只基于清洗后的正文。"""
+    source_chars = sum(len(page.text) for page in pages)
+    pages, clean_stats = text_clean.clean_pages(pages)
     pieces = chunk_pages(pages)
     if not pieces:
         raise ParseError("未提取到有效文字")
     vectors = embeddings.embed([piece.text for piece in pieces])
     if vectors and len(vectors) != len(pieces):
         raise ParseError("向量数量与文档片段不匹配")
-    return pages, pieces, vectors
+    content_clean = "\n\n".join(page.text for page in pages)
+    return PreparedIndex(pages, pieces, vectors, content_clean, clean_stats, source_chars)
 
 
 def index_document(session: Session, document: Document, *, commit: bool = True, prepared=None) -> Document:
@@ -119,18 +154,13 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
     previous_status = document.status
     try:
         if prepared is None:
-            if document.source_type == "archive":
-                result = session.scalar(select(ArchiveJob.result).where(
-                    ArchiveJob.document_id == document.id, ArchiveJob.user_id == document.user_id,
-                    ArchiveJob.status == "ready",
-                ))
-                if not result or not result.get("markdown"):
-                    raise ParseError("归档正文不存在")
-                pages = [ParsedPage(result["markdown"], "归档正文")]
-            else:
-                pages = parse_file(STORAGE_ROOT / document.file_path, document.source_type)
+            pages = raw_pages(session, document)
         prepared = prepared if prepared is not None else prepare_index(pages)
-        pages, pieces, vectors = prepared
+        pages, pieces, vectors = prepared.pages, prepared.pieces, prepared.vectors
+        # 清洗结果与片段同事务落库：老数据 content_clean 为空时，上面的 raw_pages
+        # 已回退原始层重新解析，因此升级后首次重索引即可补齐。
+        document.content_clean = prepared.content_clean
+        document.clean_stats = prepared.clean_stats
         from . import curation_changes
         if curation_changes.preserve_curated_reindex(session, document, pieces):
             if commit:
@@ -152,7 +182,8 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
                 "VALUES (:text, :heading, :locator, :chunk_id, :document_id)"
             ), {"text": chunk.text, "heading": chunk.heading, "locator": chunk.locator,
                 "chunk_id": chunk.id, "document_id": document.id})
-        document.char_count = sum(len(page.text) for page in pages)
+        # 字符数保持原始层口径（不改现有字段语义）；清洗前后对比见 clean_stats。
+        document.char_count = prepared.source_chars
         document.warnings = list(dict.fromkeys(warning for page in pages for warning in page.warnings))
         document.status = "ready"
         document.error = None

@@ -74,6 +74,20 @@ _REQUIRED_INDEXES = (
 )
 
 
+_DOCUMENT_CLEAN_COLUMNS = (("content_clean", "TEXT"), ("clean_stats", "JSON"))
+
+
+def ensure_document_clean_columns(target_engine) -> None:
+    """按 init_db 的幂等风格补齐 documents 清洗层列；离线回填可对数据库副本复用。"""
+    if target_engine.dialect.name != "sqlite":
+        return
+    with target_engine.begin() as connection:
+        present = {row[1] for row in connection.execute(text("PRAGMA table_info(documents)"))}
+        for column, definition in _DOCUMENT_CLEAN_COLUMNS:
+            if column not in present:
+                connection.execute(text(f"ALTER TABLE documents ADD COLUMN {column} {definition}"))
+
+
 def _sqlite_mastery(wrong, reviews, correct, activity):
     """Deprecated legacy UDF retained for old consumers, never business decisions."""
     from .services.knowledge import mastery_of
@@ -156,6 +170,9 @@ def init_db() -> None:
     # 每列独立迁移：部分失败不影响其他列，重复启动也可安全重试。
     for table, column, definition in (
         ("documents", "warnings", "JSON NOT NULL DEFAULT '[]'"),
+        # 资料清洗层（决策 §19）：老库补列；老数据 content_clean 为空，由离线回填脚本补齐。
+        ("documents", "content_clean", "TEXT"),
+        ("documents", "clean_stats", "JSON"),
         ("subjects", "category_id", "VARCHAR(36) REFERENCES categories(id) ON DELETE SET NULL"),
         ("chunks", "section_id", "VARCHAR(40)"),
         ("chunks", "source", "VARCHAR(30)"),

@@ -9,14 +9,14 @@
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| Router 源文件 | 36 | 含 S2 分类树、资料治理和 R7 计划路由，每个文件只归一域 |
-| APIRouter 定义 / main 注册对象 | 37 / 37 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 81 | 含 R7 策略、执行校验、完成记账、shared 兼容投影及 F1 论文导读 |
-| 非包标记模块 | 80 | 79 常规服务 + 1 离线迁移 |
-| 常规服务 | 79 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Router 源文件 | 37 | 含 S2 分类树、资料治理、R7 计划与 AI 工具入口，每个文件只归一域 |
+| APIRouter 定义 / main 注册对象 | 38 / 38 | `router_quizzes.py` 另定义 `variants_router` |
+| Service 目录 Python 文件 | 84 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读与 AI 只读工具 |
+| 非包标记模块 | 83 | 82 常规服务 + 1 离线迁移 |
+| 常规服务 | 82 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 117 | 36 router + 81 service 目录文件，无漏项/重复 |
+| 完整映射 | 121 | 37 router + 84 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -43,6 +43,22 @@
 新增资域服务 `paper_guide`（`services/paper_guide.py`），把 `papers` 的八字段分析映射为「问题/方法/证据/结论」四阶段教学导读；模型 `PaperGuide` 同属资域（`models/domain_assets.py`，`(user_id, analysis_id)` 唯一，`create_all` 建表）。接口挂在既有 `router_papers`：`POST /api/papers/{analysis_id}/guide`（幂等：同 analysis 复用同一行，不再计费）、`GET /api/papers/{analysis_id}/guide`、`POST /api/papers/{analysis_id}/guide/{stage}/answer`。开关 `PAPER_GUIDE_ENABLED` 默认 false，关闭时三个接口返回 404，旧论文分析/检查题行为完全不变。
 
 每阶段含固定标题（结构词防剧透）、goal、content_blocks（text/math 段落，公式取自 key_formulas）、analogy、checkpoint（题目+参考答案+判分锚点）与 source_refs（至少 1 条逐字来自 analysis 字段的原文引用，校验不过则整份重试）。防剧透：未解锁阶段只返回标题占位，未作答检查点不返回答案/锚点；答对进下一阶段，答错返回误解解释并建议重讲本阶段，作答历史存于导读行。成本：生成最多 2 次 LLM 调用，模型不可用/超时/格式不完整时降级为纯文本导读（degraded=True，直接复用分析字段）；每次判分独立 1 次模型调用，复用 `papers.bounded_call` 线程池，不新建引擎。分析不存在/非本人返回 404，阶段越界/跳答/重复作答已通过阶段返回 422。
+
+### 资料清洗层（决策 §19，2026-11-15）
+
+新增入域服务 `services/text_clean.py`：三层中的清洗层，只删装饰（emoji、颜文字、装饰符号、零宽、跨页重复页眉页脚、连续空行），保留公式/代码/表格/编号，未识别字形 `□`/`�` 标记为 `⟦?⟧` 并计数定位。`clean_text` 返回 `(text, stats)`；`clean_pages` 保留分页 locator。`documents.content_clean`（TEXT）与 `documents.clean_stats`（JSON）由 `init_db` 幂等补列（沿用现有 ALTER 风格，不引入 Alembic），老数据为空。
+
+入库接线：`documents.prepare_index` 在切片/向量化前调用清洗层，上传、粘贴、OCR、URL/arXiv、论文分析与资料包安装同一条链路；`index_document` 把清洗正文与片段同事务落库，`raw_pages` 在清洗层缺失时回退原始层重新解析（老数据重索引即可补齐）。`document.char_count` 保持原始层口径，清洗前后对比见 `clean_stats`。资料详情 `GET /api/documents/{id}` 新增 `has_clean` 与 `clean_stats`，其余字段语义不变。离线回填 `scripts/backfill_clean_text.py` 默认 dry-run，`--apply` 才写库，统计 processed/updated/skipped/failed。归档文档首次生成仍由 `archive._write_document` 直接切片（未走清洗层，重索引后补齐），属已知残留。
+
+### AI 只读工具层第一批（裁决 §2，2026-11-15）
+
+新增聊域服务 `services/ai_tools.py` 与内部调试路由 `router_ai.py`（`POST /api/ai/tools/{name}`，前端不调用）。第一批按裁决固定 5 个只读工具：`search_knowledge_points`、`search_chunks`、`get_mistakes`、`get_mastery`、`get_review_due`，输出字段严格对齐裁决表；写操作与生成草稿不进入本层。
+
+执行器 `call(name, arguments, user_id, timeout)` 是唯一入口：pydantic schema 校验拒绝未知字段与越界值；工具在独立线程 + 独立会话（`SessionLocal`，不 commit）中执行，因此不共享请求会话、也没有隐式写路径；单次 3s 超时（可注入，调试端点固定用默认值）；输出裁剪后仍超 8KB 时返回 `OUTPUT_TOO_LARGE` 而不是截断成功；失败统一返回 HTTP 200 + `{ok:false,error:{code,message}}`（`INVALID_ARGUMENTS`/`NOT_FOUND`/`TIMEOUT`/`TOOL_NOT_FOUND`/`OUTPUT_TOO_LARGE`/`INTERNAL_ERROR`），越权与不存在同为 `NOT_FOUND`，不会冒泡成 500。
+
+用户隔离：每个工具都显式接收 `user_id`（端点取 `settings.default_user_id`），知识点/错题/学科先验归属再查询；`retrieval.retrieve` 新增可选 `user_id`，AI 工具层与后台任务不再依赖进程级默认用户；`due_service.due_reviews` 沿用既有显式用户参数。审计只写结构化日志 `ai_tool_call`（tool/user_id/args_hash/duration_ms/result_size/ok），不新增表、不写库，因此本批无数据迁移与回填脚本。
+
+验收：`pytest tests/test_ai_tools.py -q` **31 passed**，覆盖正常字段契约、参数非法矩阵、越权/跨用户、超时、空结果、8KB 上限、内部异常降级与审计字段；检索回归 `tests/test_search.py` **57 passed**（`retrieve` 新增可选 user_id 后仍全绿）；`check_architecture.py` **0 errors**。`quality_gate.py --fast` 的 Backend Ruff / Frontend TypeScript / Architecture map 均 PASS，Line limits 因并行任务新增的未登记脚本 `tests/frontend_q8_subjects_verify.cjs`（756 行）FAIL，与本批文件无关，待该文件登记或拆分后复跑。本批未提交、未改前端、未重启 8000，未跑全量门禁。
 
 ### R6 模型包与学科页面归属
 
@@ -83,6 +99,7 @@
 <!-- architecture-inventory:start -->
 | 模块全路径 | 归属 | 类型 | 实际职责 |
 |---|---|---|---|
+| `backend/app/router_ai.py` | 聊 | router | AI 工具层内部调试入口：POST /ai/tools/{name}，统一只读执行与结构化错误 |
 | `backend/app/router_analogies.py` | 教 | router | 类比 CRUD、材料抽取及关联检索 |
 | `backend/app/router_archive.py` | 资 | router | 归档任务创建、状态、下载与删除 |
 | `backend/app/router_cards.py` | 教 | router | 按检索片段生成/列出/删除记忆卡，不负责 SRS |
@@ -124,6 +141,7 @@
 | `backend/app/services/plan_completion.py` | 教 | service | R7 已提交动作回执核验、canonical 义务防重、完成账与 v1/v2 兼容读取；只写 DailyTaskCompletion，不写完成事件 |
 | `backend/app/services/plan_execution.py` | 教 | service | R7 签名令牌、执行来源/slot/cycle 验证、事务配额与写锁；不取代复域状态机 |
 | `backend/app/services/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
+| `backend/app/services/ai_tools.py` | 聊 | service | 5 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习）：参数 schema、用户隔离、3s 超时、8KB 上限、结构化错误与审计日志 |
 | `backend/app/services/analogies.py` | 教 | service | 类比抽取、范围校验、召回与使用计数 |
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |
 | `backend/app/services/archive.py` | 资 | service | 租约/心跳保护的归档任务、批摘要与版本失效检查，生成物重新入库 |
@@ -150,7 +168,7 @@
 | `backend/app/services/data_portability.py` | 资 | service | 用户数据导出/导入稳定门面，转导出拆分后的实现并保持原导入路径 |
 | `backend/app/services/curation_rules.py` | 资 | service | 有界规则（标题/OCR/重复/误分类/知识点/公式线索）与只读模型辅助 |
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
-| `backend/app/services/documents.py` | 资 | service | 文档持久化、原件/索引/清理/状态；混有通用 owned 所有权校验 |
+| `backend/app/services/documents.py` | 资 | service | 文档持久化、原始层/清洗层落库、索引/清理/状态；混有通用 owned 所有权校验 |
 | `backend/app/services/downloads.py` | 入 | service | 逐跳校验并固定公开网络地址的有界下载 |
 | `backend/app/services/due_service.py` | shared | service | SRS/延迟复测/错题复做三类到期事实归一化为统一 DueItem 与只读诊断，不接配额/计划 |
 | `backend/app/services/entry_compat.py` | shared | service | R7 四旧入口只读兼容投影、旧 ReviewOut 序列化与弃用响应头/调用日志，不写事实或完成账 |
@@ -197,6 +215,7 @@
 | `backend/app/services/summarizer.py` | 知 | service | 学习归纳待确认草稿，确认才创建知识点，批次幂等 |
 | `backend/app/services/teaching.py` | 教 | service | 讲解/题/checkpoint、难度/类比/教法、换讲法缓存与隔离降级 |
 | `backend/app/services/teaching_visualization.py` | 教 | service | F2 审核绑定、附件过滤、公开讲解快照投影与摘要 |
+| `backend/app/services/text_clean.py` | 入 | service | 入库净化：emoji/颜文字/装饰/零宽/页眉页脚删除，公式代码表格保留，未识别字形标记计数 |
 | `backend/app/services/variants.py` | 教 | service | 同知识点单题变式校验，成功后写入并关联父题/材料 |
 | `backend/app/services/websearch.py` | 聊 | service | 外部搜索和总时限正文抓取，支撑答疑与资料采纳 |
 | `backend/app/services/wordbook.py` | 复 | service | ECDICT、生词快照/例句和独立单词调度，不借用知识点六档 |
@@ -212,11 +231,12 @@
 5. 答疑：聊天→研究助理→本地检索（资）/联网搜索（聊，借入域下载/清洗）→引用过滤→SSE；消息保存可跨资/知域写入，不据聊天存在认证掌握。
 6. 归档/报告：`archive` 读取知识/复习并回写材料索引；`summarize` 是文档摘要，`summarizer` 是学习归纳草稿，不能仅按名称合并。`learning_report`↔`insights` 有包含函数内导入的双向依赖。
 7. 到期事实：`due_service`（shared，R7 M1）只读归一化复域 review_items / learning_events 排期 / mistake_states 复做候选为统一 DueItem 与诊断，不写库、不扣配额；`R7_PLAN_ENABLED` 默认关闭，旧入口仍走原实现。
+8. AI 工具层：`router_ai`（聊）→ `ai_tools`（聊）在独立线程/独立会话中只读调用知域六档与证据计数、复域错题与统一到期事实、资域检索（`retrieval` 显式 user_id）；写操作仍走原有确认流程，不进入工具层。
 
 突出反向依赖：`services/papers.py` 延迟调用 `router_quizzes.quiz_out`，`router_courses.py` 也复用该 router 序列化函数；后续应将序列化下沉到契约/服务层。`router_learning.py` 复用 `router_subjects.subject_out` 也是跨入口耦合。`documents`↔`archive/chapters`、`knowledge`↔`knowledge_evidence`、`parsing`↔`pdf_layout/pdf_quality` 等循环常借局部导入避免启动冲突，仍未解耦。
 
 <!-- architecture-dependencies:start -->
-以下 58 个模块共 135 条跨域直引由 AST 提取，包含函数内导入和 shared。该清单不覆盖经模型、SQL 或事件形成的数据依赖；只记录既有边，不自动判为违规，也不等于运行时调用次数。
+以下 59 个模块共 141 条跨域直引由 AST 提取，包含函数内导入和 shared。该清单不覆盖经模型、SQL 或事件形成的数据依赖；只记录既有边，不自动判为违规，也不等于运行时调用次数。
 
 | 调用方完整路径 | 跨域直引（目标域:完整路径） |
 |---|---|
@@ -242,6 +262,7 @@
 | `backend/app/router_today.py` | shared:`backend/app/services/entry_compat.py`<br>资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py` |
 | `backend/app/router_words.py` | 聊:`backend/app/services/websearch.py` |
 | `backend/app/router_writing.py` | shared:`backend/app/services/idempotency.py` |
+| `backend/app/services/ai_tools.py` | 知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/mastery_policy.py`<br>shared:`backend/app/services/due_service.py`<br>资:`backend/app/services/retrieval.py`<br>资:`backend/app/services/search.py` |
 | `backend/app/services/analogies.py` | 资:`backend/app/services/documents.py`<br>知:`backend/app/services/knowledge.py`<br>资:`backend/app/services/summarize.py` |
 | `backend/app/services/answer_key.py` | 资:`backend/app/services/retrieval.py`<br>shared:`backend/app/services/sections.py` |
 | `backend/app/services/archive.py` | 入:`backend/app/services/chunking.py`<br>知:`backend/app/services/knowledge.py`<br>入:`backend/app/services/parsing.py`<br>shared:`backend/app/services/prompts.py` |
@@ -254,7 +275,7 @@
 | `backend/app/services/courses.py` | 资:`backend/app/services/documents.py`<br>shared:`backend/app/services/prompts.py`<br>资:`backend/app/services/retrieval.py` |
 | `backend/app/services/cram.py` | 知:`backend/app/services/knowledge.py` |
 | `backend/app/services/daily_plan.py` | 知:`backend/app/services/knowledge.py`<br>复:`backend/app/services/mistake_states.py`<br>知:`backend/app/services/profile.py`<br>复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py` |
-| `backend/app/services/documents.py` | 入:`backend/app/services/chunking.py`<br>入:`backend/app/services/classify.py`<br>知:`backend/app/services/knowledge.py`<br>shared:`backend/app/services/limits.py`<br>入:`backend/app/services/parsing.py` |
+| `backend/app/services/documents.py` | 入:`backend/app/services/chunking.py`<br>入:`backend/app/services/classify.py`<br>知:`backend/app/services/knowledge.py`<br>shared:`backend/app/services/limits.py`<br>入:`backend/app/services/parsing.py`<br>入:`backend/app/services/text_clean.py` |
 | `backend/app/services/due_service.py` | 复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py` |
 | `backend/app/services/entry_compat.py` | shared:`backend/app/services/due_service.py`<br>教:`backend/app/services/plan_policy.py`<br>资:`backend/app/services/chapters.py`<br>知:`backend/app/services/knowledge.py`<br>知:`backend/app/services/mastery_policy.py`<br>复:`backend/app/services/review_queue.py`<br>复:`backend/app/services/srs.py`<br>复:`backend/app/services/wordbook.py` |
 | `backend/app/services/downloads.py` | shared:`backend/app/services/limits.py` |

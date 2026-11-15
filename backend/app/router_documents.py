@@ -132,7 +132,9 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
     chunks = db.scalars(select(Chunk).where(active_chunk(), Chunk.document_id == document_id).order_by(Chunk.ordinal)).all()
     preview = "".join(chunk.text if index == 0 else chunk.text[80:]
                       for index, chunk in enumerate(chunks))[:500]
-    return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview)
+    return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview,
+                          has_clean=bool(document.content_clean),
+                          clean_stats=document.clean_stats or None)
 
 
 @router.get("/{document_id}/content")

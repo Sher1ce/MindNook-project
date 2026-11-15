@@ -41,4 +41,5 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 | tests/test_paper_compare.py | 1115 | 1115 | Codex / Lead | 2026-12-12 | 存量论文对比回归 | 按对比场景拆分测试模块 |
 | tests/test_research_stream.py | 716 | 716 | Codex / Lead | 2026-12-12 | 存量流式调研回归 | 分离流事件与边界测试 |
 | tests/test_b2_mistake_states.py | 621 | 621 | Codex / Lead | 2026-11-26 | B2 错题三态新增回归 | 按状态流转/校验/接口拆分测试模块 |
+| tests/frontend_q8_subjects_verify.cjs | 720 | 720 | Lead / qa-verify | 2026-11-29 | 独立验收脚本（断言清单已拆到 q8_verify_plan.cjs） | 拆分移动端/皮肤场景 |
 <!-- quality-exemptions:end -->

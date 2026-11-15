@@ -68,6 +68,9 @@ class DocumentOut(Output):
 
 class DocumentDetail(DocumentOut):
     preview: str
+    # 清洗层（决策 §19）：老数据没有 content_clean 时 has_clean=False、clean_stats=None。
+    has_clean: bool = False
+    clean_stats: dict | None = None
 
 
 class ArchiveIn(BaseModel):
