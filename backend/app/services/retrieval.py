@@ -33,8 +33,9 @@ class Hit:
 
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
              k: int = 8, section_filter: str | None = None,
-             user_id: str | None = None) -> list[Hit]:
-    """用户范围必须显式传入 user_id（AI 工具层/后台任务），缺省沿用本地用户。"""
+             user_id: str | None = None,
+             subject_id: str | None = None) -> list[Hit]:
+    """用户/学科范围必须显式传入（AI 工具层/内容搜索），缺省沿用本地用户。"""
     k = max(0, min(k, MAX_RETRIEVAL_K))
     if not k:
         return []
@@ -42,6 +43,8 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
     scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
     if document_ids:
         scope.append(Document.id.in_(document_ids))
+    if subject_id is not None:
+        scope.append(Document.subject_id == subject_id)
     if section_filter is not None:
         section_filter = normalize_section(section_filter)
         if section_filter is None:
@@ -72,6 +75,9 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
             names.append(":" + name)
             params[name] = document_id
         filters += " AND d.id IN (" + ",".join(names) + ")"
+    if subject_id is not None:
+        filters += " AND d.subject_id=:subject_id"
+        params["subject_id"] = subject_id
     if section_filter:
         filters += " AND c.section_id=:section_id"
         params['section_id'] = section_filter

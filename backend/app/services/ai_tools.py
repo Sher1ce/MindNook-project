@@ -1,167 +1,206 @@
-"""应用内 AI 工具层第一批 5 个只读工具（裁决 §2 / 工具层规格 v1）。
+"""应用内 AI 工具层第一批 5 个只读工具（Codex 裁决 §4，2026-11-15）。
 
-设计约束（docs/design/ai-intelligence-ruling.md、agent-tool-layer-spec.md）：
-* 每个工具 = pydantic 参数 schema（未知字段拒绝）+ 显式 user_id 隔离的只读查询；
-* 统一执行器给 3s 超时、输出 ≤8KB、失败一律结构化返回，不向调用方抛 500；
-* 审计只写结构化日志（tool/args_hash/duration_ms/result_size/user_id），不落库；
-* 写操作不在本层：裁决明确排除，本模块不含 INSERT/UPDATE/DELETE。
+契约要点（docs/design/ai-intelligence-ruling.md §4.2–4.7、§7）：
+* ToolResult 信封由 `ai_contract` 统一构造：{status, data, as_of_utc,
+  source_versions, truncated, reason_code?}；status ∈ ok|empty|unavailable|forbidden|
+  budget_exceeded，失败用稳定 reason_code（INVALID_ARGS/FORBIDDEN/TIMEOUT/...）；
+* 参数 schema 严格：ID 1–64、Query 1–200、limit 按工具上限（5/8/10/10）、
+  未知字段拒绝、get_mistakes 的 point/subject 严格 oneOf；
+* P0 安全投影：owned 校验（越权与不存在同为 forbidden）、答案隔离（错题只回
+  题干或主题，不回答案/原始作答/订正建议；答案类资料不进入检索引用）、
+  资料/知识点/学科范围取交集且交集为空直接 empty（绝不退到全库）；
+* 单次读取默认 2s 超时、预算会话 ≤8 次/回合 ≤5 次、序列化 ≤16KiB、片段 ≤800 字符；
+* 审计只写结构化日志（tool/args_hash/duration_ms/result_size/user_id/status/
+  reason_code/budget 用量），不落库、不写业务表；写操作不在本层（§4.8）。
 
-工具名与输出字段严格对齐裁决 §2 表格；`call()` 是唯一执行入口，调试端点
-`POST /api/ai/tools/{name}` 与后续 AI 运行时共用同一套校验/超时/裁剪语义。
+数据模型允许知识点无归属学科：此时 item.subject_id=null、subject="未归属"，
+是 schema 中唯一允许的字段例外，其余字段严格按裁决集合。
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
+import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ..curation_models import DocumentVersion
 from ..models import (
     Course,
     CourseLesson,
+    Document,
     KnowledgeEvidence,
     KnowledgePoint,
-    LearningEvent,
     LessonPoint,
     MistakeState,
     Question,
-    ReviewItem,
     Subject,
-    now,
+)
+from ..schemas.ai_assistant import (
+    GetMasteryArgs,
+    GetMistakesArgs,
+    GetReviewDueArgs,
+    SearchChunksArgs,
+    SearchKnowledgePointsArgs,
+    ToolArgs,
+)
+from .ai_contract import (
+    CODE_FORBIDDEN,
+    CODE_INTERNAL,
+    CODE_INVALID_ARGS,
+    CODE_OUTPUT_TOO_LARGE,
+    CODE_TIMEOUT,
+    CODE_TOOL_NOT_FOUND,
+    CODE_UNAVAILABLE,
+    MAX_RESULT_BYTES,
+    STATUS_EMPTY,
+    STATUS_OK,
+    ToolBudget,
+    ToolError,
+    ToolOutput,
+    bound_result,
+    encode_size,
+    error_envelope,
+    hash_args,
+    iso_utc,
+    normalize_timeout,
+    result_envelope,
+    safe_error_code,
+    safe_error_codes,
+    utc_now_iso,
+    validation_message,
 )
 from .due_service import due_reviews
 from .knowledge import points_document_ids
-from .mastery_policy import is_weak, status_of
+from .mastery_policy import status_of
 from .retrieval import retrieve
 from .search import contains_text
 
 _LOGGER = logging.getLogger(__name__)
 
-MAX_OUTPUT_BYTES = 8 * 1024
-MAX_DATA_BYTES = MAX_OUTPUT_BYTES - 256  # 预留 ok/tool/meta 包装
-DEFAULT_TIMEOUT_SECONDS = 3.0
-MIN_TIMEOUT_SECONDS = 0.01
-MAX_TIMEOUT_SECONDS = 30.0
+MAX_OUTPUT_BYTES = MAX_RESULT_BYTES
+MAX_OUTPUT_BYTES = MAX_RESULT_BYTES
 _EXECUTOR_WORKERS = 4
-
-INVALID_ARGUMENTS = "INVALID_ARGUMENTS"
-TOOL_NOT_FOUND = "TOOL_NOT_FOUND"
-NOT_FOUND = "NOT_FOUND"
-TIMEOUT = "TIMEOUT"
-OUTPUT_TOO_LARGE = "OUTPUT_TOO_LARGE"
-INTERNAL_ERROR = "INTERNAL_ERROR"
-
-SEARCH_POINT_LIMIT = 8
-CHUNK_TEXT_CHARS = 280
-CHUNK_TITLE_CHARS = 120
-MISTAKE_TEXT_CHARS = 300
-MISTAKE_CAUSE_CHARS = 200
-DUE_TITLE_CHARS = 80
-STALE_DAYS = 14
-MAX_WEAK_REASONS = 5
-MAX_TOP_DUE = 5
-
-_executor: ThreadPoolExecutor | None = None
+MAX_DEBUG_BUDGETS = 64
+MAX_POINT_IDS = 5
+MAX_WEAK_REASONS = 3
+CHUNK_TEXT_CHARS = 800
+CHUNK_TITLE_CHARS = 160
+LOCATOR_CHARS = 160
+POINT_NAME_CHARS = 100
+MISTAKE_QUESTION_CHARS = 240
+MISTAKE_TOPIC_CHARS = 100
+REASON_CHARS = 120
+_ANSWER_KEY = re.compile(r"答案|解答|answer\s*key", re.I)
+_EXECUTOR: ThreadPoolExecutor | None = None
+_BUDGETS: dict[str, ToolBudget] = {}
+_BUDGET_LOCK = threading.Lock()
 
 
-class ToolError(Exception):
-    """工具级失败：由 `call()` 转成结构化错误，不穿透为 HTTP 500。"""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-
-
-class _ToolArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-
-class SearchKnowledgePointsArgs(_ToolArgs):
-    query: str = Field(min_length=1, max_length=200)
-    subject_id: str | None = Field(default=None, min_length=1, max_length=64)
-
-
-class SearchChunksArgs(_ToolArgs):
-    query: str = Field(min_length=1, max_length=200)
-    knowledge_point_id: str | None = Field(default=None, min_length=1, max_length=64)
-    limit: int = Field(default=5, ge=1, le=8)
-
-
-class GetMasteryArgs(_ToolArgs):
-    point_id: str = Field(min_length=1, max_length=64)
-
-
-class GetMistakesArgs(_ToolArgs):
-    point_id: str | None = Field(default=None, min_length=1, max_length=64)
-    subject_id: str | None = Field(default=None, min_length=1, max_length=64)
-    limit: int = Field(default=10, ge=1, le=10)
-
-
-class GetReviewDueArgs(_ToolArgs):
-    subject_id: str | None = Field(default=None, min_length=1, max_length=64)
-
-
-# ---------------------------------------------------------------------------
-# 只读工具实现（每个函数只 SELECT，用户范围必须显式传入）
-# ---------------------------------------------------------------------------
+# ---- 安全读取辅助（owned 校验 + 确定性投影） ----
 
 def _clip(value: Any, limit: int) -> str:
     text = "" if value is None else str(value)
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _iso(stamp: datetime | None) -> str | None:
-    if stamp is None:
-        return None
-    if stamp.tzinfo is not None:
-        stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
-    return stamp.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+def _empty(data: Any) -> ToolOutput:
+    return ToolOutput(data, empty=True)
 
 
 def _owned_point(db: Session, user_id: str, point_id: str) -> KnowledgePoint:
     point = db.get(KnowledgePoint, point_id)
     if point is None or point.user_id != user_id:
-        raise ToolError(NOT_FOUND, "未找到指定知识点")
+        raise ToolError(CODE_FORBIDDEN, "未找到指定知识点")
     return point
 
 
 def _owned_subject(db: Session, user_id: str, subject_id: str) -> Subject:
     subject = db.get(Subject, subject_id)
     if subject is None or subject.user_id != user_id:
-        raise ToolError(NOT_FOUND, "未找到指定学科")
+        raise ToolError(CODE_FORBIDDEN, "未找到指定学科")
     return subject
 
 
-def _course_titles(db: Session, user_id: str, point_ids: list[str]) -> dict[str, str]:
-    """知识点 → 所属课程标题（经课时映射）；无课程或跨用户关联时缺省。"""
+def _owned_document(db: Session, user_id: str, document_id: str) -> Document:
+    document = db.get(Document, document_id)
+    if document is None or document.user_id != user_id:
+        raise ToolError(CODE_FORBIDDEN, "未找到指定资料")
+    return document
+
+
+def _course_links(db: Session, user_id: str,
+                  point_ids: list[str]) -> dict[str, tuple[str, str]]:
     if not point_ids:
         return {}
     rows = db.execute(
-        select(LessonPoint.point_id, Course.title)
+        select(LessonPoint.point_id, Course.id, CourseLesson.id)
         .join(CourseLesson, CourseLesson.id == LessonPoint.lesson_id)
         .join(Course, and_(Course.id == CourseLesson.course_id, Course.user_id == user_id))
         .where(LessonPoint.point_id.in_(point_ids))
-        .order_by(LessonPoint.point_id, CourseLesson.order_index, Course.id)
+        .order_by(LessonPoint.point_id, Course.created_at, CourseLesson.order_index,
+                  CourseLesson.id)
     )
-    titles: dict[str, str] = {}
-    for point_id, title in rows:
-        titles.setdefault(point_id, _clip(title, CHUNK_TITLE_CHARS))
-    return titles
+    links: dict[str, tuple[str, str]] = {}
+    for point_id, course_id, lesson_id in rows:
+        links.setdefault(point_id, (course_id, lesson_id))
+    return links
 
+
+def _document_versions(db: Session, user_id: str, document_ids: set[str]) -> dict[str, str]:
+    """已治理资料取最近快照版本；未产生版本的资料用 document:<id> 兜底。"""
+    versions = {document_id: f"document:{document_id}" for document_id in document_ids}
+    if not document_ids:
+        return versions
+    rows = db.execute(
+        select(DocumentVersion.document_id, DocumentVersion.id)
+        .where(DocumentVersion.user_id == user_id,
+               DocumentVersion.document_id.in_(document_ids))
+        .order_by(DocumentVersion.document_id, DocumentVersion.created_at.desc(),
+                  DocumentVersion.id.desc())
+    )
+    for document_id, version_id in rows:
+        if versions[document_id].startswith("document:"):
+            versions[document_id] = version_id
+    return versions
+
+
+def _answer_key_document(document: Document) -> bool:
+    """P0 防剧透：答案/解答类资料不进入 AI 引用，即使被显式范围命中。"""
+    haystack = " ".join([document.title or "", document.filename or "",
+                         " ".join(document.tags or [])])
+    return bool(_ANSWER_KEY.search(haystack))
+
+
+def _json_list_contains(column, value: str):
+    elements = func.json_each(column).table_valued("value")
+    return select(1).select_from(elements).where(
+        elements.c.value == value).correlate(column.table).exists()
+
+
+def _weak_reasons(db: Session, user_id: str, point_id: str) -> list[str]:
+    causes = db.scalars(select(MistakeState.cause).where(
+        MistakeState.user_id == user_id,
+        MistakeState.cause.is_not(None),
+        _json_list_contains(MistakeState.point_ids, point_id),
+    ))
+    return safe_error_codes(causes, limit=MAX_WEAK_REASONS)
+
+
+# ---- 五个只读工具（每个函数只 SELECT，用户范围必须显式传入） ----
 
 def search_knowledge_points(db: Session, user_id: str,
-                            args: SearchKnowledgePointsArgs) -> list[dict]:
+                            args: SearchKnowledgePointsArgs) -> ToolOutput:
     if args.subject_id is not None:
         _owned_subject(db, user_id, args.subject_id)
     query = args.query
@@ -180,203 +219,241 @@ def search_knowledge_points(db: Session, user_id: str,
     ).where(KnowledgePoint.user_id == user_id, matches)
     if args.subject_id is not None:
         statement = statement.where(KnowledgePoint.subject_id == args.subject_id)
-    rows = db.execute(
-        statement.order_by(rank, func.casefold(KnowledgePoint.name),
-                           KnowledgePoint.id).limit(SEARCH_POINT_LIMIT)
-    ).all()
-    courses = _course_titles(db, user_id, [point.id for point, _ in rows])
-    return [{
-        "id": point.id,
-        "name": point.name,
-        "subject": subject_name,
-        "course": courses.get(point.id),
-        "stage": status_of(point),
-    } for point, subject_name in rows]
+    rows = db.execute(statement.order_by(
+        rank, func.casefold(KnowledgePoint.name), KnowledgePoint.id,
+    ).limit(args.limit)).all()
+    links = _course_links(db, user_id, [point.id for point, _ in rows])
+    items = []
+    truncated = False
+    for point, subject_name in rows:
+        item = {
+            "id": point.id,
+            "name": _clip(point.name, POINT_NAME_CHARS),
+            "subject_id": point.subject_id if subject_name is not None else None,
+            "subject": _clip(subject_name or "未归属", POINT_NAME_CHARS),
+            "stage": status_of(point),
+            "calibrated": bool(point.calibrated),
+        }
+        if point.id in links:
+            item["course_id"], item["lesson_id"] = links[point.id]
+        truncated = truncated or len(point.name or "") > POINT_NAME_CHARS
+        items.append(item)
+    if not items:
+        return _empty({"items": [], "total_returned": 0})
+    return ToolOutput({"items": items, "total_returned": len(items)},
+                      truncated=truncated)
 
 
-def search_chunks(db: Session, user_id: str, args: SearchChunksArgs) -> list[dict]:
+def search_chunks(db: Session, user_id: str, args: SearchChunksArgs) -> ToolOutput:
+    subject = _owned_subject(db, user_id, args.subject_id) if args.subject_id else None
+    point = _owned_point(db, user_id, args.knowledge_point_id) \
+        if args.knowledge_point_id else None
+    document = _owned_document(db, user_id, args.document_id) if args.document_id else None
+    empty = {"items": [], "total_returned": 0}
+    # 范围取交集：任一已声明范围互不相交时直接 empty，绝不退到全库检索。
+    if point is not None and subject is not None and point.subject_id != subject.id:
+        return _empty(empty)
+    if document is not None and subject is not None and document.subject_id != subject.id:
+        return _empty(empty)
     document_ids: list[str] | None = None
-    if args.knowledge_point_id is not None:
-        point = _owned_point(db, user_id, args.knowledge_point_id)
-        document_ids = [str(row) for row in points_document_ids(db, point)]
-        if not document_ids:
-            return []  # 空列表不能交给 retrieve，否则会退化为全库检索
-    hits = retrieve(db, args.query, document_ids=document_ids, k=args.limit,
-                    user_id=user_id)
-    return [{
-        "chunk_id": hit.chunk.id,
-        "text": _clip(hit.chunk.text, CHUNK_TEXT_CHARS),
-        "locator": _clip(hit.chunk.locator, CHUNK_TITLE_CHARS),
-        "doc_title": _clip(hit.document_title, CHUNK_TITLE_CHARS),
-    } for hit in hits]
+    if point is not None:
+        point_docs = [str(item) for item in points_document_ids(db, point)]
+        if document is not None:
+            if document.id not in point_docs:
+                return _empty(empty)
+            document_ids = [document.id]
+        elif point_docs:
+            document_ids = point_docs
+        else:
+            return _empty(empty)
+    elif document is not None:
+        document_ids = [document.id]
+    try:
+        hits = retrieve(db, args.query, document_ids=document_ids,
+                        k=min(max(args.limit * 3, args.limit), 60),
+                        user_id=user_id, subject_id=subject.id if subject else None)
+    except SQLAlchemyError:
+        _LOGGER.warning("AI 工具检索失败", exc_info=True)
+        raise ToolError(CODE_UNAVAILABLE, "资料检索暂时不可用") from None
+    documents = {row.id: row for row in db.scalars(select(Document).where(
+        Document.user_id == user_id,
+        Document.id.in_({hit.chunk.document_id for hit in hits}),
+    ))} if hits else {}
+    hits = [hit for hit in hits if hit.chunk.document_id in documents
+            and not _answer_key_document(documents[hit.chunk.document_id])]
+    hits = hits[: args.limit]
+    versions = _document_versions(db, user_id, {hit.chunk.document_id for hit in hits})
+    items = []
+    truncated = False
+    for hit in hits:
+        chunk = hit.chunk
+        document_row = documents[chunk.document_id]
+        item = {
+            "chunk_id": chunk.id,
+            "text": _clip(chunk.text, CHUNK_TEXT_CHARS),
+            "locator": None if chunk.locator is None else _clip(chunk.locator, LOCATOR_CHARS),
+            "doc_id": chunk.document_id,
+            "title": _clip(document_row.title, CHUNK_TITLE_CHARS),
+            "version": versions[chunk.document_id],
+            "source_ref": f"chunk:{chunk.id}",
+        }
+        truncated = truncated or len(chunk.text or "") > CHUNK_TEXT_CHARS \
+            or len(document_row.title or "") > CHUNK_TITLE_CHARS
+        items.append(item)
+    if not items:
+        return _empty(empty)
+    return ToolOutput(
+        {"items": items, "total_returned": len(items)},
+        source_versions=tuple(dict.fromkeys(item["version"] for item in items)),
+        truncated=truncated,
+    )
 
 
-def _mastery_evidence(db: Session, user_id: str,
-                      point_id: str) -> tuple[int, int, datetime | None]:
-    count, independent, last_at = db.execute(
+def get_mastery(db: Session, user_id: str, args: GetMasteryArgs) -> ToolOutput:
+    point = _owned_point(db, user_id, args.point_id)
+    count, independent_correct, last_evidence = db.execute(
         select(
             func.count(KnowledgeEvidence.id),
-            func.sum(case((KnowledgeEvidence.independent.is_(True), 1), else_=0)),
+            func.sum(case(
+                (and_(KnowledgeEvidence.independent.is_(True),
+                      KnowledgeEvidence.correct.is_(True)), 1), else_=0)),
             func.max(KnowledgeEvidence.created_at),
         ).where(KnowledgeEvidence.user_id == user_id,
-                KnowledgeEvidence.knowledge_point_id == point_id)
+                KnowledgeEvidence.knowledge_point_id == point.id)
     ).one()
-    return int(count or 0), int(independent or 0), last_at
+    last_activity = max((stamp for stamp in (last_evidence, point.last_activity_at)
+                         if stamp is not None), default=None)
+    return ToolOutput({
+        "point_id": point.id,
+        "stage": status_of(point),
+        "calibrated": bool(point.calibrated),
+        "evidence_count": int(count or 0),
+        "independent_correct_count": int(independent_correct or 0),
+        "last_activity": iso_utc(last_activity),
+        "weak_reasons": _weak_reasons(db, user_id, point.id),
+    })
 
 
-def get_mastery(db: Session, user_id: str, args: GetMasteryArgs) -> dict:
-    point = _owned_point(db, user_id, args.point_id)
-    evidence_count, independent_count, evidence_last_at = _mastery_evidence(
-        db, user_id, point.id)
-    stage = status_of(point)
-    last_at = max((stamp for stamp in (evidence_last_at, point.last_activity_at)
-                   if stamp is not None), default=None)
-    reasons: list[str] = []
-    if is_weak(point):
-        reasons.append(f"掌握档位仍为「{stage}」")
-        if point.wrong_count:
-            reasons.append(f"知识点累计答错 {point.wrong_count} 次")
-        if not evidence_count:
-            reasons.append("尚无作答证据，档位仅来自初始状态")
-        elif not independent_count:
-            reasons.append("缺少独立作答证据，尚不能证明已掌握")
-        if last_at is not None and now() - last_at > timedelta(days=STALE_DAYS):
-            reasons.append(f"超过 {STALE_DAYS} 天没有新的学习记录")
-    return {
-        "stage": stage,
-        "evidence_count": evidence_count,
-        "last_at": _iso(last_at),
-        "weak_reasons": reasons[:MAX_WEAK_REASONS],
-    }
-
-
-def _json_list_contains(column, value: str):
-    """SQLite json_each 成员判断；point_ids 为 JSON 数组，NULL 视为不命中。"""
-    elements = func.json_each(column).table_valued("value")
-    return select(1).select_from(elements).where(
-        elements.c.value == value).correlate(column.table).exists()
-
-
-def _subject_point_ids(db: Session, user_id: str, subject_id: str):
-    return select(KnowledgePoint.id).where(
-        KnowledgePoint.user_id == user_id, KnowledgePoint.subject_id == subject_id)
-
-
-def get_mistakes(db: Session, user_id: str, args: GetMistakesArgs) -> list[dict]:
-    if args.point_id is None and args.subject_id is None:
-        raise ToolError(INVALID_ARGUMENTS, "point_id 与 subject_id 至少提供一个")
-    if args.point_id is not None:
-        _owned_point(db, user_id, args.point_id)
-    if args.subject_id is not None:
-        _owned_subject(db, user_id, args.subject_id)
+def get_mistakes(db: Session, user_id: str, args: GetMistakesArgs) -> ToolOutput:
     statement = select(MistakeState).where(MistakeState.user_id == user_id)
     if args.point_id is not None:
+        _owned_point(db, user_id, args.point_id)
         statement = statement.where(
             _json_list_contains(MistakeState.point_ids, args.point_id))
-    if args.subject_id is not None:
-        point_ids = _subject_point_ids(db, user_id, args.subject_id)
+    else:
+        _owned_subject(db, user_id, args.subject_id)
         elements = func.json_each(MistakeState.point_ids).table_valued("value")
+        subject_points = select(KnowledgePoint.id).where(
+            KnowledgePoint.user_id == user_id,
+            KnowledgePoint.subject_id == args.subject_id)
         statement = statement.where(or_(
             MistakeState.subject_id == args.subject_id,
-            select(1).select_from(elements).where(elements.c.value.in_(point_ids))
+            select(1).select_from(elements).where(elements.c.value.in_(subject_points))
             .correlate(MistakeState).exists(),
         ))
     states = list(db.scalars(statement.order_by(
         MistakeState.updated_at.desc(), MistakeState.id.desc()).limit(args.limit)))
+    empty = {"count_window": "lifetime", "items": []}
     if not states:
-        return []
+        return _empty(empty)
     question_ids = [state.question_id for state in states if state.question_id]
     stems = {row.id: row.stem for row in db.scalars(select(Question).where(
         Question.user_id == user_id, Question.id.in_(question_ids)))} if question_ids else {}
-    wrong_counts: dict[str, int] = {}
+    wrong_counts = {}
     if question_ids:
-        wrong_counts = {question_id: int(count) for question_id, count in db.execute(
+        wrong_counts = {question_id: int(total) for question_id, total in db.execute(
             select(KnowledgeEvidence.question_id, func.count(KnowledgeEvidence.id))
             .where(KnowledgeEvidence.user_id == user_id,
                    KnowledgeEvidence.correct.is_(False),
                    KnowledgeEvidence.question_id.in_(question_ids))
             .group_by(KnowledgeEvidence.question_id))}
+    point_ids = {str(item) for state in states for item in (state.point_ids or []) if item}
+    names = {row.id: row.name for row in db.scalars(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == user_id, KnowledgePoint.id.in_(point_ids)))} \
+        if point_ids else {}
     items = []
+    truncated = False
     for state in states:
         snapshot = state.origin_snapshot or {}
-        stem = snapshot.get("stem") or stems.get(state.question_id) or state.item_key
-        # wrong_count = 错题轮次与同题错证计数的较大值：轮次覆盖规则，证据覆盖次数。
-        wrong = max(int(state.cycle or 1), wrong_counts.get(state.question_id, 0))
-        items.append({
-            "question": _clip(stem, MISTAKE_TEXT_CHARS),
-            "wrong_count": wrong,
-            "error_cause": _clip(state.cause, MISTAKE_CAUSE_CHARS) if state.cause else None,
-            "last_at": _iso(state.updated_at),
-        })
-    return items
+        stem = snapshot.get("stem") or stems.get(state.question_id) or ""
+        linked = [str(item) for item in (state.point_ids or []) if item]
+        topic = "、".join(names[item] for item in linked if item in names) \
+            or state.item_key or "错题"
+        item = {
+            "mistake_id": state.id,
+            "prompt": ({"question": _clip(stem, MISTAKE_QUESTION_CHARS)} if stem
+                       else {"topic_summary": _clip(topic, MISTAKE_TOPIC_CHARS)}),
+            "point_ids": linked[:MAX_POINT_IDS],
+            "wrong_count": max(int(state.cycle or 1),
+                               wrong_counts.get(state.question_id, 0)),
+            "error_cause": safe_error_code(state.cause),
+            "last_at": iso_utc(state.updated_at or state.created_at) or utc_now_iso(),
+            "state": state.status if state.status in
+            {"pending", "corrected", "redo_passed"} else "unknown",
+            "source_ref": f"mistake:{state.id}",
+        }
+        if state.question_id:
+            item["question_id"] = state.question_id
+        truncated = truncated or len(stem) > MISTAKE_QUESTION_CHARS \
+            or len(linked) > MAX_POINT_IDS
+        items.append(item)
+    return ToolOutput({"count_window": "lifetime", "items": items},
+                      truncated=truncated)
 
 
-def _due_titles(db: Session, user_id: str, items: list[Any]) -> dict[str, str]:
-    titles: dict[str, str] = {}
-    srs_ids = [item.id.split(":", 1)[1] for item in items if item.kind == "srs"]
-    if srs_ids:
-        for review_id, stem in db.execute(
-            select(ReviewItem.id, Question.stem)
-            .join(Question, Question.id == ReviewItem.question_id)
-            .where(ReviewItem.user_id == user_id, Question.user_id == user_id,
-                   ReviewItem.id.in_(srs_ids))
-        ):
-            titles[f"srs:{review_id}"] = _clip(stem, DUE_TITLE_CHARS)
-    retention_ids = [item.id.split(":", 1)[1] for item in items if item.kind == "retention"]
-    if retention_ids:
-        for event in db.scalars(select(LearningEvent).where(
-                LearningEvent.user_id == user_id, LearningEvent.id.in_(retention_ids))):
-            detail = event.detail if isinstance(event.detail, dict) else {}
-            titles[f"retention:{event.id}"] = _clip(detail.get("question"), DUE_TITLE_CHARS)
-    # 复做到期 id 形如 redo:{mistake_id}:{cycle}，键必须与 DueItem.id 完全一致。
-    redo_ids = [item.id.split(":")[1] for item in items if item.kind == "mistake_redo"]
-    if redo_ids:
-        states = list(db.scalars(select(MistakeState).where(
-            MistakeState.user_id == user_id, MistakeState.id.in_(redo_ids))))
-        question_ids = [state.question_id for state in states if state.question_id]
-        stems = {row.id: row.stem for row in db.scalars(select(Question).where(
-            Question.user_id == user_id, Question.id.in_(question_ids)))} if question_ids else {}
-        for state in states:
-            snapshot = state.origin_snapshot or {}
-            titles[f"redo:{state.id}:{int(state.cycle or 1)}"] = _clip(
-                snapshot.get("stem") or stems.get(state.question_id) or state.item_key,
-                DUE_TITLE_CHARS)
-    return titles
-
-
-def get_review_due(db: Session, user_id: str, args: GetReviewDueArgs) -> dict:
+def get_review_due(db: Session, user_id: str, args: GetReviewDueArgs) -> ToolOutput:
+    if args.subject_id is not None:
+        _owned_subject(db, user_id, args.subject_id)
     items = due_reviews(db, user_id, subject_id=args.subject_id)
-    top = items[:MAX_TOP_DUE]
-    titles = _due_titles(db, user_id, top)
-    return {
-        "count": len(items),
-        "top5": [{**item.to_dict(), "title": titles.get(item.id)} for item in top],
+    by_kind = {"srs": 0, "retention": 0, "mistake_redo": 0}
+    for item in items:
+        if item.kind in by_kind:
+            by_kind[item.kind] += 1
+    selected = items[: args.limit]
+    data = {
+        "total": len(items),
+        "by_kind": by_kind,
+        "oldest_due_at": selected[0].due_at if selected else None,
+        "items": [{
+            "id": item.id,
+            "kind": item.kind,
+            "subject_id": item.subject_id,
+            "knowledge_point_id": item.knowledge_point_id,
+            "due_at": item.due_at,
+            "reason": _clip(item.reason, REASON_CHARS),
+        } for item in selected],
+        "has_more": len(items) > len(selected),
     }
+    if not items:
+        return _empty(data)
+    return ToolOutput(data, truncated=bool(data["has_more"]))
 
+
+# ---- 工具注册表 ----
 
 @dataclass
 class Tool:
     name: str
     description: str
-    args_model: type[_ToolArgs]
-    handler: Callable[..., Any]
+    args_model: type[ToolArgs]
+    handler: Callable[..., ToolOutput]
 
 
 TOOLS: dict[str, Tool] = {
     "search_knowledge_points": Tool(
-        "search_knowledge_points", "按关键词检索当前用户的知识点，返回学科/课程/六档",
+        "search_knowledge_points", "按关键词检索当前范围可见知识点（六档 + 课程映射）",
         SearchKnowledgePointsArgs, search_knowledge_points),
     "search_chunks": Tool(
-        "search_chunks", "检索资料原文片段（可限定知识点），返回可溯源定位",
+        "search_chunks", "检索可溯源资料片段（学科/知识点/资料范围交集，答案类资料除外）",
         SearchChunksArgs, search_chunks),
     "get_mastery": Tool(
-        "get_mastery", "读取单个知识点的六档、证据数、最近活动与薄弱原因",
+        "get_mastery", "读取单点六档、去重证据统计与已记录错因投影",
         GetMasteryArgs, get_mastery),
     "get_mistakes": Tool(
-        "get_mistakes", "读取指定知识点或学科下的错题、错因与轮次",
+        "get_mistakes", "按知识点或学科读取错题事实（题干/主题 + SafeErrorEnum 错因）",
         GetMistakesArgs, get_mistakes),
     "get_review_due": Tool(
-        "get_review_due", "读取当前用户三类到期事实的数量与最紧急 5 条",
+        "get_review_due", "读取三类到期事实总量、各类型计数与最紧条目",
         GetReviewDueArgs, get_review_due),
 }
 
@@ -390,16 +467,14 @@ def specs() -> list[dict]:
     } for tool in TOOLS.values()]
 
 
-# ---------------------------------------------------------------------------
-# 执行器：schema 校验、用户隔离、超时、体积上限、结构化错误、审计
-# ---------------------------------------------------------------------------
+# ---- 执行器：schema 校验、预算、超时、体积上限、结构化信封、审计 ----
 
 def _worker_pool() -> ThreadPoolExecutor:
-    global _executor
-    if _executor is None:
-        _executor = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS,
+    global _EXECUTOR
+    if _EXECUTOR is None:
+        _EXECUTOR = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS,
                                        thread_name_prefix="ai-tool")
-    return _executor
+    return _EXECUTOR
 
 
 def _session_factory():
@@ -407,71 +482,25 @@ def _session_factory():
     return SessionLocal
 
 
-def _validation_message(exc: ValidationError) -> str:
-    error = exc.errors()[0]
-    location = ".".join(str(part) for part in error.get("loc", ())) or "参数"
-    kind = str(error.get("type", ""))
-    if kind == "missing":
-        return f"缺少必填参数：{location}"
-    if kind in {"string_too_short", "too_short"}:
-        return f"参数不能为空：{location}"
-    if kind in {"string_too_long", "too_long"}:
-        return f"参数超出长度上限：{location}"
-    if kind == "extra_forbidden":
-        return f"不支持的参数：{location}"
-    if kind in {"int_parsing", "int_type", "string_type", "float_parsing", "bool_type"}:
-        return f"参数类型不正确：{location}"
-    if kind in {"greater_than_equal", "less_than_equal", "greater_than", "less_than"}:
-        return f"参数超出允许范围：{location}"
-    return f"参数不合法：{location}"
+def budget_for(session_id: str) -> ToolBudget:
+    """调试端点用进程内预算会话；正式运行时由 ai_assistant_policy 持久化预算。"""
+    with _BUDGET_LOCK:
+        budget = _BUDGETS.get(session_id)
+        if budget is None:
+            if len(_BUDGETS) >= MAX_DEBUG_BUDGETS:
+                _BUDGETS.pop(next(iter(_BUDGETS)))
+            budget = ToolBudget(session_id=session_id)
+            _BUDGETS[session_id] = budget
+        return budget
 
 
-def _normalize_timeout(timeout: float | None) -> float:
-    if timeout is None:
-        return DEFAULT_TIMEOUT_SECONDS
-    return max(MIN_TIMEOUT_SECONDS, min(float(timeout), MAX_TIMEOUT_SECONDS))
+def reset_budgets() -> None:
+    with _BUDGET_LOCK:
+        _BUDGETS.clear()
 
 
-def _hash_args(arguments: Any) -> str:
-    try:
-        payload = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str)
-    except (TypeError, ValueError):
-        payload = repr(arguments)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-
-
-def _encode_size(value: Any) -> int:
-    return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
-
-
-def _trim_longest_list(value: Any) -> bool:
-    """递归裁掉字典里最长的列表尾部一项；返回是否有改动。"""
-    if isinstance(value, list):
-        if not value:
-            return False
-        value.pop()
-        return True
-    if isinstance(value, dict):
-        candidates = [key for key, item in value.items() if isinstance(item, list) and item]
-        if not candidates:
-            return False
-        key = max(candidates, key=lambda name: _encode_size(value[name]))
-        return _trim_longest_list(value[key])
-    return False
-
-
-def _bounded(data: Any) -> Any:
-    """兜底裁剪：工具自身已限长，这里只防未来新增字段意外撑破 8KB。"""
-    for _ in range(128):
-        if _encode_size(data) <= MAX_DATA_BYTES:
-            return data
-        if not _trim_longest_list(data):
-            return data
-    return data
-
-
-def _execute(tool: Tool, args: _ToolArgs, user_id: str,
-             session_factory=None) -> Any:
+def _execute(tool: Tool, args: ToolArgs, user_id: str,
+             session_factory=None) -> ToolOutput:
     factory = session_factory or _session_factory()
     with factory() as session:
         try:
@@ -479,80 +508,85 @@ def _execute(tool: Tool, args: _ToolArgs, user_id: str,
         except ToolError:
             raise
         except HTTPException as exc:
-            code = NOT_FOUND if exc.status_code == 404 else (
-                INVALID_ARGUMENTS if exc.status_code in {400, 422} else INTERNAL_ERROR)
-            message = exc.detail.get("message") if isinstance(exc.detail, dict) else str(exc.detail)
+            code = CODE_FORBIDDEN if exc.status_code == 404 else (
+                CODE_INVALID_ARGS if exc.status_code in {400, 422} else CODE_UNAVAILABLE)
+            message = exc.detail.get("message") if isinstance(exc.detail, dict) \
+                else str(exc.detail)
             raise ToolError(code, message or "工具请求不合法") from None
+        except SQLAlchemyError:
+            _LOGGER.warning("AI 工具读取失败: %s", tool.name, exc_info=True)
+            raise ToolError(CODE_UNAVAILABLE, "读取失败") from None
 
 
 def _audit(*, tool: str, user_id: str, args_hash: str, started: float,
-           ok: bool, result_size: int, code: str | None = None) -> None:
+           status: str, result_size: int, reason_code: str | None,
+           truncated: bool, budget: ToolBudget | None) -> None:
     record = {
-        "tool": tool, "user_id": user_id, "args_hash": args_hash, "ok": ok,
+        "tool": tool, "user_id": user_id, "args_hash": args_hash,
+        "status": status, "truncated": bool(truncated),
         "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-        "result_size": result_size,
+        "result_size": int(result_size),
     }
-    if code is not None:
-        record["error"] = code
+    if reason_code is not None:
+        record["reason_code"] = reason_code
+    if budget is not None:
+        record["budget_session_id"] = budget.session_id
+        record["budget_uses"] = budget.uses
     _LOGGER.info("ai_tool_call %s", json.dumps(record, ensure_ascii=False, sort_keys=True))
 
 
-def _failure(name: str, started: float, code: str, message: str,
-             args_hash: str = "", user_id: str = "") -> dict:
+def _failure(name: str, started: float, as_of: str, code: str, args_hash: str,
+             user_id: str, budget: ToolBudget | None) -> dict:
+    envelope = error_envelope(code, as_of)
     _audit(tool=name, user_id=user_id, args_hash=args_hash, started=started,
-           ok=False, result_size=0, code=code)
-    return {
-        "ok": False,
-        "tool": name,
-        "error": {"code": code, "message": message},
-        "meta": {"duration_ms": round((time.perf_counter() - started) * 1000, 2)},
-    }
+           status=envelope["status"], result_size=0, reason_code=code,
+           truncated=False, budget=budget)
+    return envelope
 
 
 def call(name: str, arguments: Any, *, user_id: str,
-         timeout: float | None = DEFAULT_TIMEOUT_SECONDS,
-         session_factory=None) -> dict:
-    """执行一个只读工具；任何失败都返回结构化错误，不向调用方抛异常。"""
+         timeout: float | None = None,
+         budget: ToolBudget | None = None, session_factory=None) -> dict:
+    """执行一个只读工具；失败返回 ToolResult 信封，不向调用方抛异常。"""
     started = time.perf_counter()
-    args_hash = _hash_args(arguments)
+    as_of = utc_now_iso()
+    args_hash = hash_args(arguments)
+    budget = budget or ToolBudget(session_id="__single__")
     tool = TOOLS.get(name)
     if tool is None:
-        return _failure(str(name), started, TOOL_NOT_FOUND, "未找到指定 AI 工具",
-                        args_hash, user_id)
+        return _failure(str(name), started, as_of, CODE_TOOL_NOT_FOUND,
+                        args_hash, user_id, budget)
+    try:
+        budget.consume()  # 失败/超时也占调用数（裁决 §7.1）
+    except ToolError as exc:
+        return _failure(name, started, as_of, exc.code, args_hash, user_id, budget)
     try:
         args = tool.args_model.model_validate(arguments)
     except ValidationError as exc:
-        return _failure(name, started, INVALID_ARGUMENTS, _validation_message(exc),
-                        args_hash, user_id)
-    try:
-        effective_timeout = _normalize_timeout(timeout)
-    except (TypeError, ValueError):
-        effective_timeout = DEFAULT_TIMEOUT_SECONDS
+        _LOGGER.info("AI 工具参数不合法: %s %s", name, validation_message(exc))
+        return _failure(name, started, as_of, CODE_INVALID_ARGS,
+                        args_hash, user_id, budget)
+    effective_timeout = normalize_timeout(timeout)
     future = _worker_pool().submit(_execute, tool, args, user_id, session_factory)
     try:
-        data = future.result(timeout=effective_timeout)
+        output = future.result(timeout=effective_timeout)
     except FuturesTimeout:
         future.cancel()
-        return _failure(name, started, TIMEOUT, "工具执行超时，请稍后重试",
-                        args_hash, user_id)
+        return _failure(name, started, as_of, CODE_TIMEOUT, args_hash, user_id, budget)
     except ToolError as exc:
-        return _failure(name, started, exc.code, exc.message, args_hash, user_id)
+        return _failure(name, started, as_of, exc.code, args_hash, user_id, budget)
     except Exception:  # noqa: BLE001 — 工具失败必须结构化，不能冒泡成 500
         _LOGGER.exception("AI 工具执行失败: %s", name)
-        return _failure(name, started, INTERNAL_ERROR, "工具执行失败，未取到结果",
-                        args_hash, user_id)
-    data = _bounded(data)
-    duration = round((time.perf_counter() - started) * 1000, 2)
-    result_size = _encode_size(data)
-    envelope = {
-        "ok": True,
-        "tool": name,
-        "data": data,
-        "meta": {"duration_ms": duration, "bytes": result_size},
-    }
-    if _encode_size(envelope) > MAX_OUTPUT_BYTES:
-        return _failure(name, started, OUTPUT_TOO_LARGE,
-                        "工具输出超过 8KB 上限，已拒绝返回", args_hash, user_id)
+        return _failure(name, started, as_of, CODE_INTERNAL, args_hash, user_id, budget)
+    data, trimmed = bound_result(output.data)
+    envelope = result_envelope(
+        status=STATUS_EMPTY if output.empty else STATUS_OK, data=data,
+        as_of_utc=as_of, source_versions=output.source_versions,
+        truncated=bool(output.truncated or trimmed))
+    if encode_size(envelope) > MAX_OUTPUT_BYTES:
+        return _failure(name, started, as_of, CODE_OUTPUT_TOO_LARGE,
+                        args_hash, user_id, budget)
     _audit(tool=name, user_id=user_id, args_hash=args_hash, started=started,
-           ok=True, result_size=result_size)
+           status=envelope["status"], result_size=encode_size(data),
+           reason_code=None, truncated=envelope["truncated"], budget=budget)
     return envelope

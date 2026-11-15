@@ -14,11 +14,12 @@ from .curation_models import DocumentVersion, active_chunk
 from .curation_schemas import DocumentVersionDetail, DocumentVersionList
 from .config import get_settings
 from .db import get_db
-from .models import Chunk, Document
+from .models import Chunk, Document, Subject
 from .schemas import (
     ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, DocumentSummaryOut,
     OK, SummarizeOut, TextIn, URLIn,
 )
+from .services import content_search
 from .services import documents as service
 from .services import ocr
 from .services import limits
@@ -82,6 +83,23 @@ def ingest_text(body: TextIn, db: Session = Depends(get_db)):
     document = service.new_document(db, title=body.title, source_type="text", tags=body.tags, source_url=body.source_url,
                                     subject_id=body.subject_id, chapter_id=body.chapter_id)
     return service.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"), body.auto_classify)
+
+
+@router.get("/search")
+def search_document_content(q: str = "", subject_id: str | None = None,
+                            limit: int = Query(10, ge=1, le=20),
+                            db: Session = Depends(get_db)):
+    """正文级搜索：FTS5 优先，无索引/无命中降级 LIKE（item.engine 标注）。"""
+    query = q.strip()
+    if not query:
+        raise HTTPException(422, "搜索关键词不能为空")
+    identifier = (subject_id or "").strip()
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return content_search.search_content(
+        db, get_settings().default_user_id, query,
+        subject_id=identifier or None, limit=limit,
+    )
 
 
 def download_document(db: Session, url: str, source_type: str, title: str | None = None,

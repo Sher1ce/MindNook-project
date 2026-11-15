@@ -11,12 +11,12 @@
 |---|---|---|
 | Router 源文件 | 37 | 含 S2 分类树、资料治理、R7 计划与 AI 工具入口，每个文件只归一域 |
 | APIRouter 定义 / main 注册对象 | 38 / 38 | `router_quizzes.py` 另定义 `variants_router` |
-| Service 目录 Python 文件 | 84 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读与 AI 只读工具 |
-| 非包标记模块 | 83 | 82 常规服务 + 1 离线迁移 |
-| 常规服务 | 82 | 包括应用基础设施服务，不按函数/类数量计数 |
+| Service 目录 Python 文件 | 86 | 含 R7 策略、执行校验、完成记账、shared 兼容投影、F1 论文导读、AI 契约/只读工具与正文搜索 |
+| 非包标记模块 | 85 | 84 常规服务 + 1 离线迁移 |
+| 常规服务 | 84 | 包括应用基础设施服务，不按函数/类数量计数 |
 | 离线迁移 | 1 | `mistake_migration.py` 显式 CLI，不表示已执行 |
 | 包标记 | 1 | `services/__init__.py` 只有模块说明，不计普通服务 |
-| 完整映射 | 121 | 37 router + 84 service 目录文件，无漏项/重复 |
+| 完整映射 | 123 | 37 router + 86 service 目录文件，无漏项/重复 |
 
 `models/`（R6）、`schemas/`（R2 已按域拆分为 `__init__.py` 门面 + `common/content/knowledge/quiz/teaching/review` 子模块，旧 `schemas.py` 删除，导入方零改动）、`db.py`、`llm.py`、`config.py`、`main.py`、`request_limits.py` 和 `data/` 不属此项清单。模型归属见下表，检查器仍只统计 router/service，不将模型行加入机器读取区。S2 新增 `category_models.py`、`category_schemas.py` 均属资域，分别承载分类/迁移快照模型和请求契约。资料治理新增 `curation_models.py`（审计、不可变版本与历史片段模型）同属资域，与被检查器统一扫描的 `router_curation.py`、4 个 `services/curation*.py` 一并归入资域；测试、前端、缓存和字节码不计数。
 
@@ -50,17 +50,23 @@
 
 入库接线：`documents.prepare_index` 在切片/向量化前调用清洗层，上传、粘贴、OCR、URL/arXiv、论文分析与资料包安装同一条链路；`index_document` 把清洗正文与片段同事务落库，`raw_pages` 在清洗层缺失时回退原始层重新解析（老数据重索引即可补齐）。`document.char_count` 保持原始层口径，清洗前后对比见 `clean_stats`。资料详情 `GET /api/documents/{id}` 新增 `has_clean` 与 `clean_stats`，其余字段语义不变。离线回填 `scripts/backfill_clean_text.py` 默认 dry-run，`--apply` 才写库，统计 processed/updated/skipped/failed。归档文档首次生成仍由 `archive._write_document` 直接切片（未走清洗层，重索引后补齐），属已知残留。
 
-### AI 只读工具层第一批（2026-11-15）
+### AI 只读工具层第一批（Codex 裁决 §4，2026-11-15）
 
-新增 shared 域服务 `services/ai_tools.py` 与内部调试路由 `router_ai.py`（`POST /api/ai/tools/{name}`，前端不调用）。第一批按 Lead 任务书固定 5 个只读工具：`search_knowledge_points`、`search_chunks`、`get_mistakes`、`get_mastery`、`get_review_due`；写操作与生成草稿不进入本层。
+新增 shared 域 `services/ai_contract.py`、`services/ai_tools.py`、`schemas/ai_assistant.py` 与内部调试路由 `router_ai.py`（`POST /api/ai/tools/{name}`，前端不调用；响应已改为 ToolResult 信封）。第一批固定 5 个 R 工具：`search_knowledge_points`、`search_chunks`、`get_mistakes`、`get_mastery`、`get_review_due`；写操作与生成草稿不进入本层（§4.8）。
 
-执行器 `call(name, arguments, user_id, timeout)` 是唯一入口：pydantic schema 校验拒绝未知字段与越界值；工具在独立线程 + 独立会话（`SessionLocal`，不 commit）中执行，因此不共享请求会话、也没有隐式写路径；单次 3s 超时（可注入，调试端点固定用默认值）；输出裁剪后仍超 8KB 时返回 `OUTPUT_TOO_LARGE` 而不是截断成功；失败统一返回 HTTP 200 + `{ok:false,error:{code,message}}`（`INVALID_ARGUMENTS`/`NOT_FOUND`/`TIMEOUT`/`TOOL_NOT_FOUND`/`OUTPUT_TOO_LARGE`/`INTERNAL_ERROR`），越权与不存在同为 `NOT_FOUND`，不会冒泡成 500。
+契约：`ToolResult = {status, data, as_of_utc, source_versions, truncated, reason_code?}`，status ∈ ok|empty|unavailable|forbidden|budget_exceeded；失败 reason_code 固定为 `INVALID_ARGS`/`TOOL_NOT_FOUND`/`FORBIDDEN`/`TIMEOUT`/`INTERNAL`/`BUDGET_EXCEEDED`/`OUTPUT_TOO_LARGE`/`UNAVAILABLE`，越权与不存在同为 `FORBIDDEN`（防 ID 探测）。参数按 §4.3–4.7：ID 1–64、Query 1–200、limit 上限 5/8/10/10（默认 5/4/3/5）、未知字段拒绝、`get_mistakes` 的 point/subject 严格 oneOf；`SafeErrorEnum`（concept/step/condition/method/calculation/unknown）只从已记录错因做确定性归类，不做语义猜测。
 
-用户隔离：每个工具都显式接收 `user_id`（端点取 `settings.default_user_id`），知识点/错题/学科先验归属再查询；`retrieval.retrieve` 新增可选 `user_id`，AI 工具层与后台任务不再依赖进程级默认用户；`due_service.due_reviews` 沿用既有显式用户参数。审计只写结构化日志 `ai_tool_call`（tool/user_id/args_hash/duration_ms/result_size/ok），不新增表、不写库，因此本批无数据迁移与回填脚本。
+P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不 commit）执行，只读、不写业务表；`search_chunks` 对学科/知识点/资料范围取交集，交集为空直接 empty（绝不退到全库），答案/解答类资料不进入引用；`get_mistakes` 只返回题干或主题 + SafeErrorEnum，不返回答案、原始作答、订正建议；`get_mastery` 的 weak_reasons 只来自已记录错因且 ≤3。单次读取默认 2s 超时，预算会话 ≤8 次/回合 ≤5 次（调试端点可带 `budget_session_id` 观察），序列化 ≤16KiB、片段 ≤800 字符，超长截断并置 `truncated=true` 而不是静默放大。审计只写结构化日志 `ai_tool_call`（tool/user_id/args_hash/duration_ms/result_size/status/reason_code/truncated/budget 用量），不新增表、不写库，本批无数据迁移。
 
-验收：`pytest tests/test_ai_tools.py -q` **31 passed**，覆盖正常字段契约、参数非法矩阵、越权/跨用户、超时、空结果、8KB 上限、内部异常降级与审计字段；检索回归 `tests/test_search.py` **57 passed**（`retrieve` 新增可选 user_id 后仍全绿）；`check_architecture.py` **0 errors**。`quality_gate.py --fast` 的 Backend Ruff / Frontend TypeScript / Architecture map 均 PASS，Line limits 因并行任务新增的未登记脚本 `tests/frontend_q8_subjects_verify.cjs`（756 行）FAIL，与本批文件无关，待该文件登记或拆分后复跑。本批未提交、未改前端、未重启 8000，未跑全量门禁。
+验收：`pytest tests/test_ai_tools.py -q` **36 passed**（信封/错误码/limit 边界/oneOf/越权/泄漏/空范围/超时/预算/截断/只读快照/审计）；旧结构测试已同步改写。`check_architecture.py` **0 errors**（ai_contract、content_search 已登记）。
 
-与 2026-11-15 Codex 新版裁决 §4 的差异（待 Lead 拆单后对齐，本批未生效）：未实现 §4.2 `ToolResult` 信封（`status` / `as_of_utc` / `source_versions` / `truncated`）、§4.3–4.7 的完整字段集合与 `limit` 默认值、`SafeErrorEnum` 错因投影；也未接 `TrustedExecution` / scope / 预算与 `chat_context` 安全投影。这些依赖 P0 安全契约与 `ai_assistant_policy` 薄层，现阶段直接按 §4 下发会绕过 P0。
+`quality_gate.py --fast`：Backend Ruff / Frontend TypeScript / Architecture map PASS；Line limits 因并行任务新增的未登记 `tests/frontend_home_verify.cjs`（705 行）FAIL，与本批文件无关（本批新增文件均 ≤600 行），待该文件登记或拆分后复跑。本批未提交、未改前端、未重启 8000，未跑全量门禁。
+
+### 资料正文级搜索（2026-11-15）
+
+新增资域服务 `services/content_search.py` 与 `GET /api/documents/search?q=&subject_id=&limit=`：按正文片段命中聚合资料，返回 `[{document_id, title, subject, snippets[{text, locator}], score, engine}]`。FTS5（chunks 索引）优先，`engine="fts"`；FTS 表缺失、查询 <3 字或 FTS 无命中时 LIKE 降级并标 `engine="like"`（分数为命中片段数）。limit 1–20（默认 10），空查询 422，越权 subject_id 走 owned 校验 404；用户隔离由 Chunk/Document 双 user_id 与活跃片段过滤保证，退休片段与未就绪资料不进入结果。本接口只读，不写 FTS 索引或业务表。
+
+验收：`pytest tests/test_content_search.py -q` **7 passed**（中英文/公式片段/无结果/降级标注/limit/学科过滤/越权）。
 
 ### R6 模型包与学科页面归属
 
@@ -143,7 +149,8 @@
 | `backend/app/services/plan_completion.py` | 教 | service | R7 已提交动作回执核验、canonical 义务防重、完成账与 v1/v2 兼容读取；只写 DailyTaskCompletion，不写完成事件 |
 | `backend/app/services/plan_execution.py` | 教 | service | R7 签名令牌、执行来源/slot/cycle 验证、事务配额与写锁；不取代复域状态机 |
 | `backend/app/services/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
-| `backend/app/services/ai_tools.py` | shared | service | 5 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习）：参数 schema、用户隔离、3s 超时、8KB 上限、结构化错误与审计日志 |
+| `backend/app/services/ai_contract.py` | shared | service | ToolResult 信封/失败 reason_code/SafeErrorEnum/预算与体积契约，不读写业务表 |
+| `backend/app/services/ai_tools.py` | shared | service | 5 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习）：§4 参数与字段、P0 隔离/防剧透、2s 超时、预算、16KiB 截断与审计 |
 | `backend/app/services/analogies.py` | 教 | service | 类比抽取、范围校验、召回与使用计数 |
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |
 | `backend/app/services/archive.py` | 资 | service | 租约/心跳保护的归档任务、批摘要与版本失效检查，生成物重新入库 |
@@ -156,6 +163,7 @@
 | `backend/app/services/chunking.py` | 入 | service | 按页/章节分块，保留定位、顺序与重叠 |
 | `backend/app/services/classify.py` | 入 | service | 以现有候选校验 LLM 分类建议/置信度 |
 | `backend/app/services/concurrency.py` | shared | service | 版本检查、SQL 原子计数与并发更新，不定义学习状态 |
+| `backend/app/services/content_search.py` | 资 | service | 资料正文级搜索：FTS5 优先、无索引/无命中 LIKE 降级并标注 engine |
 | `backend/app/services/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/coverage.py` | shared | service | 中文双字/英文词项和词面覆盖率，不证明语义支持 |
 | `backend/app/services/cram.py` | 复 | service | 知识点按六档派生进度、错误与重要度排序；生词保留独立策略 |
