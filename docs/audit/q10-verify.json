@@ -1,20 +1,20 @@
 {
   "task": "Q10 热力图独立验收",
   "script": "tests/frontend_q10_verify.cjs",
-  "status": "FAIL",
-  "startedAt": "2026-11-15T06:48:19.009Z",
-  "finishedAt": "2026-11-15T06:48:28.298Z",
-  "durationMs": 9289,
+  "status": "PASS",
+  "startedAt": "2026-11-15T06:54:56.599Z",
+  "finishedAt": "2026-11-15T06:55:05.004Z",
+  "durationMs": 8405,
   "environment": {
     "node": "v26.13.0",
     "platform": "win32",
     "frontendRoot": "D:\\Projects\\study-agent\\frontend",
-    "gitCommit": "00352f1",
-    "gitDirtyFiles": 15,
-    "distBuiltAt": "2026-11-15T06:44:33.025Z",
-    "featureSourceNewestAt": "2026-11-15T06:44:08.525Z",
-    "base": "http://127.0.0.1:55590",
-    "port": 55590,
+    "gitCommit": "866787c",
+    "gitDirtyFiles": 23,
+    "distBuiltAt": "2026-11-15T06:51:44.571Z",
+    "featureSourceNewestAt": "2026-11-15T06:49:06.438Z",
+    "base": "http://127.0.0.1:65490",
+    "port": 65490,
     "browser": "Chromium 157.0.4341.46"
   },
   "plan": [
@@ -73,6 +73,10 @@
     {
       "id": "F1",
       "name": "5 张证据截图落盘"
+    },
+    {
+      "id": "S4",
+      "name": "其他已学独立折叠区：默认收起、展开 3 条、再收起"
     }
   ],
   "assertions": [
@@ -80,19 +84,19 @@
       "id": "ENV1",
       "name": "dist 晚于 Q10 交付源文件且含使用串",
       "expected": "dist 不早于 Q10 源文件且 bundle 含使用串",
-      "actual": "dist=2026-11-15T06:44:33.025Z / 源最新=2026-11-15T06:44:08.525Z / 标记=true",
+      "actual": "dist=2026-11-15T06:51:44.571Z / 源最新=2026-11-15T06:49:06.438Z / 标记=true",
       "passed": true,
       "evidence": "下一步学这 5 个,未接触,薄弱项,掌握热力图",
-      "atMs": 384
+      "atMs": 254
     },
     {
       "id": "ENV2",
       "name": "临时 preview 端口，不与 8000 同源",
       "expected": "随机端口且 ≠ 8000",
-      "actual": "port=55590",
+      "actual": "port=65490",
       "passed": true,
-      "evidence": "http://127.0.0.1:55590",
-      "atMs": 766
+      "evidence": "http://127.0.0.1:65490",
+      "atMs": 521
     },
     {
       "id": "S1",
@@ -101,16 +105,25 @@
       "actual": "widths=[\"50%\",\"30%\",\"10%\",\"10%\"]，text=测试甲 10 个 已掌握 2 近 14 天变化 2 未接触 5（50%） 初步 3（30%） 掌握 1（10%） 熟练 1（10%）",
       "passed": true,
       "evidence": "counts 5/3/1/1, total 10",
-      "atMs": 2878
+      "atMs": 2170
     },
     {
       "id": "S2",
       "name": "点阵只含近 14 天有变化的知识点",
       "expected": "近 14 天点阵只含 p1/p2；30/40/60 天前的已学点不得混入",
-      "actual": "links=5（极限-变化点、导数-变化点、积分-旧学点、级数-旧学点、向量-旧学点），caption=近期有变化 2 个 · 其他已学 3 个",
-      "passed": false,
-      "evidence": "MasteryDots 的 visible = changed + others",
-      "atMs": 3118
+      "actual": "links=2（极限-变化点、导数-变化点），caption=近 14 天有变化 2 个",
+      "passed": true,
+      "evidence": "changed 列表与 others 折叠区已分离",
+      "atMs": 2394
+    },
+    {
+      "id": "S4",
+      "name": "其他已学独立折叠区：默认收起、展开 3 条、再收起",
+      "expected": "其他已学独立折叠区默认收起、独立 aria 标签、灰底；展开正好 p3/p4/p5 三条，再收起消失",
+      "actual": "aria=false→true，hrefs=/knowledge?kp=p3,/knowledge?kp=p4,/knowledge?kp=p5，bg=rgb(249, 249, 249)，收起后=0",
+      "passed": true,
+      "evidence": "aria-label=\"其他已学（近 14 天无变化）的知识点\"",
+      "atMs": 2752
     },
     {
       "id": "S3",
@@ -119,7 +132,7 @@
       "actual": "before=0，A=5，70首屏=60，再看=70，note=true",
       "passed": true,
       "evidence": "折叠科 70 个 已掌握 0 未接触 70（100%） 初步 0（0%） 掌握 0（0%） 熟练 0（0%） 近 14 天还没有作答变化：先从下面的弱项或「下一步学这 5 个」开始。 70 个未接触 折叠未接触1 折叠未接触2 折叠未接触3 折叠未接触4 折叠未接触5 折叠未接触6 折叠未接触7 折叠未接触8 折叠未接触9 折叠未接触10 折叠未接触11 折叠未接触12 折叠未接触13 折叠未接触…",
-      "atMs": 4042
+      "atMs": 3655
     },
     {
       "id": "N1",
@@ -128,7 +141,7 @@
       "actual": "count=5，links=[{\"href\":\"/knowledge?kp=p1\",\"text\":\"开始\",\"height\":36},{\"href\":\"/knowledge?kp=p2\",\"text\":\"开始\",\"height\":36},{\"href\":\"/knowledge?kp=p-u1\",\"text\":\"开始\",\"height\":36}]",
       "passed": true,
       "evidence": "下一步学这 5 个 1 极限-变化点 测试甲 · 近 14 天有作答（2 天前） 开始 2 导数-变化点 测试甲 · 近 14 天有作答（5 天前） 开始 3 未接触1 测试甲 · 还没接触过 开始 4 未接触2 测试甲 · 还没接触过 开始 5 未接触3 测试甲 · 还没接触过 开始",
-      "atMs": 4050
+      "atMs": 3661
     },
     {
       "id": "W1",
@@ -137,7 +150,7 @@
       "actual": "groups=2，items=3/2，actions=去练/重讲",
       "passed": true,
       "evidence": "极限-变化点 能独立做 错题 7 概念混淆：极限存在性判断反了 · 来源 极限基础课 · 最近 今天 去练 重讲",
-      "atMs": 4063
+      "atMs": 3671
     },
     {
       "id": "W2",
@@ -146,7 +159,7 @@
       "actual": "薄弱项 暂无薄弱项 没有「学过但做错」的知识点；还有 70 个没接触，先从这里开始。 去复习错题",
       "passed": true,
       "evidence": "[{\"href\":\"/practice?tab=review\",\"text\":\"去复习错题\"}]",
-      "atMs": 4782
+      "atMs": 4349
     },
     {
       "id": "X1",
@@ -155,7 +168,7 @@
       "actual": "{\"知识点\":\"80\",\"已掌握\":\"0\",\"近 14 天变化\":\"2\",\"待学\":\"70\"}",
       "passed": true,
       "evidence": "summary.mastered=null → Number.isFinite 兜底 0",
-      "atMs": 4961
+      "atMs": 4507
     },
     {
       "id": "M1",
@@ -164,7 +177,7 @@
       "actual": "overflow=false",
       "passed": true,
       "evidence": "390×844",
-      "atMs": 5598
+      "atMs": 5082
     },
     {
       "id": "T1",
@@ -173,16 +186,16 @@
       "actual": "主题=paper:ok | sunny:ok | night:ok | mist:ok | cartoon:ok；源码=无；签名=5",
       "passed": true,
       "evidence": "rgb(255, 255, 255)|rgb(31, 32, 29) ; rgb(255, 255, 255)|rgb(15, 37, 54) ; rgb(255, 255, 255)|rgb(18, 22, 26) ; rgb(251, 252, 253)|rgb(28, 42, 48) ; rgb(255, 253, 243)|rgb(31, 36, 27)",
-      "atMs": 8796
+      "atMs": 8054
     },
     {
       "id": "F1",
       "name": "5 张证据截图落盘",
       "expected": "5 张截图都存在且 >5KB",
-      "actual": "q10-verify-overview.png:145377B | q10-verify-stacked.png:159638B | q10-verify-weak.png:224080B | q10-verify-empty-weak.png:105752B | q10-verify-390.png:77415B",
+      "actual": "q10-verify-overview.png:145377B | q10-verify-stacked.png:159438B | q10-verify-weak.png:224044B | q10-verify-empty-weak.png:105752B | q10-verify-390.png:77415B",
       "passed": true,
       "evidence": "D:\\Projects\\study-agent\\docs\\audit",
-      "atMs": 8800
+      "atMs": 8055
     },
     {
       "id": "ENV3",
@@ -191,7 +204,7 @@
       "actual": "外部=0",
       "passed": true,
       "evidence": "无",
-      "atMs": 8800
+      "atMs": 8055
     },
     {
       "id": "ENV4",
@@ -200,7 +213,7 @@
       "actual": "pageerror=0，console=0",
       "passed": true,
       "evidence": "无",
-      "atMs": 8800
+      "atMs": 8055
     },
     {
       "id": "META-CORE-STACK",
@@ -209,16 +222,16 @@
       "actual": "1/1",
       "passed": true,
       "evidence": "子断言=S1；失败=无",
-      "atMs": 9289
+      "atMs": 8405
     },
     {
       "id": "META-CORE-DOTS",
-      "name": "核心验收：点阵只含近14天变化、未接触折叠≤60",
-      "expected": "全部 2 条子断言通过",
-      "actual": "1/2",
-      "passed": false,
-      "evidence": "子断言=S2,S3；失败=S2",
-      "atMs": 9289
+      "name": "核心验收：点阵只含近14天变化、其他已学独立折叠、未接触折叠≤60",
+      "expected": "全部 3 条子断言通过",
+      "actual": "3/3",
+      "passed": true,
+      "evidence": "子断言=S2,S3,S4；失败=无",
+      "atMs": 8405
     },
     {
       "id": "META-CORE-WEAK",
@@ -227,7 +240,7 @@
       "actual": "2/2",
       "passed": true,
       "evidence": "子断言=W1,W2；失败=无",
-      "atMs": 9289
+      "atMs": 8405
     },
     {
       "id": "META-CORE-NEXT",
@@ -236,7 +249,7 @@
       "actual": "1/1",
       "passed": true,
       "evidence": "子断言=N1；失败=无",
-      "atMs": 9289
+      "atMs": 8405
     },
     {
       "id": "META-CORE-DATA",
@@ -245,16 +258,16 @@
       "actual": "3/3",
       "passed": true,
       "evidence": "子断言=X1,M1,T1；失败=无",
-      "atMs": 9289
+      "atMs": 8405
     },
     {
       "id": "META-PLAN",
       "name": "断言清单全部执行",
-      "expected": "14 条计划断言都执行",
+      "expected": "15 条计划断言都执行",
       "actual": "缺失=无",
       "passed": true,
       "evidence": "",
-      "atMs": 9289
+      "atMs": 8405
     }
   ],
   "screenshots": [
@@ -266,12 +279,12 @@
     {
       "name": "q10-verify-stacked.png",
       "path": "docs\\audit\\q10-verify-stacked.png",
-      "bytes": 159638
+      "bytes": 159438
     },
     {
       "name": "q10-verify-weak.png",
       "path": "docs\\audit\\q10-verify-weak.png",
-      "bytes": 224080
+      "bytes": 224044
     },
     {
       "name": "q10-verify-empty-weak.png",
@@ -480,15 +493,14 @@
     },
     {
       "key": "META-CORE-DOTS",
-      "label": "点阵只含近14天变化、未接触折叠≤60",
+      "label": "点阵只含近14天变化、其他已学独立折叠、未接触折叠≤60",
       "ids": [
         "S2",
-        "S3"
+        "S3",
+        "S4"
       ],
-      "passed": false,
-      "failed": [
-        "S2"
-      ]
+      "passed": true,
+      "failed": []
     },
     {
       "key": "META-CORE-WEAK",
@@ -522,16 +534,13 @@
     }
   ],
   "summary": {
-    "planned": 14,
-    "total": 20,
-    "passed": 18,
-    "failed": 2,
-    "failedIds": [
-      "S2",
-      "META-CORE-DOTS"
-    ],
-    "corePassed": 4,
+    "planned": 15,
+    "total": 21,
+    "passed": 21,
+    "failed": 0,
+    "failedIds": [],
+    "corePassed": 5,
     "coreTotal": 5
   },
-  "verdict": "FAIL"
+  "verdict": "PASS"
 }
