@@ -1,0 +1,5 @@
+{"date":"2026-11-14","task":"R7 M1-M4 入口收敛","level":"L2","owner":"Codex+子代理","hours":4,"rework":2,"tests":"2692 passed","gate":"PASS","codex_exec":3,"note":"夜间跨日bug导致7测试失败，已修复"}
+{"date":"2026-11-14","task":"F1 四阶段导读（后端+修复+前端）","level":"L2","owner":"子代理+Codex审查+Lead审查","hours":6,"rework":3,"tests":"71 passed","gate":"PASS","codex_exec":4,"note":"两轮审查共10项P1全修；真实生成JSON截断已修复(degraded=False)"}
+{"date":"2026-11-15","task":"F2 MVP 可视化实现","level":"L3","owner":"Codex","hours":8,"rework":2,"tests":"95项+289回归","gate":"PASS","codex_exec":4,"note":"跨日bug误归因已澄清；内容待生产绑定"}
+{"date":"2026-11-15","task":"F2-A 生产上线（知识点/3题/绑定）","level":"L2","owner":"Codex","hours":null,"rework":0,"tests":"pending","gate":"pending","codex_exec":1,"note":"进行中"}
+{"date":"2026-11-15","task":"F1 并发测试对齐","level":"L1","owner":"子代理","hours":null,"rework":0,"tests":"pending","gate":"pending","codex_exec":0,"note":"进行中"}
