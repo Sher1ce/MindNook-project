@@ -2,7 +2,13 @@
 
 公开文本（goal/analogy/question/content_blocks/source_refs.quote/判分反馈）不得出现：
 - 任何阶段的参考答案或判分锚点原文（隐藏集合跨阶段统一匹配，不限于本阶段）；
-- 未解锁（本阶段允许字段之外）的论文原文叶节点。
+- 未解锁（本阶段允许字段之外）的论文原文叶节点（glossary 术语除外：术语是词汇
+  标签而非实质原文，如 Transformer/BLEU，允许出现在正常教学叙述中）。
+
+引用溯源（F07 放宽版）：逐字引用优先；仅空白/换行差异按去空白归一匹配；其余
+改写引用锚回最长可溯源连续片段，无法锚回时清空 quote 并置 missing=True，不再
+让改写引用导致整次生成失败（防剧透核心规则不受影响：未作答/未解锁不泄露
+answer/anchors，见 N03 与 check_public_bounds）。
 
 短值规则（短语上下文）：长度在 [SHORT_MIN, 阈值) 的隐藏值/叶节点只在“独立词元”
 出现时判回显（前后不是字母/数字/汉字），避免普通短词误伤；长度 1–2 的值无法与
@@ -11,6 +17,7 @@
 """
 import logging
 import re
+from difflib import SequenceMatcher
 
 from .paper_schemas import GuideContent, GuideStageContent
 
@@ -31,6 +38,8 @@ SAFE_PLACEHOLDER = "（该内容与未解锁阶段或评分依据相关，暂不
 SAFE_FEEDBACK = "判分依据与参考答案有关，请对照本阶段讲解自查。"
 MAX_BLOCK_TEXT = 4000   # 降级文本块上限，远离 schema 的 12000
 MAX_REF_QUOTE = 120     # 降级引用只取真实连续前缀，不补省略号
+REF_SALVAGE_MIN = 8     # 改写引用锚回原文的最短连续片段长度；更短视为不可溯源
+REF_SALVAGE_MAX_LEN = 1000  # 超过此长度的非逐字引用不做片段锚回，直接置 missing
 
 
 def _leak(secret: str, text: str, plain_min: int) -> bool:
@@ -55,14 +64,39 @@ def _analysis_leaves(analysis: dict) -> dict[str, list[str]]:
     glossary = [str(item.get(key) or "").strip() for item in analysis.get("glossary") or []
                 if isinstance(item, dict) for key in ("term", "explanation")]
     leaves["glossary"] = [text for text in glossary if text]
+    # 术语是词汇标签（如 Transformer/BLEU），会高频出现在正常讲解里，不是
+    # “未解锁阶段的论文原文”，因此单独记录供未解锁边界检查剔除（F1 真实链路回归）。
+    leaves["_glossary_terms"] = [str(item.get("term") or "").strip()
+                                 for item in analysis.get("glossary") or []
+                                 if isinstance(item, dict) and str(item.get("term") or "").strip()]
     formulas = [str(item.get(key) or "").strip() for item in analysis.get("key_formulas") or []
                 if isinstance(item, dict) for key in ("formula", "explanation", "variables")]
     leaves["key_formulas"] = [text for text in formulas if text]
     return leaves
 
 
+def _ws(text: str) -> str:
+    """去空白归一：LaTeX/公式的换行与空格不影响溯源匹配。"""
+    return re.sub(r"\s+", "", text)
+
+
+def _anchor_fragment(quote: str, candidates: list[str]) -> str:
+    """quote 与候选叶节点间的最长公共连续片段；不足 REF_SALVAGE_MIN 返回空串。"""
+    best = ""
+    for leaf in candidates:
+        if not leaf:
+            continue
+        match = SequenceMatcher(None, quote, leaf, autojunk=False).find_longest_match(
+            0, len(quote), 0, len(leaf))
+        if match.size > len(best):
+            best = quote[match.a:match.a + match.size]
+    return best.strip() if len(best) >= REF_SALVAGE_MIN else ""
+
+
 def _validate_refs(content: GuideContent, analysis: dict, *, keep_missing: bool = False) -> None:
-    # 引用必须逐字来自阶段允许字段的某个叶节点；一条不剩即视为生成失败。
+    # 引用溯源（F07 放宽版）：逐字匹配优先；仅空白/换行差异按去空白归一匹配接受；
+    # 其余改写引用不回退整次生成，而是锚回最长可溯源连续片段，不足则清空 quote 并
+    # 置 missing=True（不捏造来源）；只有某阶段一条可保留引用都不剩才判生成失败。
     leaves = _analysis_leaves(analysis)
     for index, stage in enumerate(content.stages, start=1):
         allowed = STAGE_FIELDS[index]
@@ -75,11 +109,22 @@ def _validate_refs(content: GuideContent, analysis: dict, *, keep_missing: bool 
                 if keep_missing and getattr(ref, "missing", False):
                     kept.append(ref)
                 continue
-            if any(quote in leaf for leaf in leaves[ref.locator]):
-                ref.quote = quote
+            candidates = leaves[ref.locator]
+            if any(quote in leaf for leaf in candidates) \
+                    or any(_ws(quote) in _ws(leaf) for leaf in candidates):
                 kept.append(ref)
+                continue
+            if len(quote) <= REF_SALVAGE_MAX_LEN:
+                anchor = _anchor_fragment(quote, candidates)
+                if anchor:
+                    ref.quote = anchor
+                    kept.append(ref)
+                    continue
+            ref.quote = ""
+            ref.missing = True
+            kept.append(ref)
         if not kept:
-            raise ValueError("阶段缺少可溯源的原文引用")
+            raise ValueError("REF_UNTRACEABLE")
         stage.source_refs = kept
 
 
@@ -94,8 +139,12 @@ def hidden_secrets(content: GuideContent) -> list[str]:
 
 
 def _future_leaves(leaves: dict[str, list[str]], index: int) -> list[str]:
+    # 术语叶节点（glossary.term）是词汇标签而非“论文原文”，会正常出现在各阶段
+    # 讲解中（如 Transformer/BLEU），不参与未解锁边界检查；解释与其余字段原文照查。
+    term_leaves = set(leaves.get("_glossary_terms", ()))
     return [leaf for field, field_leaves in leaves.items()
-            if field not in STAGE_FIELDS[index] for leaf in field_leaves if leaf]
+            if not field.startswith("_") and field not in STAGE_FIELDS[index]
+            for leaf in field_leaves if leaf and leaf not in term_leaves]
 
 
 def check_public_bounds(content: GuideContent, analysis: dict) -> None:
@@ -111,15 +160,15 @@ def check_public_bounds(content: GuideContent, analysis: dict) -> None:
         public += [block.text for block in stage.content_blocks] + [ref.quote for ref in stage.source_refs]
         for secret in secrets:
             if any(_leak(secret, text, ECHO_MIN) for text in public):
-                raise ValueError("公开文本回显了隐藏答案或判分锚点")
+                raise ValueError("PUBLIC_ECHO_SECRET")
         for anchor in anchors:
             if _leak(anchor, checkpoint.explanation or "", ECHO_MIN):
-                raise ValueError("解释文本回显了判分锚点")
+                raise ValueError("EXPLAIN_ECHO_ANCHOR")
         for leaf in _future_leaves(leaves, index):
             if any(_leak(leaf, text, SCOPE_MIN) for text in public):
-                raise ValueError("公开文本提前泄露了未解锁阶段的原文")
+                raise ValueError("FUTURE_LEAK_PAPER_TEXT")
             if _leak(leaf, checkpoint.explanation or "", SCOPE_MIN):
-                raise ValueError("解释文本提前泄露了未解锁阶段的原文")
+                raise ValueError("FUTURE_LEAK_EXPLAIN")
 
 
 def sanitize_fallback(content: GuideContent, analysis: dict) -> GuideContent:

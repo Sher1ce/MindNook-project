@@ -25,7 +25,9 @@ from .parsing import ParseError, parse_file
 from .retrieval import Hit
 from .summarize import parse_object
 
-TIMEOUT = 90.0
+DOWNLOAD_BUDGET = 30.0    # 下载与类型识别预算：网络慢/站点挂起时快速失败
+PARSE_BUDGET = 180.0     # 解析预算：pdfplumber 解析长 PDF（如 15 页论文）需百秒级
+TIMEOUT = DOWNLOAD_BUDGET + PARSE_BUDGET + 60.0  # 分析整体预算：下载+解析+两次模型解读
 MAX_CONTEXT_CHARS = 40000
 _WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="paper-external")
 _SLOTS = BoundedSemaphore(4)
@@ -66,6 +68,11 @@ def bounded_call(action, timeout):
 
 
 def download_source(url):
+    """下载并保存源内容（不解析）。返回临时目录持有者，由调用方在解析后清理。
+
+    下载与解析分离预算（F1 验收 P-B）：下载用 DOWNLOAD_BUDGET 快速失败，
+    解析用 PARSE_BUDGET（pdfplumber 解析长 PDF 需百秒级），互不挤占。
+    """
     response = download(url)  # Public IP validation, redirect checks and byte limits.
     is_pdf = (response.content.lstrip().startswith(b"%PDF-")
               or "application/pdf" in response.headers.get("content-type", "").lower()
@@ -77,13 +84,18 @@ def download_source(url):
         if element and element.get_text(strip=True):
             title = element.get_text(strip=True)
     content = response.content if is_pdf else response.text.encode("utf-8")
-    with TemporaryDirectory(prefix="study-paper-") as folder:
-        path = Path(folder) / f"source{suffix}"
-        path.write_bytes(content)
-        pages = parse_file(path, source_type)
+    folder = TemporaryDirectory(prefix="study-paper-")
+    path = Path(folder.name) / f"source{suffix}"
+    path.write_bytes(content)
+    return title, content, suffix, source_type, path, folder
+
+
+def parse_source(path: Path, source_type: str):
+    """解析已下载的源文件并准备索引；独立 PARSE_BUDGET，不受下载预算约束。"""
+    pages = parse_file(path, source_type)
     if sum(len(page.text.strip()) for page in pages) < 50:
         raise ParseError("未提取到足够的正文")
-    return title, content, suffix, source_type, documents.prepare_index(pages)
+    return documents.prepare_index(pages)
 
 
 def resolve_source(db, body, deadline):
@@ -98,15 +110,23 @@ def resolve_source(db, body, deadline):
         ).order_by(Document.created_at.desc()).limit(1))
         if document is None:
             db.commit()  # No read transaction during downloads.
+            holder = None
             try:
-                title, content, suffix, kind, prepared = bounded_call(
-                    lambda: download_source(body.url), min(30, deadline - monotonic()))
+                title, content, suffix, kind, path, holder = bounded_call(
+                    lambda: download_source(body.url),
+                    min(DOWNLOAD_BUDGET, deadline - monotonic()))
+                prepared = bounded_call(
+                    lambda: parse_source(path, kind),
+                    min(PARSE_BUDGET, deadline - monotonic()))
             except (ValueError, httpx.InvalidURL) as exc:
                 raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 论文链接") from exc
             except httpx.HTTPError as exc:
                 raise HTTPException(502, "论文下载失败，请检查链接与网络，或上传 PDF 后重试") from exc
             except (ParseError, OSError) as exc:
                 raise HTTPException(422, "论文解析失败，可能是扫描版、加密文件或网页无正文，请上传可复制文字的 PDF 后重试") from exc
+            finally:
+                if holder is not None:
+                    holder.cleanup()
             document = documents.new_document(db, title=title, source_type=kind, source_url=body.url)
             documents.save_and_index(db, document, content, suffix, prepared=prepared)
     if document.source_type not in {"pdf", "arxiv", "html", "url"}:
