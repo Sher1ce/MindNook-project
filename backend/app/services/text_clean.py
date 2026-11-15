@@ -19,6 +19,12 @@
 - ``clean_pages(pages) -> (pages, stats)``：入库解析后的分页文本，保留
   ``locator`` / ``warnings`` / ``source`` 供切片定位。
 
+5. **数学内容白名单（P0）**：希腊字母（α–ω/Α–Ω）、数学运算符与关系
+   （× ÷ ± ∓ ≤ ≥ ≠ ≈ ∞ ∑ ∏ ∫ √ ∂ ∇ ∈ ∉ ⊂ ⊃ ∪ ∩ ° ′ ″ − ⋅ …）、数学箭头
+   （→ ← ↔ ⇒ ⇔ ↑ ↓）与上下标在任何位置都不按装饰删除；行内/块公式（$…$、$$…$$、
+   反斜杠括号与方括号定界）整段原样保留，跨行 $$/反斜杠方括号块同样保护。
+   清洗曾误删 `(ε)`、`(ω)`、`(Ω)`、`(°)`、`(∀)` 与行首/行尾数学箭头，此为 P0 回归点。
+
 stats 键：``removed_emoji``、``removed_decor``、``removed_headers``、
 ``unknown_glyphs``、``chars_before``、``chars_after``；另含 ``unknown_positions``
 （最多 200 条 ``{page, line, column, glyph}``，供资料体检定位）。
@@ -61,6 +67,19 @@ _EMOJI_RE = re.compile(
 _EMOJI_KEEP = frozenset("✓✔✗✘")
 _ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
 _UNKNOWN_RE = re.compile("[□\ufffd]")
+# 数学内容白名单（P0）：希腊字母、运算符/关系、数学箭头、上下标、度分秒等。
+_MATH_CHAR_RE = re.compile(
+    "[\u0370-\u03FF"              # 希腊字母 α–ω / Α–Ω
+    "\u00B0\u00B1\u00D7\u00F7"  # ° ± × ÷
+    "\u2032\u2033"                 # ′ ″
+    "\u2070-\u209F"                # 上下标 ⁰¹²…/₀₁₂…
+    "\u02B0-\u02FF"                # 修饰字母 ᵃᵇ
+    "\u2190-\u21FF"                # 箭头区（数学箭头）
+    "\u2200-\u22FF"                # 数学运算符 ∑∫≤≥≠∞∂∇∈…
+    "\u2A00-\u2AFF]"               # 补充数学运算符
+)
+# 颜文字特征字符：希腊字母/度号/数学箭头也可能是数学内容，不能单独当表情特征。
+_KAOMOJI_SIGNATURE = frozenset("´`・･︵︶╯╰╭╮ノﾉヽゝ丿ツʖಠ益皿ㅂ◕◡‿ᴗᵕﾟ｡♡♥^_~")
 
 # 颜文字：括号包裹、无 ASCII/汉字、含“表情特征字符”的短片段。
 _KAOMOJI_RE = re.compile(r"[（(][^（()）\n]{1,24}[)）]")
@@ -77,8 +96,14 @@ _STRONG_DECOR = frozenset(
     "➤➢➣➥➦➧➨➩➪➫➬➭➮➯➱➲➳➵➸➺➻➼➽➾"
 )
 # 几何形状可能出现在几何记号里（△ABC、◇ABCD），只在行首行尾或连续装饰时删除。
-_SHAPES = frozenset("■△▲▽▼●○◎◉◊◆◇◈⊙")
-_ARROWS = frozenset("→←↑↓↔↕⇒⇔⟹⟸⟶⟵➔➜➝➞➟➠➡⬅⬆⬇⬉⬊⬋⬌")
+# 装饰性实心形状（★☆◆■●▲ 一类）可删；空心 △▽○◎◊◇⊙ 可能承载几何/数学语义，保留。
+_DECOR_SHAPES = frozenset("■▲▼●◉◆◈")
+_MATH_SHAPES = frozenset("△▽○◎◊◇⊙")
+_SHAPES = _DECOR_SHAPES | _MATH_SHAPES
+# 装饰箭头可删；数学箭头（→←↑↓↔↕⇒⇔ 及长箭头）在任何位置保留。
+_DECOR_ARROWS = frozenset("➔➜➝➞➟➠➡⬅⬆⬇⬉⬊⬋⬌")
+_MATH_ARROWS = frozenset("→←↑↓↔↕⇒⇔⟹⟸⟶⟵")
+_ARROWS = _DECOR_ARROWS | _MATH_ARROWS
 _BULLETS = frozenset("•▪▫‣⁃◦∙·")
 _BULLET_MID = frozenset("•▪▫‣⁃◦")
 _DIAGRAM = frozenset(
@@ -86,10 +111,10 @@ _DIAGRAM = frozenset(
     "┬┭┮┯┰┱┲┳┴┵┶┷┸┹┺┻┼┽┾┿╀╁╂╃╄╅╆╇╈╉╊╋╭╮╯╰"
     "═║╒╓╔╕╖╗╘╙╚╛╜╝╞╟╠╡╢╣╤╥╦╧╨╩╪╫╬▬▭▰▱︵︶"
 )
-_MARKERS = _STRONG_DECOR | _SHAPES | _ARROWS | _BULLETS
+_MARKERS = _STRONG_DECOR | _DECOR_SHAPES | _DECOR_ARROWS | _BULLETS
 _MARKER_CLASS = re.escape("".join(sorted(_MARKERS)))
 _DIAGRAM_CLASS = re.escape("".join(sorted(_DIAGRAM)))
-_SHAPE_CLASS = re.escape("".join(sorted(_SHAPES)))
+_SHAPE_CLASS = re.escape("".join(sorted(_DECOR_SHAPES)))
 _STRONG_RE = re.compile("[" + re.escape("".join(sorted(_STRONG_DECOR))) + "]+")
 _SHAPE_RE = re.compile("[" + _SHAPE_CLASS + "]")
 _SHAPE_RUN_RE = re.compile("[" + _SHAPE_CLASS + "]{2,}")
@@ -151,8 +176,23 @@ def _token(tokens: dict, value: str) -> str:
     return key
 
 
+_MATH_BLOCKS = (("$$", "$$"), ("\\[", "\\]"))
+
+
+def _math_block_open(line: str):
+    """识别跨行数学块起始：行首 $$ 或反斜杠方括号（单行内已闭合的交给行内正则）。"""
+    stripped = line.strip()
+    for opening, closing in _MATH_BLOCKS:
+        if not stripped.startswith(opening):
+            continue
+        if closing in stripped[len(opening):]:
+            return None
+        return opening, closing
+    return None
+
+
 def _protect(text: str) -> tuple[str, dict]:
-    """把围栏代码块、行内代码与公式换成占位符，避免被装饰规则改写。"""
+    """把围栏代码块、多行公式块、行内代码与公式换成占位符。"""
     tokens: dict[str, str] = {}
     lines = text.split("\n")
     output: list[str] = []
@@ -168,6 +208,19 @@ def _protect(text: str) -> tuple[str, dict]:
                 closing = _FENCE_CLOSE_RE.match(lines[index])
                 if (closing and closing.group(1)[0] == marker[0]
                         and len(closing.group(1)) >= len(marker)):
+                    index += 1
+                    break
+                index += 1
+            output.append(_token(tokens, "\n".join(block)))
+            continue
+        block_delimiters = _math_block_open(lines[index])
+        if block_delimiters:
+            closing = block_delimiters[1]
+            block = [lines[index]]
+            index += 1
+            while index < len(lines):
+                block.append(lines[index])
+                if closing in lines[index]:
                     index += 1
                     break
                 index += 1
@@ -213,6 +266,9 @@ def _is_kaomoji(span: str) -> bool:
         return False
     if re.search(r"[0-9A-Za-z\u4e00-\u9fff]", inner):
         return False
+    if _MATH_CHAR_RE.search(inner) and not any(
+            char in _KAOMOJI_SIGNATURE for char in inner):
+        return False  # （ε）/（ω）/（°）/（∀）等数学括号内容不按颜文字删除
     if not any(char in _FACE_CHARS for char in inner):
         return False
     return all(_kaomoji_char_ok(char) for char in inner)
@@ -290,9 +346,9 @@ def _strip_leading(line: str, stats: dict) -> str:
                 cursor = end
                 continue
             break
-        if char in _SHAPES or char in _ARROWS:
+        if char in _DECOR_SHAPES or char in _DECOR_ARROWS:
             end = cursor
-            group = _SHAPES if char in _SHAPES else _ARROWS
+            group = _DECOR_SHAPES if char in _DECOR_SHAPES else _DECOR_ARROWS
             while end < length and line[end] in group:
                 end += 1
             following = line[end] if end < length else ""

@@ -5,10 +5,14 @@
     .venv/Scripts/python scripts/backfill_clean_text.py --apply
     .venv/Scripts/python scripts/backfill_clean_text.py --database-url sqlite:///data/study.db --apply
     .venv/Scripts/python scripts/backfill_clean_text.py --user-id local --limit 20
+    .venv/Scripts/python scripts/backfill_clean_text.py --reset            # 预演重算覆盖
+    .venv/Scripts/python scripts/backfill_clean_text.py --reset --apply    # 重算并覆盖
 
 行为：
 - 只为 ``documents.content_clean`` 为空的旧资料回填清洗层与 ``clean_stats``；
   已有清洗结果的资料跳过，重复执行安全（幂等）。
+- ``--reset``：忽略已有 content_clean，对目标资料按原始层重算并用修复后的规则
+  覆盖 content_clean/clean_stats（P0 符号误删修复后必须重算；dry-run 只预演）。
 - 原文优先取自原始层：归档正文或原件；原始层缺失时退回既有片段重建，
   保证老数据仍能展示净化文本。
 - dry-run 只解析与统计，不写 ``content_clean``/``clean_stats``；默认模式即 dry-run。
@@ -35,6 +39,7 @@ from app.services import documents, text_clean  # noqa: E402
 from app.services.parsing import ParsedPage, ParseError  # noqa: E402
 
 MAX_FAILURES = 200
+MAX_DOCUMENTS = 200
 
 
 def _pages_from_chunks(session, document) -> list[ParsedPage]:
@@ -57,26 +62,33 @@ def _pages(session, document) -> list[ParsedPage]:
 
 
 def backfill(target_engine, *, dry_run: bool = True, user_id: str | None = None,
-             limit: int | None = None) -> dict:
-    """回填清洗层；返回计数报告（dry_run 不写库）。"""
+             limit: int | None = None, reset: bool = False,
+             document_ids: list[str] | None = None) -> dict:
+    """回填/重算清洗层；返回计数报告（dry_run 不写库）。
+
+    reset=True 时忽略已有 content_clean，用当前（修复后）规则重算覆盖；
+    dry_run 只预演，报告 documents 给出逐份 chars_before/after 与删除计数。
+    """
     db.ensure_document_clean_columns(target_engine)
     factory = sessionmaker(bind=target_engine, expire_on_commit=False)
     report = {
-        "dry_run": dry_run, "scanned": 0, "processed": 0, "updated": 0,
-        "skipped": 0, "failed": 0, "chars_before": 0, "chars_after": 0,
-        "failures": [],
+        "dry_run": dry_run, "reset": reset, "scanned": 0, "processed": 0,
+        "updated": 0, "skipped": 0, "failed": 0, "chars_before": 0,
+        "chars_after": 0, "documents": [], "failures": [],
     }
     with factory() as session:
         query = select(Document).order_by(Document.created_at, Document.id)
         if user_id is not None:
             query = query.where(Document.user_id == user_id)
+        if document_ids:
+            query = query.where(Document.id.in_(document_ids))
         if limit is not None:
             query = query.limit(limit)
         rows = session.scalars(query).all()
         for document in rows:
             identifier, title = document.id, document.title
             report["scanned"] += 1
-            if document.content_clean:
+            if document.content_clean and not reset:
                 report["skipped"] += 1
                 continue
             try:
@@ -88,6 +100,16 @@ def backfill(target_engine, *, dry_run: bool = True, user_id: str | None = None,
                 report["processed"] += 1
                 report["chars_before"] += stats["chars_before"]
                 report["chars_after"] += stats["chars_after"]
+                if len(report["documents"]) < MAX_DOCUMENTS:
+                    report["documents"].append({
+                        "id": identifier, "title": title,
+                        "chars_before": stats["chars_before"],
+                        "chars_after": stats["chars_after"],
+                        "removed_emoji": stats["removed_emoji"],
+                        "removed_decor": stats["removed_decor"],
+                        "removed_headers": stats["removed_headers"],
+                        "unknown_glyphs": stats["unknown_glyphs"],
+                    })
                 if dry_run:
                     continue
                 document.content_clean = content
@@ -113,6 +135,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--database-url", help="目标数据库 URL，默认使用应用配置")
     parser.add_argument("--user-id", help="只处理指定用户")
     parser.add_argument("--limit", type=int, help="最多处理多少份资料（排查用）")
+    parser.add_argument("--document-id", action="append", dest="document_ids",
+                        help="只处理指定资料 id（可重复；--reset 比对用）")
+    parser.add_argument("--reset", action="store_true",
+                        help="忽略已有 content_clean，按原始层重算覆盖（P0 修复后必须重算）")
     args = parser.parse_args(argv)
     if args.database_url:
         engine = db.make_engine(args.database_url)
@@ -121,7 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         engine = db.engine
     try:
         report = backfill(engine, dry_run=not args.apply,
-                          user_id=args.user_id, limit=args.limit)
+                          user_id=args.user_id, limit=args.limit,
+                          reset=args.reset, document_ids=args.document_ids)
     finally:
         if args.database_url:
             engine.dispose()
