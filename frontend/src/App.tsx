@@ -32,6 +32,7 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage").then(({ SettingsP
 const PracticePage = lazy(() => import("./pages/PracticePage").then(({ PracticePage }) => ({ default: PracticePage })));
 const ToolsPage = lazy(() => import("./pages/ToolsPage").then(({ ToolsPage }) => ({ default: ToolsPage })));
 const NotesArchivePage = lazy(() => import("./pages/NotesArchivePage").then(({ NotesArchivePage }) => ({ default: NotesArchivePage })));
+const NoteDetailPage = lazy(() => import("./pages/NoteDetailPage").then(({ NoteDetailPage }) => ({ default: NoteDetailPage })));
 
 export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -80,6 +81,7 @@ export function App() {
         <Route path="practice" element={<PracticePage />} />
         <Route path="tools" element={<ToolsPage />} />
         <Route path="notes/archive" element={<NotesArchivePage />} />
+        <Route path="notes/:noteId" element={<NoteDetailPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="subjects/:subjectId" element={<SubjectDetailPage />} />
         <Route path="learning/:subjectId" element={<LearningPage />} />

@@ -22,6 +22,7 @@ function pointUrl(point: KnowledgePoint): string {
  */
 export function MasteryDots({ points }: { points: KnowledgePoint[] }) {
   const [showUntouched, setShowUntouched] = useState(false);
+  const [showOthers, setShowOthers] = useState(false);
   const [shown, setShown] = useState(UNTOUCHED_PAGE);
   const { changed, untouched, others } = bucketPoints(points);
 
@@ -29,19 +30,18 @@ export function MasteryDots({ points }: { points: KnowledgePoint[] }) {
     return <p className="text-[13px] text-muted">这门学科还没有知识点。</p>;
   }
 
-  const visible = [...changed, ...others];
   const page = untouchedPage(untouched, shown);
 
   return (
     <div className="min-w-0 space-y-2 text-[13px]">
-      {visible.length > 0 ? (
+      {changed.length > 0 ? (
         <>
           <p className="text-muted">
-            近期有变化 <span className="num text-text">{changed.length}</span> 个
-            {others.length > 0 && <> · 其他已学 <span className="num text-text">{others.length}</span> 个</>}
+            近 14 天有变化 <span className="num text-text">{changed.length}</span> 个
           </p>
+          {/* §24：点阵只画「近 14 天有变化」的点；其他已学只作摘要/独立折叠区，绝不混进这个列表 */}
           <ul className="flex flex-wrap gap-1.5" aria-label="近期有变化的知识点">
-            {visible.map((point) => (
+            {changed.map((point) => (
               <li key={point.id}>
                 <Link
                   to={pointUrl(point)}
@@ -58,6 +58,33 @@ export function MasteryDots({ points }: { points: KnowledgePoint[] }) {
         </>
       ) : (
         <p className="text-muted">近 14 天还没有作答变化：先从下面的弱项或「下一步学这 5 个」开始。</p>
+      )}
+
+      {others.length > 0 && (
+        <div className="min-w-0 border-t border-line pt-2">
+          <button
+            type="button"
+            aria-expanded={showOthers}
+            onClick={() => setShowOthers((value) => !value)}
+            className="inline-flex min-h-9 items-center gap-1 text-[13px] text-muted hover:text-text"
+          >
+            {showOthers ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            其他已学 {others.length} 个（近 14 天无作答变化）
+          </button>
+          {showOthers && (
+            <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="其他已学（近 14 天无变化）的知识点">
+              {others.map((point) => (
+                <li key={point.id}>
+                  <Link to={pointUrl(point)} title={point.name}
+                    className="inline-flex min-h-9 max-w-[16rem] items-center gap-1.5 truncate rounded-control bg-surface px-2 text-[13px] text-muted hover:text-text">
+                    <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-line" />
+                    <span className="truncate">{point.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {untouched.length > 0 && (

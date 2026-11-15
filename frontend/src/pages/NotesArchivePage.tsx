@@ -1,184 +1,241 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { Archive, Search, Trash2 } from "lucide-react";
-import { api, request } from "../api/client";
-import type { Subject } from "../api/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { BookOpen, ChevronDown, ChevronRight, Plus, Search } from "lucide-react";
+import clsx from "clsx";
+import { api } from "../api/client";
+import type { Course, Note, NoteStatus, Subject } from "../api/types";
+import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
-import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
-import { PageTabs } from "../components/PageTabs";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
+import { filterNotes, groupNotes, mistakeLinkCount, noteStatusMeta, relativeDay } from "../utils/notesView";
 
-type ArchiveType = "note" | "knowledge_point";
-type ArchiveItem = {
-  id: string; event_id: string | null; type: ArchiveType;
-  title: string; summary: string; text: string;
-  subject_id: string | null; subject_name: string | null; created_at: string;
-  source: string; session_id: string | null; session_title: string | null;
-  knowledge_point_id: string | null;
-};
-type ArchivePage = { items: ArchiveItem[]; total: number; has_more: boolean };
-const PAGE_SIZE = 20;
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : "加载失败，请稍后重试";
-function dateLabel(value: string) {
-  // Backend DateTime values use naive UTC, as on the existing learning timeline.
-  const date = new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}Z`);
-  return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", {
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
-}
+const STATUS_TABS: { key: "" | NoteStatus; label: string }[] = [
+  { key: "", label: "全部" },
+  { key: "draft", label: "草稿" },
+  { key: "confirmed", label: "定稿" },
+];
 
-function ArchiveList({ type, subject, query }: { type: ArchiveType; subject: string; query: string }) {
+/** 生成笔记：选课程 → 选讲次 → 生成；该讲次已有草稿时按钮变「继续编辑」。 */
+function GenerateDialog({ courses, notesByLesson, onClose, onDone }: {
+  courses: Course[];
+  notesByLesson: Map<string, Note>;
+  onClose: () => void;
+  onDone: (note: Note) => void;
+}) {
   const toast = useToast();
-  const [page, setPage] = useState(0);
-  const [revision, setRevision] = useState(0);
-  const [data, setData] = useState<ArchivePage | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [courseId, setCourseId] = useState("");
+  const [lessons, setLessons] = useState<{ id: string; title: string }[]>([]);
+  const [lessonId, setLessonId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<ArchiveItem | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const deletingRef = useRef(false);
 
   useEffect(() => {
-    const controller = new AbortController();
+    if (!courseId) { setLessons([]); setLessonId(""); return; }
+    let live = true;
     setLoading(true);
-    setError("");
-    const params = new URLSearchParams({ type, limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
-    if (subject) params.set("subject_id", subject);
-    if (query) params.set("q", query);
-    void request<ArchivePage>(`/notes/archive?${params}`, { signal: controller.signal }).then(result => {
-      if (controller.signal.aborted) return;
-      if (!result.items.length && page > 0) { setPage(value => value - 1); return; }
-      setData(result);
-    }).catch(failure => {
-      if (!controller.signal.aborted) setError(errorMessage(failure));
-    }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
-    });
-    return () => controller.abort();
-  }, [type, subject, query, page, revision]);
+    void api.course(courseId)
+      .then((course) => { if (live) setLessons((course.lessons ?? []).map((lesson) => ({ id: lesson.id, title: lesson.title }))); })
+      .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : "讲次加载失败"); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [courseId]);
 
-  async function deleteNote() {
-    if (!pending?.event_id || deletingRef.current) return;
-    deletingRef.current = true;
-    setDeleting(true);
-    setDeleteError("");
+  const existing = lessonId ? notesByLesson.get(lessonId) : undefined;
+
+  async function submit() {
+    if (!lessonId || busy) return;
+    if (existing) { onDone(existing); return; }
+    setBusy(true);
+    setError("");
     try {
-      await request(`/notes/archive/${encodeURIComponent(pending.event_id)}`, { method: "DELETE" });
-      setPending(null);
-      setRevision(value => value + 1);
-      toast("笔记已删除", "success");
-    } catch (failure) { setDeleteError(errorMessage(failure)); }
-    finally { deletingRef.current = false; setDeleting(false); }
+      const note = await api.generateNote({ lesson_id: lessonId });
+      toast("笔记已生成", "success");
+      onDone(note);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "生成失败，请稍后重试。");
+    } finally { setBusy(false); }
   }
 
-  return <>
-    <div aria-busy={loading}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted" role="status" aria-live="polite">
-        <span>{loading ? "正在加载学习档案…" : error ? "档案暂时无法加载" : `共 ${data?.total ?? 0} 条${type === "note" ? "笔记" : "知识点"}`}</span>
-        <span>按保存时间倒序</span>
+  return (
+    <Modal title="生成笔记" onClose={onClose}>
+      <div className="space-y-3">
+        <label className="block text-[13px] text-muted">
+          课程
+          <select className="mt-1 w-full" aria-label="选择课程" value={courseId} onChange={(event) => setCourseId(event.target.value)}>
+            <option value="">选择课程…</option>
+            {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
+          </select>
+        </label>
+        <label className="block text-[13px] text-muted">
+          讲次
+          <select className="mt-1 w-full" aria-label="选择讲次" value={lessonId} disabled={!courseId || loading}
+            onChange={(event) => setLessonId(event.target.value)}>
+            <option value="">{loading ? "加载讲次…" : courseId ? "选择讲次…" : "先选课程"}</option>
+            {lessons.map((lesson) => <option key={lesson.id} value={lesson.id}>{lesson.title}</option>)}
+          </select>
+        </label>
+        <p className="text-[13px] leading-6 text-muted">
+          一个讲次一份笔记：AI 按「结论—要点—为什么重要—怎么用—易错点—例题—自测—引用」生成草稿，确认后才算定稿。
+        </p>
+        {existing && <p className="text-[13px] text-accent">该讲次已有草稿，可直接继续编辑。</p>}
+        {error && <p role="alert" className="text-[13px] text-negative">{error}</p>}
       </div>
-      {loading ? <div className="space-y-4" aria-label="加载中"><Skeleton className="h-36" /><Skeleton className="h-36" /></div>
-        : error ? <div role="alert" className="rounded-panel border border-line bg-surface p-6">
-          <p className="mb-4 text-sm text-text">{error}</p>
-          <Button variant="secondary" className="!h-11" onClick={() => setRevision(value => value + 1)}>重新加载</Button>
-        </div>
-        : !data?.items.length ? <EmptyState icon={<Archive size={32} className="text-muted" />} title={query || subject ? "没有找到匹配的档案" : type === "note" ? "还没有保存笔记" : "还没有已确认的知识点"}
-          description={query || subject ? "试试其他关键词，或切换学科筛选。" : type === "note" ? "在对话中点击「存为笔记」，就能在这里回顾。" : "确认学习小结中的知识点后会收录到这里，也可以先去对话页保存笔记。"}
-          action={<Link to="/chat" className="inline-flex min-h-11 items-center text-sm text-accent underline underline-offset-4">去对话页保存笔记</Link>} />
-        : <>
-          <ul className="divide-y divide-line rounded-panel border border-line bg-surface">
-            {data.items.map(item => <li key={`${item.type}-${item.id}`} className="min-w-0 p-4 sm:p-6">
-              <article className="min-w-0 [overflow-wrap:anywhere]">
-                <div className="flex items-start justify-between gap-3">
-                  <h2 className="min-w-0 pt-2 text-base font-medium text-text">{item.title}</h2>
-                  {item.type === "note" && <Button variant="ghost" className="!h-11 !w-11 shrink-0 !px-0" aria-label={`删除笔记：${item.title}`} title="删除笔记"
-                    onClick={() => { setPending(item); setDeleteError(""); }}><Trash2 size={16} aria-hidden="true" /></Button>}
-                </div>
-                <p className="mt-2 line-clamp-3 max-w-prose text-sm leading-relaxed text-muted">{item.summary || "暂无摘要，可展开查看全文。"}</p>
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-muted">
-                  <span className="rounded-control bg-ground px-2 py-1 text-text">{item.subject_name || "未分类"}</span>
-                  <time dateTime={item.created_at}>{dateLabel(item.created_at)}</time>
-                  {item.session_id ? <Link className="min-w-0 break-words text-accent underline underline-offset-4" to={`/chat?session=${encodeURIComponent(item.session_id)}`}>
-                    {item.source}{item.session_title ? ` · ${item.session_title}` : ""}
-                  </Link> : <span>{item.source}</span>}
-                </div>
-                {(item.text || item.summary) && <details className="mt-2 min-w-0 text-sm">
-                  <summary className="min-h-11 cursor-pointer py-3 text-muted">展开全文</summary>
-                  <div className="min-w-0 border-t border-line pt-4 text-text"><MarkdownAnswer content={item.text || item.summary} /></div>
-                </details>}
-              </article>
-            </li>)}
-          </ul>
-          {(page > 0 || data.has_more) && <nav aria-label="档案分页" className="mt-6 flex flex-wrap items-center justify-center gap-4">
-            <Button variant="secondary" className="!h-11" disabled={page === 0} onClick={() => setPage(value => value - 1)}>上一页</Button>
-            <span className="text-sm tabular-nums text-muted">第 {page + 1} 页</span>
-            <Button variant="secondary" className="!h-11" disabled={!data.has_more} onClick={() => setPage(value => value + 1)}>下一页</Button>
-          </nav>}
-        </>}
-    </div>
-    {pending && <Modal compact title="删除这条笔记？" onClose={() => { if (!deletingRef.current) setPending(null); }}>
-      <p className="break-words text-sm text-text">「{pending.title}」将从学习档案中移除，删除后无法恢复。</p>
-      {deleteError && <p role="alert" className="mt-4 text-sm text-text">{deleteError}</p>}
-      <div className="mt-6 flex justify-end gap-3">
-        <Button autoFocus variant="secondary" className="!h-11" disabled={deleting} onClick={() => setPending(null)}>取消</Button>
-        <Button variant="danger" className="!h-11" busy={deleting} onClick={() => void deleteNote()}>确认删除</Button>
+      <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+        <Button variant="secondary" onClick={onClose} disabled={busy}>取消</Button>
+        <Button disabled={!lessonId || busy} onClick={() => void submit()}>
+          {busy ? "生成中…" : existing ? "继续编辑" : "生成笔记"}
+        </Button>
       </div>
-    </Modal>}
-  </>;
+    </Modal>
+  );
 }
 
+/**
+ * 学习档案 = AI 笔记库（决策 §25）：学科 → 课程 → 讲次分层，行就是章节笔记。
+ * 不再有「知识点」tab（知识点归掌握热力图）。
+ */
 export function NotesArchivePage() {
-  const [params] = useSearchParams();
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [subject, setSubject] = useState("");
+  const navigate = useNavigate();
+  const [notes, setNotes] = useState<Note[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [subjectError, setSubjectError] = useState("");
-  const [subjectRevision, setSubjectRevision] = useState(0);
-  const type = params.get("tab") === "knowledge_point" ? "knowledge_point" : "note";
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(search.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [search]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<"" | NoteStatus>("");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [generating, setGenerating] = useState(false);
+
   useEffect(() => {
     let live = true;
-    void api.listSubjects().then(result => {
-      if (live) { setSubjects(result); setSubjectError(""); }
-    }).catch(failure => { if (live) setSubjectError(errorMessage(failure)); });
+    setLoading(true);
+    setError("");
+    void Promise.all([api.listNotes({ limit: 100 }), api.listSubjects(), api.courses()])
+      .then(([page, nextSubjects, nextCourses]) => {
+        if (!live) return;
+        setNotes(page.items);
+        setSubjects(nextSubjects);
+        setCourses(nextCourses);
+      })
+      .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : "笔记加载失败，请重试。"); })
+      .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [subjectRevision]);
-  return <>
-    <PageHeader title="学习档案" description="回顾对话中保存的笔记与学习小结中确认的知识点。" />
-    <div className="mb-6 grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(160px,220px)]">
-      <div className="min-w-0">
-        <label htmlFor="archive-search" className="mb-2 block text-sm text-text">搜索档案</label>
-        <div className="relative">
-          <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-muted" />
-          <input id="archive-search" type="search" value={search} maxLength={500} onChange={event => setSearch(event.target.value)}
-            placeholder="搜索标题、内容或来源对话" className="h-11 w-full min-w-0 rounded-control border border-line bg-surface !pl-10 pr-3 !text-base text-text" />
+  }, [retry]);
+
+  const filtered = useMemo(() => filterNotes(notes, { q, status }), [notes, q, status]);
+  const groups = useMemo(() => groupNotes(filtered, subjects, courses), [filtered, subjects, courses]);
+  const notesByLesson = useMemo(
+    () => new Map(notes.filter((note) => note.lesson_id).map((note) => [note.lesson_id as string, note])),
+    [notes],
+  );
+  const toggle = useCallback((key: string) => {
+    setCollapsed((old) => (old.includes(key) ? old.filter((item) => item !== key) : [...old, key]));
+  }, []);
+
+  return (
+    <>
+      <PageHeader
+        title="学习档案"
+        description="我这一章的 AI 笔记"
+        primaryAction={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />生成笔记</Button>}
+      />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <Search size={16} className="absolute left-3 top-3 text-muted" aria-hidden="true" />
+          <input aria-label="搜索笔记" className="w-full !pl-9" placeholder="搜索标题 / 摘要 / 要点…"
+            value={q} onChange={(event) => setQ(event.target.value)} />
+        </label>
+        <div className="flex min-w-0 items-center gap-1" role="group" aria-label="按状态筛选">
+          {STATUS_TABS.map((tab) => (
+            <button key={tab.key || "all"} type="button" aria-pressed={status === tab.key} onClick={() => setStatus(tab.key)}
+              className={clsx("inline-flex min-h-9 items-center rounded-control border px-3 text-[13px]",
+                status === tab.key ? "border-accent bg-active text-text" : "border-line bg-ground text-muted hover:border-control")}>
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
-      <div className="min-w-0">
-        <label htmlFor="archive-subject" className="mb-2 block text-sm text-text">学科筛选</label>
-        <select id="archive-subject" value={subject} onChange={event => setSubject(event.target.value)} className="h-11 w-full min-w-0 rounded-control border border-line bg-surface px-3 !text-base text-text">
-          <option value="">全部学科</option>
-          {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </div>
-    </div>
-    {subjectError && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-sm text-text">
-      <span>学科筛选加载失败：{subjectError}</span>
-      <Button variant="secondary" className="!h-11" onClick={() => setSubjectRevision(value => value + 1)}>重试学科加载</Button>
-    </div>}
-    <PageTabs id="notes-archive" label="档案类型" tabs={([
-      ["note", "笔记"], ["knowledge_point", "知识点"],
-    ] as const).map(([value, label]) => ({ value, label,
-      content: <ArchiveList key={JSON.stringify([type, subject, query])} type={value} subject={subject} query={query} />,
-    }))} />
-  </>;
+
+      {loading ? (
+        <Skeleton rows={4} />
+      ) : error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
+          <p className="min-w-0 flex-1 break-words">{error}</p>
+          <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
+        </div>
+      ) : !notes.length ? (
+        <EmptyState
+          title="还没有笔记"
+          description="笔记是 AI 按你这一章的课程内容 + 你的错题生成的复习材料，确认后可以进复习。"
+          action={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />去讲次生成第一份</Button>}
+        />
+      ) : !groups.length ? (
+        <EmptyState title="没有匹配的笔记" description="换一个关键词，或把状态筛选切回「全部」。" />
+      ) : (
+        <ul className="min-w-0 space-y-2" aria-label="笔记分组列表">
+          {groups.map((subject) => {
+            const open = !collapsed.includes(subject.key);
+            return (
+              <li key={subject.key} className="min-w-0 overflow-hidden rounded-panel border border-line bg-ground">
+                <button type="button" aria-expanded={open} aria-label={`${open ? "收起" : "展开"}学科「${subject.label}」`}
+                  onClick={() => toggle(subject.key)}
+                  className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface">
+                  {open ? <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-muted" /> : <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />}
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-text">{subject.label}</span>
+                  <span className="num shrink-0 text-[13px] text-muted">{subject.count} 份</span>
+                </button>
+                {open && (
+                  <div className="min-w-0 border-t border-line px-2 pb-2">
+                    {subject.courses.map((course) => (
+                      <div key={`${subject.key}:${course.key}`} className="mt-1 min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5 px-1 py-1 text-[13px] text-muted">
+                          <BookOpen size={13} aria-hidden="true" />
+                          <span className="min-w-0 truncate">{course.label}</span>
+                        </div>
+                        <ul className="min-w-0">
+                          {course.lectures.flatMap((lecture) => lecture.notes).map((note) => {
+                            const meta = noteStatusMeta[note.status];
+                            const mistakes = mistakeLinkCount(note);
+                            return (
+                              <li key={note.id} className="min-w-0">
+                                {/* 行：标题 | 状态徽章 | 错题关联数 | 更新时间 */}
+                                <Link to={`/notes/${encodeURIComponent(note.id)}`}
+                                  className="flex min-h-12 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-row px-2 py-1.5 text-[13px] hover:bg-surface">
+                                  <span className="min-w-0 flex-1 break-words text-sm text-text">{note.title}</span>
+                                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                                  {note.degraded && <Badge tone="warning">骨架笔记</Badge>}
+                                  <span className="num w-16 shrink-0 text-right text-muted">{mistakes > 0 ? `错题 ${mistakes}` : "—"}</span>
+                                  <span className="num w-16 shrink-0 text-right text-muted">{relativeDay(note.updated_at)}</span>
+                                </Link>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {generating && (
+        <GenerateDialog
+          courses={courses}
+          notesByLesson={notesByLesson}
+          onClose={() => setGenerating(false)}
+          onDone={(note) => { setGenerating(false); navigate(`/notes/${encodeURIComponent(note.id)}`); }}
+        />
+      )}
+    </>
+  );
 }

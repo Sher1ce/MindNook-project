@@ -1,0 +1,52 @@
+// 共享类型：notes 域（Q11 学习档案笔记）。统一由 ../types（barrel）对外导出。
+export type NoteStatus = "draft" | "confirmed";
+
+export interface NoteCitation {
+  /** `chunk:<id>` / `document:<id>` / `lesson:<id>` / `mistake:<id>`，后端按白名单生成。 */
+  source: string;
+  /** 页码或片段定位，如「第 3 页」「片段 12」。 */
+  locator: string;
+}
+
+export interface NotePublicContent {
+  summary: string;
+  points: string[];
+  why_it_matters: string;
+  how_to_use: string;
+  pitfalls: string[];
+  /** 答案在服务端保存，公开响应只给题干。 */
+  example: { question: string };
+  citations: NoteCitation[];
+  /** 自测 3 题，公开响应只给题干。 */
+  self_check: { q: string }[];
+}
+
+export interface Note {
+  id: string;
+  subject_id: string;
+  course_id: string | null;
+  lesson_id: string | null;
+  chapter_key: string;
+  title: string;
+  content_json: NotePublicContent;
+  status: NoteStatus;
+  /** true = 生成降级（骨架笔记）。 */
+  degraded: boolean;
+  citations_json: NoteCitation[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotePage {
+  items: Note[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface NoteEditInput {
+  version: number;
+  title?: string;
+  content_json: NotePublicContent;
+}

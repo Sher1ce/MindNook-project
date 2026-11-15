@@ -34,6 +34,7 @@ import { quizApi } from "./client/quiz";
 import { reviewApi } from "./client/review";
 import { miscApi } from "./client/misc";
 import { dataPortabilityApi } from "./client/dataPortability";
+import { notesApi } from "./client/notes";
 
 export const api = {
   ...coursesApi,
@@ -45,6 +46,7 @@ export const api = {
   ...mistakesApi,
   ...learningApi,
   ...knowledgeApi,
+  ...notesApi,
   ...quotesApi,
   ...chatApi,
   ...quizApi,

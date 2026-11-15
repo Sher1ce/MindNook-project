@@ -4,6 +4,7 @@
  */
 export type * from "./types/common";
 export type * from "./types/document";
+export type * from "./types/notes";
 export type * from "./types/chat";
 export type * from "./types/quiz";
 export type * from "./types/review";
