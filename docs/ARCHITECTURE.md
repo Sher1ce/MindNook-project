@@ -1,5 +1,15 @@
 # 后端架构盘点（S0）
 
+### Q1 单词目标与两阶段会话（2026-11-15，未部署）
+
+新增复域 `models/word_learning.py`，由 models 门面注册五张新表；沿用 create_all 幂等建表，
+不改 user_words 旧语义。复域 `router_word_plan` 在 main 中先于动态 words 路由注册；
+`word_plan` 拥有配额、日分组快照和每周抽测，`word_sessions` 拥有自评/选择题/结算，
+通过知域 knowledge_evidence API 写独立作答证据，通过复域 wordbook 写 SRS。
+每周随堂测使用独立 word_learning_sessions，不进入通用 Quiz 作答锁，不锁问答/可视化。
+输入校验、用户范围、SQLite 写事务与唯一约束保护开始/作答/结算重试；不调用 LLM。
+接口、工程默认阈值及前端接入边界见 `docs/design/q1-word-plan-design.md`。
+
 ### Q9 全局学习助手后端（2026-11-15，未部署）
 
 既有 `router_ai` 增加 `POST /ai/assistant/ask`、`GET /ai/assistant/hints`、
@@ -67,6 +77,8 @@
 **P0 数学符号误删修复（2026-11-15）**：旧规则把 `(ε)`/`(ω)`/`(Ω)`/`(°)`/`(∀)` 当颜文字删除，行首/行尾数学箭头 `→←↑↓↔↕⇒⇔` 被装饰规则吃掉。现已加数学白名单（希腊字母 α–ω/Α–Ω、×÷±∓≤≥≠≈∞∑∏∫√∂∇∈∉⊂⊃∪∩°′″−⋅…、数学箭头、上下标），并让 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 定界内容（含跨行 `$$` 与反斜杠方括号块）整段原样保留；空心形状 △▽○◎◊◇⊙ 保留，只删实心 ★☆◆■●▲ 与装饰箭头。`scripts/backfill_clean_text.py` 新增 `--reset`：忽略已有清洗层按原始层重算覆盖，dry-run 逐份输出 chars_before/after 与 emoji/decor/header/unknown 计数——已回填的 40 份需在低峰 `--reset --apply` 重算后，再执行 Q11 reindex。回归 `tests/test_text_clean_math.py`（符号不变 / 公式段逐字不变 / 真装饰仍删 / 数学 token 计数不变 / backfill reset 覆盖）。
 
 Q11 老 chunk 重索引（须在 P0 `--reset` 重算清洗层之后执行）：新增离线脚本 `scripts/reindex_clean_chunks.py`（默认 dry-run，`--apply` 才写；按 `content_clean` 重新切块并复用 `documents.index_document` 替换旧 chunk/FTS，不二次清洗、`content_clean`/`clean_stats` 原样保留；先比较 (text, heading) 序列实现幂等，逐文档独立事务隔离失败，存在未回滚 `ocr_fix` 订正的资料跳过并在报告标注；重索引后 locator 为「清洗层#N」，不再保留原页码）。脚本不自动执行，未对生产库运行 `--apply`。
+
+**P1 重复 chunk 修复（2026-11-15）**：`index_document` 默认的 retire 语义保留旧片段行（同 `(document_id, ordinal)` 与新的活动片段并存，供旧引用回溯），导致重索引后全表出现重复（生产 1453 行 / distinct 932）。现 `index_document` 新增 `replace=True`：先删该文档全部旧片段（含历史退休行）与 FTS、留存 `DocumentVersion` 快照，再写新片段，保证 `(document_id, ordinal)` 唯一；`reindex_clean_chunks.py` 的 apply 已改走该模式，重复执行 `unchanged` 且总数不变。新增 `scripts/dedupe_chunks.py` 清理历史遗留（默认 dry-run；按 `(document_id, ordinal)` 保留 `created_at` 最新、同时间 id 较大者，分批事务删除并同步 FTS/退休行，报告前后总数与 distinct 校验，幂等）。生产清理待 Lead 复核 dry-run 后手动 `--apply`。
 
 ### AI 只读工具层第一批（Codex 裁决 §4，2026-11-15）
 
@@ -140,6 +152,9 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 机器读取区每行严格一个项目相对完整路径。类型限 router/service/migration/package，域限教/知/复/资/入/聊/shared。
 
 <!-- architecture-inventory:start -->
+| `backend/app/router_word_plan.py` | 复 | router | Q1 目标、稳定日计划、两阶段会话及独立每周随堂测 |
+| `backend/app/services/word_plan.py` | 复 | service | 配额派生、稳定分组、按周抽测与数据库事务串行化 |
+| `backend/app/services/word_sessions.py` | 复 | service | 两阶段状态机、服务端判分、知域证据/SRS 编排及幂等结算 |
 | 模块全路径 | 归属 | 类型 | 实际职责 |
 |---|---|---|---|
 | `backend/app/router_ai.py` | 聊 | router | AI 工具调试与Q9单一助手：ask/hints/settings，统一只读问答与L1建议 |

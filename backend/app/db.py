@@ -88,6 +88,19 @@ def ensure_document_clean_columns(target_engine) -> None:
                 connection.execute(text(f"ALTER TABLE documents ADD COLUMN {column} {definition}"))
 
 
+def ensure_assistant_schema(target_engine) -> None:
+    """Q9 幂等升级：只建限频表、补设置列，不回填任何学习证据。"""
+    from .models import AiHintLedger
+    AiHintLedger.__table__.create(target_engine, checkfirst=True)
+    with target_engine.begin() as connection:
+        inspector = inspect(connection)
+        if inspector.has_table("user_settings") and "ai_proactive_hints" not in {
+            column["name"] for column in inspector.get_columns("user_settings")
+        }:
+            connection.execute(text(
+                "ALTER TABLE user_settings ADD COLUMN ai_proactive_hints BOOLEAN NOT NULL DEFAULT 1"))
+
+
 def _sqlite_mastery(wrong, reviews, correct, activity):
     """Deprecated legacy UDF retained for old consumers, never business decisions."""
     from .services.knowledge import mastery_of
@@ -157,6 +170,7 @@ def ensure_performance_indexes() -> None:
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    ensure_assistant_schema(engine)
     try:
         with engine.begin() as connection:
             columns = inspect(connection).get_columns("documents")
