@@ -21,7 +21,7 @@ function useMinWidth(query: string): boolean {
 
 /** 资料库的主区布局：桌面左侧分类树（可折叠），<1280 收进右侧/底部抽屉。 */
 export function LibraryCategoryLayout({
-  categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged, children,
+  categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged, progress, children,
 }: {
   categories: CategoryNode[];
   loading: boolean;
@@ -31,6 +31,8 @@ export function LibraryCategoryLayout({
   onSelect: (id: string | null) => void;
   onRetry: () => void;
   onChanged: () => void | Promise<void>;
+  /** 分类节点 → 掌握度百分比；缺省或缺该节点时不显示徽章。 */
+  progress?: Record<string, number>;
   children: ReactNode;
 }) {
   const isDesktop = useMinWidth("(min-width: 1280px)");
@@ -61,7 +63,7 @@ export function LibraryCategoryLayout({
   const active = findCategory(categories, selectedId);
   const activeName = active?.name ?? "全部资料";
   const panelProps = {
-    categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged,
+    categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged, progress,
   };
 
   return (

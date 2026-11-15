@@ -22,6 +22,21 @@ function countLabel(node: CategoryNode): string {
   return `${counts.subjects} 学科 · ${counts.documents} 资料`;
 }
 
+/** 分类节点的掌握度徽章；没有数据（或 0%）时什么都不渲染，不留一堆无区分度的 0%。 */
+function ProgressChip({ percent }: { percent?: number }) {
+  if (typeof percent !== "number" || !Number.isFinite(percent) || percent <= 0) return null;
+  const value = Math.min(100, Math.round(percent));
+  return (
+    <span
+      className="num shrink-0 rounded-control bg-surface px-1.5 text-[13px] leading-5 text-accent"
+      title={`掌握度 ${value}%`}
+      aria-label={`掌握度 ${value}%`}
+    >
+      {value}%
+    </span>
+  );
+}
+
 function menuPosition(anchor: HTMLElement) {
   const rect = anchor.getBoundingClientRect();
   const width = Math.min(232, window.innerWidth - 16);
@@ -51,7 +66,7 @@ function MenuItem({ children, icon, onClick, disabled }: {
 
 /** 资料库左侧分类树：展开/选中、节点 ⋯ 菜单、未分类学科归类。 */
 export function CategoryTreePanel({
-  categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged,
+  categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged, progress,
   onCollapse, onClose, focusClose = false, className,
 }: {
   categories: CategoryNode[];
@@ -62,6 +77,8 @@ export function CategoryTreePanel({
   onSelect: (id: string | null) => void;
   onRetry: () => void;
   onChanged: () => void | Promise<void>;
+  /** 节点 id（根节点用空串）→ 掌握度百分比；没有数据的节点不显示徽章。 */
+  progress?: Record<string, number>;
   onCollapse?: () => void;
   onClose?: () => void;
   focusClose?: boolean;
@@ -200,7 +217,10 @@ export function CategoryTreePanel({
               className="flex min-h-9 min-w-0 flex-1 flex-col justify-center rounded-row px-1 py-1 text-left hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
             >
               <span className={clsx("truncate text-[13px]", selected && "font-medium")} title={node.name}>{node.name}</span>
-              <span className="num text-[13px] leading-4 text-muted">{countLabel(node)}</span>
+              <span className="flex min-w-0 items-baseline justify-between gap-2">
+                <span className="num truncate text-[13px] leading-4 text-muted">{countLabel(node)}</span>
+                <ProgressChip percent={progress?.[node.id]} />
+              </span>
             </button>
             <button
               type="button"
@@ -262,7 +282,10 @@ export function CategoryTreePanel({
               className={clsx("flex w-full flex-col rounded-row px-2 py-1.5 text-left hover:bg-surface", !selectedId && "bg-active")}
             >
               <span className="truncate text-[13px] font-medium">全部资料</span>
-              <span className="num text-[13px] leading-4 text-muted">{totals.subjects} 学科 · {totals.documents} 资料</span>
+              <span className="flex min-w-0 items-baseline justify-between gap-2">
+                <span className="num truncate text-[13px] leading-4 text-muted">{totals.subjects} 学科 · {totals.documents} 资料</span>
+                <ProgressChip percent={progress?.[""]} />
+              </span>
             </button>
             {categories.length ? (
               <div className="mt-1">{renderNodes(categories)}</div>

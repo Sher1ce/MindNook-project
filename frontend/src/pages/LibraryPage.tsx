@@ -1,6 +1,6 @@
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { CreateChapter, DocumentChapter } from "../components/ChapterControls";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Eye, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api, documentRawUrl } from "../api/client";
@@ -17,9 +17,9 @@ import { Card } from "../components/Card";
 import { PageHeader } from "../components/PageHeader";
 import { QuoteStrip } from "../components/QuoteStrip";
 import { TodayTasksCard } from "../components/TodayTasksCard";
-import { LearningSuggestionCard } from "../components/LearningSuggestionCard";
 import { WeekGoalCard } from "../components/WeekGoalCard";
-import { EquipmentGrid } from "../components/EquipmentGrid";
+import { ContinueLearningStrip } from "../components/home/ContinueLearningStrip";
+import { PendingPanel } from "../components/home/PendingPanel";
 import { StatTile } from "../components/StatTile";
 import { Badge } from "../components/Badge";
 import { Skeleton } from "../components/Skeleton";
@@ -32,10 +32,10 @@ import { SubjectModal } from "../components/SubjectModal";
 import { LibraryCategoryLayout } from "../components/category/LibraryCategoryLayout";
 import { useCategoryTree } from "../hooks/useCategoryTree";
 import { categorySubjectIds, findCategory } from "../utils/categories";
+import { categoryMasteryPercents } from "../utils/mastery";
 import { DocumentSummarySection } from "../components/DocumentSummarySection";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { useInitialEntrance } from "../hooks/useInitialEntrance";
-import { useThemeCopy } from "../hooks/useTheme";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { ActionMenu } from "../components/ActionMenu";
@@ -43,7 +43,6 @@ import { CategoryEditDialog } from "../components/category/CategoryDialogs";
 import { OnboardingGuide } from "../components/OnboardingGuide";
 export function LibraryPage() {
   const toast = useToast();
-  const copy = useThemeCopy();
   const location = useLocation();
   const navigate = useNavigate();
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -95,6 +94,8 @@ export function LibraryPage() {
   const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [statsChecked, setStatsChecked] = useState(false);
+  // 首页「待处理」要的是全库口径；只在不带任何筛选的那次加载里记账，避免把筛选结果当成全库。
+  const [globalCounts, setGlobalCounts] = useState({ pendingConfirm: 0, failed: 0 });
   // Refresh global totals after uploads, imports and deletions as well as on entry.
   useEffect(() => {
     let live = true;
@@ -216,6 +217,12 @@ export function LibraryPage() {
         : await api.listDocuments({ q, tag, subjectId });
       if (current !== generation.current) return;
       setDocuments([...docs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+      if (!q && !tag && !subjectId && !categoryId) {
+        setGlobalCounts({
+          pendingConfirm: docs.filter((doc) => doc.needs_confirmation || doc.classification?.needs_confirmation).length,
+          failed: docs.filter((doc) => doc.status === "failed").length,
+        });
+      }
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
       setFailed(false);
     } catch (error) {
@@ -332,8 +339,12 @@ export function LibraryPage() {
       setBusy(false);
     }
   }
-  const scopedSubjects = categoryScope ? subjects.filter((subject) => categoryScope.has(subject.id)) : subjects;
   const scopedCourses = categoryScope ? courses.filter((course) => Boolean(course.subject_id && categoryScope.has(course.subject_id))) : courses;
+  // 分类树进度徽章：分类节点取子树下学科知识点的掌握度；没有数据（或 0%）的节点不显示。
+  const categoryProgress = useMemo(
+    () => categoryMasteryPercents(categories, subjects, knowledgePoints),
+    [categories, subjects, knowledgePoints],
+  );
   // 选中空分类时不要误导成「资料库还空着」：0 学科和 0 资料是两种不同的空态。
   const categoryEmpty = Boolean(activeCategory && subjectsLoaded && !subjectsFailed && categoryScope && categoryScope.size === 0);
   return (
@@ -343,7 +354,7 @@ export function LibraryPage() {
         <p>{documentError}</p>
         <Button variant="secondary" onClick={() => setDocumentRetry(value => value + 1)}>重试预览</Button>
       </div>}
-      <PageHeader title="首页" description={copy.greeting}
+      <PageHeader title="首页" description="今天该学什么、从哪继续"
         primaryAction={<Link to="/subjects" className="button-primary rounded-control px-4 py-2 text-sm">开始学习</Link>}
         secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
         overflowActions={<>
@@ -369,21 +380,36 @@ export function LibraryPage() {
         onSelect={(id) => filter("category", id ?? "")}
         onRetry={reloadCategories}
         onChanged={reloadAll}
+        progress={categoryProgress}
       >
-      <QuoteStrip />
+      {/* 首屏只放三块决策信息（DESIGN-SYSTEM §1）：今日任务 → 继续学习 → 待处理。 */}
       <TodayTasksCard />
-      <LearningSuggestionCard />
-      <WeekGoalCard />
-      <EquipmentGrid subjects={scopedSubjects} courses={scopedCourses} knowledgePoints={knowledgePoints} />
-      {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
-      <section aria-label="学习统计" aria-busy={!statsChecked} className="library-stats-grid mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        {[
-          { label: "资料数", value: stats?.documents },
-          { label: "知识点数", value: typeof stats?.knowledge_points === "number" && Number.isFinite(stats.knowledge_points) ? stats.knowledge_points : knowledgeCount },
-          { label: "今日待复习", value: stats?.review_due },
-          { label: "生词数", value: wordbookStats?.total },
-        ].map((tile, index) => <StatTile key={tile.label} {...tile} className="stagger-enter" style={{ "--enter-delay": `${180 + index * 60}ms` } as CSSProperties} />)}
-      </section>
+      <ContinueLearningStrip courses={scopedCourses} />
+      <PendingPanel
+        reviewDue={stats?.review_due ?? 0}
+        pendingConfirm={globalCounts.pendingConfirm}
+        failedDocuments={globalCounts.failed}
+      />
+      {/* 总览类信息（统计 / 周目标 / 今日名言）折进 L3，默认收起。 */}
+      <details className="group mb-6 rounded-panel border border-line bg-ground">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-muted">
+          <ChevronRight size={16} aria-hidden="true" className="shrink-0 transition-transform duration-150 group-open:rotate-90" />
+          <span className="min-w-0 flex-1 truncate">学习总览 · 数量、周目标、今日名言</span>
+        </summary>
+        <div className="space-y-4 border-t border-line p-4">
+          <QuoteStrip />
+          <WeekGoalCard />
+          {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
+          <section aria-label="学习统计" aria-busy={!statsChecked} className="library-stats-grid grid grid-cols-2 gap-4 xl:grid-cols-4">
+            {[
+              { label: "资料数", value: stats?.documents },
+              { label: "知识点数", value: typeof stats?.knowledge_points === "number" && Number.isFinite(stats.knowledge_points) ? stats.knowledge_points : knowledgeCount },
+              { label: "今日待复习", value: stats?.review_due },
+              { label: "生词数", value: wordbookStats?.total },
+            ].map((tile, index) => <StatTile key={tile.label} {...tile} className="stagger-enter" style={{ "--enter-delay": `${180 + index * 60}ms` } as CSSProperties} />)}
+          </section>
+        </div>
+      </details>
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
         <div className="mb-6 flex flex-wrap items-center gap-4 rounded-panel border border-line bg-canvas p-5">
@@ -444,6 +470,7 @@ export function LibraryPage() {
       ) : !visibleDocuments(documents).length ? (
         <LibraryEmptyState
           categoryName={activeCategory?.name} categoryEmpty={categoryEmpty} hasCategory={Boolean(activeCategory)}
+          unassigned={subjectId === "none"}
           filtered={Boolean(q || tag)} onClearSearch={clearSearchFilters} onClearCategory={() => filter("category", "")}
           onUpload={() => fileRef.current?.click()} onCreateSubject={() => setCreatingSubject(true)}
         />
