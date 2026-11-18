@@ -37,7 +37,12 @@ export function ExamResultSummary({ progress, busy, onReveal, onRestart }: { pro
         <p className="num my-2 text-[40px] font-normal leading-tight text-text">
           {showScore ? <>{progress.score}<span className="ml-1.5 text-lg text-muted">分</span></> : <span className="text-2xl">{pending > 0 ? "等待判分" : "暂无得分"}</span>}
         </p>
-        {progress.accuracy != null && <p className="num text-sm text-muted">已判题正确率 {Math.round(progress.accuracy * 100)}%</p>}
+        {progress.accuracy != null && (
+          <p className="num text-sm text-muted">
+            已判题正确率 {Math.round(progress.accuracy * 100)}%
+            {unanswered > 0 ? `（已答 ${progress.answered_count ?? Math.max(0, (progress.total ?? 0) - unanswered)}/${progress.total ?? 0}，未答 ${unanswered} 题不计分）` : ""}
+          </p>
+        )}
         {timeout && <p className="num mt-1 text-sm font-medium text-warning">超时未答 {progress.timeout_unanswered ?? unanswered} 题</p>}
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="作答统计">

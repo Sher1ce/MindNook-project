@@ -21,7 +21,7 @@ export interface AssistantAction {
   target: Record<string, string>;
 }
 
-export interface AssistantCitation { source: string; locator: string }
+export interface AssistantCitation { source: string; locator: string; document_id?: string | null }
 
 export interface AssistantAnswer {
   answer_md: string;

@@ -14,7 +14,12 @@ async function bundle(contents, mockApi = true) {
     bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
     external: ['react', 'react/jsx-runtime', 'react-dom'], plugins: [{ name: 'boundaries', setup(build) {
       if (mockApi) build.onLoad({ filter: /api[/\\]client\.ts$/ }, () => ({ loader: 'js', contents: `
-        export const api = global.__variantApi; export const documentRawUrl = id => '/documents/' + id;
+        export const api = global.__variantApi;
+        export const documentRawUrl = id => '/documents/' + id;
+        export class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
+        export class ExamApiError extends ApiError { constructor(status, code, message, body = {}) { super(status, message); this.code = code; this.body = body; } }
+        export const newIdempotencyKey = () => 'test-key';
+        export const examApi = new Proxy({}, { get: (_, prop) => (...args) => global.__variantApi[prop]?.(...args) ?? Promise.resolve(null) });
       ` }));
       build.onLoad({ filter: /quickAsk[/\\]QuickAskContext\.tsx$/ }, () => ({ loader: 'js', contents: 'export const useQuickAskRegister = () => {};' }));
       build.onLoad({ filter: /components[/\\]Toast\.tsx$/ }, () => ({ loader: 'js', contents: 'const toast = () => {}; export const useToast = () => toast;' }));
