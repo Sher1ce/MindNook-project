@@ -1,7 +1,12 @@
-HANDSHAKE: 我是 Gemini (Antigravity)，已接任 AI-learner 新任 Lead，已读完 `START_PROMPT.md`、`AGENT_HANDOFF.md` 与 `_handoff/README.md`。
+TASK: 考试模式前端复验（Task 1 · 修复 D1 与 UI 美化后）
+MODE: execute
+FILES: 仅允许更新验收脚本 `tests/frontend_exam_mode_verify.cjs`（<=600 行）及 `docs/audit/exam-verify.*`；勿修改 `frontend/src/**` 与 `backend/**`，勿触碰 `data/study.db` 与 `.env`。
+ACCEPTANCE:
+1. 已提交修复 `fix(exam-frontend)`（`normalizeQuiz` 归一化缺失的 `questions` + `QuizPage` 安全保护 + 4 项 UI 美化），且 `frontend/dist` 已重新构建、`quality_gate.py --fast` PASS。
+2. 请重新运行 `node tests/frontend_exam_mode_verify.cjs`（临时库 + `EXAM_MODE_ENABLED=true` 临时后端）：
+   - 验证 `A0`（summative 未开考入口）不再白屏
+   - 完整跑通 `B0~F1`（开考/粘性倒计时/保存状态徽章/刷新恢复/部分交卷/pending 与 unanswered 不显示为错误或 0 分/显式 `/answers` 解析/390px 无横向溢出）
+   - 若脚本中 `C2` 此前按 `id` 校验，请确认真实后端顶层字段是 `attempt_id`（非 `id`）并按实际契约断言。
+3. 将 `failed == 0` 实测结果与摘要写入 `_handoff/response.md`。
 
-- **项目现状**：`D:\Projects\study-agent` 处于 `master`（HEAD `19c6698`），工作区仅含 2 个未跟踪的知识库 zip（无业务代码脏改动）；`quality_gate.py --fast` 已实测 **PASS**（Ruff / tsc / 行数 0 违规 / 架构 137/137 模块通过）。
-- **准备先做的第一件事**：确认交接后，先读 `docs/design/quiz-exam-mode-ruling.md` 与 `QuizPage.tsx`，启动第一项任务 **考试模式前端接入**（产品负责人已确认 F2-A 暂作测试数据保留，STATUS/README 随 Beta 1.23 一并更新）。
-- **请求确认（单问题）**：交接完成、你确认 `HANDSHAKE-ACK` 后，你是就此结束交接，还是保留当前会话作为我统筹下的三方协作成员（参与后续方案协商、指定模块编码与独立验收）？
-
-时间戳：2026-11-18T19:54:00+08:00
+时间戳：2026-11-18T21:08:30+08:00

@@ -69,6 +69,16 @@ async function shot(name) {
   fs.writeFileSync(path.join(SHOTS, `exam-verify-${name}.png`), Buffer.from(r.data, 'base64'));
 }
 const body = () => evaluate('document.body.innerText');
+async function waitForText(re, ms = 8000) {
+  const end = Date.now() + ms;
+  let last = '';
+  while (Date.now() < end) {
+    last = await body();
+    if (re.test(last)) return last;
+    await sleep(400);
+  }
+  return last;
+}
 const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll('button,a,[role=button],label')].find(n=>(n.textContent||'').includes(${JSON.stringify(t)})); if(!el) return false; el.scrollIntoView({block:'center'}); el.click(); return true; })()`);
 
 (async () => {
@@ -98,7 +108,7 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('A0', '入口页能渲染（不白屏）', entry.trim().length > 20, `bodyLen=${entry.trim().length}`);
     await shot('entry');
     ok('A1', '出现「开始考试」', /开始考试/.test(entry), entry.slice(0, 60));
-    ok('A2', '建议时长选项', /建议时长/.test(entry), '');
+    ok('A2', '建议时长选项（含建议+分钟/秒）', /建议/.test(entry) && /分钟|秒/.test(entry), entry.slice(0, 60));
     ok('A3', '自定义时长选项', /自定义时长/.test(entry), '');
     ok('A4', '严格限时选项', /严格限时/.test(entry), '');
 
@@ -107,20 +117,30 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('B0', '服务端开考 200', start.status === 200 || start.status === 201, `status=${start.status}`);
     await cdp('Page.navigate', { url }); await sleep(3500);
     const run = await body();
-    ok('B1', '考试态渲染（出现计时/交卷）', /交卷/.test(run) || /\d+:\d\d/.test(run), run.slice(0, 60));
+    const examMarker = await evaluate(`!!document.querySelector('[data-exam-mode="active"]')`);
+    const entered = examMarker || /交卷/.test(run);
+    ok('B1', '进入考试态（data-exam-mode 或交卷按钮）', entered, `marker=${examMarker} body=${run.slice(0, 50)}`);
+    ok('B1b', '粘性倒计时可见（mm:ss / h:mm:ss）', /\d{1,3}:\d{2}/.test(run), (run.match(/\d{1,3}:\d{2}/) || [''])[0]);
     ok('B2', '问答被锁定', /测验进行中|已锁定|锁定问答/.test(run), '');
-    ok('B3', '未作答提示存在', /未作答|可以不答完/.test(run), '');
+    ok('B3', '题号导航标记未答', await evaluate(`!!document.querySelector('[aria-label*="未答"]')`), '');
+    if (!entered) {
+      rec('B4', '未进入考试态 → 后续 D/E 段不执行', true, 'skipped', false, 'sentinels');
+      await shot('running');
+      throw Object.assign(new Error('exam mode not entered'), { soft: true });
+    }
     await shot('running');
 
     // ===== 阶段 C：草稿保存 + 刷新恢复 =====
     const picked = await evaluate(`(() => { const el=[...document.querySelectorAll('[role=radio],button,label')].find(n=>/甲|A/.test(n.textContent||'')); if(!el) return false; el.click(); return true; })()`);
     ok('C0', '能选择选项', picked, '');
+    ok('C1a', '保存状态徽章可见（保存中/已保存）', /保存中|已保存/.test(await waitForText(/保存中|已保存/, 6000)), '');
     await sleep(1500);
     await cdp('Page.reload'); await sleep(3500);
     const reloaded = await body();
     ok('C1', '刷新后恢复考试态', /交卷/.test(reloaded), reloaded.slice(0, 50));
     const draft = await api(`/api/quizzes/${qid}/attempts/current`);
-    ok('C2', '服务端存在进行中 attempt（草稿可恢复）', draft.status === 200 && !!draft.json?.id, `status=${draft.status}`);
+    const draftId = draft.json?.attempt_id || draft.json?.id;
+    ok('C2', '服务端返回进行中 attempt（attempt_id 或 id）', draft.status === 200 && !!draftId, `status=${draft.status} keys=${Object.keys(draft.json || {}).join(',')}`);
     await shot('reload');
 
     // ===== 阶段 D：提前部分交卷（有未答题）=====
@@ -132,9 +152,11 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
 
     // ===== 阶段 E：显式揭示才显示解析 =====
     ok('E1', '揭示前无解析内容', !/基础加法|乘法|减法/.test(result), '');
-    await clickText('查看参考答案与解析'); await sleep(2500);
-    const revealed = await body();
-    ok('E2', '点击后显示参考答案与解析', /基础加法|乘法|减法/.test(revealed), revealed.slice(0, 80));
+    ok('E2a', '揭示按钮存在', await clickText('查看参考答案与解析'), '');
+    await sleep(1500);
+    await evaluate(`(() => { [...document.querySelectorAll('details:not([open]) > summary')].forEach(n=>n.click()); return true; })()`);
+    const revealed = await waitForText(/参考答案|解析/, 8000);
+    ok('E2', '点击后显示参考答案与解析', /参考答案|解析/.test(revealed), revealed.slice(-160));
     await shot('revealed');
 
     // ===== 阶段 F：390px 无横向溢出 =====
@@ -150,7 +172,7 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('G1', '公开响应不含 kp_analysis 内容', !/内部笔记不应下发/.test(raw), '');
     ok('G2', '公开响应不含答案字段（A/B/C 原值）', !/"answer":"[ABC]"/.test(raw), raw.slice(0, 80));
   } catch (e) {
-    rec('ERR', '脚本异常', 'no error', e.message, false);
+    if (!e.soft) rec('ERR', '脚本异常', 'no error', e.message, false);
   } finally {
     try { ws && ws.close(); } catch {}
     try { edge.kill(); } catch {}

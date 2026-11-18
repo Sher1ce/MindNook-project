@@ -1,33 +1,33 @@
 {
-  "generated_at": "2026-11-18T12:59:11.665Z",
+  "generated_at": "2026-11-18T13:16:20.509Z",
   "base_url": "http://127.0.0.1:8123",
-  "quiz_id": "f96c765e-3b79-4516-9f22-f4a02c1c3992",
-  "total": 19,
-  "passed": 13,
-  "failed": 6,
+  "quiz_id": "82b738c2-c076-4898-9092-bcb6a32c1a58",
+  "total": 22,
+  "passed": 22,
+  "failed": 0,
   "rows": [
     {
       "id": "A0",
       "name": "入口页能渲染（不白屏）",
       "expected": "true",
-      "actual": "bodyLen=0",
-      "passed": false,
+      "actual": "bodyLen=388",
+      "passed": true,
       "evidence": ""
     },
     {
       "id": "A1",
       "name": "出现「开始考试」",
       "expected": "true",
-      "actual": "",
-      "passed": false,
+      "actual": "跳到主要内容\n\nAI-learner\n\n每天学会一点点\n\n全局搜索\n⌃⇧K\n\n导航\n\n首页\n学习\n练习\n掌握热力图\n英语",
+      "passed": true,
       "evidence": ""
     },
     {
       "id": "A2",
-      "name": "建议时长选项",
+      "name": "建议时长选项（含建议+分钟/秒）",
       "expected": "true",
-      "actual": "",
-      "passed": false,
+      "actual": "跳到主要内容\n\nAI-learner\n\n每天学会一点点\n\n全局搜索\n⌃⇧K\n\n导航\n\n首页\n学习\n练习\n掌握热力图\n英语",
+      "passed": true,
       "evidence": ""
     },
     {
@@ -35,7 +35,7 @@
       "name": "自定义时长选项",
       "expected": "true",
       "actual": "",
-      "passed": false,
+      "passed": true,
       "evidence": ""
     },
     {
@@ -43,7 +43,7 @@
       "name": "严格限时选项",
       "expected": "true",
       "actual": "",
-      "passed": false,
+      "passed": true,
       "evidence": ""
     },
     {
@@ -56,9 +56,17 @@
     },
     {
       "id": "B1",
-      "name": "考试态渲染（出现计时/交卷）",
+      "name": "进入考试态（data-exam-mode 或交卷按钮）",
       "expected": "true",
-      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队",
+      "actual": "marker=true body=跳到主要内容\n\nAI-learner\n\n每天学会一点点\n\n全局搜索\n⌃⇧K\n\n导航\n\n首页\n学习\n练",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "B1b",
+      "name": "粘性倒计时可见（mm:ss / h:mm:ss）",
+      "expected": "true",
+      "actual": "09:57",
       "passed": true,
       "evidence": ""
     },
@@ -72,7 +80,7 @@
     },
     {
       "id": "B3",
-      "name": "未作答提示存在",
+      "name": "题号导航标记未答",
       "expected": "true",
       "actual": "",
       "passed": true,
@@ -87,26 +95,34 @@
       "evidence": ""
     },
     {
+      "id": "C1a",
+      "name": "保存状态徽章可见（保存中/已保存）",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
       "id": "C1",
       "name": "刷新后恢复考试态",
       "expected": "true",
-      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解",
+      "actual": "跳到主要内容\n\nAI-learner\n\n每天学会一点点\n\n全局搜索\n⌃⇧K\n\n导航\n\n首页\n学习\n练",
       "passed": true,
       "evidence": ""
     },
     {
       "id": "C2",
-      "name": "服务端存在进行中 attempt（草稿可恢复）",
+      "name": "服务端返回进行中 attempt（attempt_id 或 id）",
       "expected": "true",
-      "actual": "status=200",
-      "passed": false,
+      "actual": "status=200 keys=quiz_id,attempt_id,activity_kind,contract_version,status,mode,timing_choice,time_limit_seconds,started_at,deadline_at,submitted_at,finalized_at,server_now,elapsed_seconds,remaining_seconds,draft_revision,revision,draft_saved_at,draft,locks,suggested_seconds,basis,buffer_seconds,duration_rule_version,questions",
+      "passed": true,
       "evidence": ""
     },
     {
       "id": "D1",
       "name": "交卷后出现结果",
       "expected": "true",
-      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队",
+      "actual": "跳到主要内容\n\nAI-learner\n\n每天学会一点点\n\n全局搜索\n⌃⇧K\n\n导航\n\n首页\n学习\n练习\n掌握热力图\n英语",
       "passed": true,
       "evidence": ""
     },
@@ -114,7 +130,7 @@
       "id": "D2",
       "name": "未作答题显示为「未作答」而非错误/0分",
       "expected": "true",
-      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队列\n\n已交卷\n\n100分\n\n共 3 题 · 答对 1 · 答错 0 · 未作答 2 · 正确率 100%\n\n查看参考答案",
+      "actual": "跳到主要内容\n\nAI-learner\n\n每天学会一点点\n\n全局搜索\n⌃⇧K\n\n导航\n\n首页\n学习\n练习\n掌握热力图\n英语\n对话\n\n工具\n\n识图\n论文研究\n论文分析\n多篇对比\n知识包\n学习档案\n设置\n后端服务正常\n\nBeta 1.22\n\n练习",
       "passed": true,
       "evidence": ""
     },
@@ -127,10 +143,18 @@
       "evidence": ""
     },
     {
+      "id": "E2a",
+      "name": "揭示按钮存在",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
       "id": "E2",
       "name": "点击后显示参考答案与解析",
       "expected": "true",
-      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队列\n\n已交卷\n\n100分\n\n共 3 题 ",
+      "actual": "：A\n\n本题得分 100\n\n参考答案：A\n\n基础加法\n\n2. 2*3=?\n未作答\n\n你的答案：未作答\n\n参考答案：B\n\n乘法\n\n3. 9-4=?\n未作答\n\n你的答案：未作答\n\n参考答案：C\n\n减法\n\n历史自测\n刷新\n\n考试模式验收卷\n\n2026/11/18 21:15:54 · 3 题 · 100 分\n\n查看\n问 AI",
       "passed": true,
       "evidence": ""
     },
@@ -154,7 +178,7 @@
       "id": "G2",
       "name": "公开响应不含答案字段（A/B/C 原值）",
       "expected": "true",
-      "actual": "{\"id\":\"f96c765e-3b79-4516-9f22-f4a02c1c3992\",\"title\":\"考试模式验收卷\",\"created_at\":\"202",
+      "actual": "{\"id\":\"82b738c2-c076-4898-9092-bcb6a32c1a58\",\"title\":\"考试模式验收卷\",\"created_at\":\"202",
       "passed": true,
       "evidence": ""
     }
