@@ -31,7 +31,7 @@ export function ExamSetup({ estimate, questionCount, busy, activeConflict, onSta
   }
 
   const options: { value: ExamTimingChoice; title: string; hint: string }[] = [
-    { value: "suggested", title: `建议时长 ${minutesText(estimate.suggested_seconds)}`, hint: "按题型与难度估算，含缓冲；到点后仍可继续作答。" },
+    { value: "suggested", title: `建议 ${minutesText(estimate.suggested_seconds)}`, hint: "按题型与难度估算，含缓冲；到点后仍可继续作答。" },
     { value: "custom", title: "自定义时长", hint: "自己定一个目标时间，作为参考倒计时。" },
     { value: "strict", title: "严格限时", hint: "到点自动封卷，未答的题记为“超时未答”。" },
   ];
@@ -42,15 +42,19 @@ export function ExamSetup({ estimate, questionCount, busy, activeConflict, onSta
         <h2 className="font-semibold">开始前选一个时长</h2>
         <p className="mt-1 text-sm text-muted">共 {questionCount} 题。开始后计时由服务器负责，刷新页面也能接着做；作答期间问 AI 与交互演示会锁定。</p>
       </div>
-      <fieldset className="space-y-2" disabled={busy}>
+      <fieldset className="grid items-stretch gap-2 sm:grid-cols-3" disabled={busy}>
         <legend className="sr-only">考试时长</legend>
         {options.map((o) => (
-          <label key={o.value} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-row border border-line p-3 text-sm has-[:checked]:border-accent">
-            <input type="radio" name="exam-timing" className="mt-1" checked={choice === o.value} onChange={() => setChoice(o.value)} />
-            <span className="min-w-0">
-              <span className="block font-medium">{o.title}</span>
-              <span className="block text-[13px] leading-6 text-muted">{o.hint}</span>
+          <label
+            key={o.value}
+            data-selected={choice === o.value || undefined}
+            className="flex h-full min-w-0 cursor-pointer flex-col gap-1 rounded-row border border-line bg-ground p-3 text-sm transition-[border-color,background-color] duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent data-[selected]:border-accent data-[selected]:bg-[color-mix(in_srgb,var(--accent)_8%,var(--ground))] motion-reduce:transition-none"
+          >
+            <span className="flex items-center gap-2">
+              <input type="radio" name="exam-timing" className="shrink-0" checked={choice === o.value} onChange={() => setChoice(o.value)} />
+              <span className="min-w-0 font-medium">{o.title}</span>
             </span>
+            <span className="block text-[13px] leading-6 text-muted">{o.hint}</span>
           </label>
         ))}
       </fieldset>

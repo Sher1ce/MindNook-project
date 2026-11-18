@@ -2,11 +2,18 @@
 import { ApiError, id, json, request } from "./core";
 import type { EvidenceContext, ExamAnswerInput, ExamEstimate, ExamProgress, ExamStartInput, QuestionType, QuestionVariant, Quiz, QuizResult, QuizSummary } from "../types";
 
+/** 防御后端答案隔离：summative 未开考不返回 questions，且 last_attempt 是考试进度而非旧版作答。 */
+export function normalizeQuiz(raw: Quiz): Quiz {
+  const questions = Array.isArray(raw.questions) ? raw.questions : [];
+  const summative = raw.activity_kind === "summative";
+  return { ...raw, questions, question_count: raw.question_count ?? questions.length, last_attempt: summative ? null : raw.last_attempt ?? null };
+}
+
 export const quizApi = {
   generateQuiz: (document_ids: string[], count: number, types: QuestionType[], difficulty: "easy" | "medium" | "hard") =>
-    request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })),
+    request<Quiz>("/quizzes/generate", json("POST", { document_ids, count, types, difficulty })).then(normalizeQuiz),
   quizzes: (subjectId?: string) => request<QuizSummary[]>(subjectId ? `/quizzes?subject_id=${id(subjectId)}` : "/quizzes"),
-  quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }),
+  quiz: (key: string, signal?: AbortSignal) => request<Quiz>(`/quizzes/${id(key)}`, { signal }).then(normalizeQuiz),
   submitQuiz: (key: string, answers: ({ question_id: string; answer: string } & EvidenceContext)[], source: "quiz" | "variant" = "quiz") =>
     request<QuizResult>(`/quizzes/${id(key)}/submit`, json("POST", { answers, source })),
   generateVariant: (quizId: string, questionId: string) =>

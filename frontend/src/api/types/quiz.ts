@@ -26,8 +26,13 @@ export interface Quiz {
   id: string;
   title: string;
   created_at: string;
+  /** summative 且未开考时后端不返回题目；客户端 normalizeQuiz 统一补成 []，以 question_count 为准。 */
   questions: Question[];
+  /** summative 时后端给的是考试进度而非旧版作答，客户端归一化为 null（由考试会话自行恢复）。 */
   last_attempt: QuizAttempt | null;
+  activity_kind?: "practice" | "summative" | string;
+  question_count?: number;
+  active_attempt_id?: string | null;
 }
 
 export interface QuizSummary {

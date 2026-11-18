@@ -21,6 +21,8 @@ export interface ExamSession {
   /** 开始考试时发现已有进行中的考试。 */
   activeConflict: { quizId: string; attemptId: string } | null;
   setAnswer: (questionId: string, answer: string) => void;
+  /** 离线后手动重试保存草稿。 */
+  retrySave: () => void;
   start: (input: ExamStartInput) => Promise<void>;
   submit: () => Promise<void>;
   reveal: () => Promise<void>;
@@ -179,6 +181,12 @@ export function useExamSession(quizId: string, onError: (error: unknown) => void
     timer.current = window.setTimeout(() => void saveNow(), AUTOSAVE_MS);
   }, [saveNow]);
 
+  const retrySave = useCallback(() => {
+    offline.current = false;
+    dirty.current = true;
+    void saveNow();
+  }, [saveNow]);
+
   // 1 秒节拍；本地时间 + 服务端偏移，归零时 reconcile。
   useEffect(() => {
     if (phase !== "running") return;
@@ -274,5 +282,5 @@ export function useExamSession(quizId: string, onError: (error: unknown) => void
     setPhase("setup");
   }, []);
 
-  return { phase, progress, answers, remainingSeconds, elapsedSeconds, saveState, busy, notice, activeConflict, setAnswer, start, submit, reveal, restart };
+  return { phase, progress, answers, remainingSeconds, elapsedSeconds, saveState, busy, notice, activeConflict, setAnswer, retrySave, start, submit, reveal, restart };
 }

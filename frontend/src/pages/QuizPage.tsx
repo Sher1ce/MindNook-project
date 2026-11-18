@@ -47,8 +47,10 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const [busy, setBusy] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
-  const currentQuestion = quiz?.questions.find((question) => question.id === focusedQuestion)
-    ?? quiz?.questions.find((question) => !answers[question.id]?.trim()) ?? quiz?.questions[0];
+  // D1：summative 未开考时后端不返回 questions，所有访问统一走这个兜底数组。
+  const questions = quiz?.questions ?? [];
+  const currentQuestion = questions.find((question) => question.id === focusedQuestion)
+    ?? questions.find((question) => !answers[question.id]?.trim()) ?? questions[0];
   // 考试模式：载入题目且未提交时计时并锁定问答/交互附件；提交、返回出题或离开页面即解锁。
   // 服务端考试模式：estimate 为 undefined=探测中，null=后端未启用（降级为原有提交流程）。
   const [examProbe, setExamProbe] = useState<{ quizId: string; estimate: ExamEstimate | null } | null>(null);
@@ -130,7 +132,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
     let active = true;
     setBusy(true);
     void api.quiz(requestedQuiz).then(data => {
-      if (active) { setQuiz(data); setResult(data.last_attempt); setAnswers(data.last_attempt?.answers ?? {}); }
+      if (active) { setQuiz(data); setResult(data.last_attempt ?? null); setAnswers(data.last_attempt?.answers ?? {}); }
     }).catch(error => { if (active) toast(error); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [requestedQuiz, toast]);
@@ -154,7 +156,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
     try {
       const data = await api.quiz(key);
       setQuiz(data);
-      setResult(data.last_attempt);
+      setResult(data.last_attempt ?? null);
       setAnswers(data.last_attempt?.answers ?? {});
     } catch (error) {
       toast(error);
@@ -169,7 +171,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       setResult(
         await api.submitQuiz(
           quiz.id,
-          quiz.questions.map((q) => ({ question_id: q.id, answer: answers[q.id] ?? "", duration_ms: Math.max(0, Date.now() - startedAt.current) })),
+          questions.map((q) => ({ question_id: q.id, answer: answers[q.id] ?? "", duration_ms: Math.max(0, Date.now() - startedAt.current) })),
         ),
       );
       await loadHistory();
@@ -179,7 +181,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       setBusy(false);
     }
   }
-  const completed = quiz?.questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
+  const completed = questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
   return (
     <>
       <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" primaryAction={!embedded && !quiz && <Button type="submit" form="quiz-generation" busy={busy} disabled={!types.length}>开始练习</Button>} overflowActions={<>
@@ -276,11 +278,11 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               <div className="mb-5">
                 <div className="mb-2 flex justify-between text-sm">
                   <span className="num">
-                    第 {Math.min(completed + 1, quiz.questions.length)} / {quiz.questions.length} 题
+                    第 {Math.min(completed + 1, questions.length)} / {questions.length} 题
                   </span>
                   <span className="num">已作答 {completed} 题</span>
                 </div>
-                <progress className="h-2 w-full accent-accent" value={completed} max={quiz.questions.length} />
+                <progress className="h-2 w-full accent-accent" value={completed} max={questions.length} />
               </div>
             </>
           )}
@@ -297,7 +299,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
             />
           ) : (<>
           <div className="stagger-list space-y-4">
-            {quiz.questions.map((q) => {
+            {questions.map((q) => {
               const item = result?.results.find((r) => r.question_id === q.id);
               return (
                 <Card key={q.id} id={`question-${q.id}`} onFocusCapture={() => setFocusedQuestion(q.id)} onClick={() => setFocusedQuestion(q.id)}>
@@ -328,7 +330,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
           </div>
           {!result && (
             <div className="my-5 flex items-center gap-3">
-              <Button busy={busy} disabled={completed !== quiz.questions.length || !quiz.questions.length} onClick={() => void submit()}>
+              <Button busy={busy} disabled={completed !== questions.length || !questions.length} onClick={() => void submit()}>
                 提交答案
               </Button>
               <span className="text-sm text-muted">完成所有题目后提交</span>
