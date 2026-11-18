@@ -79,3 +79,74 @@ interface QuizAttempt extends QuizResult {
   answers: Record<string, string>;
   snapshot_available: boolean;
 }
+
+/* ---------------- 考试模式（服务端权威计时 / 草稿 / 封卷） ---------------- */
+export type ExamTimingChoice = "suggested" | "custom" | "strict";
+export type ExamStatus = "in_progress" | "submitted" | "expired" | "closed" | string;
+export type ExamGradingStatus = "graded" | "pending" | "unanswered";
+
+export interface ExamEstimate {
+  suggested_seconds: number;
+  basis: { type: string; difficulty: string | null; count: number; per_question_seconds: number; note?: string | null }[];
+  buffer_seconds: number;
+  duration_rule_version: number;
+}
+
+export type ExamStartInput =
+  | { timing_choice: "suggested" }
+  | { timing_choice: "custom" | "strict"; time_limit_seconds: number };
+
+export interface ExamAnswerInput {
+  question_id: string;
+  answer: string;
+  used_hint?: boolean;
+  used_answer?: boolean;
+}
+
+export interface ExamResultItem {
+  question_id: string;
+  your_answer?: string;
+  grading_status: ExamGradingStatus;
+  correct: boolean | null;
+  score: number | null;
+  correct_answer?: string;
+  explanation?: string;
+  source_quote?: string | null;
+  reference_answer?: string;
+  reference_steps?: string[];
+}
+
+/** 进行中进度（active 接口不含 questions / draft）；封卷后附带结果字段。 */
+export interface ExamProgress {
+  quiz_id: string;
+  attempt_id: string;
+  status: ExamStatus;
+  mode?: "normal" | "strict";
+  timing_choice?: ExamTimingChoice | null;
+  time_limit_seconds?: number | null;
+  started_at: string;
+  deadline_at: string | null;
+  submitted_at?: string | null;
+  server_now: string;
+  elapsed_seconds: number;
+  remaining_seconds: number | null;
+  draft_revision: number;
+  draft?: Record<string, string>;
+  questions?: Pick<Question, "id" | "ordinal" | "type" | "stem" | "options">[];
+  locks?: { ask: boolean; visualization: boolean };
+  submitted_mode?: "manual" | "timeout" | string | null;
+  grading_state?: "complete" | "pending" | "partial" | string | null;
+  score?: number | null;
+  total?: number;
+  correct_count?: number;
+  wrong_count?: number;
+  unanswered_count?: number;
+  answered_count?: number;
+  graded_count?: number;
+  pending_count?: number;
+  accuracy?: number | null;
+  timeout_unanswered?: number;
+  message?: string | null;
+  results?: ExamResultItem[];
+  late_payload_ignored?: boolean;
+}

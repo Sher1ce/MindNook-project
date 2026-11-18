@@ -1,8 +1,8 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api } from "../api/client";
-import type { Document, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
+import { ApiError, api, examApi } from "../api/client";
+import type { Document, ExamEstimate, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Skeleton } from "../components/Skeleton";
@@ -15,6 +15,7 @@ import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { ExamEntryNotice, ExamStatusBar, examActive, useExamLock } from "../components/exam/ExamMode";
+import { ExamSession } from "../components/exam/ExamSession";
 const typeLabels: { value: QuestionType; label: string }[] = [
   { value: "single_choice", label: "单选" },
   { value: "true_false", label: "判断" },
@@ -49,9 +50,49 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const currentQuestion = quiz?.questions.find((question) => question.id === focusedQuestion)
     ?? quiz?.questions.find((question) => !answers[question.id]?.trim()) ?? quiz?.questions[0];
   // 考试模式：载入题目且未提交时计时并锁定问答/交互附件；提交、返回出题或离开页面即解锁。
-  const answering = examActive(Boolean(quiz), Boolean(result));
+  // 服务端考试模式：estimate 为 undefined=探测中，null=后端未启用（降级为原有提交流程）。
+  const [examProbe, setExamProbe] = useState<{ quizId: string; estimate: ExamEstimate | null } | null>(null);
+  const [examRunning, setExamRunning] = useState(false);
+  const examEstimate = quiz && examProbe?.quizId === quiz.id ? examProbe.estimate : undefined;
+  const serverExam = Boolean(quiz) && !result && Boolean(examEstimate);
+  const answering = examActive(Boolean(quiz), Boolean(result)) && examEstimate === null;
   const [examElapsedMs, setExamElapsedMs] = useState(0);
-  useExamLock(answering);
+  useExamLock(answering || examRunning);
+  useEffect(() => {
+    if (!quiz || result) return;
+    let alive = true;
+    const quizId = quiz.id;
+    void examApi.examEstimate(quizId).then((estimate) => { if (alive) setExamProbe({ quizId, estimate }); }).catch((error) => {
+      if (!alive) return;
+      if (!(error instanceof ApiError && error.status === 404)) toast(error);
+      setExamProbe({ quizId, estimate: null });
+    });
+    return () => { alive = false; };
+  }, [quiz?.id, Boolean(result), toast]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 进入页面时恢复进行中的考试（刷新 / 换设备后继续）。
+  useEffect(() => {
+    if (requestedQuiz) return;
+    let alive = true;
+    void examApi.activeExam().then(async (active) => {
+      if (!active || !alive) return;
+      const data = await api.quiz(active.quiz_id);
+      if (alive) { setQuiz(data); setResult(null); setAnswers({}); }
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [requestedQuiz]);
+  async function resumeExam(quizId: string) {
+    setBusy(true);
+    try {
+      const data = await api.quiz(quizId);
+      setQuiz(data);
+      setResult(null);
+      setAnswers({});
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
     if (!answering) {
       setExamElapsedMs(0);
@@ -145,7 +186,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
 {quiz && (
           <Button
             variant="secondary"
-            disabled={busy}
+            disabled={busy || examRunning}
             onClick={() => {
               if (result || window.confirm("确定结束本次答题？未提交答案将丢失。")) {
                 setQuiz(null);
@@ -229,7 +270,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               </p>
               {result.results.some(item => item.grading_status === "pending") && <p className="mt-2 text-sm text-muted">另有 {result.results.filter(item => item.grading_status === "pending").length} 题待人工判分，未计入总分</p>}
             </Card>
-          ) : (
+          ) : serverExam || examEstimate === undefined ? null : (
             <>
               <ExamStatusBar elapsedMs={examElapsedMs} />
               <div className="mb-5">
@@ -243,6 +284,18 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               </div>
             </>
           )}
+          {examEstimate === undefined && !result ? <Skeleton /> : serverExam && examEstimate ? (
+            <ExamSession
+              key={quiz.id}
+              quiz={quiz}
+              estimate={examEstimate}
+              onError={toast}
+              onRunningChange={setExamRunning}
+              onSealed={() => void loadHistory()}
+              onResumeActive={(id) => void resumeExam(id)}
+              onFocusQuestion={setFocusedQuestion}
+            />
+          ) : (<>
           <div className="stagger-list space-y-4">
             {quiz.questions.map((q) => {
               const item = result?.results.find((r) => r.question_id === q.id);
@@ -281,6 +334,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               <span className="text-sm text-muted">完成所有题目后提交</span>
             </div>
           )}
+          </>)}
         </>
       )}
       <div className="mb-3 mt-8 flex items-center justify-between">
@@ -304,7 +358,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                   {item.last_score === null ? "未提交" : `${item.last_score} 分`}
                 </p>
               </div>
-              <Button variant="secondary" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => void open(item.id)}>
+              <Button variant="secondary" className="shrink-0 whitespace-nowrap" disabled={busy || examRunning} onClick={() => void open(item.id)}>
                 查看
               </Button>
             </Card>
