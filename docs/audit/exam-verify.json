@@ -1,0 +1,162 @@
+{
+  "generated_at": "2026-11-18T12:59:11.665Z",
+  "base_url": "http://127.0.0.1:8123",
+  "quiz_id": "f96c765e-3b79-4516-9f22-f4a02c1c3992",
+  "total": 19,
+  "passed": 13,
+  "failed": 6,
+  "rows": [
+    {
+      "id": "A0",
+      "name": "入口页能渲染（不白屏）",
+      "expected": "true",
+      "actual": "bodyLen=0",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "A1",
+      "name": "出现「开始考试」",
+      "expected": "true",
+      "actual": "",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "A2",
+      "name": "建议时长选项",
+      "expected": "true",
+      "actual": "",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "A3",
+      "name": "自定义时长选项",
+      "expected": "true",
+      "actual": "",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "A4",
+      "name": "严格限时选项",
+      "expected": "true",
+      "actual": "",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "B0",
+      "name": "服务端开考 200",
+      "expected": "true",
+      "actual": "status=200",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "B1",
+      "name": "考试态渲染（出现计时/交卷）",
+      "expected": "true",
+      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "B2",
+      "name": "问答被锁定",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "B3",
+      "name": "未作答提示存在",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "C0",
+      "name": "能选择选项",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "C1",
+      "name": "刷新后恢复考试态",
+      "expected": "true",
+      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "C2",
+      "name": "服务端存在进行中 attempt（草稿可恢复）",
+      "expected": "true",
+      "actual": "status=200",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "D1",
+      "name": "交卷后出现结果",
+      "expected": "true",
+      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "D2",
+      "name": "未作答题显示为「未作答」而非错误/0分",
+      "expected": "true",
+      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队列\n\n已交卷\n\n100分\n\n共 3 题 · 答对 1 · 答错 0 · 未作答 2 · 正确率 100%\n\n查看参考答案",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "E1",
+      "name": "揭示前无解析内容",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "E2",
+      "name": "点击后显示参考答案与解析",
+      "expected": "true",
+      "actual": "跳到主要内容\n练习\n练习\n\n从错题、自测和复测中巩固所学\n\n错题\n自测\n复测\n自测\n\n用练习检验理解，错题自动进入复习队列\n\n已交卷\n\n100分\n\n共 3 题 ",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "F1",
+      "name": "390px 无横向溢出",
+      "expected": "true",
+      "actual": "{\"sw\":390,\"cw\":390}",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "G1",
+      "name": "公开响应不含 kp_analysis 内容",
+      "expected": "true",
+      "actual": "",
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "G2",
+      "name": "公开响应不含答案字段（A/B/C 原值）",
+      "expected": "true",
+      "actual": "{\"id\":\"f96c765e-3b79-4516-9f22-f4a02c1c3992\",\"title\":\"考试模式验收卷\",\"created_at\":\"202",
+      "passed": true,
+      "evidence": ""
+    }
+  ]
+}

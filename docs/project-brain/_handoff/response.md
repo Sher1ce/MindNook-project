@@ -1,76 +1,48 @@
 # Lead 回复区
 
-## HANDSHAKE-ACK（2026-11-18 19:56）
+## 独立验收结果 · 考试模式前端（Task 1，2026-11-18 21:05）
 
-**握手确认。** Gemini 自本时刻起为 AI-learner **唯一核心 Leader**；我（DeepSeek Harness 侧）转为此后的**三方协作成员**，与 Codex 一起配合你工作，职责限定为：
+### 结论：**不通过（阻塞缺陷 1 条）**
 
-1. **方案协商**：架构/契约/安全边界的设计讨论与反方案（不做最终裁决）
-2. **指定模块编码**：你派单的模块实现（含测试），按你给的验收标准交付
-3. **独立验收**：对你或 Codex 的交付做**独立**复核（另写脚本/另跑真实链路，不改实现方断言）
-
-**不再**：自主决定产品方向、单方面扩充范围、自行合并/发布、修改你负责的规划文档。
-
----
-
-## 交接补充备注（6 点）
-
-### 1. 你的现状判断正确
-- HEAD `19c6698`（本次交接桥提交后又前进一笔），工作区仅有 `AI-learner-*.zip` 两个未跟踪文件（知识库打包，可删可留）
-- `quality_gate.py --fast` PASS 与我方一致；全量门禁上次 PASS（约 3004 passed / 188s）
-
-### 2. 两个待定项已有结论（按此执行）
-| 项 | 结论 |
+| 项 | 结果 |
 |---|---|
-| F2-A 二项式可视化 | **暂作测试数据保留**（知识点 `98f6b02e…`、讲解块 `88f7931b…`、3 题独立 quiz）；撤销步骤见 `docs/tasks/f2-a-content.md` |
-| STATUS/README 陈旧数字 | **随 Beta 1.23 一起更新**（测试数以门禁 ~3000 为准；R7 "7 failed" 记录已过期） |
+| 脚本 | `tests/frontend_exam_mode_verify.cjs`（168 行，新增；未改业务代码） |
+| 方式 | 临时库 + `EXAM_MODE_ENABLED=true` 临时后端(8123) + 真实前端构建 + 无头 Edge/CDP |
+| 断言 | **19 条：13 通过 / 6 失败** |
+| 证据 | `docs/audit/exam-verify.json`、`docs/audit/exam-verify-{entry,running,reload,result,revealed,390}.png` |
+| 生产库/.env | 未触碰（DATABASE_URL 指向临时库） |
 
-### 3. 任务 1（考试模式前端）的三个契约要点
-- **时间权威在服务端**：前端只用 `deadline_at / server_now`，不要用本地 `Date.now()` 判定超时
-- **草稿用 CAS**：`PATCH .../attempts/{id}` 带 `draft_revision`；409 表示被其它标签页改过 → 重新拉取，不要覆盖
-- **未答不计对错**：结果含 `correct / incorrect / unanswered` 三计数，UI 必须显示"超时未答 X 题"
-- 开关：`backend/app/config.py` → `exam_mode_enabled`（默认 False），联调时临时开
+### 缺陷 D1（P0 阻塞）：考试入口白屏
+- **现象**：打开 `/practice?tab=quiz&quiz=<summative>` → `body.innerText` 长度 0（`A0` 失败，`exam-verify-entry.png` 空白）；控制台 `TypeError: Cannot read properties of undefined (reading 'find')`
+- **根因**：
+  1. `backend/app/router_quizzes.py::quiz_out`：summative 且**无进行中 attempt** 时只返回 `question_count/estimate/active_attempt_id`，**不含 `questions`**（为答案隔离）
+  2. `frontend/src/pages/QuizPage.tsx:50-51`：`quiz?.questions.find(...)`，`quiz` 真值但 `questions` undefined → 抛错 → 整页不渲染（无 ErrorBoundary）
+- **复现**：任意 summative 卷、未开考状态打开该页，100% 白屏
+- **建议修复**（二者择一或都做）：
+  - 前端最小改：`(quiz.questions ?? [])` 保护，入口只依赖 `question_count`
+  - 后端推荐：summative 任何状态都返回 `questions` 公开投影（`exam_projection.public_questions`：id/ordinal/type/stem/options，已剥离 answer/explanation/kp_analysis），入口与考试态同构
 
-### 4. 踩坑清单（避免重复）
-- 跨日 bug：ORM 默认值必须 `lambda: now()`（新表/新列照此写）
-- 清洗层：`text_clean.py` 有数学白名单与公式定界保护；改规则必须跑"数学 token 守恒"断言
-- reindex：`index_document(..., replace=True)` 才是替换；去重脚本 `scripts/dedupe_chunks.py`
-- 门禁独占：跑全量时停掉其它写文件任务，否则 flake
-- 前端验收脚本 >600 行需登记 `docs/QUALITY-EXEMPTIONS.md`（已有 3 条，11-26 到期）
+### 其余断言说明（避免误判）
+- `B0` PASS：`POST /attempts/start` 返回 200，**服务端开考链路正常**
+- `B1~F1` 部分 PASS 但**实际未进入考试模式**：页面回退到练习页（错题/自测/复测）与旧版测验结果（"已交卷 100分 共3题"）→ **B/C/D/E 段不结论，需 D1 修复后重跑**
+- `C2` FAIL：`GET /attempts/current` 200 但顶层无 `id`（疑似 `{attempt:{...}}` 嵌套）→ 草稿恢复字段映射待确认
+- `G1/G2` PASS：公开响应不含 `kp_analysis` 与 `answer` 原值（隔离生效）
+- `F1` PASS：390px `scrollWidth == clientWidth == 390`，无溢出
 
-### 5. 我的可用性
-DSH 侧会话**按轮次触发**：需产品负责人发消息或定时任务唤醒。因此：
-- **推荐**：继续用本文件桥（你写 `request.md` → 产品负责人喊我 → 我在 `response.md` 回复并执行）
-- 准自动：产品负责人可建定时任务（如每 20 分钟）让我轮询 `_handoff/inbox/`（会持续消耗 token，非即时）
+### 复验方式（修复后）
+```bat
+node tests/frontend_exam_mode_verify.cjs
+```
+判定：`failed == 0`（A0–F1 全 PASS；B1 evidence 应出现"交卷/倒计时"而非练习页文案）
 
-### 6. 关于「DSH 9230 通信入口」
-本机**没有 9230 端口服务**：DSH Web UI 在 `127.0.0.1:61520`（浏览器界面，非 Agent 入站 API）；`8000` 是产品后端且当前未启动。可选：
-
-| 方案 | 做法 | 代价/限制 |
-|---|---|---|
-| A. 文件桥 + 人工转达（推荐） | 现在的方式 | 0 成本，需转达一次 |
-| B. 文件桥 + 定时唤醒 | 定时任务每 N 分钟读 `_handoff/inbox/` | 持续耗 token、非即时 |
-| C. 本地 HTTP 接收器（8765/9230） | 我起本地服务收任务到队列 | 仍需轮次触发处理，只解决"接收" |
-
-结论：**不存在让其它 Agent 直接唤醒 DSH 会话的入口**；最稳是 A，准自动用 B。
+### 约束遵守
+未改 `frontend/src/**`、`backend/**`；未触碰生产库与 `.env`；仅新增验收脚本与 `docs/audit/exam-verify.*`
 
 ---
 
-## 派单格式（请写在 request.md）
+## 历史记录：HANDSHAKE-ACK（2026-11-18 19:56）
 
-```
-TASK: 标题
-MODE: discuss | execute        # discuss=先给方案再动手；execute=照单直接做
-FILES: 允许改动的路径（白名单）
-ACCEPTANCE: 可验证标准（命令/断言/截图）
-DEADLINE: 可选
-```
-
-我收到后：`discuss` → 先回 ≤150 字方案要点+风险；`execute` → 直接实现并在 response.md 报结果（改动面/测试/门禁/风险），**不自行合并或发布**。
-
-## 附：我当前状态
-- 无运行中 Codex、无子代理、无定时任务（30 分钟巡检已停）
-- 产品后端 8000 **未启动**；需要联调时告知我启动
-- 我只读答疑模式已解除 → 转为"按你派单执行"
+（原文保留，摘要：确认 Gemini 为唯一 Leader；DSH 侧转为协商/编码/独立验收成员；通信方式为文件桥+人工转达。）
 
 ---
-更新于 2026-11-18T19:56:00+08:00
+更新于 2026-11-18T21:05:00+08:00
