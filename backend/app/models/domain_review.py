@@ -118,6 +118,7 @@ class MistakeState(Identity, Owned, Created, Base):
     point_ids: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     cause: Mapped[str | None] = mapped_column(Text)
+    error_tag: Mapped[str | None] = mapped_column(String(20))
     fix: Mapped[str | None] = mapped_column(Text)
     cycle: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # 手写乐观锁：冲突时由服务端回 409，不依赖 SQLAlchemy 的隐式版本异常。

@@ -273,12 +273,16 @@ class SourceRef(Output):
     url: str | None = None
 
 
+ErrorTag = Literal["concept", "formula", "calculation", "reading", "method", "other"]
+
+
 class MistakeTransition(Output):
     id: str
     from_status: str | None = Field(default=None, alias="from")
     to: str | None = None
     at: Timestamp | None = None
     cause: str | None = None
+    error_tag: ErrorTag | None = None
     fix: str | None = None
     rejection_reason: str | None = None
     version: int | None = None
@@ -299,6 +303,7 @@ class MistakeStateOut(Output):
     point_names: list[str] = Field(default_factory=list)
     stem: str | None = None
     cause: str | None = None
+    error_tag: ErrorTag | None = None
     fix: str | None = None
     cycle: int = 1
     version: int = 1
@@ -328,6 +333,7 @@ class MistakeCorrectionIn(BaseModel):
 
     cause: str = ""
     fix: str = ""
+    error_tag: ErrorTag | None = None
     version: int = Field(default=0, ge=0)
     idempotency_key: str = ""
 

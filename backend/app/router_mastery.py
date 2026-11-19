@@ -22,7 +22,9 @@ def get_mastery_overview(db: Session = Depends(get_db)):
 
 @router.get("/weak")
 def get_weak_points(per_subject: int = Query(3, ge=1, le=10),
+                    include_error_tags: bool = False,
                     db: Session = Depends(get_db)):
     """按学科分组的真薄弱（每科 ≤per_subject 条）+ 全局待学数。"""
     return service.weak_by_subject(db, get_settings().default_user_id,
-                                   per_subject=per_subject)
+                                   per_subject=per_subject,
+                                   include_error_tags=include_error_tags)

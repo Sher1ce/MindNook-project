@@ -9,7 +9,9 @@ from .config import get_settings
 from .db import get_db
 from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
 from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecomputeIn,
-    KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch, OK, UnderstandingStatus)
+    KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch,
+    KnowledgePrerequisiteIn, KnowledgePrerequisiteOut, OK, UnderstandingStatus)
+from .services import knowledge_prerequisites
 from .services.knowledge_evidence import add_evidence, evidence_for_points, recompute_all, recompute_understanding, unique_evidence
 import hashlib
 import json
@@ -80,6 +82,34 @@ def recompute_points(db: Session = Depends(get_db)):
 @router.get("/{point_id}", response_model=KnowledgePointDetail)
 def get_point(point_id: str, db: Session = Depends(get_db)):
     return point_detail(db, owned(db, KnowledgePoint, point_id))
+
+
+@router.get("/{point_id}/prerequisites", response_model=list[KnowledgePrerequisiteOut])
+def list_point_prerequisites(point_id: str, db: Session = Depends(get_db)):
+    return knowledge_prerequisites.list_prerequisites(db, point_id, get_settings().default_user_id)
+
+
+@router.post("/{point_id}/prerequisites", response_model=KnowledgePrerequisiteOut)
+def add_point_prerequisite(
+    point_id: str, body: KnowledgePrerequisiteIn, db: Session = Depends(get_db),
+):
+    edge = knowledge_prerequisites.add_prerequisite(
+        db, point_id, body.prerequisite_id, get_settings().default_user_id,
+    )
+    db.commit()
+    return edge
+
+
+@router.delete("/{point_id}/prerequisites", response_model=OK)
+def delete_point_prerequisite(
+    point_id: str, prerequisite_id: str = Query(min_length=1, max_length=36),
+    db: Session = Depends(get_db),
+):
+    knowledge_prerequisites.remove_prerequisite(
+        db, point_id, prerequisite_id, get_settings().default_user_id,
+    )
+    db.commit()
+    return OK()
 
 
 @router.get("/{point_id}/evidence", response_model=list[KnowledgeEvidenceOut])

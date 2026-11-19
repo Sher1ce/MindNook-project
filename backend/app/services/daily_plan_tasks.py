@@ -1,16 +1,9 @@
 """T41 / B2 每日任务理由链：可解释、可定位、受预算与学习顺序约束。
 
-硬约束（服务端强制，客户端不能改）：
-* 所有任务合计 ≤ `profile.daily_minutes`（预算不足整组延期，不截断来源、不强缩分钟）。
-* 新授按 watch + practice 原子组入队，装不下整组就整组延期。
-* 到期复习优先，其次已到 redo_at 的复做，再选当前课时的新授，最后薄弱点补练。
-* 档位准入：没接触过/见过 → basic；能跟做 → guided；能独立做及以上 → variant；
-  点未校准时按最低档安全排题。
-* 来源只取已核实的 chunk / 物理页标记；缺来源不输出任务，进 deferred 说明原因。
-* 任务分钟由服务端按任务级别与材料长度估算，并写入签名 task_token；GET 预览不写库。
-
-`/learning/plan` 与 `/learning/suggest` 共用 `resolve_learning_target`，保证“当前课时”
-一致；计划先形成全学科稳定顺序，再按学科/课程过滤展示，不按过滤重新分配预算。
+依次安排到期复习、到期复做、新授和薄弱点补练。全学科共用预算，新授由讲解和练习
+组成，预算不足时整组延期。按掌握档位选题，未校准按最低档。来源限可定位片段或物理页，
+缺来源时说明延期原因。任务分钟计入签名令牌，预览只读，展示过滤不改变分配。
+每日计划与学习建议共用 `resolve_learning_target` 选定当前课时。
 """
 from __future__ import annotations
 
@@ -31,6 +24,7 @@ from ..models import (
     LessonPoint, LectureBlock, Question,
 )
 from .knowledge import points_for_question
+from .knowledge_prerequisites import direct_prerequisite_ids
 from .mastery_policy import weak_points, status_of
 from .learning_suggest import resolve_learning_target
 from .mistake_states import points_of, question_of, question_source, redo_due, source_out
@@ -58,17 +52,9 @@ LEVEL_DIFFICULTIES = {
 DEFAULT_SECRET = "study-agent-b2-task-token"
 
 
-# ---------------------------------------------------------------------------
-# 错误体
-# ---------------------------------------------------------------------------
-
 def error(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status, detail={"code": code, "message": message})
 
-
-# ---------------------------------------------------------------------------
-# 档位
-# ---------------------------------------------------------------------------
 
 def stage_of(point: KnowledgePoint | None) -> str:
     """六档；旧值（未接触/初步理解…）与未知值一律按最低档，不猜。"""
@@ -90,10 +76,6 @@ def question_fits(question, level: str) -> bool:
         difficulty = "easy"
     return difficulty in allowed_difficulties(level)
 
-
-# ---------------------------------------------------------------------------
-# 签名任务令牌
-# ---------------------------------------------------------------------------
 
 def _secret() -> bytes:
     settings = get_settings()
@@ -131,10 +113,6 @@ def read_task_token(token: str) -> dict:
         raise error(422, "INVALID_TOKEN", "任务令牌内容损坏")
     return payload
 
-
-# ---------------------------------------------------------------------------
-# 任务构造
-# ---------------------------------------------------------------------------
 
 def task_id_for(user_id: str, day: date, kind: str, key: str) -> str:
     digest = hashlib.sha1(f"{user_id}|{day.isoformat()}|{kind}|{key}".encode("utf-8"))
@@ -208,10 +186,6 @@ def deferred(candidate_id: str, code: str, minutes: int | None, reason: str) -> 
             "required_minutes": minutes, "reason": _reason(reason)}
 
 
-# ---------------------------------------------------------------------------
-# 候选解析
-# ---------------------------------------------------------------------------
-
 def primary_point(db: Session, question: Question | None,
                   user_id: str) -> KnowledgePoint | None:
     if question is None:
@@ -278,6 +252,10 @@ def lesson_prerequisites(db: Session, lesson_id: str, user_id: str) -> list[str]
             if point.id not in point_ids:
                 point_ids.append(point.id)
     return point_ids
+
+
+def point_prerequisites(db: Session, point_id: str, lesson_id: str, user_id: str) -> list[str]:
+    return direct_prerequisite_ids(db, point_id, user_id) or lesson_prerequisites(db, lesson_id, user_id)
 
 
 def unmet_prerequisites(db: Session, point_ids: list[str]) -> list[str]:
@@ -460,13 +438,13 @@ def lesson_pair(db: Session, user_id: str, day: date) -> tuple[list[PlanTask], l
                              f"《{block.title or lesson.title}》还没有关联知识点，先校准再排任务")]
     stage = stage_of(point)
     level = level_of(stage)
-    prerequisites = lesson_prerequisites(db, lesson.id, user_id)
+    prerequisites = point_prerequisites(db, point.id, lesson.id, user_id)
     unmet = unmet_prerequisites(db, prerequisites)
     if unmet:
-        names = [db.get(KnowledgePoint, identifier).name for identifier in unmet]
+        names = [getattr(db.get(KnowledgePoint, identifier), "name", identifier) for identifier in unmet]
         return [], [deferred(lesson.id, "prerequisite", WATCH_MINUTES + 4,
-                             f"前课知识点「{'、'.join(name or '' for name in names)}」"
-                             f"还没到能独立做，先补前课再讲新课")]
+                             f"前置知识点「{'、'.join(name or '' for name in names)}」"
+                             "还没到能独立做，先补齐前置再讲新课")]
     if lesson.status == "not_started" and _has_earlier_unfinished(db, lesson, user_id):
         return [], [deferred(lesson.id, "prerequisite", WATCH_MINUTES + 4,
                              "课时顺序：前课还没完成，暂不安排这节课的新授")]
@@ -515,5 +493,3 @@ def _has_earlier_unfinished(db: Session, lesson, user_id: str) -> bool:
         CourseLesson.user_id == user_id,
     ))
     return any(item.status != "completed" for item in earlier)
-
-

@@ -242,6 +242,7 @@ def init_db() -> None:
         ("user_words", "phonetic_uk", "VARCHAR(200) NOT NULL DEFAULT ''"),
         ("user_words", "phonetic_us", "VARCHAR(200) NOT NULL DEFAULT ''"),
         ("user_words", "examples", "JSON NOT NULL DEFAULT '[]'"),
+        ("mistake_states", "error_tag", "VARCHAR(20)"),
     ):
         try:
             with engine.begin() as connection:
@@ -266,8 +267,8 @@ def init_db() -> None:
                 if table == "chunks" and column == "section_id":
                     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_chunks_section_id ON chunks (section_id)"))
         except SQLAlchemyError:
-            if table == "subjects" and column == "category_id":
-                raise  # S2 cannot safely serve Subject with a partially upgraded schema.
+            if (table == "subjects" and column == "category_id") or (table == "mistake_states" and column == "error_tag"):
+                raise  # S2 / B3 cannot safely serve partially upgraded schema.
             logging.getLogger(__name__).warning(
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
             )

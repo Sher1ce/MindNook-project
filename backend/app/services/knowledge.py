@@ -15,6 +15,7 @@ from ..models import (
 )
 from ..schemas import KnowledgePointDetail, KnowledgePointOut, KnowledgePointRef
 from .concurrency import atomic_update
+from .knowledge_prerequisites import rehang_prerequisites
 
 
 def normalized_name(name: str) -> str:
@@ -300,6 +301,7 @@ def merge_points(db, source, target):
         return target
     if source.user_id != target.user_id or source.subject_id != target.subject_id:
         raise ValueError("只能合并同一用户、同一学科的知识点")
+    rehang_prerequisites(db, source.id, target.id, target.user_id)
     for field in ("summary", "detail"):
         if len(getattr(source, field)) > len(getattr(target, field)):
             setattr(target, field, getattr(source, field))

@@ -289,6 +289,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/insights.py` | 知 | service | 只读事件/证据的日周学情、薄弱点及规则小结，不调用模型 |
 | `backend/app/services/knowledge.py` | 知 | service | 知识点关系/聚合/合并、旧数值 mastery 与作答计数 |
 | `backend/app/services/knowledge_evidence.py` | 知 | service | 六档证据计算/写入/重算，历史跨表回填去重、独立性/跨时门禁 |
+| `backend/app/services/knowledge_prerequisites.py` | 知 | service | 知识点前置依赖图谱（DAG）：增删查、写锁防成环与合并重挂 |
 | `backend/app/services/learning_report.py` | 知 | service | 只读学习报告组装，HTML/PDF 导出 |
 | `backend/app/services/learning_suggest.py` | 教 | service | 当前学科/课程/课时唯一共享顺序解析器与学习建议 |
 | `backend/app/services/limits.py` | shared | service | 下载/文档/图片/DOCX 资源预算，不管理每日学习预算 |

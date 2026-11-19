@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
+from .mistake_states import ERROR_TAG_LABELS, ERROR_TAGS, resolve_error_tag
 from ..models import (
     Course,
     CourseLesson,
@@ -84,14 +85,29 @@ def _evidence_stats(db: Session, user_id: str) -> dict[str, dict]:
             for point_id, count, wrong, last_at, recent in rows}
 
 
-def _causes_by_point(db: Session, user_id: str) -> dict[str, list]:
-    rows = db.execute(select(MistakeState.point_ids, MistakeState.cause).where(
-        MistakeState.user_id == user_id, MistakeState.cause.is_not(None)))
+def _causes_by_point(db: Session, user_id: str) -> tuple[dict[str, list], dict[str, list[str]]]:
+    rows = db.execute(select(MistakeState.point_ids, MistakeState.cause, MistakeState.error_tag).where(
+        MistakeState.user_id == user_id,
+        MistakeState.cause.is_not(None) | MistakeState.error_tag.is_not(None),
+    ))
     causes: dict[str, list] = defaultdict(list)
-    for point_ids, cause in rows:
+    tags: dict[str, list[str]] = defaultdict(list)
+    for point_ids, cause, error_tag in rows:
+        resolved = resolve_error_tag(error_tag, cause)
         for point_id in point_ids or []:
-            causes[str(point_id)].append(cause)
-    return causes
+            key = str(point_id)
+            if cause is not None:
+                causes[key].append(cause)
+            tags[key].append(resolved)
+    return causes, tags
+
+
+def _error_tag_stats(tags: list[str] | None) -> list[dict]:
+    if not tags:
+        return []
+    counts = Counter(tags)
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], ERROR_TAGS.index(item[0])))
+    return [{"tag": tag, "label": ERROR_TAG_LABELS[tag], "count": count} for tag, count in ordered]
 
 
 def _cause_summary(causes: list) -> str | None:
@@ -176,13 +192,14 @@ def _is_weak(stage: str, wrong_count: int) -> bool:
     return wrong_count >= 1 or STAGE_ORDER[stage] <= 2
 
 
-def weak_by_subject(db: Session, user_id: str, per_subject: int = 3) -> dict:
+def weak_by_subject(db: Session, user_id: str, per_subject: int = 3,
+                    *, include_error_tags: bool = False) -> dict:
     per_subject = max(1, min(int(per_subject), 10))
     subjects = _subjects(db, user_id)
     subject_names = {subject.id: subject.name for subject in subjects}
     groups: dict[str | None, dict] = {}
     evidence = _evidence_stats(db, user_id)
-    causes = _causes_by_point(db, user_id)
+    causes, tags_by_point = _causes_by_point(db, user_id)
     reference = now()
     candidates: dict[str | None, list[tuple]] = defaultdict(list)
     pending = 0
@@ -213,8 +230,9 @@ def weak_by_subject(db: Session, user_id: str, per_subject: int = 3) -> dict:
                      "total_weak": 0, "items": []}
             groups[key] = group
         group["total_weak"] = len(rows)
+        group_tags: list[str] = []
         for _, _, _, point, stage, wrong_count, last_at in rows[:per_subject]:
-            group["items"].append({
+            item = {
                 "point_id": point.id,
                 "name": point.name,
                 "subject": name,
@@ -223,7 +241,14 @@ def weak_by_subject(db: Session, user_id: str, per_subject: int = 3) -> dict:
                 "wrong_count": wrong_count,
                 "error_cause_summary": _cause_summary(causes.get(point.id)),
                 "last_at": _iso(last_at),
-            })
+            }
+            if include_error_tags:
+                point_tags = tags_by_point.get(point.id) or []
+                item["error_tags"] = _error_tag_stats(point_tags)
+                group_tags.extend(point_tags)
+            group["items"].append(item)
+        if include_error_tags:
+            group["top_error_tags"] = _error_tag_stats(group_tags)[:3]
     ordered = []
     for subject in subjects:
         group = groups.get(subject.id)

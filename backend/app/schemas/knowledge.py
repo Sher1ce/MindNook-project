@@ -10,6 +10,8 @@ __all__ = [
     "KnowledgePointIn",
     "UnderstandingStatus",
     "KnowledgePointPatch",
+    "KnowledgePrerequisiteIn",
+    "KnowledgePrerequisiteOut",
     "KnowledgeExplainIn",
     "KnowledgeRecomputeIn",
     "KnowledgeEvidenceOut",
@@ -37,6 +39,17 @@ class KnowledgePointPatch(BaseModel):
     importance: int | None = Field(default=None, ge=1, le=5)
     subject_id: str | None = None
     understanding_status: UnderstandingStatus | None = None
+
+
+class KnowledgePrerequisiteIn(BaseModel):
+    prerequisite_id: str = Field(min_length=1, max_length=36)
+
+
+class KnowledgePrerequisiteOut(Output):
+    id: str
+    point_id: str
+    prerequisite_id: str
+    created_at: Timestamp
 
 
 class KnowledgeExplainIn(BaseModel):

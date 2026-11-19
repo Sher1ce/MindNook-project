@@ -7,7 +7,11 @@ from sqlalchemy.schema import CreateIndex
 from ..config import get_settings
 from .base import Base, Created, Identity, Owned, new_id, now
 
-__all__ = ['KnowledgePoint', 'Analogy', 'KnowledgeEvidence', 'TodayKnowledgeCompletion', 'KnowledgePointDocument', 'KnowledgePointQuestion', 'KnowledgeNote', 'KnowledgeDraft', 'AiNote']
+__all__ = [
+    "KnowledgePoint", "KnowledgePrerequisite", "Analogy", "KnowledgeEvidence",
+    "TodayKnowledgeCompletion", "KnowledgePointDocument", "KnowledgePointQuestion",
+    "KnowledgeNote", "KnowledgeDraft", "AiNote",
+]
 
 
 class KnowledgePoint(Identity, Owned, Created, Base):
@@ -34,6 +38,20 @@ class KnowledgePoint(Identity, Owned, Created, Base):
     review_correct: Mapped[int] = mapped_column(Integer, default=0)
     last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
+
+
+class KnowledgePrerequisite(Identity, Owned, Created, Base):
+    __tablename__ = "knowledge_prerequisites"
+    __table_args__ = (
+        UniqueConstraint("user_id", "point_id", "prerequisite_id"),
+        CheckConstraint("point_id != prerequisite_id"),
+    )
+    point_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"), index=True,
+    )
+    prerequisite_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_points.id", ondelete="CASCADE"), index=True,
+    )
 
 
 class Analogy(Identity, Owned, Created, Base):

@@ -55,8 +55,8 @@ def correct_mistake(mistake_id: str, body: MistakeCorrectionIn,
     mistake_states.begin_write(db)
     state = mistake_states.owned_state(db, user_id, mistake_id)
     state, transition_id = mistake_states.apply_correction(
-        db, user_id, state, cause=body.cause, fix=body.fix, version=body.version,
-        idempotency_key=body.idempotency_key,
+        db, user_id, state, cause=body.cause, fix=body.fix, error_tag=body.error_tag,
+        version=body.version, idempotency_key=body.idempotency_key,
     )
     db.commit()
     return MistakeCorrectionResult(

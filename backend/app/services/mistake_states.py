@@ -40,6 +40,37 @@ from .srs import review_date
 STATUSES = ("pending", "corrected", "redo_passed")
 STATUS_LABELS = {"pending": "待验证", "corrected": "已订正", "redo_passed": "已复做对"}
 KINDS = ("manual", "quiz_attempt", "review_history", "learning_event")
+ERROR_TAGS = ("concept", "formula", "calculation", "reading", "method", "other")
+ERROR_TAG_LABELS = {
+    "concept": "概念不清",
+    "formula": "公式/定理记错",
+    "calculation": "计算失误",
+    "reading": "审题/条件遗漏",
+    "method": "方法/思路卡壳",
+    "other": "其他",
+}
+_TAG_KEYWORDS = (
+    ("formula", ("公式", "定理", "法条", "性质", "推论", "背错", "记混")),
+    ("calculation", ("计算", "算错", "符号", "进位", "正负", "漏乘", "化简", "粗心", "抄错")),
+    ("reading", ("审题", "看错", "漏看", "条件", "单位", "题意", "看反")),
+    ("concept", ("概念", "定义", "混淆", "理解", "含义", "边界")),
+    ("method", ("思路", "方法", "步骤", "卡壳", "不会做", "推导")),
+)
+
+
+def resolve_error_tag(error_tag: str | None, cause: str | None = None) -> str:
+    """结构化错因归一：显式合法标签优先，否则按错因文本确定性归类。"""
+    if error_tag is not None:
+        tag = error_tag.strip()
+        if tag not in ERROR_TAGS:
+            raise error(422, "INVALID_CORRECTION", "不支持的错因标签")
+        return tag
+    text_cause = (cause or "").strip()
+    if text_cause:
+        for tag, keywords in _TAG_KEYWORDS:
+            if any(word in text_cause for word in keywords):
+                return tag
+    return "other"
 REDO_DELAY = timedelta(hours=24)
 TEXT_MIN, TEXT_MAX = 1, 2000
 MISSING_EVIDENCE = "缺少知识点关联，无法写入复做证据，待人工校准"
@@ -157,6 +188,7 @@ def source_out(db: Session, document_id: str, chunk: Chunk | None = None,
 
 def write_transition(db: Session, state: MistakeState, *, from_status: str | None,
                      to_status: str, cause: str | None = None, fix: str | None = None,
+                     error_tag: str | None = None,
                      evidence_ids: list[str] | None = None,
                      rejection_reason: str | None = None) -> LearningEvent:
     event = LearningEvent(
@@ -169,6 +201,7 @@ def write_transition(db: Session, state: MistakeState, *, from_status: str | Non
             "from": from_status,
             "to": to_status,
             "cause": cause,
+            "error_tag": error_tag,
             "fix": fix,
             "origin_ref": state.origin_ref,
             "last_wrong_ref": state.last_wrong_ref,
@@ -195,7 +228,8 @@ def transition_rows(db: Session, state: MistakeState) -> list[dict]:
             continue
         items.append({
             "id": row.id, "from": detail.get("from"), "to": detail.get("to"),
-            "at": row.created_at, "cause": detail.get("cause"), "fix": detail.get("fix"),
+            "at": row.created_at, "cause": detail.get("cause"),
+            "error_tag": detail.get("error_tag"), "fix": detail.get("fix"),
             "rejection_reason": detail.get("rejection_reason"),
             "version": detail.get("version"),
         })
@@ -244,7 +278,9 @@ def mistake_out(db: Session, state: MistakeState, *, transitions: bool = True) -
         subject_name=subject.name if subject is not None else None,
         point_ids=[point.id for point in points],
         point_names=[point.name for point in points],
-        stem=stem, cause=state.cause, fix=state.fix, cycle=state.cycle,
+        stem=stem, cause=state.cause,
+        error_tag=state.error_tag or (resolve_error_tag(None, state.cause) if state.cause else None),
+        fix=state.fix, cycle=state.cycle,
         version=state.version, origin_ref=ref_out(state.origin_ref),
         last_wrong_ref=ref_out(state.last_wrong_ref),
         last_attempt_ref=ref_out(state.last_wrong_ref), last_wrong_at=last_wrong_at,
@@ -351,6 +387,7 @@ def record_wrong_answer(db: Session, *, user_id: str, kind: str, ref_id: str | N
         state.cycle = (state.cycle or 1) + 1
         state.status = "pending"
         state.cause = None
+        state.error_tag = None
         state.fix = None
         state.corrected_at = None
         state.redo_at = None
@@ -452,13 +489,18 @@ def _clean_text(value: str, field: str) -> str:
 
 def apply_correction(db: Session, user_id: str, state: MistakeState, *,
                      cause: str, fix: str, version: int,
+                     error_tag: str | None = None,
                      idempotency_key: str = "") -> tuple[MistakeState, str]:
     begin_write(db)
     cause_text = _clean_text(cause, "错因")
     fix_text = _clean_text(fix, "订正方法")
+    resolved_tag = resolve_error_tag(error_tag, cause_text)
     key = _clean_key(idempotency_key, "INVALID_CORRECTION")
     scope = f"mistake_correction:{state.id}"
-    fingerprint = _fingerprint({"cause": cause_text, "fix": fix_text})
+    fp_body = {"cause": cause_text, "fix": fix_text}
+    if error_tag is not None:
+        fp_body["error_tag"] = resolved_tag
+    fingerprint = _fingerprint(fp_body)
     previous = _existing_claim(db, scope, key) if key else None
     if previous is not None:
         if previous.payload_hash != fingerprint:
@@ -472,6 +514,7 @@ def apply_correction(db: Session, user_id: str, state: MistakeState, *,
     from_status = state.status
     corrected_at = _utc(now())
     state.cause = cause_text
+    state.error_tag = resolved_tag
     state.fix = fix_text
     state.status = "corrected"
     state.corrected_at = corrected_at
@@ -482,7 +525,7 @@ def apply_correction(db: Session, user_id: str, state: MistakeState, *,
     state.version = (state.version or 1) + 1
     state.updated_at = now()
     event = write_transition(db, state, from_status=from_status, to_status="corrected",
-                             cause=cause_text, fix=fix_text)
+                             cause=cause_text, error_tag=resolved_tag, fix=fix_text)
     response = {"transition_id": event.id}
     _save_claim(db, scope, key, fingerprint, response)
     return state, event.id
