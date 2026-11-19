@@ -278,6 +278,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/data_portability.py` | 资 | service | 用户数据导出/导入稳定门面，转导出拆分后的实现并保持原导入路径 |
 | `backend/app/services/curation_rules.py` | 资 | service | 有界规则（标题/OCR/重复/误分类/知识点/公式线索）与只读模型辅助 |
 | `backend/app/services/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
+| `backend/app/services/daily_plan_tasks.py` | 教 | service | 每日任务候选解析、签名令牌与复习/复做/新授/补练任务构造 |
 | `backend/app/services/documents.py` | 资 | service | 文档持久化、原始层/清洗层落库、索引/清理/状态；混有通用 owned 所有权校验 |
 | `backend/app/services/downloads.py` | 入 | service | 逐跳校验并固定公开网络地址的有界下载 |
 | `backend/app/services/due_service.py` | shared | service | SRS/延迟复测/错题复做三类到期事实归一化为统一 DueItem 与只读诊断，不接配额/计划 |
@@ -295,6 +296,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |
 | `backend/app/services/mastery_overview.py` | 知 | service | Q10 热力图六档计数/比例（无 NaN）、近 14 天变化与按学科分组的真薄弱/待学数，只读 |
 | `backend/app/services/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
+| `backend/app/services/mistake_redo.py` | 复 | service | 错题复做核验：多来源作答解析、独立性判定与门禁转态 |
 | `backend/app/services/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |
 | `backend/app/services/mistakes.py` | 复 | service | 手录/照片错题生成题目、参考/知识点/复习项，接入三态 |
 | `backend/app/services/ocr.py` | 入 | service | 本地 OCR 惰性加载、文字行与几何布局提取 |
