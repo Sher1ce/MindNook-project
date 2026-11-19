@@ -30,7 +30,7 @@ export function LearningCheckpointCard({ blockId, checkpoint, state, onChange }:
   const pending = useRef(false);
   const { answer = "", busy = false, error = "", result, hints = [], showHint = false, skipped = false } = state;
   // 需要解释原因的问句仍用文字作答，避免用是非选项代替推理。
-  const judgment = /判断(?:正误|题|一下|：|:)|是否|对(?:不对|吗)|正确吗|错误吗|成立吗|[（(]对[\/／、错]+[）)]/.test(checkpoint.prompt)
+  const judgment = /判断(?:正误|题|一下|：|:)|是否|对(?:不对|吗)|正确吗|错误吗|成立吗|[（(]对[/／、错]+[）)]/.test(checkpoint.prompt)
     && !/为什么|为何|原因|解释|说明|怎样|如何/.test(checkpoint.prompt);
   const options = learningOptions({ id: checkpoint.id, stem: checkpoint.prompt, type: judgment ? "true_false" : "single_choice", options: checkpoint.options });
   const correct = result?.correct === true;

@@ -126,7 +126,7 @@ export function OcrPage() {
     return document;
   }
 
-  async function useImage(action: "save" | "ask") {
+  async function handleImageAction(action: "save" | "ask") {
     if (!file || recognizing || operation.current || (action === "ask" && !question.trim())) return;
     operation.current = true;
     setBusy(action);
@@ -253,7 +253,7 @@ export function OcrPage() {
           <h2 className="mb-4 text-lg font-semibold">使用</h2>
           {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
           <div className="grid gap-6 lg:grid-cols-2">
-            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("save"); }}>
+            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void handleImageAction("save"); }}>
               <h3 className="font-medium">保存到资料库</h3>
               <label className="block text-sm">学科<select className="mt-2 w-full" value={subjectId} disabled={locked} onChange={(event) => setSubjectId(event.target.value)}>{subjectOptions}</select></label>
               <label className="block text-sm">标签（可选，逗号分隔）<input className="mt-2 w-full" value={tags} disabled={locked} onChange={(event) => setTags(event.target.value)} /></label>
@@ -262,7 +262,7 @@ export function OcrPage() {
                 <Button variant="secondary" busy={busy === "text"} disabled={!file || recognizing || locked || !text.trim()} onClick={() => void saveText()}>保存当前文本</Button>
               </div>
             </form>
-            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void useImage("ask"); }}>
+            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void handleImageAction("ask"); }}>
               <h3 className="font-medium">直接用这张图提问</h3>
               <label className="block text-sm">学科（可选）<select className="mt-2 w-full" value={questionSubjectId} disabled={locked} onChange={(event) => setQuestionSubjectId(event.target.value)}>{subjectOptions}</select></label>
               <label className="block text-sm">问题<textarea required className="mt-2 min-h-24 w-full" value={question} disabled={locked} onChange={(event) => setQuestion(event.target.value)} placeholder="例如：请解释图中这道题的解题步骤" /></label>

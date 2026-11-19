@@ -25,7 +25,7 @@ export function record(value: unknown): value is Record<string, unknown> {
 export function safeText(value: unknown): value is string {
   // Match Python/Pydantic's Unicode code-point limits, rather than UTF-16 units.
   return typeof value === "string" && value.trim().length > 0 && [...value.trim()].length <= 1000
-    && !/[<>\[\]!]|https?:|\\(?:href|url|include)/.test(value);
+    && !/[<>[\]!]|https?:|\\(?:href|url|include)/.test(value);
 }
 export function isBinomialParams(value: unknown): value is BinomialVizV1["params"] {
   return record(value) && Object.keys(value).length === 3 && Number.isInteger(value.n)
