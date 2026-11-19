@@ -1,6 +1,6 @@
-# AI-learner Beta 1.23 开发日志（进行中，未发版）
+# AI-learner Beta 1.23 开发日志
 
-> 起始：2026-11-15。状态：**未发布**（考试模式完整版与 Q1 验收仍在进行）。
+> 起始：2026-11-15 · 发版：2026-11-19。状态：**已发布（Beta 1.23）**
 > 上一版：[Beta 1.22](AI-learner-Beta1.22-开发日志.md)
 
 ## 0. 主题
@@ -47,10 +47,9 @@
 | 前端断言（新增） | 首页 27、学科档案 40、资料库 31、Q3/Q8 29、热力图 21、笔记 23、助手 21、单词 18 |
 | 抓到的真实缺陷 | 4（见 §4 与 Q10 点阵、Q9 守卫 409） |
 
-## 6. 已知未完成（发版前必须处理）
-1. **考试模式完整版**（Codex 实现中）：迁移/惰性封卷/答案隔离/未答统计
-2. **Q1 单词前端独立验收**（需 8000 重启后真实接口）
-3. Q9 守卫放宽（仅 course/review + 近 2 小时）与 citations `document_id`
-4. 全量门禁（门禁新增：前端验收脚本已登记豁免 3 个）
-5. STATUS/README 更新与 Beta 1.23 打标
-6. 遗留：`kp_analysis` 在历史 quiz 接口的既有暴露（已从新响应移除）、老 chunk locator 变为「清洗层#N」
+## 6. 发版收口记录（2026-11-19）
+1. **考试模式前端接入**：完成三选一时长/服务端时钟/CAS 草稿/reconcile/显式解析及 4 项 UI 美化；DeepSeek 独立复验 `tests/frontend_exam_mode_verify.cjs` **22/22 PASS**（`a389d47`、`634a07a`）。
+2. **引用直达与测试修复**：补全 `citations document_id` 前端直达 `/library/document/:id`、考试未答不计分标注与 `frontend_variants.cjs` 测试桩（`e6aa420`）。
+3. **Q1 / Q9 与版本对齐**：Q1 单词（44 passed）与 Q9 助手（59 passed）后端测试通过；版本串统一为 `Beta 1.23` / `1.23.0-beta`，`STATUS.md` 与 `README.md` 基线同步更新，全量 `quality_gate.py` **3004 passed / OVERALL PASS**。
+4. **后续待办（转入下一版本）**：清理 2026-11-26 到期的 3 条行数豁免（`daily_plan.py`、`mistake_states.py`、`test_b2_mistake_states.py`）、配置前端 ESLint、算法层增强（前置依赖图谱 + 结构化错因标签）。
+5. **遗留说明**：`kp_analysis` 在历史 quiz 接口的既有暴露（已从新响应移除）、老 chunk locator 变为「清洗层#N」；F2-A 二项式演示数据暂作测试数据保留，上线前按 `docs/tasks/f2-a-content.md` 清理。

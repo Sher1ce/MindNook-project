@@ -1,6 +1,6 @@
 # AI-learner
 
-**Beta 1.22**（2026-11-13） · [开发日志](docs/AI-learner-Beta1.22-开发日志.md) · [当前状态](docs/STATUS.md)
+**Beta 1.23**（2026-11-19） · [开发日志](docs/AI-learner-Beta1.23-开发日志.md) · [当前状态](docs/STATUS.md)
 
 历史版本日志（1.0–1.21）同目录，按 `AI-learner-Beta<版本>-开发日志.md` 命名。
 
@@ -76,7 +76,7 @@ npm run build    # tsc --noEmit && vite build，产物在 frontend/dist
 python scripts/quality_gate.py
 ```
 
-在项目根目录用 `.venv` 的 Python 执行，约 140 秒（Beta 1.22 实测 139 秒）：Ruff、前端 `tsc`、行数治理、架构检查与全量 **2454 passed** 的 pytest（`-n auto` 并行）。Beta 1.22 门禁结果 PASS，架构检查 **0 errors**；前端 ESLint 尚未配置，门禁中记为 SKIP。
+在项目根目录用 `.venv` 的 Python 执行，约 5 分钟（4 workers 并行）：Ruff、前端 `tsc`、行数治理、架构检查与全量 **3004 passed** 的 pytest。Beta 1.23 门禁结果 PASS，架构检查 **0 errors**；前端 ESLint 尚未配置，门禁中记为 SKIP。
 
 `--fast` 只跑静态检查、显式跳过 pytest（此时不代表全量通过）。
 
