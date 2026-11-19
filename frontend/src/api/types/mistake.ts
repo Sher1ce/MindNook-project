@@ -5,6 +5,7 @@
  * ------------------------------------------------------------------ */
 
 export type MistakeStatus = "pending" | "corrected" | "redo_passed";
+export type ErrorTag = "concept" | "formula" | "calculation" | "reading" | "method" | "other";
 
 /** 资料定位：doc + chunk 或物理页；后端提供 url 时前端直接跳转。 */
 export interface SourceRef {
@@ -45,6 +46,7 @@ export interface MistakeTransition {
   at?: string | null;
   created_at?: string | null;
   cause?: string | null;
+  error_tag?: ErrorTag | string | null;
   fix?: string | null;
   note?: string | null;
   rejection_reason?: string | null;
@@ -63,6 +65,7 @@ export interface MistakeState {
   point_names?: string[] | null;
   stem?: string | null;
   cause?: string | null;
+  error_tag?: ErrorTag | string | null;
   fix?: string | null;
   cycle?: number | null;
   version?: number | null;
@@ -89,6 +92,7 @@ export interface MistakeStateList {
 export interface MistakeCorrectionInput {
   cause: string;
   fix: string;
+  error_tag?: ErrorTag | null;
   version: number;
   idempotency_key: string;
 }

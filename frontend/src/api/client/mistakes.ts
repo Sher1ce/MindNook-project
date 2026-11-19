@@ -77,6 +77,7 @@ export function normalizeMistakeState(value: unknown, fallbackId = ""): MistakeS
     point_names: stringList(record.point_names),
     stem: textValue(record.stem),
     cause: textValue(record.cause),
+    error_tag: textValue(record.error_tag),
     fix: textValue(record.fix),
     cycle: numberValue(record.cycle),
     version: numberValue(record.version),

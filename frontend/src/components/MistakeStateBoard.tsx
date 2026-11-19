@@ -5,8 +5,18 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type {
-  MistakeState, MistakeStatus, MistakeTransition, SourceRef,
+  ErrorTag, MistakeState, MistakeStatus, MistakeTransition, SourceRef,
 } from "../api/types";
+
+const ERROR_TAG_OPTIONS: { value: ErrorTag; label: string }[] = [
+  { value: "concept", label: "概念不清" },
+  { value: "formula", label: "公式记错" },
+  { value: "calculation", label: "计算失误" },
+  { value: "reading", label: "审题遗漏" },
+  { value: "method", label: "方法卡壳" },
+  { value: "other", label: "其他" },
+];
+const ERROR_TAG_LABELS = Object.fromEntries(ERROR_TAG_OPTIONS.map((o) => [o.value, o.label])) as Record<string, string>;
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 import { MarkdownAnswer } from "./MarkdownAnswer";
@@ -285,6 +295,11 @@ function MistakeCard({ item, detail, expanded, revealed, onToggle, onReveal, onS
             <CheckCircle2 size={14} aria-hidden="true" />已通过独立复做
           </span>
         )}
+        {status !== "pending" && current.error_tag && ERROR_TAG_LABELS[current.error_tag] && (
+          <span className="rounded-row border border-line px-2 py-0.5 text-[13px] text-muted">
+            {ERROR_TAG_LABELS[current.error_tag]}
+          </span>
+        )}
       </div>
 
       {expanded && (
@@ -374,6 +389,7 @@ function CorrectionForm({ item, onSaved, onConflict }: {
 }) {
   const headingId = useId();
   const [cause, setCause] = useState("");
+  const [errorTag, setErrorTag] = useState<ErrorTag | null>(null);
   const [fix, setFix] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -392,6 +408,7 @@ function CorrectionForm({ item, onSaved, onConflict }: {
       const result = await api.correctMistake(item.id, {
         cause: trimmedCause,
         fix: trimmedFix,
+        error_tag: errorTag,
         version: item.version ?? 1,
         idempotency_key: idempotencyKey.current,
       });
@@ -417,6 +434,28 @@ function CorrectionForm({ item, onSaved, onConflict }: {
       <p className="mt-1 break-words text-[13px] leading-5 text-warning">
         订正不等于已复做对：这里只记录错因与修正方法，次日满 24 小时独立重做通过后才会升级。
       </p>
+      <div className="mt-3">
+        <p className="mb-1.5 text-[13px] text-muted">错因标签（可选，不选将按描述自动归类）</p>
+        <div role="radiogroup" aria-label="错因标签" className="flex flex-wrap gap-2">
+          {ERROR_TAG_OPTIONS.map((opt) => {
+            const active = errorTag === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={busy}
+                onClick={() => setErrorTag((old) => (old === opt.value ? null : opt.value))}
+                style={active ? { backgroundColor: "color-mix(in srgb, var(--accent) 8%, transparent)" } : undefined}
+                className={`min-h-11 rounded-control border px-3 text-[13px] transition-colors ${active ? "border-accent font-medium text-accent" : "border-line text-text hover:border-control"}`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="grid min-w-0 gap-1.5 text-sm">
           <span className="flex flex-wrap items-center justify-between gap-2">

@@ -32,6 +32,19 @@ export interface MasteryOverview {
   summary: { total: number; mastered: number; changed_recently: number; pending_learn: number };
 }
 
+export interface ErrorTagCount {
+  tag: string;
+  label: string;
+  count: number;
+}
+
+export interface KnowledgePrerequisite {
+  id: string;
+  point_id: string;
+  prerequisite_id: string;
+  created_at: string;
+}
+
 export interface MasteryWeakItem {
   point_id: string;
   name: string;
@@ -40,6 +53,7 @@ export interface MasteryWeakItem {
   stage: MasteryStatus;
   wrong_count: number;
   error_cause_summary: string | null;
+  error_tags?: ErrorTagCount[];
   last_at: string | null;
 }
 
@@ -48,6 +62,7 @@ export interface MasteryWeakGroup {
   subject_name: string;
   /** 该学科真薄弱总数（可能大于 items.length）。 */
   total_weak: number;
+  top_error_tags?: ErrorTagCount[];
   items: MasteryWeakItem[];
 }
 

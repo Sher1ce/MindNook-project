@@ -30,7 +30,7 @@ export function KnowledgeHeatmapPage() {
     let live = true;
     setLoading(true);
     setError("");
-    void Promise.all([api.masteryOverview(), api.masteryWeak(3), api.listKnowledgePoints({ limit: 500 })])
+    void Promise.all([api.masteryOverview(), api.masteryWeak(3, true), api.listKnowledgePoints({ limit: 500 })])
       .then(([nextOverview, nextWeak, nextPoints]) => {
         if (!live) return;
         setOverview(nextOverview);

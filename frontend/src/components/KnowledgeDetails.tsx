@@ -14,6 +14,7 @@ import { useCartoonTheme } from "../hooks/useCartoonTheme";
 import { useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { UnderstandingState } from "./UnderstandingState";
 import { KnowledgeEvidencePanel } from "./KnowledgeEvidencePanel";
+import { KnowledgePrerequisitesSection } from "./KnowledgePrerequisitesSection";
 import { ExplainAnchorsForm } from "./ExplainAnchorsForm";
 
 export function MasteryBar({ value, decorated = false }: { value: number; decorated?: boolean }) {
@@ -134,6 +135,7 @@ export function KnowledgeDetails({ id, onClose, onReviewed }: { id: string; onCl
       <ExplainAnchorsForm knowledgePointId={detail.id} onSubmitted={refreshStatus} />
       <p className="text-[13px] leading-5 text-muted">档位由作答证据推动：独立答对会升级；用提示、看答案或依赖讲解不计为独立，档位会回落。待校准表示证据还少，档位仅供参考。</p>
       <KnowledgeEvidencePanel knowledgePointId={detail.id} count={detail.evidence_count} refreshToken={evidenceRefresh} />
+      <KnowledgePrerequisitesSection pointId={detail.id} />
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
       <section>
         <h3 className="mb-2 font-semibold">来源资料</h3>

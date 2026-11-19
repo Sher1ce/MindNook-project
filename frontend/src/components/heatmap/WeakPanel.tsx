@@ -70,15 +70,39 @@ export function WeakPanel({ groups, pendingLearn, subjectFilter }: { groups: Mas
       {visible.map((group) => (
         <section key={group.subject_id ?? "none"} aria-label={`${group.subject_name}的薄弱项`} className="min-w-0 rounded-row border border-line bg-ground p-3">
           <header className="mb-2 flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-            <h3 className="min-w-0 break-words text-sm font-medium text-text">{group.subject_name}</h3>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h3 className="min-w-0 break-words text-sm font-medium text-text">{group.subject_name}</h3>
+              {group.top_error_tags?.[0] && (
+                <span className="rounded-row border border-line px-2 py-0.5 text-[13px] text-muted">
+                  高频：{group.top_error_tags[0].label} ×{group.top_error_tags[0].count}
+                </span>
+              )}
+            </div>
             <span className="num text-[13px] text-muted">共 {group.total_weak} 个薄弱 · 只列前 {Math.min(3, group.items.length)} 个</span>
           </header>
+          {(group.top_error_tags?.length ?? 0) > 1 && (
+            <details className="mb-2 text-[13px] text-muted">
+              <summary className="cursor-pointer select-none hover:text-text">展开全部高频错因</summary>
+              <div className="mt-1.5 flex min-w-0 flex-wrap gap-1.5">
+                {group.top_error_tags!.map((tag) => (
+                  <span key={tag.tag} className="rounded-row border border-line bg-surface px-2 py-0.5 text-[13px] text-muted">
+                    {tag.label} ×{tag.count}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
           <ul className="min-w-0 space-y-1.5">
             {group.items.slice(0, 3).map((item) => (
               <li key={item.point_id} className="min-w-0 rounded-row bg-surface px-3 py-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="min-w-0 flex-1 break-words text-[13px] font-medium text-text">{item.name}</span>
                   <MasteryBadge status={item.stage} size="sm" />
+                  {item.error_tags?.[0] && (
+                    <span className="rounded-row border border-line px-2 py-0.5 text-[13px] text-muted">
+                      {item.error_tags[0].label}
+                    </span>
+                  )}
                   <span className="num text-[13px] text-warning">错题 {item.wrong_count}</span>
                 </div>
                 <p className="mt-1 break-words text-[13px] leading-6 text-muted">
