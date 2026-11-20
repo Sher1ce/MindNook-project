@@ -123,10 +123,10 @@ def test_request_budget_counts_revalidation(client, assistant_data, monkeypatch,
     with caplog.at_level(logging.INFO):
         response = request(client, surface="course", anchors={"point_id": "as-point"})
     assert response.status_code == 200
-    assert response.json()["used_tools"] == ["get_mastery"]
+    assert response.json()["used_tools"] == ["get_mastery", "get_learning_path"]
     record = json.loads(next(r.message.split("assistant_ask ")[1] for r in caplog.records
                              if r.message.startswith("assistant_ask ")))
-    assert record["tool_calls"] == 2
+    assert record["tool_calls"] == 4
 
 
 def test_foreign_anchor_404(client, assistant_data):

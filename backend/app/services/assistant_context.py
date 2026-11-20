@@ -22,6 +22,7 @@ from .ai_contract import CODE_BUDGET_EXCEEDED, ToolBudget, ToolError, encode_siz
 from .notes_context import owned, read_sources, scope_for_note
 
 MAX_CONTEXT_BYTES = 8 * 1024
+MAX_CONTEXT_PATH_STEPS = 5
 REQUEST_TOOL_BUDGET = ContextVar("assistant_tool_budget", default=None)
 SURFACE_ANCHORS = {
     "home": set(),
@@ -256,6 +257,20 @@ def _home(builder):
     for point in items[:5]:
         builder.add("weak_points", {k: point[k] for k in ("point_id", "name", "stage", "wrong_count")},
                     "task", "weak_point:" + point["point_id"])
+    paths = builder.tool("get_learning_path", {"limit": 3})
+    if paths.get("recommendations"):
+        builder.add("learning_paths", paths, "task", "learning_paths")
+
+
+def _add_learning_path(builder, point_id):
+    path = builder.tool("get_learning_path", {"point_id": point_id, "max_depth": 6})
+    steps = path.get("steps")
+    if steps:
+        builder.add("learning_path", {
+            "target": path["target"],
+            "steps": steps[:MAX_CONTEXT_PATH_STEPS],
+            "truncated": path["truncated"] or len(steps) > MAX_CONTEXT_PATH_STEPS,
+        }, "task", "learning_path:" + point_id)
 
 
 def _course(builder, rows):
@@ -272,6 +287,8 @@ def _course(builder, rows):
         builder.add("lesson", {"id": lesson.id, "title": lesson.title[:160],
             "order_index": lesson.order_index, "objectives": [x[:160] for x in lesson.objectives[:5] if isinstance(x, str)]},
             "task", lesson.id)
+    if point:
+        _add_learning_path(builder, point.id)
     doc_ids = set(course.source_document_ids or []) if course else set(builder.db.scalars(
         select(KnowledgePointDocument.document_id).where(KnowledgePointDocument.knowledge_point_id == point.id)))
     if point and course:
@@ -333,11 +350,15 @@ def _review(builder, rows):
         builder.add("submission", {"id": history.id, "student_answer": history.answer[:600],
             "correct": history.correct}, "mistake", history.id)
     ids = list(builder.db.scalars(select(KnowledgePoint.id).join(KnowledgePointQuestion).where(
-        KnowledgePointQuestion.question_id == question.id, KnowledgePoint.user_id == builder.user_id)))
+        KnowledgePointQuestion.question_id == question.id, KnowledgePoint.user_id == builder.user_id
+    ).order_by(KnowledgePoint.id)))
     _mistakes(builder, ids)
     for point_id in ids[:3]:
         data = builder.tool("get_mastery", {"point_id": point_id})
         builder.add("mastery", data, "task", "mastery:" + point_id)
+    if ids:
+        point = rows.get("point_id")
+        _add_learning_path(builder, point.id if point else ids[0])
 
 
 def build_context(db, user_id, surface, anchors):

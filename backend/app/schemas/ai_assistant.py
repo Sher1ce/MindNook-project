@@ -1,7 +1,7 @@
 """AI 助手工具请求契约（shared，裁决 §4.3–4.7）。
 
-只放第一批 5 个只读工具的参数 schema：每级 additionalProperties=false，
-ID 1–64、Query 1–200、limit 按工具上限（5/8/10/10）。响应是 ToolResult 字典，
+只读工具的参数 schema：每级 additionalProperties=false，
+ID 1–64、Query 1–200、limit 按工具上限。响应是 ToolResult 字典，
 由 `services/ai_contract.py` 构造，不在本模块声明为模型。
 
 `get_mistakes` 的 point_id / subject_id 严格 oneOf 互斥（裁决 §4.6）。
@@ -10,21 +10,21 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
     "ToolArgs", "SearchKnowledgePointsArgs", "SearchChunksArgs", "GetMasteryArgs",
-    "GetMistakesArgs", "GetReviewDueArgs",
+    "GetMistakesArgs", "GetReviewDueArgs", "GetLearningPathArgs",
 ]
 
 
-class ToolArgs(BaseModel):
+class StrictArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class SearchKnowledgePointsArgs(ToolArgs):
+class SearchKnowledgePointsArgs(StrictArgs):
     query: str = Field(min_length=1, max_length=200)
     subject_id: str | None = Field(default=None, min_length=1, max_length=64)
     limit: int = Field(default=5, ge=1, le=5)
 
 
-class SearchChunksArgs(ToolArgs):
+class SearchChunksArgs(StrictArgs):
     query: str = Field(min_length=1, max_length=200)
     subject_id: str | None = Field(default=None, min_length=1, max_length=64)
     knowledge_point_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -32,11 +32,11 @@ class SearchChunksArgs(ToolArgs):
     limit: int = Field(default=4, ge=1, le=8)
 
 
-class GetMasteryArgs(ToolArgs):
+class GetMasteryArgs(StrictArgs):
     point_id: str = Field(min_length=1, max_length=64)
 
 
-class GetMistakesArgs(ToolArgs):
+class GetMistakesArgs(StrictArgs):
     point_id: str | None = Field(default=None, min_length=1, max_length=64)
     subject_id: str | None = Field(default=None, min_length=1, max_length=64)
     limit: int = Field(default=3, ge=1, le=10)
@@ -48,6 +48,26 @@ class GetMistakesArgs(ToolArgs):
         return self
 
 
-class GetReviewDueArgs(ToolArgs):
+class GetReviewDueArgs(StrictArgs):
     subject_id: str | None = Field(default=None, min_length=1, max_length=64)
     limit: int = Field(default=5, ge=1, le=10)
+
+
+class GetLearningPathArgs(StrictArgs):
+    point_id: str | None = Field(default=None, min_length=1, max_length=64)
+    subject_id: str | None = Field(default=None, min_length=1, max_length=64)
+    include_mastered: bool = False
+    limit: int = Field(default=5, ge=1, le=10)
+    max_depth: int = Field(default=10, ge=1, le=30)
+
+    @model_validator(mode="after")
+    def _exclusive_scope(self):
+        if self.point_id is not None and self.subject_id is not None:
+            raise ValueError("point_id 和 subject_id 不能同时指定")
+        return self
+
+
+ToolArgs = (
+    SearchKnowledgePointsArgs | SearchChunksArgs | GetMasteryArgs
+    | GetMistakesArgs | GetReviewDueArgs | GetLearningPathArgs
+)

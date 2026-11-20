@@ -249,7 +249,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/plan_execution.py` | 教 | service | R7 签名令牌、执行来源/slot/cycle 验证、事务配额与写锁；不取代复域状态机 |
 | `backend/app/services/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
 | `backend/app/services/ai_contract.py` | shared | service | ToolResult 信封/失败 reason_code/SafeErrorEnum/预算与体积契约，不读写业务表 |
-| `backend/app/services/ai_tools.py` | shared | service | 5 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习）：§4 参数与字段、P0 隔离/防剧透、2s 超时、预算、16KiB 截断与审计 |
+| `backend/app/services/ai_tools.py` | shared | service | 6 个只读 AI 工具（知识点/片段/掌握度/错题/到期复习/学习路径）：§4 参数与字段、P0 隔离/防剧透、2s 超时、预算、16KiB 截断与审计 |
+| `backend/app/services/ai_tool_paths.py` | shared | service | 校验学科与知识点归属，投影知域 DAG 先修路径和学习推荐，依赖有环时返回工具级不可用 |
 | `backend/app/services/analogies.py` | 教 | service | 类比抽取、范围校验、召回与使用计数 |
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |
 | `backend/app/services/archive.py` | 资 | service | 租约/心跳保护的归档任务、批摘要与版本失效检查，生成物重新入库 |
@@ -342,7 +343,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/notes_agent.py` | 知 | service | Q11 章节笔记生成、两次供应商预算、草稿确认与复习关联 |
 | `backend/app/services/notes_merge.py` | 知 | service | 章节 AI 笔记合并为学科大笔记（YAML Front Matter + 导出，不写证据） |
 | `backend/app/services/notes_context.py` | 知 | service | Q11 范围解析、公开引用白名单、作答隔离与安全学情投影 |
-| `backend/app/services/assistant_context.py` | shared | service | Q9 五入口白名单、归属/作答隔离、8KiB 优先级截断与来源原子保留 |
+| `backend/app/services/assistant_context.py` | shared | service | Q9 五入口白名单，首页学习推荐、课程和复习先修步骤，归属/作答隔离、8KiB 优先级截断与来源原子保留 |
 | `backend/app/services/assistant_ask.py` | shared | service | Q9 固定只读配方后的受限生成、2次请求/8次工具预算、引用与L1动作校验、日志 |
 | `backend/app/services/assistant_hints.py` | shared | service | Q9 首页三信号按需评估、ai_hint_ledger 条件更新每日最多3次、设置开关 |
 <!-- architecture-inventory:end -->

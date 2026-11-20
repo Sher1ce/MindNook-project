@@ -24,10 +24,16 @@ suggested_actions 最多两项，只选 allowed_actions 中的完整对象；只
 
 def allowed_actions(context):
     facts = context["facts"]
+    points = facts.get("point", []) + facts.get("weak_points", [])
+    for key, items_key in (("learning_path", "steps"), ("learning_paths", "recommendations")):
+        for path in facts.get(key, []):
+            points.extend(path[items_key])
     actions = []
-    for point in facts.get("point", []) + facts.get("weak_points", []):
+    seen = set()
+    for point in points:
         identifier = point.get("point_id") or point.get("id")
-        if identifier:
+        if identifier and identifier not in seen:
+            seen.add(identifier)
             actions += [{"kind": "practice", "label": "去练 3 题", "target": {"point_id": identifier}},
                         {"kind": "reteach", "label": "重讲本知识点", "target": {"point_id": identifier}}]
     for lesson in facts.get("lesson", []):
@@ -101,6 +107,8 @@ def ask(db, user_id, body):
                         # 在途资料撤回、删除、版本变化、测验开始均重新核对；不发布旧快照生成结果。
                         fallback["suggested_actions"] = []
                         db.rollback()
+                        # 复核单独计回合，初读与复核仍共用会话总预算。
+                        budget.new_turn()
                         fresh = build_context(db, user_id, body.surface, body.anchors)
                         if fresh["context_meta"]["budget_exceeded"] or fresh["context_meta"]["unavailable"]:
                             break

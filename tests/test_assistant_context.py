@@ -72,7 +72,7 @@ def assistant_data(db_session):
 
 
 @pytest.mark.parametrize("surface,anchors,keys", [
-    ("home", {}, {"today", "progress", "weak_points", "review_due"}),
+    ("home", {}, {"today", "progress", "weak_points", "review_due", "learning_paths"}),
     ("course", {"lesson_id": "as-lesson", "point_id": "as-point"}, {"point", "course", "lesson", "chunks", "mistakes"}),
     ("document", {"doc_id": "as-doc"}, {"document"}),
     ("notes", {"note_id": "as-note"}, {"note", "mistakes", "chapter_sources"}),

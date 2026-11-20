@@ -1,4 +1,4 @@
-"""应用内 AI 工具层第一批 5 个只读工具（Codex 裁决 §4，2026-11-15）。
+"""应用内 AI 只读工具层（Codex 裁决 §4，2026-11-15）。
 
 契约要点（docs/design/ai-intelligence-ruling.md §4.2–4.7、§7）：
 * ToolResult 信封由 `ai_contract` 统一构造：{status, data, as_of_utc,
@@ -47,6 +47,7 @@ from ..models import (
     Subject,
 )
 from ..schemas.ai_assistant import (
+    GetLearningPathArgs,
     GetMasteryArgs,
     GetMistakesArgs,
     GetReviewDueArgs,
@@ -80,6 +81,7 @@ from .ai_contract import (
     utc_now_iso,
     validation_message,
 )
+from .ai_tool_paths import get_learning_path
 from .due_service import due_reviews
 from .knowledge import points_document_ids
 from .mastery_policy import status_of
@@ -455,6 +457,9 @@ TOOLS: dict[str, Tool] = {
     "get_review_due": Tool(
         "get_review_due", "读取三类到期事实总量、各类型计数与最紧条目",
         GetReviewDueArgs, get_review_due),
+    "get_learning_path": Tool(
+        "get_learning_path", "读取指定知识点的先修路径或推荐优先学习的知识点",
+        GetLearningPathArgs, get_learning_path),
 }
 
 
