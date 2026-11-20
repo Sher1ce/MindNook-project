@@ -5,13 +5,24 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sqlalchemy import select
 
-from ..models import Document, Question, QuestionVariant, Quiz, QuizAttempt
+from ..models import Document, MistakeState, Question, QuestionVariant, Quiz, QuizAttempt
 from ..schemas import GeneratedQuestion
+from . import mistake_states
 from .documents import owned
 from .knowledge import link_question, normalized_name, normalized_stem, points_for_question, upsert_points
 from .quiz import generate_questions, quote_matches
 from .retrieval import Hit, retrieve
 from .summarize import generate_object
+
+DEFAULT_VARIANT_INSTRUCTION = "生成一道同知识点变式题，改变条件、数值或情境，禁止复制原题。"
+ERROR_TAG_VARIANT_INSTRUCTIONS = {
+    "concept": f"{DEFAULT_VARIANT_INSTRUCTION} 用新的例子或反例考查定义、概念边界与易混概念的区别。",
+    "formula": f"{DEFAULT_VARIANT_INSTRUCTION} 改变公式或定理的适用条件，考查选用依据及参数含义。",
+    "calculation": f"{DEFAULT_VARIANT_INSTRUCTION} 调整数值或符号，考查易算错的中间步骤，并在解析中核对。",
+    "reading": f"{DEFAULT_VARIANT_INSTRUCTION} 改变关键条件或单位的呈现方式，考查能否识别并正确使用。",
+    "method": f"{DEFAULT_VARIANT_INSTRUCTION} 改变已知量或设问方向，考查能否选择合适的解题方法和关键步骤。",
+    "other": f"{DEFAULT_VARIANT_INSTRUCTION} 用新情境考查同一知识点的应用，不假设具体错因。",
+}
 
 CHECK_PROMPT = """任务：变式考点核验。独立核验 original 与 variant 是否考查同一知识点，
 并且确实改变了条件、数值或情境，而非复制题干或仅调整措辞。
@@ -27,6 +38,11 @@ class VariantCheck(BaseModel):
     knowledge_point_ids: list[str] = Field(default_factory=list)
     name: str = Field(default="", max_length=200)
     summary: str = Field(default="", max_length=500)
+
+
+def variant_instruction_for_error_tag(error_tag: str | None) -> str:
+    """Return the fixed strategy for a tag, or the unchanged generic instruction."""
+    return ERROR_TAG_VARIANT_INSTRUCTIONS.get(error_tag, DEFAULT_VARIANT_INSTRUCTION)
 
 
 def existing_variant(db, question):
@@ -72,7 +88,13 @@ def generate_variant(db, quiz_id, question_id):
                    original_question={"stem": question.stem, "answer": result.get("correct_answer", question.answer),
                                       "explanation": result.get("explanation", question.explanation),
                                       "source_quote": question.source_quote, "kp_analysis": question.kp_analysis},
-                   variant_instruction="生成一道同知识点变式题，改变条件、数值或情境，禁止复制原题。")
+                   variant_instruction=DEFAULT_VARIANT_INSTRUCTION)
+    state = db.scalar(select(MistakeState).where(
+        MistakeState.user_id == question.user_id, MistakeState.question_id == question.id,
+    ).order_by(MistakeState.updated_at.desc(), MistakeState.id.desc()).limit(1))
+    if state is not None:
+        tag = mistake_states.resolve_error_tag(state.error_tag, state.cause)
+        payload.update(error_tag=tag, variant_instruction=variant_instruction_for_error_tag(tag))
     db.commit()  # All model calls precede writes and release the read transaction.
     generated = generate_questions(payload, hits)
     try:
