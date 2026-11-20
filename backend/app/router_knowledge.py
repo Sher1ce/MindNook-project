@@ -79,6 +79,11 @@ def recompute_points(db: Session = Depends(get_db)):
     return result
 
 
+@router.get("/prerequisites", response_model=list[KnowledgePrerequisiteOut])
+def list_all_point_prerequisites(db: Session = Depends(get_db)):
+    return knowledge_prerequisites.list_all_prerequisites(db, get_settings().default_user_id)
+
+
 @router.get("/{point_id}", response_model=KnowledgePointDetail)
 def get_point(point_id: str, db: Session = Depends(get_db)):
     return point_detail(db, owned(db, KnowledgePoint, point_id))

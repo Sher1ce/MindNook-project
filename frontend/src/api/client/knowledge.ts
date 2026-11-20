@@ -20,12 +20,14 @@ export const knowledgeApi = {
   /** 真薄弱清单：每学科 ≤perSubject 条，另给全局待学数。 */
   masteryWeak: (perSubject = 3, includeErrorTags = false) =>
     request<MasteryWeak>(`/mastery/weak?per_subject=${perSubject}${includeErrorTags ? "&include_error_tags=true" : ""}`),
+  listAllPrerequisites: () =>
+    request<KnowledgePrerequisite[]>("/knowledge-points/prerequisites"),
   listPrerequisites: (pointId: string) =>
     request<KnowledgePrerequisite[]>(`/knowledge-points/${id(pointId)}/prerequisites`),
   addPrerequisite: (pointId: string, prerequisiteId: string) =>
     request<KnowledgePrerequisite>(`/knowledge-points/${id(pointId)}/prerequisites`, json("POST", { prerequisite_id: prerequisiteId })),
   removePrerequisite: (pointId: string, prerequisiteId: string) =>
-    request<{ ok: boolean }>(`/knowledge-points/${id(pointId)}/prerequisites/${id(prerequisiteId)}`, { method: "DELETE" }),
+    request<{ ok: boolean }>(`/knowledge-points/${id(pointId)}/prerequisites?prerequisite_id=${encodeURIComponent(prerequisiteId)}`, { method: "DELETE" }),
   getMasteryMap: (subjectId?: string) => request<MasteryMap>(`/mastery/map${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus; limit?: number } = {}) => {
     const query = new URLSearchParams();

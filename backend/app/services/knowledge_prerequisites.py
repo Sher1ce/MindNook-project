@@ -77,6 +77,12 @@ def add_prerequisite(
     return edge
 
 
+def list_all_prerequisites(db: Session, user_id: str) -> list[KnowledgePrerequisite]:
+    return list(db.scalars(select(KnowledgePrerequisite).where(
+        KnowledgePrerequisite.user_id == user_id,
+    ).order_by(KnowledgePrerequisite.created_at, KnowledgePrerequisite.id)))
+
+
 def list_prerequisites(db: Session, point_id: str, user_id: str) -> list[KnowledgePrerequisite]:
     _require_points(db, user_id, point_id)
     return list(db.scalars(_point_edges(point_id, user_id).order_by(
