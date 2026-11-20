@@ -43,11 +43,13 @@ export function LibraryUploadZone({
         setDrag(false);
         if (!busy) onFiles(event.dataTransfer.files);
       }}
-      className={`upload-zone mb-6 cursor-pointer rounded-panel border border-dashed p-8 text-center transition-[background-color,border-color] duration-150 ${drag ? "border-accent bg-surface" : "border-control bg-canvas"} ${busy ? "opacity-60" : ""}`}
+      className={`upload-zone mb-5 flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-row border border-dashed px-4 py-3 transition-[background-color,border-color] duration-150 ${drag ? "border-accent bg-surface" : "border-control bg-canvas"} ${busy ? "opacity-60" : ""}`}
     >
-      <UploadCloud className="mx-auto mb-3 text-muted" size={24} aria-hidden="true" />
-      <p className="font-medium">拖拽文件到这里，或点击上传</p>
-      <p className="mt-2 text-[13px] text-muted">PDF / Word / Markdown / 图片 等 · 支持多选，单张图片 ≤ 10MB</p>
+      <div className="flex min-w-0 items-center gap-3">
+        <UploadCloud className="shrink-0 text-muted" size={18} aria-hidden="true" />
+        <p className="text-sm font-medium text-text">拖拽文件到这里，或点击上传</p>
+      </div>
+      <p className="text-xs text-muted">PDF / Word / Markdown / 图片 · 单图 ≤ 10MB</p>
       <input
         ref={inputRef}
         type="file"

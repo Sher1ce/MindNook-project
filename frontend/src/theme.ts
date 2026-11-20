@@ -147,15 +147,15 @@ export function applyTheme(id: ThemeId, options: { persist?: boolean } = {}): vo
   }
 }
 
-/** 读取当前生效的主题 id（缺省 cartoon）。 */
+/** 读取当前生效的主题 id（缺省 paper）。 */
 export function resolveTheme(): ThemeId {
   const current = document.documentElement.dataset.theme;
-  return isThemeId(current) ? current : "cartoon";
+  return isThemeId(current) ? current : "paper";
 }
 
 /**
  * 启动时初始化：?theme= 查询参数作临时覆盖（不写入 localStorage，便于截图审计），
- * 其次读 localStorage('ui_theme')，均无则缺省 cartoon。
+ * 其次读 localStorage('ui_theme')，均无则缺省 paper。
  */
 export function initTheme(): void {
   const fromUrl = new URLSearchParams(window.location.search).get("theme");
@@ -163,7 +163,7 @@ export function initTheme(): void {
     applyTheme(fromUrl, { persist: false });
     return;
   }
-  applyTheme(readStoredTheme() ?? "cartoon", { persist: false });
+  applyTheme(readStoredTheme() ?? "paper", { persist: false });
 }
 
 export function setTheme(id: ThemeId): void {

@@ -41,7 +41,7 @@ export function MistakeStateBoard({ refreshToken = 0 }: { refreshToken?: number 
   const [error, setError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const [filter, setFilter] = useState<"all" | MistakeStatus>("all");
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, MistakeState>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -122,9 +122,10 @@ export function MistakeStateBoard({ refreshToken = 0 }: { refreshToken?: number 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="mistake-states-title" className="text-lg font-semibold text-text">错题三态</h2>
-          <p className="mt-1 break-words text-[13px] leading-5 text-muted">
-            待验证 → 已订正 → 已复做对。订正不等于已复做对：次日满 24 小时独立重做通过，状态才会升级。
-          </p>
+          <details className="mt-1 text-[13px] leading-5 text-muted">
+            <summary className="cursor-pointer list-none">待验证 → 已订正 → 已复做对 <span className="underline underline-offset-2">规则</span></summary>
+            <p className="mt-1 break-words">订正不等于已复做对：次日满 24 小时独立重做通过，状态才会升级。</p>
+          </details>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={loading} onClick={() => setRevision((value) => value + 1)}>刷新</Button>

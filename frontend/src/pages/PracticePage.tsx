@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { PracticeEntryCards } from "../components/practice/PracticeEntryCards";
 import { TodayPage } from "./TodayPage";
 import { QuizPage } from "./QuizPage";
 import { ReviewPage } from "./ReviewPage";
@@ -258,8 +259,9 @@ function R7PracticePage() {
     <PlanModeSync tab={tab} />
     <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
       primaryAction={tab !== "quiz" && <Button onClick={() => select("quiz")}>开始练习</Button>}
-      segments={<div role="tablist" aria-label="练习分区" className="flex flex-wrap gap-2">{([["review", "错题"], ["quiz", "自测"], ["retest", "复测"]] as const).map(([value, label]) => <Button key={value} variant="secondary" role="tab" aria-selected={tab === value} aria-controls="practice-content" onClick={() => select(value)}>{label}</Button>)}</div>}
+
       overflowActions={<><Button variant="ghost" onClick={() => select("today")}>今日任务</Button><Button variant="ghost" onClick={() => select("good-questions")}>好题库</Button><Button variant="ghost" onClick={() => select("cram")}>考试救急</Button></>} />
+    <PracticeEntryCards tab={tab} onSelect={select} />
     <div id="practice-content" role="tabpanel" className="min-w-0">
       {tab === "quiz" ? <QuizPage embedded />
         : tab === "retest" ? <RetentionCard />
@@ -280,8 +282,9 @@ function LegacyPracticePage() {
   return <>
     <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
       primaryAction={tab !== "quiz" && <Button onClick={() => select("quiz")}>开始练习</Button>}
-      segments={<div role="tablist" aria-label="练习分区" className="flex flex-wrap gap-2">{([["review", "错题"], ["quiz", "自测"], ["retest", "复测"]] as const).map(([value, label]) => <Button key={value} variant="secondary" role="tab" aria-selected={tab === value} aria-controls="practice-content" onClick={() => select(value)}>{label}</Button>)}</div>}
+
       overflowActions={<><Button variant="ghost" onClick={() => select("today")}>今日任务</Button><Button variant="ghost" onClick={() => select("good-questions")}>好题库</Button><Button variant="ghost" onClick={() => select("cram")}>考试救急</Button></>} />
+    <PracticeEntryCards tab={tab} onSelect={select} />
     <div id="practice-content" role="tabpanel" className="min-w-0">
       {tab === "quiz" ? <QuizPage embedded /> : tab === "retest" ? <><RetentionCard /><DailyPlanPanel /></> : tab === "today" ? <><RetentionCard /><DailyPlanPanel /><LearningSuggestionCard /><TodayPage embedded /></> : tab === "good-questions" ? <GoodQuestionsPage embedded /> : tab === "cram" ? <CramPage embedded /> : <ReviewPage embedded />}
     </div>

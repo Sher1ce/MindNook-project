@@ -74,15 +74,17 @@ function R7TodayTasksCard() {
               <span className="num text-[15px] font-semibold leading-none text-text">{xp}</span>
               <span className="mt-1 text-[13px] leading-none text-muted">/{DAILY_XP_GOAL} XP</span>
             </span>
-            {cartoon && (
-              <span className="cartoon-medal cartoon-pop absolute -right-3 -top-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] font-bold leading-none">
-                <StarBurst size={13} color="var(--xp-ink)" outlined={false} />
-                +{xp} XP
-              </span>
-            )}
           </div>
           <div className="min-w-0">
-            <p className="text-sm text-muted">今日 XP 进度</p>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+              今日 XP 进度
+              {cartoon && (
+                <span className="cartoon-medal cartoon-pop inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[13px] font-bold leading-none">
+                  <StarBurst size={13} color="var(--xp-ink)" outlined={false} />
+                  +{xp} XP
+                </span>
+              )}
+            </p>
             <p className="mt-1 break-words text-[15px] font-medium text-text">{encouragement}</p>
           </div>
         </div>
@@ -174,15 +176,17 @@ function LegacyTodayTasksCard() {
               <span className="num text-[15px] font-semibold leading-none text-text">{xp}</span>
               <span className="mt-1 text-[13px] leading-none text-muted">/{DAILY_XP_GOAL} XP</span>
             </span>
-            {cartoon && (
-              <span className="cartoon-medal cartoon-pop absolute -right-3 -top-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] font-bold leading-none">
-                <StarBurst size={13} color="var(--xp-ink)" outlined={false} />
-                +{xp} XP
-              </span>
-            )}
           </div>
           <div className="min-w-0">
-            <p className="text-sm text-muted">今日 XP 进度</p>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+              今日 XP 进度
+              {cartoon && (
+                <span className="cartoon-medal cartoon-pop inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[13px] font-bold leading-none">
+                  <StarBurst size={13} color="var(--xp-ink)" outlined={false} />
+                  +{xp} XP
+                </span>
+              )}
+            </p>
             <p className="mt-1 break-words text-[15px] font-medium text-text">{encouragement}</p>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import { CreateChapter } from "../components/ChapterControls";
 import { ClassificationFlow } from "../components/ClassificationFlow";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api } from "../api/client";
@@ -14,13 +14,10 @@ import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { PageHeader } from "../components/PageHeader";
-import { QuoteStrip } from "../components/QuoteStrip";
-import { TodayTasksCard } from "../components/TodayTasksCard";
-import { WeekGoalCard } from "../components/WeekGoalCard";
-import { ContinueLearningStrip } from "../components/home/ContinueLearningStrip";
+import { HomeFocusHero } from "../components/home/HomeFocusHero";
+import { HomeOverview } from "../components/home/HomeOverview";
 import { AssistantHints } from "../components/assistant/AssistantHints";
 import { PendingPanel } from "../components/home/PendingPanel";
-import { StatTile } from "../components/StatTile";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
@@ -37,8 +34,6 @@ import { DocumentGroupList } from "../components/library/DocumentGroupList";
 import { DocumentFilterBar } from "../components/library/DocumentFilterBar";
 import { BulkActionBar } from "../components/library/BulkActionBar";
 import { BulkMoveDialog } from "../components/library/BulkMoveDialog";
-import { DocumentSummarySection } from "../components/DocumentSummarySection";
-import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { CategoryEditDialog } from "../components/category/CategoryDialogs";
@@ -405,8 +400,7 @@ export function LibraryPage() {
     <>
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader title="首页" description="今天该学什么、从哪继续"
-        primaryAction={<Link to="/subjects" className="button-primary rounded-control px-4 py-2 text-sm">开始学习</Link>}
-        secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
+        secondaryActions={<><Link to="/subjects" className="button-secondary inline-flex min-h-11 items-center justify-center rounded-control px-4 py-2 text-sm font-medium">开始学习</Link><Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button></>}
         overflowActions={<>
           <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
           <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
@@ -421,6 +415,20 @@ export function LibraryPage() {
         onCreateSubject={() => setCreatingSubject(true)}
         onImport={() => navigate("/library", { state: { onboardingImport: true } })}
       />
+      <HomeFocusHero courses={scopedCourses} />
+      <HomeOverview stats={stats} statsChecked={statsChecked} knowledgeCount={knowledgeCount} wordbookStats={wordbookStats} />
+      <AssistantHints />
+      <PendingPanel
+        reviewDue={stats?.review_due ?? 0}
+        pendingConfirm={globalCounts.pendingConfirm}
+        failedDocuments={globalCounts.failed}
+      />
+      <div className="mb-4 flex items-center justify-between gap-3 border-t border-line pt-6">
+        <div>
+          <h2 className="text-lg font-semibold text-text">我的资料库</h2>
+          <p className="text-xs text-muted">按分类与学科整理学习资料，支持拖拽上传</p>
+        </div>
+      </div>
       <LibraryCategoryLayout
         categories={categories}
         loading={categoriesLoading}
@@ -432,35 +440,6 @@ export function LibraryPage() {
         onChanged={reloadAll}
         progress={categoryProgress}
       >
-      {/* 首屏只放三块决策信息（DESIGN-SYSTEM §1）：今日任务 → 继续学习 → 待处理。 */}
-      <TodayTasksCard />
-      <AssistantHints />
-      <ContinueLearningStrip courses={scopedCourses} />
-      <PendingPanel
-        reviewDue={stats?.review_due ?? 0}
-        pendingConfirm={globalCounts.pendingConfirm}
-        failedDocuments={globalCounts.failed}
-      />
-      {/* 总览类信息（统计 / 周目标 / 今日名言）折进 L3，默认收起。 */}
-      <details className="group mb-6 rounded-panel border border-line bg-ground">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-muted">
-          <ChevronRight size={16} aria-hidden="true" className="shrink-0 transition-transform duration-150 group-open:rotate-90" />
-          <span className="min-w-0 flex-1 truncate">学习总览 · 数量、周目标、今日名言</span>
-        </summary>
-        <div className="space-y-4 border-t border-line p-4">
-          <QuoteStrip />
-          <WeekGoalCard />
-          {/* At desktop: 4 × ((available width - 3 × 16px) / 4) + 3 × 16px. */}
-          <section aria-label="学习统计" aria-busy={!statsChecked} className="library-stats-grid grid grid-cols-2 gap-4 xl:grid-cols-4">
-            {[
-              { label: "资料数", value: stats?.documents },
-              { label: "知识点数", value: typeof stats?.knowledge_points === "number" && Number.isFinite(stats.knowledge_points) ? stats.knowledge_points : knowledgeCount },
-              { label: "今日待复习", value: stats?.review_due },
-              { label: "生词数", value: wordbookStats?.total },
-            ].map((tile, index) => <StatTile key={tile.label} {...tile} className="stagger-enter" style={{ "--enter-delay": `${180 + index * 60}ms` } as CSSProperties} />)}
-          </section>
-        </div>
-      </details>
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
       {subjectId ? (
         <div className="mb-6 flex flex-wrap items-center gap-4 rounded-panel border border-line bg-canvas p-5">

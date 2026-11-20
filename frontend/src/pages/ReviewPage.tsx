@@ -181,8 +181,8 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
   return (
     <>
       {!onCompleted && <div className="mb-6 flex flex-wrap gap-2">
-          <Button disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
-          <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>刷新待复习</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setRecording(true)}>+ 录入错题</Button>
+          <Button variant="ghost" disabled={loading || busy} onClick={() => void load()}>刷新待复习</Button>
         </div>}
       {!onCompleted && <MistakeStateBoard refreshToken={mistakeRevision} />}
       <section aria-label="今日复习进度" className="mb-6 space-y-3">

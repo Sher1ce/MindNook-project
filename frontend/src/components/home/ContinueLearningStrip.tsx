@@ -133,3 +133,10 @@ export function ContinueLearningStrip({ courses }: { courses: Course[] }) {
     </section>
   );
 }
+
+/** 供首页聚焦主卡复用：最近一门未学完的课 / 今日第一条未完成任务。 */
+export function courseHeroItem(courses: Course[]): ContinueItem | null {
+  const course = recentCourse(courses);
+  return course ? courseItem(course) : null;
+}
+export function planHeroItem(plan: DailyPlan | null): ContinueItem | null { return planItem(plan); }
