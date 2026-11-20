@@ -1,8 +1,10 @@
 """User-scoped archive of saved notes and confirmed knowledge drafts."""
 from datetime import datetime
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import and_, delete, exists, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
@@ -10,8 +12,8 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import AiNote, ChatSession, KnowledgeDraft, KnowledgePoint, LearningEvent, ReviewItem, Subject
-from .schemas.notes import EditNote, GenerateNote, NoteOut, NotePage
-from .services import notes_agent
+from .schemas.notes import EditNote, GenerateNote, NoteOut, NotePage, SubjectMergeIn, SubjectMergeOut
+from .services import notes_agent, notes_merge
 from .services.chat_save import first_paragraph
 
 router = APIRouter(prefix="/notes", tags=["学习档案"])
@@ -139,6 +141,18 @@ def list_notes(subject_id: str | None = None, course_id: str | None = None,
         # 列表同样不成为活动测验的资料旁路；锁定范围直接拒绝该次读取。
         items.append(notes_agent.public_note(notes_agent.get_note(db, note.id, note.user_id)))
     return NotePage(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post("/merge-subject", response_model=SubjectMergeOut,
+             responses={200: {"content": {"text/markdown": {}}}})
+def merge_subject(body: SubjectMergeIn, format: Literal["json", "md"] = "json", db: Session = Depends(get_db)):
+    result = notes_merge.merge_subject_notes(db, get_settings().default_user_id, body)
+    if format == "md":
+        filename = quote(f"{result.title}.md", safe="")
+        return PlainTextResponse(result.markdown, media_type="text/markdown", headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+        })
+    return result
 
 
 @router.get("/{note_id}", response_model=NoteOut)

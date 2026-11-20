@@ -339,6 +339,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/wordbook.py` | 复 | service | ECDICT、生词快照/例句和独立单词调度，不借用知识点六档 |
 | `backend/app/services/writing.py` | 教 | service | 四六级写作出题、固定配分校正批改及个人统计 |
 | `backend/app/services/notes_agent.py` | 知 | service | Q11 章节笔记生成、两次供应商预算、草稿确认与复习关联 |
+| `backend/app/services/notes_merge.py` | 知 | service | 章节 AI 笔记合并为学科大笔记（YAML Front Matter + 导出，不写证据） |
 | `backend/app/services/notes_context.py` | 知 | service | Q11 范围解析、公开引用白名单、作答隔离与安全学情投影 |
 | `backend/app/services/assistant_context.py` | shared | service | Q9 五入口白名单、归属/作答隔离、8KiB 优先级截断与来源原子保留 |
 | `backend/app/services/assistant_ask.py` | shared | service | Q9 固定只读配方后的受限生成、2次请求/8次工具预算、引用与L1动作校验、日志 |

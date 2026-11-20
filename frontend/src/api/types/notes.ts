@@ -50,3 +50,24 @@ export interface NoteEditInput {
   title?: string;
   content_json: NotePublicContent;
 }
+
+export interface MergedChapterMeta {
+  note_id: string;
+  title: string;
+  chapter_key: string;
+  status: NoteStatus;
+  version: number;
+  updated_at: string;
+  citations_count: number;
+}
+
+export interface SubjectMergeOut {
+  subject_id: string;
+  subject_name: string;
+  title: string;
+  chapter_count: number;
+  chapters: MergedChapterMeta[];
+  citations: NoteCitation[];
+  markdown: string;
+  warnings: string[];
+}

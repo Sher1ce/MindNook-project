@@ -1,6 +1,6 @@
 // Domain: 知 - 学习档案笔记（Q11）。只读公开契约：答案字段由服务端保留。
 import { id, json, request } from "./core";
-import type { Note, NoteEditInput, NotePage, NoteStatus } from "../types";
+import type { Note, NoteEditInput, NotePage, NoteStatus, SubjectMergeOut } from "../types";
 
 export async function listNotes(params: {
   subjectId?: string; courseId?: string; lessonId?: string; status?: NoteStatus; limit?: number; offset?: number;
@@ -30,4 +30,7 @@ export const confirmNote = (key: string) => request<Note>(`/notes/${id(key)}/con
 
 export const deleteNote = (key: string) => request<{ deleted?: boolean }>(`/notes/${id(key)}`, { method: "DELETE" });
 
-export const notesApi = { listNotes, getNote, generateNote, editNote, confirmNote, deleteNote };
+export const mergeSubjectNotes = (body: { subject_id: string; note_ids?: string[]; include_drafts?: boolean }) =>
+  request<SubjectMergeOut>("/notes/merge-subject", json("POST", body));
+
+export const notesApi = { listNotes, getNote, generateNote, editNote, confirmNote, deleteNote, mergeSubjectNotes };

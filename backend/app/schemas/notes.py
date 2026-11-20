@@ -98,3 +98,30 @@ class NotePage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class SubjectMergeIn(StrictModel):
+    subject_id: ID
+    note_ids: list[ID] | None = None
+    include_drafts: bool = False
+
+
+class MergedChapterMeta(BaseModel):
+    note_id: str
+    title: str
+    chapter_key: str
+    status: Literal["draft", "confirmed"]
+    version: int
+    updated_at: datetime
+    citations_count: int
+
+
+class SubjectMergeOut(BaseModel):
+    subject_id: str
+    subject_name: str
+    title: str
+    chapter_count: int
+    chapters: list[MergedChapterMeta]
+    citations: list[Citation]
+    markdown: str
+    warnings: list[str]

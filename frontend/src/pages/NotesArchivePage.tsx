@@ -10,6 +10,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
+import { SubjectMergeDialog } from "../components/SubjectMergeDialog";
 import { useToast } from "../components/Toast";
 import { filterNotes, groupNotes, mistakeLinkCount, noteStatusMeta, relativeDay } from "../utils/notesView";
 
@@ -111,6 +112,7 @@ export function NotesArchivePage() {
   const [status, setStatus] = useState<"" | NoteStatus>("");
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [merging, setMerging] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -161,6 +163,9 @@ export function NotesArchivePage() {
             </button>
           ))}
         </div>
+        {subjects.length > 0 && notes.length > 0 && (
+          <Button variant="secondary" onClick={() => setMerging(true)}>合成学科大笔记</Button>
+        )}
       </div>
 
       {loading ? (
@@ -235,6 +240,9 @@ export function NotesArchivePage() {
           onClose={() => setGenerating(false)}
           onDone={(note) => { setGenerating(false); navigate(`/notes/${encodeURIComponent(note.id)}`); }}
         />
+      )}
+      {merging && (
+        <SubjectMergeDialog subjects={subjects} onClose={() => setMerging(false)} />
       )}
     </>
   );
