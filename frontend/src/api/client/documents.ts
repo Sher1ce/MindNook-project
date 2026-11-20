@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentDetail, DocumentScope, OcrPreview, Question, Subject } from "../types";
+import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentDetail, DocumentScope, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -16,10 +16,12 @@ export const listSubjectArchives = (subjectId: string) => request<ArchiveJob[]>(
 
 export const deleteArchiveJob = (jobId: string) => remove(`/archive/jobs/${id(jobId)}`);
 
-export const ocrPreview = (file: File): Promise<OcrPreview> => {
+export const ocrCapabilities = () => request<OcrCapabilities>("/ocr/capabilities");
+
+export const ocrPreview = (file: File, mode: OcrMode = "fast"): Promise<OcrPreview> => {
   const body = new FormData();
   body.append("file", file);
-  return request<OcrPreview>("/ocr/preview", { method: "POST", body });
+  return request<OcrPreview>(`/ocr/preview?mode=${encodeURIComponent(mode)}`, { method: "POST", body });
 };
 
 export type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;

@@ -226,7 +226,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_mastery.py` | 知 | router | 按用户/学科读取六档热力图 |
 | `backend/app/router_mistakes.py` | 复 | router | 手录、三态列表/详情、订正和复做验证 |
 | `backend/app/router_notes.py` | 知 | router | Q11 章节笔记生成/编辑/确认/复习关联，兼容历史档案 |
-| `backend/app/router_ocr.py` | 入 | router | 有资源预算的 OCR 预览、版面重建和可选校准 |
+| `backend/app/router_ocr.py` | 入 | router | 有资源预算的 OCR 能力查询与预览；默认 fast 保留版面重建和可选校准，vision 需显式选择 |
 | `backend/app/router_packs.py` | 入 | router | 内置资料包目录/预览与安装 |
 | `backend/app/router_papers.py` | 资 | router | 论文分析/比较/理解题、笔记保存与导出 |
 | `backend/app/router_profile.py` | 知 | router | 学习者档案读写和学情画像 |
@@ -302,9 +302,10 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/mistake_redo.py` | 复 | service | 错题复做核验：多来源作答解析、独立性判定与门禁转态 |
 | `backend/app/services/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |
 | `backend/app/services/mistakes.py` | 复 | service | 手录/照片错题生成题目、参考/知识点/复习项，接入三态 |
-| `backend/app/services/ocr.py` | 入 | service | 本地 OCR 惰性加载、文字行与几何布局提取 |
+| `backend/app/services/ocr.py` | 入 | service | 本地 OCR 惰性加载、图像预处理、置信度、文字行提取 |
 | `backend/app/services/ocr_calibrate.py` | 入 | service | 可选标点/空格校准，等价性失败整体保留原文 |
 | `backend/app/services/ocr_layout.py` | 入 | service | 仅用框几何重建阅读顺序，不补造文字 |
+| `backend/app/services/ocr_vision.py` | 入 | service | 可选视觉转录；仅显式 vision 发送预处理图片到配置服务，默认关闭。配置 `VISION_MODEL`、`VISION_API_KEY`、`VISION_BASE_URL`、`VISION_TIMEOUT`；无独立密钥时沿用 DeepSeek 密钥，未指定视觉地址时用 `DEEPSEEK_BASE_URL`（独立密钥则使用 SDK 默认地址） |
 | `backend/app/services/orchestrator.py` | 教 | service | 生成-审核-修订受控管线（轮次/超时/token 预算、降级与打回原因） |
 | `backend/app/services/orchestrator_isolation.py` | 教 | service | 角色信息隔离（审核见答案依据、生成不见锚点、不含学生作答） |
 | `backend/app/services/orchestrator_runtime.py` | 教 | service | 编排层运行时装配与统计（runs/approved/rejected/degraded） |

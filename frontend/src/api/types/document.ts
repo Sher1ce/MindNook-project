@@ -71,6 +71,13 @@ export interface DocumentScope {
     | "ambiguous" | "unidentified" | "no_subject" | "subject_mismatch" | string;
 }
 
+export type OcrMode = "fast" | "vision";
+
+export interface OcrCapabilities {
+  vision_available: boolean;
+  vision_model: string | null;
+}
+
 export interface OcrPreview {
   calibrated?: boolean;
   blocks?: { type: "text" | "code"; text: string }[];
@@ -79,6 +86,10 @@ export interface OcrPreview {
   elapsed_ms: number;
   width: number;
   height: number;
+  mode_used?: OcrMode;
+  avg_confidence?: number | null;
+  low_confidence?: boolean;
+  vision_available?: boolean;
 }
 
 export interface ArchiveJob {

@@ -5,8 +5,8 @@ import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Copy, ImageUp } from "lucide-react";
-import { api, ocrPreview } from "../api/client";
-import type { ChatMessage, Document, OcrPreview, Subject } from "../api/types";
+import { api, ocrCapabilities, ocrPreview } from "../api/client";
+import type { ChatMessage, Document, OcrCapabilities, OcrMode, OcrPreview, Subject } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
@@ -25,6 +25,8 @@ export function OcrPage() {
   const [imageUrl, setImageUrl] = useState("");
   const [drag, setDrag] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
+  const [ocrMode, setOcrMode] = useState<OcrMode>("fast");
+  const [capabilities, setCapabilities] = useState<OcrCapabilities>({ vision_available: false, vision_model: null });
   const [ocr, setOcr] = useState<OcrPreview | null>(null);
   const [ocrFailed, setOcrFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -58,6 +60,12 @@ export function OcrPage() {
     }
   }, [toast]);
   useEffect(() => { void loadSubjects(); }, [loadSubjects]);
+
+  useEffect(() => {
+    ocrCapabilities()
+      .then((res) => { if (alive.current) setCapabilities(res); })
+      .catch(() => {});
+  }, []);
 
   const selectFile = useCallback((next?: File) => {
     if (!next || operation.current) return;
@@ -101,7 +109,7 @@ export function OcrPage() {
     let cancelled = false;
     setRecognizing(true);
     setOcrFailed(false);
-    void ocrPreview(file).then((result) => {
+    void ocrPreview(file, ocrMode).then((result) => {
       if (cancelled) return;
       setOcr(result);
       setText(result.text);
@@ -113,7 +121,7 @@ export function OcrPage() {
       if (!cancelled) setRecognizing(false);
     });
     return () => { cancelled = true; };
-  }, [file, retry, toast]);
+  }, [file, ocrMode, retry, toast]);
 
   async function persist(selectedSubject: string) {
     if (!file) throw new Error("请先选择图片");
@@ -219,14 +227,45 @@ export function OcrPage() {
         </Card>
 
         <Card>
-          <h2 className="mb-4 text-lg font-semibold">识别</h2>
-          {!file ? <EmptyState title="等待识别图片" description="选择图片后自动开始本地识别" action={<Button variant="secondary" onClick={() => fileInput.current?.click()}>选择图片</Button>} /> : <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">识别</h2>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="识别模式">
+              <button
+                type="button"
+                disabled={locked || recognizing}
+                onClick={() => setOcrMode("fast")}
+                className={`rounded-control border px-3 py-1.5 text-[13px] transition-colors ${ocrMode === "fast" ? "border-accent font-medium text-accent" : "border-line bg-surface text-muted hover:text-text"}`}
+              >
+                极速本地
+              </button>
+              <button
+                type="button"
+                disabled={locked || recognizing || !capabilities.vision_available}
+                title={capabilities.vision_available ? `使用视觉模型：${capabilities.vision_model ?? "Vision"}` : "未配置 VISION_MODEL 环境变量，暂不可用"}
+                onClick={() => setOcrMode("vision")}
+                className={`rounded-control border px-3 py-1.5 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${ocrMode === "vision" ? "border-accent font-medium text-accent" : "border-line bg-surface text-muted hover:text-text"}`}
+              >
+                公式高精度 (Vision){!capabilities.vision_available ? " · 未配置" : ""}
+              </button>
+            </div>
+          </div>
+          {!file ? <EmptyState title="等待识别图片" description="选择图片后自动开始识图" action={<Button variant="secondary" onClick={() => fileInput.current?.click()}>选择图片</Button>} /> : <>
             <div aria-live="polite">
-              {recognizing && <p role="status" className="mb-3 text-sm text-muted"><Spinner /> 本地识别中…</p>}
+              {recognizing && <p role="status" className="mb-3 text-sm text-muted"><Spinner /> {ocrMode === "vision" ? "视觉模型识图中…" : "本地识别中…"}</p>}
               {ocr && !recognizing && <div className="mb-3 flex flex-wrap items-center gap-3">
-                <Badge tone={ocr.calibrated ? "positive" : "neutral"}>{ocr.calibrated ? "已 AI 校准" : "未校准"}</Badge>
-                <p className="num text-sm text-muted">耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素</p>
+                <Badge tone={ocr.mode_used === "vision" ? "positive" : ocr.calibrated ? "positive" : "neutral"}>
+                  {ocr.mode_used === "vision" ? "Vision 公式识图" : ocr.calibrated ? "已 AI 校准" : "本地极速"}
+                </Badge>
+                <p className="num text-sm text-muted">
+                  耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素
+                  {ocr.avg_confidence != null ? ` · 置信度 ${Math.round(ocr.avg_confidence * 100)}%` : ""}
+                </p>
               </div>}
+              {ocr?.low_confidence && !recognizing && ocr.text.trim() && (
+                <p className="mb-3 text-sm text-warning">
+                  图片局部较模糊或含复杂符号，建议核对结果{capabilities.vision_available ? "，或切换右上角「公式高精度 (Vision)」重试" : ""}。
+                </p>
+              )}
               {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-warning">没有识别到文字，试试更清晰的截图或手动输入</p>}
               {ocrFailed && <div className="mb-3 flex items-center gap-3 text-sm text-negative">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
             </div>
@@ -238,12 +277,16 @@ export function OcrPage() {
               <summary className="cursor-pointer text-sm font-medium">结构化预览</summary>
               <p className="mt-2 text-[13px] text-muted">以下为原始识别结果，不随文本编辑更新。代码截图建议对照结构化结果核对缩进；手写体识别率有限，请人工核对。</p>
               <div className="mt-3 min-w-0 space-y-4">
-                {(ocr.blocks?.length ? ocr.blocks : [{ type: "text" as const, text: ocr.text }]).map((block, index) => block.type === "code" ? <div key={index} className="min-w-0 rounded-lg bg-text">
-                  <div className="flex justify-end px-2 pt-2">
-                    <button type="button" aria-label={`复制第 ${index + 1} 块代码`} onClick={() => void copyBlock(block.text)} className="inline-flex items-center gap-2 rounded px-2 py-1 text-[13px] text-ground hover:bg-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Copy size={14} aria-hidden="true" />复制</button>
-                  </div>
-                  <pre className="overflow-x-auto rounded-lg bg-text p-4 text-[13px] font-mono text-ground"><code>{block.text}</code></pre>
-                </div> : <p key={index} className="whitespace-pre-wrap break-words text-sm">{block.text || "没有可预览的识别文本。"}</p>)}
+                {ocr.mode_used === "vision" ? (
+                  <MarkdownAnswer content={ocr.text || "没有可预览的识别文本。"} />
+                ) : (
+                  (ocr.blocks?.length ? ocr.blocks : [{ type: "text" as const, text: ocr.text }]).map((block, index) => block.type === "code" ? <div key={index} className="min-w-0 rounded-lg bg-text">
+                    <div className="flex justify-end px-2 pt-2">
+                      <button type="button" aria-label={`复制第 ${index + 1} 块代码`} onClick={() => void copyBlock(block.text)} className="inline-flex items-center gap-2 rounded px-2 py-1 text-[13px] text-ground hover:bg-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Copy size={14} aria-hidden="true" />复制</button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg bg-text p-4 text-[13px] font-mono text-ground"><code>{block.text}</code></pre>
+                  </div> : <p key={index} className="whitespace-pre-wrap break-words text-sm">{block.text || "没有可预览的识别文本。"}</p>)
+                )}
               </div>
             </details>}
           </>}
