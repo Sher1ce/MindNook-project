@@ -1,9 +1,11 @@
 """学情师：按天/周聚合学习事实，用规则生成中文小结与下一步建议。
 
-不调用模型：所有数字都来自 `learning_events` 与 `knowledge_evidence`，
-文案只做事实陈述与优先级建议，数据不足时明确说“今天还没有学习记录”。
+不调用模型：聚合学习记录、掌握证据、错题状态和前置依赖，
+文案只做事实陈述与优先级建议，数据不足时明确提示。
 学习日按北京时间划分，与「今日任务」一致。
 """
+from collections import Counter
+from collections.abc import Set
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -12,8 +14,9 @@ from sqlalchemy import func, select
 from ..config import get_settings
 from ..models import (
     BlockAttempt, Course, KnowledgeEvidence, KnowledgePoint, LearningEvent, LectureBlock,
-    Subject, now,
+    MistakeState, Subject, now,
 )
+from . import knowledge_path, mistake_states
 from .mastery_policy import is_weak, level_index, progress_percent, weak_points as policy_weak_points
 from .knowledge_evidence import STATUSES as STATUS_ORDER
 
@@ -312,8 +315,39 @@ def _weekly_stats(events, evidence, legacy, points) -> dict:
     return stats
 
 
+def _weekly_error_tags(db, user_id: str, subject_id: str | None, point_ids: Set[str],
+                       start: datetime, end: datetime) -> list[dict]:
+    rows = db.execute(select(
+        MistakeState.subject_id, MistakeState.point_ids, MistakeState.error_tag, MistakeState.cause,
+    ).where(
+        MistakeState.user_id == user_id,
+        MistakeState.updated_at >= start, MistakeState.updated_at < end,
+    ))
+    counts = Counter(
+        mistake_states.resolve_error_tag(tag, cause)
+        for mistake_subject, mistake_points, tag, cause in rows
+        if (subject_id is not None and mistake_subject == subject_id)
+        or not point_ids.isdisjoint(mistake_points or ())
+    )
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [{"tag": tag, "label": mistake_states.ERROR_TAG_LABELS[tag], "count": count}
+            for tag, count in ranked[:3]]
+
+
+def _weekly_bottlenecks(db, user_id: str, subject_id: str | None) -> list[dict]:
+    try:
+        paths = knowledge_path.recommended_learning_paths(db, user_id, subject_id=subject_id, limit=3)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        return []
+    return [item.model_dump(include={"id", "name", "subject_id", "understanding_status",
+                                     "blocked_weak_count"}) for item in paths]
+
+
 def weekly_report(db, subject_id: str | None = None) -> dict:
     """Read-only seven Beijing-day report, optionally grouped across owned subjects."""
+    subject_id = subject_id or None
     subjects = ([owned_subject(db, subject_id)] if subject_id else list(db.scalars(
         select(Subject).where(Subject.user_id == get_settings().default_user_id)
         .order_by(Subject.name, Subject.id))))
@@ -365,6 +399,9 @@ def weekly_report(db, subject_id: str | None = None) -> dict:
                         [row for row, sid in current_legacy if sid == subject.id],
                         {key: point for key, point in points.items() if point.subject_id == subject.id}),
     } for subject in subjects]
+    error_tags = _weekly_error_tags(db, user_id, subject_id, points.keys(), start, end)
+    bottlenecks = _weekly_bottlenecks(db, user_id, subject_id)
+    stats.update(top_error_tags=error_tags, prerequisite_bottlenecks=bottlenecks)
 
     if not stats["has_records"]:
         highlights = ["本周还没有学习记录。", "完成一次学习后，这里会展示本周进展。"]
@@ -382,7 +419,10 @@ def weekly_report(db, subject_id: str | None = None) -> dict:
             trend = "本周暂无已判分作答，完成配套练习后再看正确率变化。"
         highlights = [progress, trend]
     weak = stats["weak_points"]
-    if weak:
+    first_bottleneck = next((item for item in bottlenecks if item["blocked_weak_count"] > 0), None)
+    if first_bottleneck:
+        first_step = f"先补前置知识点「{first_bottleneck['name']}」，再练习受它阻塞的薄弱知识点。"
+    elif weak:
         first_step = f"优先复习「{weak[0]['name']}」，回看讲解后独立做 1 道同类题。"
     elif stats["check_pass_rate"] is not None and stats["check_pass_rate"] < 60:
         first_step = "理解检查通过率偏低，先重听薄弱讲义块，再用自己的话回答检查问题。"
@@ -418,6 +458,10 @@ def weekly_report(db, subject_id: str | None = None) -> dict:
     subject_names = {subject.id: subject.name for subject in subjects}
     lines += [f"- {inline(item['name'])}（{inline(subject_names[item['subject_id']])}）："
               f"本周错误 {item['wrong']} 次。" for item in weak] or ["暂无薄弱知识点记录。"]
+    lines += ["", "## 高频错因与前置卡点", ""]
+    lines += ([f"- 错因：{inline(item['label'])}（{item['count']} 条）。" for item in error_tags]
+              + [f"- 前置建议：{inline(item['name'])}（阻塞 {item['blocked_weak_count']} 个薄弱知识点）。"
+                 for item in bottlenecks]) or ["暂无"]
     if not subject_id:
         lines += ["", "## 按学科分组", ""]
         for item in stats["subjects"]:

@@ -1,7 +1,7 @@
 // API 客户端：knowledge 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, request } from "./core";
 import type { KnowledgeSort } from "./documents";
-import type { CramToday, DocumentSummary, ExplainAnchors, ExplainResult, GoodQuestion, GoodQuestionCategory, GoodQuestionScan, KnowledgeEvidence, KnowledgePoint, KnowledgePrerequisite, KpDetail, MasteryMap, MasteryOverview, MasteryStatus, MasteryWeak, MistakeInput, MistakeResult, TodaySummary } from "../types";
+import type { CramToday, DocumentSummary, ExplainAnchors, ExplainResult, GoodQuestion, GoodQuestionCategory, GoodQuestionScan, KnowledgeEvidence, KnowledgeLearningPath, KnowledgePathRecommendation, KnowledgePoint, KnowledgePrerequisite, KpDetail, MasteryMap, MasteryOverview, MasteryStatus, MasteryWeak, MistakeInput, MistakeResult, TodaySummary } from "../types";
 
 export const knowledgeApi = {
   goodQuestions: (category?: GoodQuestionCategory, subjectId?: string) => {
@@ -28,6 +28,13 @@ export const knowledgeApi = {
     request<KnowledgePrerequisite>(`/knowledge-points/${id(pointId)}/prerequisites`, json("POST", { prerequisite_id: prerequisiteId })),
   removePrerequisite: (pointId: string, prerequisiteId: string) =>
     request<{ ok: boolean }>(`/knowledge-points/${id(pointId)}/prerequisites?prerequisite_id=${encodeURIComponent(prerequisiteId)}`, { method: "DELETE" }),
+  getRecommendedLearningPaths: (subjectId?: string, limit = 3) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (subjectId) params.set("subject_id", subjectId);
+    return request<KnowledgePathRecommendation[]>(`/knowledge-points/learning-paths/recommended?${params}`);
+  },
+  getLearningPath: (pointId: string, includeMastered = false, maxDepth = 10) =>
+    request<KnowledgeLearningPath>(`/knowledge-points/${id(pointId)}/learning-path?include_mastered=${includeMastered}&max_depth=${maxDepth}`),
   getMasteryMap: (subjectId?: string) => request<MasteryMap>(`/mastery/map${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus; limit?: number } = {}) => {
     const query = new URLSearchParams();

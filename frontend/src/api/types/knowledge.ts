@@ -45,6 +45,28 @@ export interface KnowledgePrerequisite {
   created_at: string;
 }
 
+export interface KnowledgePathPoint {
+  id: string;
+  name: string;
+  subject_id: string | null;
+  importance: number;
+  wrong_count: number;
+  understanding_status: MasteryStatus;
+  is_weak: boolean;
+  progress_percent: number;
+}
+
+export interface KnowledgeLearningPath {
+  target: KnowledgePathPoint;
+  steps: KnowledgePathPoint[];
+  truncated: boolean;
+}
+
+export interface KnowledgePathRecommendation extends KnowledgePathPoint {
+  blocked_weak_count: number;
+  blocked_targets: KnowledgePathPoint[];
+}
+
 export interface MasteryWeakItem {
   point_id: string;
   name: string;

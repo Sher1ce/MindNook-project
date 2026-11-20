@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Lock, Sparkles } from "lucide-react";
-import type { KnowledgePoint, KnowledgePrerequisite } from "../../api/types";
+import { knowledgeApi } from "../../api/client";
+import type { KnowledgeLearningPath, KnowledgePathRecommendation, KnowledgePoint, KnowledgePrerequisite } from "../../api/types";
 import { EmptyState } from "../EmptyState";
 import { MasteryBadge } from "../MasteryStatusBadge";
 
@@ -56,6 +57,34 @@ function buildLayers(points: KnowledgePoint[], edges: KnowledgePrerequisite[]): 
 /** 知识地图视图 2：按前置依赖拓扑层级分组展示解锁/阻塞状态。 */
 export function KnowledgeGraphView({ points, edges }: { points: KnowledgePoint[]; edges: KnowledgePrerequisite[] }) {
   const [filter, setFilter] = useState<NodeStatus>("all");
+  const [bottlenecks, setBottlenecks] = useState<KnowledgePathRecommendation[]>([]);
+  const [activePathId, setActivePathId] = useState<string | null>(null);
+  const [pathMap, setPathMap] = useState<Record<string, KnowledgeLearningPath>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!points.length) {
+      setBottlenecks([]);
+      return;
+    }
+    knowledgeApi.getRecommendedLearningPaths(undefined, 3)
+      .then((rows) => { if (!cancelled) setBottlenecks(rows.filter((r) => r.blocked_weak_count > 0)); })
+      .catch(() => { if (!cancelled) setBottlenecks([]); });
+    return () => { cancelled = true; };
+  }, [points.length, edges.length]);
+
+  const togglePath = (pointId: string) => {
+    if (activePathId === pointId) {
+      setActivePathId(null);
+      return;
+    }
+    setActivePathId(pointId);
+    if (!pathMap[pointId]) {
+      knowledgeApi.getLearningPath(pointId)
+        .then((res) => setPathMap((prev) => ({ ...prev, [pointId]: res })))
+        .catch(() => {});
+    }
+  };
   const nodes = useMemo(() => buildLayers(points, edges), [points, edges]);
   const counts = useMemo(() => ({
     all: nodes.length,
@@ -107,6 +136,24 @@ export function KnowledgeGraphView({ points, edges }: { points: KnowledgePoint[]
         )}
       </div>
 
+      {bottlenecks.length > 0 && (
+        <div className="rounded-panel border border-line bg-surface px-3 py-2.5 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-text">推荐先攻克卡点：</span>
+            {bottlenecks.map((item) => (
+              <Link
+                key={item.id}
+                to={`/knowledge?kp=${encodeURIComponent(item.id)}`}
+                className="inline-flex items-center gap-1 rounded-row border border-line bg-ground px-2 py-0.5 text-text hover:border-accent"
+              >
+                <span>{item.name}</span>
+                <span className="text-muted">（解锁 {item.blocked_weak_count} 项）</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!layers.length ? (
         <EmptyState title="当前筛选下没有知识点" description="切换上方状态筛选查看其他知识点。" />
       ) : (
@@ -156,6 +203,20 @@ export function KnowledgeGraphView({ points, edges }: { points: KnowledgePoint[]
                             {pre.name}（{pre.understanding_status ?? "未接触"}）
                           </Link>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => togglePath(point.id)}
+                          className="ml-auto shrink-0 text-[12px] text-accent hover:underline"
+                        >
+                          {activePathId === point.id ? "收起路径" : "补齐路径"}
+                        </button>
+                      </div>
+                    )}
+                    {activePathId === point.id && pathMap[point.id] && (
+                      <div className="mt-2 rounded-row border border-line bg-ground px-2.5 py-1.5 text-[12px] text-muted">
+                        建议顺序：
+                        {pathMap[point.id].steps.map((s) => s.name).concat(point.name).join(" → ")}
+                        {pathMap[point.id].truncated ? "（已截断更早前置）" : ""}
                       </div>
                     )}
                     {!unmetPrereqs.length && metPrereqs.length > 0 && (
