@@ -9,9 +9,10 @@ from .config import get_settings
 from .db import get_db
 from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
 from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecomputeIn,
-    KnowledgePointDetail, KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch,
+    KnowledgeLearningPathOut, KnowledgePathRecommendation, KnowledgePointDetail,
+    KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch,
     KnowledgePrerequisiteIn, KnowledgePrerequisiteOut, OK, UnderstandingStatus)
-from .services import knowledge_prerequisites
+from .services import knowledge_path, knowledge_prerequisites
 from .services.knowledge_evidence import add_evidence, evidence_for_points, recompute_all, recompute_understanding, unique_evidence
 import hashlib
 import json
@@ -84,9 +85,30 @@ def list_all_point_prerequisites(db: Session = Depends(get_db)):
     return knowledge_prerequisites.list_all_prerequisites(db, get_settings().default_user_id)
 
 
+@router.get("/learning-paths/recommended", response_model=list[KnowledgePathRecommendation])
+def recommended_learning_paths(
+    subject_id: str | None = None, limit: int = Query(5, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    return knowledge_path.recommended_learning_paths(
+        db, get_settings().default_user_id, subject_id=subject_id, limit=limit,
+    )
+
+
 @router.get("/{point_id}", response_model=KnowledgePointDetail)
 def get_point(point_id: str, db: Session = Depends(get_db)):
     return point_detail(db, owned(db, KnowledgePoint, point_id))
+
+
+@router.get("/{point_id}/learning-path", response_model=KnowledgeLearningPathOut)
+def get_learning_path(
+    point_id: str, include_mastered: bool = False, max_depth: int = Query(10, ge=1, le=30),
+    db: Session = Depends(get_db),
+):
+    return knowledge_path.learning_path(
+        db, get_settings().default_user_id, point_id,
+        include_mastered=include_mastered, max_depth=max_depth,
+    )
 
 
 @router.get("/{point_id}/prerequisites", response_model=list[KnowledgePrerequisiteOut])

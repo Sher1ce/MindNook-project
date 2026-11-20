@@ -12,6 +12,9 @@ __all__ = [
     "KnowledgePointPatch",
     "KnowledgePrerequisiteIn",
     "KnowledgePrerequisiteOut",
+    "KnowledgePathPoint",
+    "KnowledgeLearningPathOut",
+    "KnowledgePathRecommendation",
     "KnowledgeExplainIn",
     "KnowledgeRecomputeIn",
     "KnowledgeEvidenceOut",
@@ -50,6 +53,28 @@ class KnowledgePrerequisiteOut(Output):
     point_id: str
     prerequisite_id: str
     created_at: Timestamp
+
+
+class KnowledgePathPoint(Output):
+    id: str
+    name: str
+    subject_id: str | None
+    importance: int
+    wrong_count: int
+    understanding_status: UnderstandingStatus
+    is_weak: bool
+    progress_percent: float
+
+
+class KnowledgeLearningPathOut(Output):
+    target: KnowledgePathPoint
+    steps: list[KnowledgePathPoint]
+    truncated: bool
+
+
+class KnowledgePathRecommendation(KnowledgePathPoint):
+    blocked_weak_count: int
+    blocked_targets: list[KnowledgePathPoint]
 
 
 class KnowledgeExplainIn(BaseModel):

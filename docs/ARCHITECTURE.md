@@ -220,7 +220,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_data.py` | 资 | router | 用户数据导出/导入/备份列表与恢复（zip 校验、自动备份、回滚） |
 | `backend/app/router_documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
 | `backend/app/router_good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
-| `backend/app/router_knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算及解释能力判定 |
+| `backend/app/router_knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算、解释能力判定、先修路径与推荐 |
 | `backend/app/router_learning.py` | 教 | router | 讲义/检查点/判分/事件、草稿、人设、学情报告；块题/阅读执行支持计划上下文和动作回执 |
 | `backend/app/router_learning_plan.py` | 教 | router | R7 唯一计划预览、签名任务详情和 v1/v2 完成记账入口，由 main 独立注册 |
 | `backend/app/router_mastery.py` | 知 | router | 按用户/学科读取六档热力图 |
@@ -289,6 +289,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/insights.py` | 知 | service | 只读事件/证据的日周学情、薄弱点及规则小结，不调用模型 |
 | `backend/app/services/knowledge.py` | 知 | service | 知识点关系/聚合/合并、旧数值 mastery 与作答计数 |
 | `backend/app/services/knowledge_evidence.py` | 知 | service | 六档证据计算/写入/重算，历史跨表回填去重、独立性/跨时门禁 |
+| `backend/app/services/knowledge_path.py` | 知 | service | 跨学科先修拓扑路径与按下游薄弱目标排序的瓶颈推荐，只读 |
 | `backend/app/services/knowledge_prerequisites.py` | 知 | service | 知识点前置依赖图谱（DAG）：增删查、写锁防成环与合并重挂 |
 | `backend/app/services/learning_report.py` | 知 | service | 只读学习报告组装，HTML/PDF 导出 |
 | `backend/app/services/learning_suggest.py` | 教 | service | 当前学科/课程/课时唯一共享顺序解析器与学习建议 |
