@@ -10,6 +10,7 @@ import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { AnswerComparison } from "../components/AnswerComparison";
 import { VariantPractice } from "../components/VariantPractice";
+import { SelfEvalDiagnoseBox } from "../components/SelfEvalDiagnoseBox";
 import { MathText } from "../components/MathText";
 import { QuestionInput } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
@@ -323,6 +324,17 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                   )}
                   {item && !item.correct && item.grading_status !== "pending" && (
                     <VariantPractice key={`${quiz.id}-${q.id}`} quizId={quiz.id} questionId={q.id} />
+                  )}
+                  {item && item.grading_status !== "pending" && (
+                    <SelfEvalDiagnoseBox
+                      key={`self-eval-${quiz.id}-${q.id}`}
+                      questionId={q.id}
+                      subjectId={q.subject_id}
+                      chapterId={q.chapter_id}
+                      stem={q.stem}
+                      studentAnswer={answers[q.id] ?? ""}
+                      correct={Boolean(item.correct)}
+                    />
                   )}
                 </Card>
               );

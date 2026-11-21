@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { Archive, Flame, FolderOpen, Home, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search } from "lucide-react";
+import { Archive, Brain, Flame, FolderOpen, Home, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search } from "lucide-react";
 import type { Health } from "../api/types";
 
 // 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
@@ -8,7 +8,7 @@ const groups = [
   { label: "导航", links: [
     ["/", "首页", Home], ["/library", "资料库", FolderOpen], ["/subjects", "学习", GraduationCap],
     ["/practice", "练习", ClipboardList],
-    ["/knowledge/heatmap", "掌握热力图", Flame], ["/english", "英语", BookMarked],
+    ["/knowledge/heatmap", "掌握热力图", Flame], ["/memories", "记忆库", Brain], ["/english", "英语", BookMarked],
     ["/chat", "对话", MessagesSquare],
   ] },
   { label: "工具", links: [

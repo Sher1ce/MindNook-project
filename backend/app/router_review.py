@@ -102,7 +102,7 @@ def _attempt_review(db, item_id, body):
     if body.plan_context is None:
         db.commit()
     grade = grade_question(question, body.answer)
-    schedule(item, grade.correct, body.quality)
+    schedule(item, grade.correct, body.quality, body.confidence_level)
     for kp in points_for_question(db, question):
         touch(kp, correct=grade.correct if body.quality is None else body.quality >= 3)
     history = ReviewHistory(
@@ -123,6 +123,13 @@ def _attempt_review(db, item_id, body):
         **body.model_copy(update={"used_answer": used_answer}).model_dump(
             exclude={"answer", "quality", "plan_context", "idempotency_key"}),
     )
+    if (grade.correct and body.confidence_level in {"guessed", "eliminated"}) or (body.self_note and body.self_note.strip()):
+        from .services.memory_bank import record_self_eval_memory
+        record_self_eval_memory(
+            db, user_id=item.user_id, question=question, correct=grade.correct,
+            confidence_level=body.confidence_level, self_note=body.self_note,
+            source_ref=f"review_history:{history.id}",
+        )
     if not grade.correct:
         # T41：复习答错同样进入错题三态；独立性沿用本次作答的服务端记录。
         from .services.mistake_states import record_wrong_answer, subject_id_for_question

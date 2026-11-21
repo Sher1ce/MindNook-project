@@ -151,15 +151,23 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
 
 def record_question_evidence(db, question, *, source, correct, used_hint=False,
                              used_answer=False, duration_ms=None, difficulty=None,
-                             dedupe_key=None, created_at=None, detail=None):
+                             dedupe_key=None, created_at=None, detail=None,
+                             confidence_level=None, self_note=None):
     from .knowledge import points_for_question
     key = dedupe_key or "answer:" + str(uuid4())
+    lucky_guess = correct is True and confidence_level in {"guessed", "eliminated"}
+    independent = (not used_hint and not used_answer) and not lucky_guess
+    merged_detail = dict(detail or {})
+    if confidence_level is not None:
+        merged_detail["confidence_level"] = confidence_level
+    if self_note:
+        merged_detail["self_note"] = self_note
     for point in points_for_question(db, question):
         add_evidence(db, point, source=source, correct=correct,
-            independent=not used_hint and not used_answer, used_hint=used_hint,
+            independent=independent, used_hint=used_hint,
             used_answer=used_answer, question_id=question.id, dedupe_key=key,
             duration_ms=duration_ms, difficulty=question.difficulty or difficulty,
-            created_at=created_at, detail=detail)
+            created_at=created_at, detail=merged_detail)
         recompute_understanding(db, point, backfill=False)
 
 

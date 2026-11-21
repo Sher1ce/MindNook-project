@@ -210,6 +210,51 @@ class FakeLLM:
                              "By taking part in campus activities, students can develop useful skills "
                              "and build lasting friendships.",
             }, ensure_ascii=False)
+        if "任务：极简冷启动建课" in task:
+            payload = json.loads(messages[1]["content"])
+            mode = str(payload.get("mode") or "outline_only")
+            book = str(payload.get("textbook_title") or payload.get("title") or "核心课程").strip()
+            isbn = str(payload.get("isbn") or "").strip()
+            toc = str(payload.get("toc_text") or "").strip()
+            exam_text = str(payload.get("exam_text") or "").strip()
+            toc_lines = [line.strip(" -#*\t") for line in toc.splitlines() if line.strip(" -#*\t")]
+            if not toc_lines:
+                toc_lines = [f"第 {i} 章 {book}核心专题{i}" for i in range(1, 5)]
+            lessons = []
+            for idx, heading in enumerate(toc_lines[:6], 1):
+                weight = ("high" if idx <= 2 else "medium" if idx <= 4 else "low") if mode in {"exam_reverse", "hybrid"} else None
+                q_types = ["single_choice", "short_answer"] if mode in {"exam_reverse", "hybrid"} else []
+                lessons.append({
+                    "order_index": idx,
+                    "title": heading[:60],
+                    "objectives": [f"掌握「{heading[:24]}」的核心定义与先修推导", f"能独立完成「{heading[:24]}」典型例题"],
+                    "content_md": (
+                        f"# {heading[:60]}\n\n"
+                        f"> 【薄资料教学提示】本节基于{'教材目录与真题考纲叠加' if mode == 'hybrid' else '历年真题反推考纲' if mode == 'exam_reverse' else '教材目录大纲'}与通用学科知识生成，未核对教材原文，不引用具体教材页码，可随时补拍本节书页升级为精讲。\n\n"
+                        f"## 核心概念与定义\n- 围绕 **{heading[:28]}** 建立知识骨架与适用前提。\n- 核心关系式：$f(x) = a x + b$。\n\n"
+                        f"## 典型推导与易错边界\n1. 先明确定义域与先修条件。\n2. 再按步骤推导结论。\n"
+                    ),
+                    "exam_weight": weight,
+                    "question_types": q_types,
+                    "knowledge_points": [
+                        {"name": f"{heading[:16]}核心概念", "summary": f"{heading[:20]}的定义与判据", "importance": 5 if weight == "high" else 3}
+                    ],
+                })
+            gaps = (
+                ["边界条件与反例辨析（历年真题暂未直接设问，但属必考前置基础）", "跨章节综合证明题（建议结合教材例题补充）"]
+                if mode in {"exam_reverse", "hybrid"} else []
+            )
+            scope_boundary = (
+                f"已按教材《{book}》" + (f"（ISBN: {isbn}）" if isbn else "") + "锁定术语体系与先修边界"
+                if mode in {"outline_only", "hybrid"} else "按历年真题高频考点反推知识拓扑"
+            )
+            return json.dumps({
+                "title": str(payload.get("title") or f"{book}（{'考纲反推' if mode == 'exam_reverse' else '极简建课'}）"),
+                "description": f"（测试模式）{scope_boundary}。" + (f" 已拆解真题样本（{len(exam_text)}字）。" if exam_text else ""),
+                "scope_boundary": scope_boundary,
+                "coverage_gaps": gaps,
+                "lessons": lessons,
+            }, ensure_ascii=False)
         if "任务：课程大纲" in task:
             payload = json.loads(messages[1]["content"])
             count = max(4, min(8, int(payload.get("lesson_count", 4))))
@@ -374,6 +419,45 @@ class FakeLLM:
             return json.dumps({"verdict": "错", "feedback": "（测试模式）与参考答案要点不符。",
                                "misconception": "（测试模式）可能误解了本阶段要点，建议重读讲解。"},
                               ensure_ascii=False)
+        if "任务：自我评述诊断" in task:
+            payload = json.loads(messages[1]["content"])
+            stem = str(payload.get("stem") or "当前题目").strip()
+            confidence = str(payload.get("confidence_level") or "guessed")
+            note = str(payload.get("self_note") or "").strip()
+            focus = note[:40] if note else ("排除法未验算核心条件" if confidence == "eliminated" else "靠直觉猜测，缺少正面推导")
+            return json.dumps({
+                "diagnosis": f"（测试模式）你在「{stem[:36]}」中虽然选对，但属于{confidence}（{focus}），尚未建立正面因果链路。",
+                "probing_question": f"如果不借助选项排除，请用自己的话正面解释「{stem[:30]}」成立的必要前提是什么？",
+                "variants": [
+                    {
+                        "type": "short_answer",
+                        "stem": f"【去幸运化变式 1】去掉选项提示后，请直接写出「{stem[:28]}」的核心判定条件与推导结论。",
+                        "options": [],
+                        "answer": "需满足适用前提并按定义正面推导得出结论。",
+                        "explanation": "（测试模式）改为简答以消除排除法与蒙猜空间，直接检验核心原理。",
+                    },
+                    {
+                        "type": "single_choice",
+                        "stem": f"【去幸运化变式 2】若将「{stem[:24]}」中的关键前提反转，下列结论依然成立的是？",
+                        "options": [
+                            {"key": "A", "text": "原结论不再成立，需按边界条件重新判定"},
+                            {"key": "B", "text": "原结论无条件恒成立"},
+                            {"key": "C", "text": "仅在数值翻倍时成立"},
+                        ],
+                        "answer": "A",
+                        "explanation": "（测试模式）通过反转前提检验是否真正理解适用边界，而非死记表面特征。",
+                    },
+                ],
+            }, ensure_ascii=False)
+        if "任务：会话记忆提炼" in task:
+            payload = json.loads(messages[1]["content"])
+            questions = [str(q).strip() for q in (payload.get("questions") or []) if str(q).strip()]
+            head = questions[0][:40] if questions else "本轮问答核心概念"
+            return json.dumps({
+                "title": f"提问记忆：{head[:24]}",
+                "summary": f"（测试模式）学生围绕「{head}」展开了 {len(questions) or 1} 次追问，重点关注概念适用条件与推导步骤。",
+                "error_tag": payload.get("error_tag") or "concept",
+            }, ensure_ascii=False)
         if "任务：解题辅导" in task:
             return (
                 "## 考查要点\n本题主要考查导数的定义，需要掌握幂函数求导与代入计算。\n"

@@ -141,6 +141,8 @@ export interface EvidenceContext {
   used_answer?: boolean;
   duration_ms?: number;
   difficulty?: "easy" | "medium" | "hard";
+  confidence_level?: "solid" | "eliminated" | "guessed";
+  self_note?: string;
 }
 
 type EvidenceSource = "quiz" | "photo" | "lesson" | "self" | "review" | "variant" | "explain" | "correction";

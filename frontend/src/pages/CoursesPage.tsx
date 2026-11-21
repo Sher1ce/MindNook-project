@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import type { Course } from "../api/types";
 import { Button } from "../components/Button";
 import { CourseCard } from "../components/CourseCard";
+import { CourseBootstrapModal } from "../components/CourseBootstrapModal";
 import { CourseWizardModal } from "../components/CourseWizardModal";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
@@ -20,6 +21,7 @@ export function CoursesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [wizard, setWizard] = useState(false);
+  const [bootstrapOpen, setBootstrapOpen] = useState(false);
   const [pending, setPending] = useState(pendingCourseGeneration);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
@@ -75,7 +77,12 @@ export function CoursesPage() {
       <PageHeader
         title="课程"
         description="把资料串成一条学习路径，按课时推进并留下进度"
-        primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
+        primaryAction={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setBootstrapOpen(true)}>极简建课（目录/真题）</Button>
+            <Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>
+          </div>
+        }
       />
 
       {pending && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -131,6 +138,16 @@ export function CoursesPage() {
           onCreated={(course) => {
             setWizard(false);
             toast("课程已生成", "success");
+            navigate(`/courses/${course.id}`);
+          }}
+        />
+      )}
+
+      {bootstrapOpen && (
+        <CourseBootstrapModal
+          onClose={() => setBootstrapOpen(false)}
+          onCreated={(course) => {
+            setBootstrapOpen(false);
             navigate(`/courses/${course.id}`);
           }}
         />

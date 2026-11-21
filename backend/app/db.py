@@ -13,6 +13,7 @@ from .config import get_settings
 from .models import Base, User
 from . import category_models  # noqa: F401 — register the 资 domain metadata before create_all
 from . import curation_models  # noqa: F401 — register immutable curation history
+from . import memory_models  # noqa: F401 — register four-tier learner memory bank
 
 
 def migrate_b1_schema(target_engine):
@@ -264,6 +265,12 @@ def init_db() -> None:
         ("chat_messages", "web_search_skipped_reason", "VARCHAR(30) DEFAULT 'off'"),
         ("courses", "request_id", "VARCHAR(200)"),
         ("courses", "stable_version", "INTEGER NOT NULL DEFAULT 1"),
+        ("courses", "grounding_mode", "VARCHAR(30) NOT NULL DEFAULT 'grounded'"),
+        ("courses", "bootstrap_meta", "JSON NOT NULL DEFAULT '{}'"),
+        ("course_lessons", "grounding_mode", "VARCHAR(30) NOT NULL DEFAULT 'grounded'"),
+        ("course_lessons", "exam_weight", "VARCHAR(20)"),
+        ("course_lessons", "question_types", "JSON NOT NULL DEFAULT '[]'"),
+        ("course_lessons", "attached_document_ids", "JSON NOT NULL DEFAULT '[]'"),
         ("user_words", "phonetic_uk", "VARCHAR(200) NOT NULL DEFAULT ''"),
         ("user_words", "phonetic_us", "VARCHAR(200) NOT NULL DEFAULT ''"),
         ("user_words", "examples", "JSON NOT NULL DEFAULT '[]'"),

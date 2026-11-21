@@ -34,6 +34,7 @@ const PracticePage = lazy(() => import("./pages/PracticePage").then(({ PracticeP
 const ToolsPage = lazy(() => import("./pages/ToolsPage").then(({ ToolsPage }) => ({ default: ToolsPage })));
 const NotesArchivePage = lazy(() => import("./pages/NotesArchivePage").then(({ NotesArchivePage }) => ({ default: NotesArchivePage })));
 const NoteDetailPage = lazy(() => import("./pages/NoteDetailPage").then(({ NoteDetailPage }) => ({ default: NoteDetailPage })));
+const MemoriesPage = lazy(() => import("./pages/MemoriesPage").then(({ MemoriesPage }) => ({ default: MemoriesPage })));
 
 export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -97,6 +98,7 @@ export function App() {
         <Route path="chat" element={<ChatPage />} />
         <Route path="ocr" element={<OcrPage />} />
         <Route path="cards" element={<CardsPage />} />
+        <Route path="memories" element={<MemoriesPage />} />
         <Route path="settings" element={<SettingsPage />} />
         {/* 旧路径保留可用：统一落到练习页对应 Tab，避免两套入口各写一遍页面。
             R7：/today 直达今日分区；/review 的 item / subject_id 深链参数完整保留。 */}

@@ -265,8 +265,20 @@ def compute_progress(course: Course, lessons: list[CourseLesson]) -> CourseProgr
     )
 
 
+GROUNDING_NOTICES = {
+    "outline_only": "基于目录大纲/教材书名与通用学科知识讲授，未核对教材原文，禁止编造教材页码，可随时补拍本节书页升级为精讲。",
+    "exam_reverse": "基于历年真题反推考纲与通用学科知识讲授，未核对教材原文，禁止编造教材页码，可随时补拍本节书页升级为精讲。",
+    "hybrid": "基于教材目录体系与历年真题考频权重叠加讲授，未挂载的正文小节使用通用学科知识，禁止编造教材页码，可随时补拍本节书页。",
+}
+
+
+def grounding_notice_for(mode: str | None) -> str | None:
+    return GROUNDING_NOTICES.get(mode or "grounded")
+
+
 def _course_out(course: Course, lessons: list[CourseLesson], subject_name: str | None) -> CourseOut:
     completed = sum(1 for item in lessons if item.status == "completed")
+    g_mode = getattr(course, "grounding_mode", None) or "grounded"
     return CourseOut(
         stable_version=course.stable_version, progress=compute_progress(course, lessons),
         id=course.id, title=course.title, description=course.description,
@@ -274,7 +286,11 @@ def _course_out(course: Course, lessons: list[CourseLesson], subject_name: str |
         source_document_ids=list(course.source_document_ids or []), goal=course.goal,
         total_lessons=len(lessons), completed_lessons=completed,
         percent=round(completed / len(lessons) * 100, 1) if lessons else 0.0,
-        status=course_status(lessons), created_at=course.created_at,
+        status=course_status(lessons),
+        grounding_mode=g_mode,
+        grounding_notice=grounding_notice_for(g_mode),
+        bootstrap_meta=dict(getattr(course, "bootstrap_meta", None) or {}),
+        created_at=course.created_at,
         updated_at=course.updated_at,
     )
 
@@ -297,8 +313,12 @@ def course_detail(db: Session, course: Course) -> CourseDetail:
 
 
 def lesson_out(lesson: CourseLesson, current: CourseProgress) -> CourseLessonOut:
+    g_mode = getattr(lesson, "grounding_mode", None) or "grounded"
     return CourseLessonOut.model_validate(lesson).model_copy(update={
         "stable_version": current.stable_version, "progress": current,
+        "grounding_mode": g_mode, "grounding_notice": grounding_notice_for(g_mode),
+        "question_types": list(getattr(lesson, "question_types", None) or []),
+        "attached_document_ids": list(getattr(lesson, "attached_document_ids", None) or []),
     })
 
 

@@ -17,7 +17,13 @@ from .schemas import (
     CourseLessonPatch, CourseLessonState, CourseOut, CoursePatch, CourseProgress, CourseTutorIn,
     CourseStateIn, CourseTutorOut, OK,
 )
-from .services import courses, prompts, research
+from .services import course_bootstrap, courses, prompts, research
+from .services.course_bootstrap import (
+    AttachMaterialIn,
+    AttachMaterialOut,
+    CourseBootstrapIn,
+    CourseBootstrapOut,
+)
 from .services.exam_guard import guard_output
 from .services.documents import owned
 
@@ -32,6 +38,11 @@ def _sse(event: str, data: dict) -> str:
 @router.post("/generate", response_model=CourseDetail)
 def generate_course(body: CourseGenerateIn, db: Session = Depends(get_db)):
     return courses.course_detail(db, courses.generate_course(db, body))
+
+
+@router.post("/bootstrap", response_model=CourseBootstrapOut)
+def bootstrap_course(body: CourseBootstrapIn, db: Session = Depends(get_db)):
+    return course_bootstrap.bootstrap_course(db, body)
 
 
 @router.get("", response_model=list[CourseOut])
@@ -80,6 +91,19 @@ def patch_lesson(course_id: str, lesson_id: str, body: CourseLessonPatch,
                  db: Session = Depends(get_db)):
     course = owned(db, Course, course_id)
     return courses.update_lesson(db, course, courses.lesson_for(db, course, lesson_id), body)
+
+
+@router.post(
+    "/{course_id}/lessons/{lesson_id}/attach-material",
+    response_model=AttachMaterialOut,
+)
+def attach_lesson_material(
+    course_id: str,
+    lesson_id: str,
+    body: AttachMaterialIn,
+    db: Session = Depends(get_db),
+):
+    return course_bootstrap.attach_lesson_material(db, course_id, lesson_id, body)
 
 
 @router.post("/{course_id}/lessons/{lesson_id}/exercise", response_model=CourseExerciseOut)

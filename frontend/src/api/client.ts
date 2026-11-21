@@ -18,6 +18,7 @@ export * from "./client/quiz";
 export * from "./client/review";
 export * from "./client/misc";
 export * from "./client/dataPortability";
+export * from "./client/memory";
 
 import { coursesApi } from "./client/courses";
 import { documentsApi } from "./client/documents";
@@ -37,6 +38,7 @@ import { dataPortabilityApi } from "./client/dataPortability";
 import { notesApi } from "./client/notes";
 import { assistantApi } from "./client/assistant";
 import { wordPlanApi } from "./client/wordplan";
+import { memoryApi } from "./client/memory";
 
 export const api = {
   ...coursesApi,
@@ -57,4 +59,5 @@ export const api = {
   ...reviewApi,
   ...miscApi,
   ...dataPortabilityApi,
+  ...memoryApi,
 };

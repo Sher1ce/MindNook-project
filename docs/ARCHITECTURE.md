@@ -224,6 +224,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_learning.py` | 教 | router | 讲义/检查点/判分/事件、草稿、人设、学情报告；块题/阅读执行支持计划上下文和动作回执 |
 | `backend/app/router_learning_plan.py` | 教 | router | R7 唯一计划预览、签名任务详情和 v1/v2 完成记账入口，由 main 独立注册 |
 | `backend/app/router_mastery.py` | 知 | router | 按用户/学科读取六档热力图 |
+| `backend/app/router_memory.py` | 知 | router | 四层分层会话记忆库 CRUD、初学宽容基线与趋势巩固、会话提问归档及防蒙对自我评述诊断 |
 | `backend/app/router_mistakes.py` | 复 | router | 手录、三态列表/详情、订正和复做验证 |
 | `backend/app/router_notes.py` | 知 | router | Q11 章节笔记生成/编辑/确认/复习关联，兼容历史档案 |
 | `backend/app/router_ocr.py` | 入 | router | 有资源预算的 OCR 能力查询与预览；默认 fast 保留版面重建和可选校准，vision 需显式选择 |
@@ -264,6 +265,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/classify.py` | 入 | service | 以现有候选校验 LLM 分类建议/置信度 |
 | `backend/app/services/concurrency.py` | shared | service | 版本检查、SQL 原子计数与并发更新，不定义学习状态 |
 | `backend/app/services/content_search.py` | 资 | service | 资料正文级搜索：FTS5 优先、无索引/无命中 LIKE 降级并标注 engine |
+| `backend/app/services/course_bootstrap.py` | 教 | service | 极简冷启动建课（outline_only/exam_reverse/hybrid）、先修知识点拓扑与盲区提示、随学随拍（Just-in-Time Grounding）挂载材料升级为 grounded |
 | `backend/app/services/document_scope.py` | 资 | service | 只读反推资料课程/讲次归属（课程来源/课时标记/标题/章节），无法判定返回空与 reason |
 | `backend/app/services/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/coverage.py` | shared | service | 中文双字/英文词项和词面覆盖率，不证明语义支持 |
@@ -300,6 +302,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/mastery_policy.py` | 知 | service | 六档唯一薄弱判据、统一查询排序与只读进度映射 |
 | `backend/app/services/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |
 | `backend/app/services/mastery_overview.py` | 知 | service | Q10 热力图六档计数/比例（无 NaN）、近 14 天变化与按学科分组的真薄弱/待学数，只读 |
+| `backend/app/services/memory_bank.py` | 知 | service | 四层分层记忆库（core/subject/chapter/event）、初学宽容探索基线与复练水位覆盖、跨章错因上浮沉淀、会话归档、query_learner_memory 工具及防蒙对自我评述诊断 |
 | `backend/app/services/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
 | `backend/app/services/mistake_redo.py` | 复 | service | 错题复做核验：多来源作答解析、独立性判定与门禁转态 |
 | `backend/app/services/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |

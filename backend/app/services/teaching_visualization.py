@@ -210,9 +210,23 @@ class _TeachingResponse(dict, JSONResponse):
         JSONResponse.__init__(self, validated)
 
 
+def _lesson_grounding(db, block) -> tuple[str, str | None]:
+    from ..models import CourseLesson
+    from .courses import grounding_notice_for
+
+    target = block
+    if db is not None and getattr(target, "lesson_id", None):
+        lesson = db.get(CourseLesson, target.lesson_id)
+        if lesson is not None:
+            mode = getattr(lesson, "grounding_mode", None) or "grounded"
+            return mode, grounding_notice_for(mode)
+    return "grounded", None
+
+
 def teaching_out(block, *, cached: bool, difficulty: str = "medium", db=None, authorized_block=None):
     plan_difficulty = normalize_difficulty(difficulty) or "medium"
     metadata = teaching_metadata(block)
+    g_mode, g_notice = _lesson_grounding(db, authorized_block or block)
     return _TeachingResponse({
         "block_id": block.id, "lecture_md": block.teaching_md or "",
         "questions": [question_out(item, plan_difficulty) for item in block.questions or []
@@ -221,5 +235,6 @@ def teaching_out(block, *, cached: bool, difficulty: str = "medium", db=None, au
         "depth": metadata.get("depth", "standard"), "style": metadata.get("style", "default"),
         "checkpoints": [checkpoint_out(item) for item in metadata.get("checkpoints", [])],
         "used_analogies": metadata.get("used_analogies", []), "degraded": False,
+        "grounding_mode": g_mode, "grounding_notice": g_notice,
         **project_visualizations(block, db=db, authorized_block=authorized_block),
     })

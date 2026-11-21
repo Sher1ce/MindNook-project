@@ -134,6 +134,8 @@ class Course(Identity, Owned, Created, Base):
     goal: Mapped[str | None] = mapped_column(Text)
     total_lessons: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="draft")
+    grounding_mode: Mapped[str] = mapped_column(String(30), default="grounded", server_default="grounded")
+    bootstrap_meta: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
@@ -151,6 +153,10 @@ class CourseLesson(Identity, Owned, Created, Base):
     status: Mapped[str] = mapped_column(String(20), default="not_started")
     quiz_id: Mapped[str | None] = mapped_column(ForeignKey("quizzes.id", ondelete="SET NULL"))
     estimated_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    grounding_mode: Mapped[str] = mapped_column(String(30), default="grounded", server_default="grounded")
+    exam_weight: Mapped[str | None] = mapped_column(String(20))
+    question_types: Mapped[list] = mapped_column(JSON, default=list)
+    attached_document_ids: Mapped[list] = mapped_column(JSON, default=list)
 
 
 # T40: default teaching style; missing JSON keys are filled by callers.

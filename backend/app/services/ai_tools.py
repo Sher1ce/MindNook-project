@@ -51,6 +51,7 @@ from ..schemas.ai_assistant import (
     GetMasteryArgs,
     GetMistakesArgs,
     GetReviewDueArgs,
+    QueryLearnerMemoryArgs,
     SearchChunksArgs,
     SearchKnowledgePointsArgs,
     ToolArgs,
@@ -85,12 +86,12 @@ from .ai_tool_paths import get_learning_path
 from .due_service import due_reviews
 from .knowledge import points_document_ids
 from .mastery_policy import status_of
+from .memory_bank import query_learner_memory
 from .retrieval import retrieve
 from .search import contains_text
 
 _LOGGER = logging.getLogger(__name__)
 
-MAX_OUTPUT_BYTES = MAX_RESULT_BYTES
 MAX_OUTPUT_BYTES = MAX_RESULT_BYTES
 _EXECUTOR_WORKERS = 4
 MAX_DEBUG_BUDGETS = 64
@@ -108,8 +109,6 @@ _EXECUTOR: ThreadPoolExecutor | None = None
 _BUDGETS: dict[str, ToolBudget] = {}
 _BUDGET_LOCK = threading.Lock()
 
-
-# ---- 安全读取辅助（owned 校验 + 确定性投影） ----
 
 def _clip(value: Any, limit: int) -> str:
     text = "" if value is None else str(value)
@@ -460,6 +459,9 @@ TOOLS: dict[str, Tool] = {
     "get_learning_path": Tool(
         "get_learning_path", "读取指定知识点的先修路径或推荐优先学习的知识点",
         GetLearningPathArgs, get_learning_path),
+    "query_learner_memory": Tool(
+        "query_learner_memory", "按层级（core/subject/chapter/event）与关键词检索学习者分层会话记忆库",
+        QueryLearnerMemoryArgs, query_learner_memory),
 }
 
 

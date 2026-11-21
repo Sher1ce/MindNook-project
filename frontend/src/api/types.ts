@@ -22,3 +22,4 @@ export type * from "./types/mistake";
 export type * from "./types/plan";
 export type * from "./types/writing";
 export type * from "./types/data";
+export type * from "./types/memory";

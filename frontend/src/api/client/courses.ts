@@ -1,7 +1,7 @@
 // API 客户端：courses 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { ApiError, StreamUnsupportedError, consumeEventStream, id, json, normalizeCitations, request } from "./core";
 import type { ChatStreamHandlers, ChatStreamResult } from "./core";
-import type { Citation, Course, CourseGenerateInput, CourseLessonState, CourseTutorInput, CourseTutorReply, Quiz } from "../types";
+import type { AttachMaterialOut, Citation, Course, CourseBootstrapInput, CourseBootstrapOut, CourseGenerateInput, CourseLessonState, CourseTutorInput, CourseTutorReply, Quiz } from "../types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../../utils/courses";
 
 // ---- 课程生成（S2） ----
@@ -216,12 +216,25 @@ export async function courseTutor(courseId: string, body: CourseTutorInput, sign
   }
   return extractTutorReply(payload);
 }
+export async function bootstrapCourse(input: CourseBootstrapInput, signal?: AbortSignal): Promise<CourseBootstrapOut> {
+  return request<CourseBootstrapOut>("/courses/bootstrap", { ...json("POST", input), signal });
+}
+
+export async function attachLessonMaterial(courseId: string, lessonId: string, documentIds: string[]): Promise<AttachMaterialOut> {
+  return request<AttachMaterialOut>(
+    `${coursePath(courseId)}/lessons/${id(lessonId)}/attach-material`,
+    json("POST", { document_ids: documentIds, append_content: true }),
+  );
+}
+
 export const coursesApi = {
   courses: listCourses,
   coursePage: listCoursePage,
   courseGeneration: getCourseGeneration,
   course: getCourse,
   generateCourse,
+  bootstrapCourse,
+  attachLessonMaterial,
   startLesson: startCourseLesson,
   completeLesson: completeCourseLesson,
   lessonExercise: generateCourseExercise,

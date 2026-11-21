@@ -163,6 +163,11 @@ class CourseLessonOut(Output):
     status: LessonStatus
     quiz_id: str | None
     estimated_minutes: int
+    grounding_mode: str = "grounded"
+    exam_weight: str | None = None
+    question_types: list[str] = Field(default_factory=list)
+    attached_document_ids: list[str] = Field(default_factory=list)
+    grounding_notice: str | None = None
     created_at: Timestamp
 
 
@@ -180,6 +185,9 @@ class CourseOut(Output):
     completed_lessons: int = 0
     percent: float = 0.0
     status: CourseStatus
+    grounding_mode: str = "grounded"
+    grounding_notice: str | None = None
+    bootstrap_meta: dict = Field(default_factory=dict)
     created_at: Timestamp
     updated_at: Timestamp
 
@@ -471,6 +479,8 @@ class BlockTeachOut(Output, VizTeachExtensionV1):
     used_analogies: list[UsedAnalogyOut] = Field(default_factory=list)
     # 模型生成失败时用原文摘录兜底；前端可提示“讲解暂时不可用，可重新生成”。
     degraded: bool = False
+    grounding_mode: str = "grounded"
+    grounding_notice: str | None = None
 
 
 class LearningBlockSummary(Output):

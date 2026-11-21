@@ -9,6 +9,7 @@ import { Card } from "../components/Card";
 import { CourseTutorPanel } from "../components/CourseTutorPanel";
 import { EmptyState } from "../components/EmptyState";
 import { LessonQuiz } from "../components/LessonQuiz";
+import { LessonAttachMaterialModal } from "../components/LessonAttachMaterialModal";
 import { LessonStatusBadge } from "../components/CourseStatusBadge";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { Skeleton } from "../components/Skeleton";
@@ -34,6 +35,7 @@ export function LessonPage() {
   const [result, setResult] = useState<QuizResult | null>(null);
   const [completing, setCompleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
 
   const requests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
 
@@ -250,7 +252,21 @@ export function LessonPage() {
       </Link>
 
       <PageHeader title={lesson.title} description={`第 ${index + 1} 课 / 共 ${lessons.length} 课`}
-        segments={<div className="flex flex-wrap items-center gap-3 text-[13px] text-muted"><LessonStatusBadge status={lesson.status} />{minutes && <span className="num">约 {minutes}</span>}{lesson.quiz_id && <span>含练习</span>}</div>} />
+        segments={<div className="flex flex-wrap items-center gap-3 text-[13px] text-muted"><LessonStatusBadge status={lesson.status} />{lesson.exam_weight && <span className="rounded-control bg-accent/15 px-2 py-0.5 text-xs text-accent">考频：{lesson.exam_weight}</span>}{minutes && <span className="num">约 {minutes}</span>}{lesson.quiz_id && <span>含练习</span>}</div>} />
+
+      {lesson.grounding_mode && lesson.grounding_mode !== "grounded" && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3 text-sm">
+          <div className="min-w-0 flex-1">
+            <span className="font-medium text-text">薄资料推演模式（{lesson.grounding_mode}）</span>
+            <p className="mt-0.5 text-xs text-muted">
+              {lesson.grounding_notice || "当前基于目录大纲/真题考纲与通用学科知识讲授，未核对教材原文，可随时补拍本节书页升级为精讲。"}
+            </p>
+          </div>
+          <Button variant="secondary" onClick={() => setAttachOpen(true)}>
+            随学随拍：补全本节资料
+          </Button>
+        </div>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-6">
@@ -354,6 +370,19 @@ export function LessonPage() {
           <CourseTutorPanel key={`${courseId}:${lesson.id}`} courseId={courseId} lessonId={lesson.id} lessonTitle={lesson.title} />
         </aside>
       </div>
+
+      {attachOpen && (
+        <LessonAttachMaterialModal
+          courseId={courseId}
+          lessonId={lesson.id}
+          subjectId={course.subject_id}
+          onClose={() => setAttachOpen(false)}
+          onAttached={() => {
+            setAttachOpen(false);
+            void load(false);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -104,6 +104,8 @@ class EvidenceContext(BaseModel):
     used_answer: bool = False
     duration_ms: int | None = Field(default=None, ge=0)
     difficulty: Literal["easy", "medium", "hard"] | None = None
+    confidence_level: Literal["solid", "eliminated", "guessed"] | None = None
+    self_note: str | None = Field(default=None, max_length=2000)
 
 
 class AnswerIn(EvidenceContext):

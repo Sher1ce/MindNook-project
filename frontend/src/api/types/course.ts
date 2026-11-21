@@ -20,6 +20,11 @@ export interface CourseLesson {
   status: LessonStatus;
   quiz_id: string | null;
   estimated_minutes: number | null;
+  grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | string;
+  grounding_notice?: string | null;
+  exam_weight?: "high" | "medium" | "low" | string | null;
+  question_types?: string[];
+  attached_document_ids?: string[];
   created_at?: string | null;
 }
 
@@ -60,6 +65,8 @@ export interface Course {
   progress?: number | CourseProgress | null;
   progress_percent?: number | null;
   next_lesson_id?: string | null;
+  grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | string;
+  grounding_notice?: string | null;
   lessons?: CourseLesson[];
   created_at?: string | null;
   updated_at?: string | null;
@@ -73,7 +80,8 @@ export interface CourseGenerateInput {
   duration_hours?: number;
 }
 
-/** 课时练习：兼容返回 Quiz 本体、{quiz_id} 或 {quiz, questions} 三种形态。 */export interface CourseExercise {
+/** 课时练习：兼容返回 Quiz 本体、{quiz_id} 或 {quiz, questions} 三种形态。 */
+export interface CourseExercise {
   quiz_id: string | null;
   quiz: Quiz | null;
   questions: Question[];
@@ -94,4 +102,35 @@ export interface CourseLessonState {
   stable_version?: number;
   lesson: CourseLesson | null;
   progress: CourseProgress | null;
+}
+
+export type BootstrapMode = "outline_only" | "exam_reverse" | "hybrid";
+
+export interface CourseBootstrapInput {
+  request_id?: string;
+  subject_id?: string | null;
+  mode: BootstrapMode;
+  title?: string | null;
+  textbook_title?: string | null;
+  isbn?: string | null;
+  toc_text?: string | null;
+  exam_text?: string | null;
+  document_ids?: string[];
+  goal?: string | null;
+  duration_hours?: number;
+}
+
+export interface CourseBootstrapOut extends Course {
+  mode: string;
+  scope_boundary: string;
+  coverage_gaps: string[];
+  created_knowledge_points: { id: string; name: string; lesson_id: string; importance: number }[];
+}
+
+export interface AttachMaterialOut {
+  course_id: string;
+  lesson: CourseLesson;
+  course_grounding_mode: string;
+  attached_document_ids: string[];
+  upgraded_blocks: number;
 }

@@ -361,6 +361,16 @@ def _submit_quiz(quiz_id, body, db):
                     "answer": answers.get(question.id, ""), "question_summary": question.stem},
             **metadata,
         )
+        if (result.correct and metadata.get("confidence_level") in {"guessed", "eliminated"}) or (
+            metadata.get("self_note") and str(metadata.get("self_note")).strip()
+        ):
+            from .services.memory_bank import record_self_eval_memory
+            record_self_eval_memory(
+                db, user_id=quiz.user_id, question=question, correct=result.correct,
+                confidence_level=metadata.get("confidence_level"),
+                self_note=metadata.get("self_note"),
+                source_ref=f"quiz_attempt:{attempt.id}:{question.id}",
+            )
     # T41：已判分的错答统一挂到错题三态；未批改（pending）不造错题。
     from .services.mistake_states import record_wrong_answer, subject_id_for_question
     user_id = get_settings().default_user_id

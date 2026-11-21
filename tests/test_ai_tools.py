@@ -33,7 +33,8 @@ from app.services import ai_tools
 from app.services.ai_contract import SAFE_ERRORS, ToolBudget
 
 TOOL_NAMES = {"search_knowledge_points", "search_chunks", "get_mastery",
-              "get_mistakes", "get_review_due", "get_learning_path"}
+              "get_mistakes", "get_review_due", "get_learning_path",
+              "query_learner_memory"}
 ENVELOPE_KEYS = {"status", "data", "as_of_utc", "source_versions", "truncated"}
 
 

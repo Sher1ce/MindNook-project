@@ -15,6 +15,7 @@ import { MistakeModal } from "../components/MistakeModal";
 import { MistakeStateBoard } from "../components/MistakeStateBoard";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { KnowledgeChips } from "../components/KnowledgeDetails";
+import { SelfEvalDiagnoseBox } from "../components/SelfEvalDiagnoseBox";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 export function ReviewPage({ itemId, onCompleted, embedded = false }: { itemId?: string; onCompleted?: () => void; embedded?: boolean } = {}) {
@@ -231,6 +232,14 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
               <section><h3 className="mb-2 font-medium">正确答案</h3><MarkdownAnswer content={item.correct_answer} /></section>
               <section><h3 className="mb-2 font-medium">答案解析</h3><MarkdownAnswer content={item.explanation || "暂无答案解析"} /></section>
               <KnowledgeChips points={item.knowledge_points ?? []} />
+              <SelfEvalDiagnoseBox
+                key={`review-self-eval-${item.id}`}
+                questionId={item.question_id}
+                subjectId={item.subject_id}
+                stem={item.stem}
+                studentAnswer={answer}
+                correct={feedback.correct}
+              />
               <p className="text-sm text-muted">可按实际掌握程度自评，或直接按作答结果保存。</p>
               <div className="flex flex-wrap gap-3">
                 <Button busy={busy} onClick={() => void attempt()}>保存并继续</Button>

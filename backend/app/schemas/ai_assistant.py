@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
     "ToolArgs", "SearchKnowledgePointsArgs", "SearchChunksArgs", "GetMasteryArgs",
-    "GetMistakesArgs", "GetReviewDueArgs", "GetLearningPathArgs",
+    "GetMistakesArgs", "GetReviewDueArgs", "GetLearningPathArgs", "QueryLearnerMemoryArgs",
 ]
 
 
@@ -67,7 +67,20 @@ class GetLearningPathArgs(StrictArgs):
         return self
 
 
+class QueryLearnerMemoryArgs(StrictArgs):
+    tier: str | None = Field(default=None, pattern="^(core|subject|chapter|event)$")
+    event_kind: str | None = Field(
+        default=None, pattern="^(questioning|training|practice|self_eval)$"
+    )
+    subject_id: str | None = Field(default=None, min_length=1, max_length=64)
+    chapter_id: str | None = Field(default=None, min_length=1, max_length=64)
+    query: str | None = Field(default=None, min_length=1, max_length=200)
+    include_resolved: bool = False
+    limit: int = Field(default=6, ge=1, le=10)
+
+
 ToolArgs = (
     SearchKnowledgePointsArgs | SearchChunksArgs | GetMasteryArgs
     | GetMistakesArgs | GetReviewDueArgs | GetLearningPathArgs
+    | QueryLearnerMemoryArgs
 )
