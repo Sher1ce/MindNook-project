@@ -158,7 +158,7 @@ function ClusteredRowList({
       {clusters.map(({ primary, siblings }) => {
         const expanded = openClusters.includes(primary.doc.id);
         return (
-          <div key={primary.doc.id}>
+          <li key={primary.doc.id} className="list-none">
             <Row
               row={primary}
               selected={selection.has(primary.doc.id)}
@@ -166,17 +166,23 @@ function ClusteredRowList({
               detailHref={handlers.detailHref(primary.doc.id)}
             />
             {siblings.length > 0 && (
-              <div className="border-t border-line/60 bg-surface/40 px-10 py-1.5">
+              <div className="border-t border-line/60 bg-surface/40 px-3 py-1.5 sm:pl-10">
                 <button
                   type="button"
+                  aria-expanded={expanded}
                   onClick={() => setOpenClusters((old) => (old.includes(primary.doc.id) ? old.filter((id) => id !== primary.doc.id) : [...old, primary.doc.id]))}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                  className="flex w-full items-center justify-between gap-2 rounded-row px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface"
                 >
-                  {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
-                  <span>{expanded ? "收起关联版本" : `已自动折叠 ${siblings.length} 个同类/多格式版本`}</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-text">
+                    {expanded ? <ChevronDown size={14} className="text-accent" aria-hidden="true" /> : <ChevronRight size={14} className="text-accent" aria-hidden="true" />}
+                    <span>已自动折叠 {siblings.length} 个同类/多格式版本</span>
+                  </span>
+                  <span className="rounded-control border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-accent">
+                    {expanded ? "收起" : `展开 ${siblings.length} 份`}
+                  </span>
                 </button>
                 {expanded && (
-                  <ul className="mt-1.5 border-l border-line pl-2">
+                  <ul className="mt-2 overflow-hidden rounded-row border border-line/70 bg-ground">
                     {siblings.map((sibling) => (
                       <Row
                         key={sibling.doc.id}
@@ -190,7 +196,7 @@ function ClusteredRowList({
                 )}
               </div>
             )}
-          </div>
+          </li>
         );
       })}
     </ul>
