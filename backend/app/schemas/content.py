@@ -13,9 +13,16 @@ __all__ = [
     "DocumentMergeIn",
     "DocumentMergeOut",
     "DuplicateCandidatesOut",
+    "DuplicateGroupOut",
     "DocumentAssistantAnalyzeOut",
     "DocumentAssistantApplyIn",
     "DocumentAssistantApplyOut",
+    "AutoOrganizePreviewIn",
+    "AutoOrganizeDocSuggestion",
+    "AutoOrganizePreviewOut",
+    "AutoOrganizeApplyItem",
+    "AutoOrganizeApplyIn",
+    "AutoOrganizeApplyOut",
     "ArchiveIn",
     "ArchiveJobOut",
     "ArchiveJobPage",
@@ -114,6 +121,9 @@ class DuplicateCluster(Output):
     recommended_primary_id: str
 
 
+DuplicateGroupOut = DuplicateCluster
+
+
 class DuplicateCandidatesOut(Output):
     pairs: list[DuplicatePair]
     clusters: list[DuplicateCluster]
@@ -154,6 +164,52 @@ class DocumentAssistantApplyOut(Output):
     document: DocumentOut
     version_id: str | None
     base_hash: str
+
+
+class AutoOrganizePreviewIn(BaseModel):
+    subject_id: str | None = None
+    max_analyze: int = Field(default=6, ge=1, le=20)
+
+
+class AutoOrganizeDocSuggestion(Output):
+    document_id: str
+    current_title: str
+    suggested_title: DocumentTitle | None
+    suggested_role: DocumentRole | None
+    base_hash: str
+    errata: list[ErrataFinding]
+    warnings: list[str]
+    degraded: bool
+
+
+class AutoOrganizePreviewOut(Output):
+    duplicate_groups: list[DuplicateGroupOut]
+    doc_suggestions: list[AutoOrganizeDocSuggestion]
+    total_candidates: int
+
+
+class AutoOrganizeApplyItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: DocumentId
+    base_hash: str = Field(pattern=r"^[0-9a-f]{64}(\.[0-9a-f]{64})?$",
+                           description="原样传回预览的 base_hash；勘正索引从 0 开始。")
+    suggested_title: DocumentTitle | None = None
+    apply_title: bool = True
+    errata_indices: list[Annotated[int, Field(ge=0, lt=50)]] = Field(default_factory=list, max_length=50)
+
+
+class AutoOrganizeApplyIn(BaseModel):
+    merge_groups: list[DocumentMergeIn] = Field(default_factory=list)
+    doc_fixes: list[AutoOrganizeApplyItem] = Field(default_factory=list)
+
+
+class AutoOrganizeApplyOut(Output):
+    merged_groups: int
+    folded_documents: int
+    fixed_documents: int
+    applied_errata_count: int
+    skipped: list[str] = Field(default_factory=list)
 
 
 class ArchiveIn(BaseModel):

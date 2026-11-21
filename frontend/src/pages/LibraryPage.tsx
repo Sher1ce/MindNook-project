@@ -15,6 +15,7 @@ import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { DocumentAssistantModal } from "../components/library/DocumentAssistantModal";
 import { DuplicateMergeModal } from "../components/library/DuplicateMergeModal";
+import { AutoOrganizeModal } from "../components/library/AutoOrganizeModal";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
@@ -82,6 +83,7 @@ export function LibraryPage() {
   const [deleting, setDeleting] = useState<Document | null>(null);
   const [assisting, setAssisting] = useState<Document | null>(null);
   const [deduping, setDeduping] = useState(false);
+  const [autoOrganizing, setAutoOrganizing] = useState(false);
   // 分组列表的筛选/排序进 URL：详情页返回时靠 from 原样复原，链接也可分享。
   const statusFilter = (params.get("status") ?? "") as StatusFilter;
   const typeFilter = params.get("type") ?? "";
@@ -379,7 +381,7 @@ export function LibraryPage() {
     <>
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader title="资料库" description="按分类与学科整理学习资料，支持拖拽上传"
-        secondaryActions={<><Button variant="secondary" disabled={busy} onClick={() => setDeduping(true)}>智能去重</Button><Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button></>}
+        secondaryActions={<><Button disabled={busy} onClick={() => setAutoOrganizing(true)}>一键智能整理</Button><Button variant="secondary" disabled={busy} onClick={() => setDeduping(true)}>智能去重</Button><Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button></>}
         overflowActions={<>
           <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
           <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
@@ -399,16 +401,21 @@ export function LibraryPage() {
         progress={categoryProgress}
       >
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
-      {subjectId ? (
-        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-panel border border-line bg-canvas p-5">
-          <span className="text-muted">{subjectId === "none" ? <Folder size={24} /> : <BookOpen size={24} />}</span>
-          <div className="min-w-0 flex-1">
-            <h2 className="break-words font-semibold">{subjectId === "none" ? "未分类资料" : activeSubject?.name ?? "学科资料"}</h2>
-            <p className="mt-1 break-words text-sm text-muted">{subjectId === "none" ? "尚未归入学科的资料" : activeSubject?.description}</p>
+      {subjectId ? (() => {
+        const cleanDesc = subjectId === "none"
+          ? "尚未归入学科的资料"
+          : (activeSubject?.description && !/^旧学科\s+[0-9a-f]{6,}/i.test(activeSubject.description) ? activeSubject.description : "");
+        return (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3">
+            <span className="text-muted">{subjectId === "none" ? <Folder size={18} /> : <BookOpen size={18} />}</span>
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words text-sm font-semibold">{subjectId === "none" ? "未分类资料" : activeSubject?.name ?? "学科资料"}</h2>
+              {cleanDesc && <p className="mt-0.5 break-words text-xs text-muted">{cleanDesc}</p>}
+            </div>
+            <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
           </div>
-          <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
-        </div>
-      ) : null}
+        );
+      })() : null}
         <div className="mb-4 flex min-w-0 items-center gap-2 xl:hidden">
         <div ref={subjectFilters} onScroll={updateSubjectScroll} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId && !categoryId} onClick={() => filter("subject", "")}>全部资料</Button>
@@ -499,6 +506,7 @@ export function LibraryPage() {
           groups={groups}
           selection={selected}
           defaultSubject={defaultSubject}
+          flatSingleGroup={Boolean(subjectId)}
           onToggleSelect={toggleSelect}
           onSelectMany={selectMany}
           busy={busy}
@@ -525,6 +533,7 @@ export function LibraryPage() {
       {bulkMoving && <BulkMoveDialog documents={documents.filter((doc) => selected.has(doc.id))} subjects={subjects} onClose={() => setBulkMoving(false)} onMoved={async () => { setSelected(new Set()); refresh(); await loadSubjects(); }} />}
       {assisting && <DocumentAssistantModal document={assisting} onClose={() => setAssisting(null)} onApplied={async () => { refresh(); await loadSubjects(); }} />}
       {deduping && <DuplicateMergeModal subjectId={subjectId} documents={documents} onClose={() => setDeduping(false)} onMerged={async () => { refresh(); await loadSubjects(); }} />}
+      {autoOrganizing && <AutoOrganizeModal subjectId={subjectId} subjectName={activeSubject?.name} documents={documents} onClose={() => setAutoOrganizing(false)} onApplied={async () => { setAutoOrganizing(false); refresh(); await loadSubjects(); }} />}
     </>
   );
 }

@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
+import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -106,5 +106,9 @@ export const documentsApi = {
     request<DocumentAssistantAnalyze>(`/documents/${id(key)}/assistant-analyze`, json("POST")),
   assistantApplyDocument: (key: string, body: { base_hash: string; title?: string | null; doc_role?: string | null; errata_patches: ErrataPatch[] }) =>
     request<DocumentAssistantApply>(`/documents/${id(key)}/assistant-apply`, json("POST", body)),
+  autoOrganizePreview: (body: { subject_id?: string | null; max_analyze?: number } = {}) =>
+    request<AutoOrganizePreviewOut>("/documents/auto-organize/preview", json("POST", body)),
+  autoOrganizeApply: (body: { merge_groups: { primary_id: string; duplicate_ids: string[] }[]; doc_fixes: AutoOrganizeApplyItem[] }) =>
+    request<AutoOrganizeApplyOut>("/documents/auto-organize/apply", json("POST", body)),
   deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
 };

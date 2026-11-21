@@ -210,7 +210,7 @@ function ClusteredRowList({
  */
 export function DocumentGroupList({
   groups, selection, defaultSubject, onToggleSelect, onSelectMany, busy,
-  onAssistant, onReparse, onReindex, onMove, onDelete, detailHref, detailState,
+  onAssistant, onReparse, onReindex, onMove, onDelete, detailHref, detailState, flatSingleGroup = false,
 }: {
   groups: SubjectGroup[];
   selection: Set<string>;
@@ -225,6 +225,7 @@ export function DocumentGroupList({
   onDelete: (doc: Document) => void;
   detailHref: (id: string) => string;
   detailState?: unknown;
+  flatSingleGroup?: boolean;
 }) {
   const [openSubjects, setOpenSubjects] = useState<string[]>(() => (defaultSubject ? [defaultSubject] : []));
   const [openSystemAssets, setOpenSystemAssets] = useState<string[]>([]);
@@ -281,6 +282,15 @@ export function DocumentGroupList({
           </div>
         )}
       </>
+    );
+  }
+
+  if (flatSingleGroup && groups.length === 1) {
+    const group = groups[0];
+    return (
+      <div className="min-w-0 overflow-hidden rounded-panel border border-line bg-ground" aria-label={`学科「${group.label}」资料列表`}>
+        {renderLectures(group.courses.flatMap((course) => course.lectures), "")}
+      </div>
     );
   }
 

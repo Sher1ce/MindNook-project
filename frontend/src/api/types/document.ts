@@ -109,6 +109,39 @@ export interface DocumentAssistantApply {
   base_hash: string;
 }
 
+export interface AutoOrganizeDocSuggestion {
+  document_id: string;
+  current_title: string;
+  suggested_title: string | null;
+  suggested_role: string | null;
+  base_hash: string;
+  errata: ErrataFinding[];
+  warnings: string[];
+  degraded: boolean;
+}
+
+export interface AutoOrganizePreviewOut {
+  duplicate_groups: DuplicateCluster[];
+  doc_suggestions: AutoOrganizeDocSuggestion[];
+  total_candidates: number;
+}
+
+export interface AutoOrganizeApplyItem {
+  document_id: string;
+  base_hash: string;
+  suggested_title: string | null;
+  apply_title: boolean;
+  errata_indices: number[];
+}
+
+export interface AutoOrganizeApplyOut {
+  merged_groups: number;
+  folded_documents: number;
+  fixed_documents: number;
+  applied_errata_count: number;
+  skipped: string[];
+}
+
 /** GET /documents/scopes 的一项：后端按现有事实反推的课程/讲次归属（不落库）。 */
 export interface DocumentScope {
   document_id: string;

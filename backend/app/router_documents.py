@@ -16,7 +16,8 @@ from .config import get_settings
 from .db import get_db
 from .models import Chunk, Document, Subject
 from .schemas import (
-    ArxivIn, DocumentAssistantAnalyzeOut, DocumentAssistantApplyIn, DocumentAssistantApplyOut,
+    ArxivIn, AutoOrganizeApplyIn, AutoOrganizeApplyOut, AutoOrganizePreviewIn, AutoOrganizePreviewOut,
+    DocumentAssistantAnalyzeOut, DocumentAssistantApplyIn, DocumentAssistantApplyOut,
     DocumentDetail, DocumentMergeIn, DocumentMergeOut, DocumentOut, DocumentPatch,
     DocumentSummaryOut, DuplicateCandidatesOut, OK, SummarizeOut, TextIn, URLIn,
 )
@@ -119,6 +120,19 @@ def duplicate_candidates(subject_id: str | None = None, db: Session = Depends(ge
     if identifier:
         service.owned(db, Subject, identifier)
     return document_organizer.duplicate_candidates(db, get_settings().default_user_id, identifier)
+
+
+@router.post("/auto-organize/preview", response_model=AutoOrganizePreviewOut)
+def preview_auto_organize(body: AutoOrganizePreviewIn, db: Session = Depends(get_db)):
+    identifier = (body.subject_id or "").strip()
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return document_organizer.preview_auto_organize(db, get_settings().default_user_id, body)
+
+
+@router.post("/auto-organize/apply", response_model=AutoOrganizeApplyOut)
+def apply_auto_organize(body: AutoOrganizeApplyIn, db: Session = Depends(get_db)):
+    return document_organizer.apply_auto_organize(db, get_settings().default_user_id, body)
 
 
 @router.post("/merge", response_model=DocumentMergeOut)
