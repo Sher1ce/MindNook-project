@@ -1,8 +1,10 @@
 from functools import lru_cache
+from io import StringIO
 import os
 from pathlib import Path
 import sys
 
+from dotenv.parser import parse_stream
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
@@ -108,28 +110,29 @@ def mask_secret(value: str) -> str:
 
 def write_env_updates(updates: dict[str, str], env_path: Path | None = None,
                       *, sync_environ: bool = True) -> Path:
+    managed = {key: value for key, value in updates.items() if key in MANAGED_ENV_KEYS}
+    for key, value in managed.items():
+        if "\r" in value or "\n" in value:
+            raise ValueError(f"{key} 不能包含换行符")
     target = Path(env_path) if env_path is not None else ENV_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
-    existing_lines = target.read_text(encoding="utf-8").splitlines() if target.is_file() else []
-    remaining = {key: value for key, value in updates.items() if key in MANAGED_ENV_KEYS}
+    existing = target.read_text(encoding="utf-8") if target.is_file() else ""
+    remaining = managed.copy()
     output: list[str] = []
-    for line in existing_lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in line:
-            output.append(line)
-            continue
-        key = line.split("=", 1)[0].strip()
+    for binding in parse_stream(StringIO(existing)):
+        key = (binding.key or "").upper()
         if key in remaining:
-            output.append(f"{key}={remaining.pop(key)}")
-        else:
-            output.append(line)
-    for key, value in remaining.items():
-        output.append(f"{key}={value}")
-    target.write_text("\n".join(output) + "\n", encoding="utf-8")
+            output.append(f"{key}={remaining.pop(key)}\n")
+        elif key not in managed:
+            output.append(binding.original.string)
+    content = "".join(output)
+    if content and not content.endswith("\n"):
+        content += "\n"
+    target.write_text(content + "".join(f"{key}={value}\n" for key, value in remaining.items()), encoding="utf-8")
     if sync_environ:
-        for key, value in updates.items():
-            if key in MANAGED_ENV_KEYS and key in os.environ:
-                os.environ[key] = value
+        for key in tuple(os.environ):
+            if key.upper() in managed:
+                os.environ[key] = managed[key.upper()]
     get_settings.cache_clear()
     return target
 

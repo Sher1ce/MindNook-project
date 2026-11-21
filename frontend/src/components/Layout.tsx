@@ -2,7 +2,7 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { api } from "../api/client";
-import type { Health } from "../api/types";
+import type { Health, TrialStatus } from "../api/types";
 import { Sidebar } from "./Sidebar";
 import { RouteFallback } from "./RouteFallback";
 export function Layout({ onSearch }: { onSearch: () => void }) {
@@ -10,6 +10,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
   // 所有页面登记基础上下文，页面和详情组件可补充具体对象。
   useQuickAskRegister(pageContextFromPath(pathname), 0);
   const [health, setHealth] = useState<Health | null>(null);
+  const [trial, setTrial] = useState<TrialStatus | null>(null);
   const [checked, setChecked] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const [hasHeading, setHasHeading] = useState(false);
@@ -44,6 +45,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
           if (live) setChecked(true);
         });
     void check();
+    void api.getTrialStatus().then((t) => { if (live) setTrial(t); }).catch(() => undefined);
     const timer = setInterval(check, 30000);
     return () => {
       live = false;
@@ -56,6 +58,23 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
       <Sidebar health={health} checked={checked} onSearch={onSearch} />
       <main id="page-main" tabIndex={-1} className="min-h-[calc(100dvh-48px)] min-w-0 bg-canvas md:min-h-screen md:pl-16 lg:pl-60">
         <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,64px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8">
+          {trial?.active && (
+            <div
+              role="status"
+              className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-row border px-3.5 py-2 text-xs ${
+                trial.expired
+                  ? "border-negative/40 bg-surface text-negative font-medium"
+                  : "border-line bg-ground text-muted"
+              }`}
+            >
+              <span>
+                {trial.expired
+                  ? `${trial.label || "内测试用版"}已到期，写入与 AI 功能已锁定，请联系作者更新授权。`
+                  : `${trial.label || "内测试用版"} · 剩余 ${trial.days_left ?? 0} 天`}
+              </span>
+              {trial.expires_at && <span>有效期至 {trial.expires_at.slice(0, 10)}</span>}
+            </div>
+          )}
           {!hasHeading && <h1 className="sr-only" data-page-fallback>{fallbackTitle}</h1>}
           <div ref={content} key={pathname} className="page-content min-w-0">
             {/* 懒加载页面的 loading 兜底放在内容列里：侧栏/顶栏保持挂载，不整屏白闪。 */}

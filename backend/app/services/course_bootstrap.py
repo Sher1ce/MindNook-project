@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -169,6 +170,15 @@ def _fallback_bootstrap_plan(body: CourseBootstrapIn, exam_text: str) -> dict[st
         "lessons": lessons,
     }
 
+def _bootstrap_replay(db: Session, course: Course) -> CourseBootstrapOut:
+    meta = course.bootstrap_meta or {}
+    return CourseBootstrapOut(
+        **course_detail(db, course).model_dump(),
+        mode=course.grounding_mode,
+        scope_boundary=str(meta.get("scope_boundary") or ""),
+        coverage_gaps=list(meta.get("coverage_gaps") or []),
+    )
+
 def bootstrap_course(db: Session, body: CourseBootstrapIn) -> CourseBootstrapOut:
     """支持 outline_only / exam_reverse / hybrid 三种极简冷启动建课模式。"""
     user_id = get_settings().default_user_id
@@ -191,17 +201,10 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn) -> CourseBootstrapOut
 
     existing = _existing_course(db, user_id, body.request_id)
     if existing is not None:
-        meta = dict(existing.bootstrap_meta or {})
-        detail = course_detail(db, existing)
-        return CourseBootstrapOut(
-            **detail.model_dump(),
-            mode=existing.grounding_mode,
-            scope_boundary=str(meta.get("scope_boundary") or ""),
-            coverage_gaps=list(meta.get("coverage_gaps") or []),
-            created_knowledge_points=[],
-        )
+        return _bootstrap_replay(db, existing)
 
     doc_text = _collect_document_text(db, user_id, doc_ids)
+    db.rollback()  # 关闭读事务，模型返回后直接进入课程写事务。
     toc_text = (body.toc_text or "").strip()
     exam_text = (body.exam_text or "").strip()
     if body.mode == "outline_only" and not toc_text and doc_text:
@@ -261,9 +264,17 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn) -> CourseBootstrapOut
         bootstrap_meta=bootstrap_meta,
     )
     db.add(course)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        existing = _existing_course(db, user_id, body.request_id)
+        if existing is not None:
+            return _bootstrap_replay(db, existing)
+        raise
 
     created_points: list[BootstrapPointOut] = []
+    seen_names: set[str] = set()
     prev_point_id: str | None = None
     lesson_grounding = "outline_only" if body.mode == "outline_only" else body.mode
 
@@ -304,8 +315,9 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn) -> CourseBootstrapOut
         kp_defs = item.get("knowledge_points") or [{"name": f"{l_title[:18]}核心要点", "summary": l_title, "importance": 4}]
         for kp_order, kp_def in enumerate(kp_defs):
             kp_name = str(kp_def.get("name") or l_title).strip()[:200]
-            if not kp_name:
+            if not kp_name or kp_name in seen_names:
                 continue
+            seen_names.add(kp_name)
             kp = db.scalar(
                 select(KnowledgePoint).where(
                     KnowledgePoint.user_id == user_id,

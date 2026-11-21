@@ -1,11 +1,6 @@
 // Domain: 资. Q8「学科档案重构」独立验收（headless 浏览器 + 生产构建产物 + 全 mock 业务接口）。
 //
-// 为什么用 headless 浏览器而不是 esbuild + hooks stub：
-//   本次四条验收标准（大类分组 / 学科为行不是卡片 / 课程折叠在学科行下 / 未分类入口按数据显隐）
-//   都是「渲染后的 DOM 结构与真实布局」问题。hooks stub 只能看 React 元素树，看不到
-//   grid 列宽、行高、圆角/阴影、hidden 面板、折叠后的可见性，也无法验证「课程在学科行内、
-//   不在行网格里」这类祖先/兄弟关系；浏览器验收能同时产出截图与计算样式证据。
-//
+// 浏览器验收大类分组、响应式学科卡片、卡片内课程和未分类资料入口。
 // 运行：node tests/frontend_q8_subjects_verify.cjs <playwright 模块路径> [--out <json>]
 //       node tests/frontend_q8_subjects_verify.cjs --list        # 只打印断言清单，不启动浏览器
 //
@@ -34,8 +29,46 @@ const outPath = path.resolve(valueAfter('--out', path.join(shotsDir, 'q8-verify.
 const playwrightPath = args.find((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--out') || 'playwright';
 const listOnly = args.includes('--list');
 
-// 断言清单：执行结束时逐条核对是否真的落地，防止「计划写了但没跑」。
-const { PLAN } = require('./q8_verify_plan.cjs');
+const assertionNames = {
+  ENV1: '构建产物不早于 Q8 源文件且包含卡片版标记',
+  ENV2: '临时 preview 端口，不与 8000 同源',
+  ENV3: '业务请求由 mock 拦截，外部请求为 0',
+  ENV4: '页面脚本与控制台无错误',
+  A1: '页面标题唯一「学科档案」',
+  A2: '学科总览的 6 类接口均收到请求',
+  B1: '大类分组数量与分类树一致',
+  B2: '分组名称与顺序正确，未分类学科位于最后',
+  B3: '组头显示学科数量',
+  B4: '每个学科归属到正确的大类面板',
+  B5: '键盘折叠分组只影响本组，重新展开恢复可见',
+  B6: '分类数据变化后卡片与组头数量同步更新',
+  C1: '每个学科对应分组内的一个卡片列表项',
+  C2: '卡片使用皮肤的面板底色、边框与圆角',
+  C3: '分组网格在手机、平板和桌面使用 1/2/3 列',
+  C4: '卡片显示资料、知识点、掌握度、复习及活动数据',
+  C5: '卡片标题、详情入口与操作菜单均有可访问名称',
+  C6: '组头关联本组的唯一列表面板',
+  D1: '更多课程按钮关联本卡片的课程列表',
+  D2: '默认显示前两门课程',
+  D3: '展开后在当前卡片内显示全部课程',
+  D4: '展开课程后学科网格内的卡片不变',
+  D5: '仅超过两门课程的学科显示展开入口',
+  D6: '展开一个学科的课程不影响其他学科的课程',
+  D7: '再次点击收起并恢复两门课程预览',
+  D8: '无归属课程不出现在学科页',
+  D9: '点击课程入口后可打开对应课程详情',
+  E1: '未分类入口指向资料库的未分类筛选',
+  E2: '未分类入口显示真实数量（2 份）',
+  E3: '未分类数量随数据变化（1 份）',
+  E4: '未分类为 0 时入口隐藏',
+  E5: '仍请求未分类资料且保留未分类学科分组',
+  E6: '未分类入口位于分组外',
+  F1: '390/768/1024/1440px 无横向溢出',
+  F2: '390px 下学科卡片可见、更多课程可展开',
+  F3: '桌面、展开、未分类入口隐藏、移动、卡通皮肤截图落盘',
+  F4: '五套皮肤下卡片应用各自的面板样式',
+};
+const PLAN = Object.entries(assertionNames).map(([id, name]) => ({ id, name }));
 
 if (listOnly) {
   console.log(`Q8 学科档案 — 独立验收断言清单（${PLAN.length} 条）`);
@@ -45,7 +78,7 @@ if (listOnly) {
 
 const startMs = Date.now();
 const report = {
-  task: 'Q8 学科档案重构验收（分组列表 + 课程折叠 + 未分类入口显隐）',
+  task: 'Q8 学科档案验收（分组卡片网格、课程预览与折叠、未分类资料）',
   script: 'tests/frontend_q8_subjects_verify.cjs',
   status: 'RUNNING',
   startedAt: new Date(startMs).toISOString(),
@@ -81,13 +114,13 @@ function record(id, name, expected, actual, passed, evidence) {
   console.log(`${entry.passed ? 'PASS' : 'FAIL'} [${id}] ${name} | 期望: ${entry.expected} | 实际: ${entry.actual}`);
   return entry.passed;
 }
-function eq(id, name, expected, actual, evidence) {
+function eq(id, expected, actual, evidence) {
   const expectedText = fmt(expected);
   const actualText = fmt(actual);
-  return record(id, name, expectedText, actualText, expectedText === actualText, evidence);
+  return record(id, assertionNames[id], expectedText, actualText, expectedText === actualText, evidence);
 }
-function ok(id, name, expected, passed, actual, evidence) {
-  return record(id, name, expected, actual, Boolean(passed), evidence);
+function ok(id, expected, passed, actual, evidence) {
+  return record(id, assertionNames[id], expected, actual, passed, evidence);
 }
 function snip(value, max = 220) {
   const text = String(value === undefined || value === null ? '' : value).replace(/\s+/g, ' ');
@@ -163,6 +196,10 @@ const due = [
 const courses = [
   { id: 'course-py-1', title: '蓝山 · Python 智能体实战', subject_id: 's-py', status: 'active', total_lessons: 4, completed_lessons: 1, percent: 25, source_document_ids: [], created_at: iso(10) },
   { id: 'course-py-2', title: '蓝山 · Python 异步编程', subject_id: 's-py', status: 'draft', total_lessons: 3, completed_lessons: 0, percent: 0, source_document_ids: [], created_at: iso(9) },
+  { id: 'course-py-3', title: 'Python 调试', subject_id: 's-py', status: 'active', created_at: iso(8) },
+  { id: 'course-calc-1', title: '数列极限', subject_id: 's-calc', status: 'active', created_at: iso(10) },
+  { id: 'course-calc-2', title: '函数极限', subject_id: 's-calc', status: 'active', created_at: iso(9) },
+  { id: 'course-calc-3', title: '函数连续性', subject_id: 's-calc', status: 'active', created_at: iso(8) },
   { id: 'course-en-1', title: '英语四级冲刺', subject_id: 's-en', status: 'active', total_lessons: 6, completed_lessons: 2, percent: 33, source_document_ids: [], created_at: iso(7) },
   { id: 'course-orphan', title: '独立课程', subject_id: null, status: 'active', total_lessons: 2, completed_lessons: 0, percent: 0, source_document_ids: [], created_at: iso(8) },
 ];
@@ -204,19 +241,12 @@ function expectedGroups() {
         name: node ? node.name : '未分类学科',
         order: node ? rootOrder.get(node.id) : Number.MAX_SAFE_INTEGER,
         subjectIds: [],
-        documents: 0,
       });
     }
     const bucket = buckets.get(key);
     bucket.subjectIds.push(subject.id);
-    bucket.documents += subject.document_count;
   }
   return [...buckets.values()].sort((left, right) => left.order - right.order);
-}
-
-function groupNameFrom(text) {
-  const match = String(text || '').match(/^(.*?)\s+\d+ 个学科 · \d+ 份资料$/);
-  return match ? match[1] : String(text || '').trim();
 }
 
 let server = null;
@@ -263,7 +293,7 @@ let base = '';
       ? walkFiles(path.join(frontend, 'dist/assets')).filter((file) => file.endsWith('.js'))
       : [];
     const bundleText = bundleFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-    const bundleMarkers = ['学科分组列表', '门课程', '未分类资料'];
+    const bundleMarkers = ['学科分组列表', 'data-subject', '收起更多课程', '未分类资料'];
     const bundleHasQ8 = bundleMarkers.every((marker) => bundleText.includes(marker));
     report.environment.distBuiltAt = distMs ? new Date(distMs).toISOString() : null;
     report.environment.featureSourceNewestAt = new Date(featureNewestMs).toISOString();
@@ -271,7 +301,7 @@ let base = '';
     report.environment.sourceFileCount = allSourceFiles.length;
     report.environment.newerUnrelatedSources = newerUnrelated.slice(0, 20);
     ok(
-      'ENV1', PLAN[0].name,
+      'ENV1',
       'dist 不早于 Q8 四个交付源文件，且 dist bundle 含 Q8 组件标记',
       Boolean(distMs) && distMs >= featureNewestMs && bundleHasQ8,
       `dist=${report.environment.distBuiltAt || '缺失'} / Q8源最新=${report.environment.featureSourceNewestAt} / 全仓源最新=${report.environment.allSourceNewestAt} / bundle标记=${bundleHasQ8}`,
@@ -288,7 +318,7 @@ let base = '';
     base = `http://127.0.0.1:${address.port}`;
     report.environment.base = base;
     report.environment.port = address.port;
-    ok('ENV2', PLAN[1].name, '127.0.0.1 随机端口且 ≠ 8000', address.port !== 8000, `port=${address.port}`, `base=${base}`);
+    ok('ENV2', '127.0.0.1 随机端口且 ≠ 8000', address.port !== 8000, `port=${address.port}`, `base=${base}`);
 
     let chromium;
     try {
@@ -334,6 +364,10 @@ let base = '';
       if (endpoint === '/api/mastery/map') return reply(mastery);
       if (endpoint === '/api/review/subjects') return reply(due);
       if (endpoint === '/api/courses') return reply(courses);
+      if (endpoint.startsWith('/api/courses/')) {
+        const course = courses.find(({ id }) => endpoint === '/api/courses/' + id);
+        if (course) return reply(course);
+      }
       if (endpoint === '/api/documents') {
         if (url.searchParams.get('subject_id') === 'none') {
           documentRequests.push(`${endpoint}${search}`);
@@ -355,10 +389,7 @@ let base = '';
     });
 
     async function waitReady() {
-      await page.waitForFunction(() => document.querySelectorAll('main h2 > button[aria-controls]').length > 0, null, { timeout: 20000 });
-      await page.waitForSelector('main a[href^="/subjects/"]', { timeout: 20000 });
-      await page.waitForFunction(() => !(document.querySelector('main')?.innerText || '').includes('加载学科中'));
-      await page.waitForTimeout(80);
+      await page.locator('main section[aria-label="学科分组列表"] li[data-subject]').first().waitFor();
     }
     async function gotoSubjects(theme = 'paper') {
       await page.goto(`${base}/subjects?theme=${theme}`);
@@ -380,7 +411,7 @@ let base = '';
 
     const headingCount = await page.locator('main h1:not([data-page-fallback])').count();
     const headingText = headingCount ? await page.locator('main h1:not([data-page-fallback])').first().innerText() : '';
-    ok('A1', PLAN[4].name, 'main 内真实 h1 恰好 1 个且文本为「学科档案」', headingCount === 1 && headingText.trim() === '学科档案', `h1 数量=${headingCount}，文本=${snip(headingText)}`, '排除 Layout 的 sr-only 兜底 h1');
+    ok('A1', 'main 内真实 h1 恰好 1 个且文本为「学科档案」', headingCount === 1 && headingText.trim() === '学科档案', `h1 数量=${headingCount}，文本=${snip(headingText)}`, '排除 Layout 的 sr-only 兜底 h1');
 
     const requiredEndpoints = [
       { id: '/api/subjects', hit: (request) => request === '/api/subjects' },
@@ -391,203 +422,150 @@ let base = '';
       { id: '/api/documents?subject_id=none', hit: (request) => request === '/api/documents?subject_id=none' },
     ];
     const missingEndpoints = requiredEndpoints.filter((item) => !requests.some(item.hit)).map((item) => item.id);
-    ok('A2', PLAN[5].name, '6 类数据接口各至少请求 1 次', missingEndpoints.length === 0, `缺失=${missingEndpoints.join(' | ') || '无'}`, snip(requests.join(' ; '), 320));
+    ok('A2', '6 类数据接口各至少请求 1 次', missingEndpoints.length === 0, `缺失=${missingEndpoints.join(' | ') || '无'}`, snip(requests.join(' ; '), 320));
 
     // ---------- B 大类分组 ----------
-    const groupSnapshot = () => page.evaluate(() => [...document.querySelectorAll('main h2 > button[aria-controls]')].map((button) => {
-      const panelId = button.getAttribute('aria-controls');
-      const panel = panelId ? document.getElementById(panelId) : null;
+    const groupSnapshot = () => page.evaluate(() => [...document.querySelectorAll('main section[aria-label="学科分组列表"] h2 > button')].map((button) => {
+      const controls = button.getAttribute('aria-controls');
+      const panel = controls ? document.getElementById(controls) : null;
+      const text = button.innerText.replace(/\s+/g, ' ').trim();
+      const stats = text.match(/^(.*?)\s*(\d+) 个学科$/);
+      const style = panel ? getComputedStyle(panel) : null;
       return {
-        text: (button.innerText || '').replace(/\s+/g, ' ').trim(),
-        expanded: button.getAttribute('aria-expanded'),
-        controls: panelId,
-        panelHidden: panel ? panel.hasAttribute('hidden') : null,
-        panelChildTags: panel ? [...panel.children].map((child) => child.tagName) : null,
-        subjects: panel ? [...panel.querySelectorAll('a[href^="/subjects/"]')].map((anchor) => anchor.getAttribute('href')) : [],
-        html: button.outerHTML.slice(0, 200),
+        name: stats?.[1] ?? text, count: stats ? Number(stats[2]) : null,
+        controls, expanded: button.getAttribute('aria-expanded'), panelHidden: panel?.hidden,
+        linked: panel?.tagName === 'UL' && panel.parentElement === button.parentElement.parentElement,
+        subjects: panel ? [...panel.children].map((child) => child.matches('li[data-subject]') ? child.dataset.subject : null) : [],
+        columns: style?.display === 'grid' ? style.gridTemplateColumns.trim().split(/\s+/).filter((track) => Number.parseFloat(track) > 0).length : 0,
       };
     }));
-
-    let groups = await groupSnapshot();
+    const card = (id) => page.locator('main li[data-subject="' + id + '"]');
+    const groups = await groupSnapshot();
     const groupsExpected = expectedGroups();
-    eq('B1', PLAN[6].name, groupsExpected.length, groups.length, snip(groups.map((group) => group.text).join(' | ')));
-    eq('B2', PLAN[7].name, groupsExpected.map((group) => group.name), groups.map((group) => groupNameFrom(group.text)), snip(groups.map((group) => group.text).join(' | ')));
+    eq('B1', groupsExpected.length, groups.length);
+    eq('B2', groupsExpected.map((group) => group.name), groups.map((group) => group.name));
+    eq('B3', groupsExpected.map((group) => group.subjectIds.length), groups.map((group) => group.count));
+    eq('B4', groupsExpected.map((group) => group.subjectIds), groups.map((group) => group.subjects));
 
-    const headerStats = groups.map((group) => {
-      const match = group.text.match(/(\d+) 个学科 · (\d+) 份资料/);
-      return match ? { subjects: Number(match[1]), documents: Number(match[2]) } : null;
-    });
-    const expectedStats = groupsExpected.map((group) => ({ subjects: group.subjectIds.length, documents: group.documents }));
-    eq('B3', PLAN[8].name, expectedStats, headerStats, snip(groups.map((group) => group.text).join(' | ')));
+    const mathButton = page.getByRole('button', { name: /^数学\s*\d+ 个学科$/ });
+    await mathButton.press('Space');
+    await card('s-calc').waitFor({ state: 'hidden' });
+    const mathCollapsed = (await groupSnapshot()).find((group) => group.name === '数学');
+    const otherCardVisible = await card('s-py').isVisible();
+    await mathButton.press('Enter');
+    await card('s-calc').waitFor({ state: 'visible' });
+    ok('B5', 'aria-expanded 与 hidden 同步，其他组仍可见，本组可恢复', mathCollapsed?.expanded === 'false'
+      && mathCollapsed.panelHidden && otherCardVisible && await mathButton.getAttribute('aria-expanded') === 'true',
+    fmt({ mathCollapsed, otherCardVisible }));
 
-    const panelSubjects = groups.map((group) => group.subjects.map((href) => decodeURIComponent(href.split('/').pop())));
-    eq('B4', PLAN[9].name, groupsExpected.map((group) => group.subjectIds), panelSubjects, snip(groups.map((group) => `${groupNameFrom(group.text)}=${group.subjects.join(',')}`).join(' ; ')));
-
-    // B5：收起「数学」分组——面板必须真的隐藏，其他分组学科仍可见，再展开恢复。
-    const mathButton = page.locator('main h2 > button[aria-controls]').first();
-    await mathButton.click();
-    await page.waitForFunction(() => document.querySelector('main h2 > button[aria-controls]')?.getAttribute('aria-expanded') === 'false');
-    await page.waitForTimeout(100);
-    const collapsedGroups = await groupSnapshot();
-    const mathCollapsedOk = collapsedGroups[0].expanded === 'false' && collapsedGroups[0].panelHidden === true;
-    const mathRowHidden = !(await page.locator('main a[href="/subjects/s-calc"]').isVisible());
-    const otherRowVisible = await page.locator('main a[href="/subjects/s-py"]').isVisible();
-    await page.locator('main h2 > button[aria-controls]').first().click();
-    await page.waitForFunction(() => document.querySelector('main h2 > button[aria-controls]')?.getAttribute('aria-expanded') === 'true');
-    await page.waitForTimeout(100);
-    const mathRowBack = await page.locator('main a[href="/subjects/s-calc"]').isVisible();
-    ok('B5', PLAN[10].name, '收起后 aria-expanded=false + 面板 hidden + 本组学科不可见；其他组仍可见；再展开恢复', mathCollapsedOk && mathRowHidden && otherRowVisible && mathRowBack, `aria=${collapsedGroups[0].expanded}，panelHidden=${collapsedGroups[0].panelHidden}，本组隐藏=${mathRowHidden}，其他组可见=${otherRowVisible}，恢复=${mathRowBack}`, collapsedGroups[0].html);
-
-    // B6：把「高等数学」临时改挂到计算机分类，刷新后应整组移动——证明分组来自分类接口而非写死。
     state.calcCategory = 'cat-py';
     await reloadSubjects();
+    const groupedStats = (items) => items.map(({ name, subjectIds }) => ({ name, subjects: subjectIds, count: subjectIds.length }));
     const regrouped = await groupSnapshot();
-    const regroupExpected = expectedGroups();
-    const regroupNames = regrouped.map((group) => groupNameFrom(group.text));
-    const regroupPanels = regrouped.map((group) => group.subjects.map((href) => decodeURIComponent(href.split('/').pop())));
-    const mathGroupIndex = regroupExpected.findIndex((group) => group.name === '数学');
-    const csGroupIndex = regroupExpected.findIndex((group) => group.name === '计算机');
-    const movementOk = regroupNames.join('|') === regroupExpected.map((group) => group.name).join('|')
-      && regroupPanels[mathGroupIndex].join(',') === 's-lin'
-      && regroupPanels[csGroupIndex].join(',') === 's-calc,s-py';
-    const regroupStats = regrouped.map((group) => group.text);
-    const regroupHeadersOk = groupNameFrom(regrouped[mathGroupIndex].text) === '数学' && /1 个学科 · 4 份资料/.test(regrouped[mathGroupIndex].text);
-    ok('B6', PLAN[11].name, '高等数学从数学组移到计算机组，数学组变为 1 个学科 / 4 份资料', movementOk && regroupHeadersOk, `分组=${regroupNames.join(' | ')}；数学=${regroupStats[mathGroupIndex]}；计算机=${regroupStats[csGroupIndex]}`, snip(regroupStats.join(' ; ')));
+    eq('B6', groupedStats(expectedGroups()), regrouped.map(({ name, subjects, count }) => ({ name, subjects, count })));
     state.calcCategory = 'cat-calc';
     await reloadSubjects();
 
-    // ---------- C 学科行（非卡片） ----------
-    const rowSnapshot = () => page.evaluate(() => {
-      const groupSection = [...document.querySelectorAll('main section')].find((section) => section.querySelector('h2 button[aria-controls]'));
-      const sectionStyle = groupSection ? getComputedStyle(groupSection) : null;
-      return [...document.querySelectorAll('main a[href^="/subjects/"]')].map((anchor) => {
-        const row = anchor.closest('li');
-        const grid = row ? row.firstElementChild : null;
-        const style = grid ? getComputedStyle(grid) : null;
-        const rect = grid ? grid.getBoundingClientRect() : null;
-        const menu = row ? row.querySelector('button[aria-haspopup="menu"]') : null;
-        return {
-          href: anchor.getAttribute('href'),
-          label: (anchor.innerText || '').trim(),
-          rowTag: row ? row.tagName : null,
-          parentTag: row && row.parentElement ? row.parentElement.tagName : null,
-          inGroupSection: Boolean(groupSection && row && groupSection.contains(row)),
-          radius: style ? style.borderTopLeftRadius : null,
-          shadow: style ? style.boxShadow : null,
-          background: style ? style.backgroundColor : null,
-          display: style ? style.display : null,
-          columns: style ? style.gridTemplateColumns : null,
-          height: rect ? Math.round(rect.height) : 0,
-          width: rect ? Math.round(rect.width) : 0,
-          menuLabel: menu ? menu.getAttribute('aria-label') : null,
-          sectionTag: groupSection ? groupSection.tagName : null,
-          listRadius: sectionStyle ? sectionStyle.borderTopLeftRadius : null,
-          listBorder: sectionStyle ? sectionStyle.borderTopWidth : null,
-        };
-      });
-    });
-
-    const rows = await rowSnapshot();
-    const rowsExpected = expectedGroups().reduce((total, group) => total + group.subjectIds.length, 0);
-    const rowsAreListItems = rows.every((row) => row.rowTag === 'LI' && row.parentTag === 'UL' && row.inGroupSection);
-    ok('C1', PLAN[12].name, `${rowsExpected} 行；每行都是分组面板 ul 下的 li，且全部在同一列表 section 内`, rows.length === rowsExpected && rowsAreListItems, `行数=${rows.length}，结构=${rows.map((row) => `${row.rowTag}/${row.parentTag}/${row.inGroupSection}`).join(',')}`, snip(rows.map((row) => row.href).join(' | ')));
-
-    const transparent = (value) => value === 'rgba(0, 0, 0, 0)' || value === 'transparent';
-    const cardless = rows.every((row) => row.radius === '0px' && row.shadow === 'none' && transparent(row.background));
-    const panelLike = rows.every((row) => Number.parseFloat(row.listRadius) >= 8 && Number.parseFloat(row.listBorder) >= 1);
-    ok('C2', PLAN[13].name, '行圆角 0px、无阴影、透明底；唯一外层容器有圆角与边框', cardless && panelLike, `行 radius=${[...new Set(rows.map((row) => row.radius))].join('/')}，shadow=${[...new Set(rows.map((row) => row.shadow))].join('/')}，bg=${[...new Set(rows.map((row) => row.background))].join('/')}，列表 radius=${rows[0]?.listRadius}，border=${rows[0]?.listBorder}`, snip(rows[0]?.label));
-
-    const headerSnapshot = await page.evaluate(() => {
-      const main = document.querySelector('main');
-      const header = main.querySelector('[data-list-header]')
-        || [...main.querySelectorAll('div[aria-hidden="true"]')].find((element) => element.children.length === 7 && element.textContent.includes('资料'));
-      if (!header) return null;
-      const style = getComputedStyle(header);
+    // ---------- C 语义化卡片与卡片内容 ----------
+    const cardSnapshot = () => page.locator('main [data-subject]').evaluateAll((cards) => cards.map((element) => {
+      const style = getComputedStyle(element);
+      const palette = document.createElement('span').style;
+      palette.backgroundColor = style.getPropertyValue('--ground').trim();
+      palette.borderColor = style.getPropertyValue('--border').trim();
+      const widths = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth];
       return {
-        cells: header.children.length,
-        position: style.position,
-        columns: style.gridTemplateColumns,
-        text: (header.innerText || '').replace(/\s+/g, ' ').trim(),
-        html: header.outerHTML.slice(0, 220),
+        id: element.dataset.subject,
+        level: element.tagName, panel: element.parentElement.id,
+        documents: element.querySelector('[data-metric="documents"]')?.textContent.trim(),
+        background: style.backgroundColor, border: style.borderColor, radius: style.borderTopLeftRadius,
+        themed: style.backgroundColor === palette.backgroundColor && style.borderColor === palette.borderColor
+          && widths.every((width) => width === widths[0] && Number.parseFloat(width) > 0)
+          && style.borderTopLeftRadius === style.getPropertyValue('--radius-panel').trim() && Number.parseFloat(style.borderTopLeftRadius) > 0,
+      };
+    }));
+    const cards = await cardSnapshot();
+    eq('C1', groupsExpected.flatMap((group) => group.subjectIds.map((id) => ({ id, level: 'LI', panel: 'subject-group-' + group.id }))),
+      cards.map(({ id, level, panel }) => ({ id, level, panel })));
+    ok('C2', '每张卡片使用面板底色、均匀边框及面板圆角', cards.length > 0 && cards.every((item) => item.themed), snip(fmt(cards)));
+    const calcMetrics = await card('s-calc').evaluate((element) => {
+      const progress = element.querySelector('[role="progressbar"]');
+      return {
+        knowledge: element.querySelector('[data-metric="knowledge"]')?.textContent.trim(),
+        progress: ['aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((attr) => progress?.getAttribute(attr)),
+        due: element.querySelector('[data-metric="due"]')?.textContent.trim(),
+        activity: element.querySelector('time[data-metric="activity"]')?.dateTime,
       };
     });
-    const columnsOf = (value) => String(value || '').trim().split(/\s+/).filter(Boolean).map((part) => Math.round(Number.parseFloat(part)));
-    const headerColumns = columnsOf(headerSnapshot?.columns);
-    const rowColumns = columnsOf(rows[0]?.columns);
-    const columnsAligned = Boolean(headerSnapshot) && headerSnapshot.cells === 7 && headerColumns.length === 7 && rowColumns.length === 7
-      && headerColumns.every((width, index) => Math.abs(width - rowColumns[index]) <= 1);
-    const allRowsSameColumns = rows.every((row) => columnsOf(row.columns).length === 7);
-    ok('C3', PLAN[14].name, '表头 7 列 sticky；行网格 7 列且与表头列宽一致（±1px）', Boolean(headerSnapshot) && headerSnapshot.position === 'sticky' && columnsAligned && allRowsSameColumns, `表头 cells=${headerSnapshot?.cells}，position=${headerSnapshot?.position}，表头列=${headerColumns.join(',')}，行列=${rowColumns.join(',')}`, snip(headerSnapshot?.text, 160));
+    const documents = Object.fromEntries(baseSubjects.map((subject) => [subject.id, subject.document_count + ' 份资料']));
+    eq('C4', { documents, knowledge: '40 个知识点', progress: ['掌握度 50%', '0', '100', '50'], due: '3 项复习到期', activity: mastery.points[0].last_activity_at },
+      { documents: Object.fromEntries(cards.map((item) => [item.id, item.documents])), ...calcMetrics });
 
-    const heights = rows.map((row) => row.height);
-    const minHeight = Math.min(...heights);
-    const maxHeight = Math.max(...heights);
-    ok('C4', PLAN[15].name, '每行 44–64px 且最大差 ≤4px', heights.every((height) => height >= 44 && height <= 64) && maxHeight - minHeight <= 4, `行高=${heights.join('/')}（min=${minHeight}, max=${maxHeight}）`, snip(rows.map((row) => row.label).join(' | ')));
+    const linkChecks = await Promise.all(baseSubjects.map(async ({ id, name }) => {
+      const item = card(id);
+      const href = '/subjects/' + encodeURIComponent(id);
+      const titleLink = item.getByRole('heading', { level: 3, name, exact: true }).getByRole('link', { name, exact: true });
+      const entryLink = item.getByRole('link', { name: '进入学科：' + name, exact: true });
+      const menu = item.getByRole('button', { name: name + '的操作', exact: true });
+      return await titleLink.count() === 1 && await titleLink.getAttribute('href') === href
+        && await entryLink.count() === 1 && await entryLink.getAttribute('href') === href
+        && await menu.count() === 1 && await menu.getAttribute('aria-haspopup') === 'menu';
+    }));
+    ok('C5', '每张卡片有同名标题链接、具名详情入口与操作菜单按钮', linkChecks.every(Boolean), fmt(linkChecks));
+    ok('C6', '每个组头 aria-controls 指向本组的唯一列表面板，默认展开',
+      groups.length === groupsExpected.length && groups.every((group) => group.linked && group.expanded === 'true' && group.panelHidden === false)
+      && new Set(groups.map((group) => group.controls)).size === groups.length, snip(fmt(groups), 420));
 
-    const menuOk = rows.every((row) => Boolean(row.menuLabel) && (row.menuLabel.includes(row.label) || row.label.includes(row.menuLabel.replace('的操作', ''))));
-    ok('C5', PLAN[16].name, '每行有 /subjects/<id> 链接，且操作菜单 aria-label 与学科名对应', rows.every((row) => row.href && row.href.startsWith('/subjects/')) && menuOk, `菜单=${rows.map((row) => row.menuLabel).join(' | ')}`, snip(rows.map((row) => `${row.label}→${row.href}`).join(' ; ')));
-
-    ok('C6', PLAN[17].name, '5 行全部落在同一个列表 section 内，不各自成卡片', rows.every((row) => row.inGroupSection) && new Set(rows.map((row) => row.sectionTag)).size === 1, `section=${[...new Set(rows.map((row) => row.sectionTag))].join('/')}，在列表内=${rows.every((row) => row.inGroupSection)}`, '表格型列表：表头 + 共享容器');
-
-    // ---------- D 课程折叠在学科行下 ----------
-    const courseSnapshot = (subjectId) => page.evaluate((id) => {
-      const anchor = document.querySelector(`a[href="/subjects/${id}"]`);
-      const row = anchor ? anchor.closest('li') : null;
-      const grid = row ? row.firstElementChild : null;
-      const panel = row ? row.parentElement : null;
-      const toggles = row ? [...row.querySelectorAll('button[aria-expanded]')].filter((button) => (button.innerText || '').includes('门课程')) : [];
-      const toggle = toggles[0] || null;
-      const links = row ? [...row.querySelectorAll('a[href^="/courses/"]')] : [];
+    // ---------- D 卡片内课程预览、折叠和跳转 ----------
+    const courseSnapshot = (subjectId) => card(subjectId).evaluate((element) => {
+      const toggle = element.querySelector('[data-course-toggle]');
+      const list = element.querySelector('ul[aria-label]');
       return {
-        rowTag: row ? row.tagName : null,
-        toggleCount: toggles.length,
-        toggle: toggle ? { text: (toggle.innerText || '').replace(/\s+/g, ' ').trim(), expanded: toggle.getAttribute('aria-expanded'), html: toggle.outerHTML.slice(0, 200) } : null,
-        links: links.map((link) => {
-          const courseLi = link.closest('li');
-          return {
-            href: link.getAttribute('href'),
-            text: (link.innerText || '').replace(/\s+/g, ' ').trim(),
-            visible: Boolean(link.offsetWidth || link.offsetHeight || link.getClientRects().length),
-            nestedInSubject: courseLi !== row && Boolean(row && row.contains(link)),
-            insideRowGrid: Boolean(grid && grid.contains(link)),
-            parentTag: courseLi && courseLi.parentElement ? courseLi.parentElement.tagName : null,
-          };
-        }),
-        directLiCount: panel ? [...panel.children].filter((child) => child.tagName === 'LI').length : null,
+        text: toggle?.innerText.trim(), expanded: toggle?.getAttribute('aria-expanded'),
+        controls: toggle?.getAttribute('aria-controls'), listId: list?.id, label: list?.getAttribute('aria-label'),
+        links: [...element.querySelectorAll('a[href^="/courses/"]')].filter((link) => link.getClientRects().length > 0).map((link) => ({
+          href: link.getAttribute('href'), nested: link.closest('li')?.parentElement === list,
+        })),
       };
-    }, subjectId);
-
+    });
+    const courseHrefs = (subjectId) => courses.filter((course) => course.subject_id === subjectId).map((course) => '/courses/' + course.id);
+    const visibleHrefs = ({ links }) => links.map((link) => link.href);
+    const pyCourses = courseHrefs('s-py');
+    const pyPreview = pyCourses.slice(0, 2);
     const pyBefore = await courseSnapshot('s-py');
-    ok('D1', PLAN[18].name, 's-py 学科行内存在「2 门课程」按钮，默认 aria-expanded=false', pyBefore.rowTag === 'LI' && pyBefore.toggleCount === 1 && pyBefore.toggle?.text.includes('2 门课程') && pyBefore.toggle?.expanded === 'false', `row=${pyBefore.rowTag}，toggle=${pyBefore.toggle?.text}，aria=${pyBefore.toggle?.expanded}`, snip(pyBefore.toggle?.html));
-    ok('D2', PLAN[19].name, '收起状态不渲染可见课程链接', pyBefore.links.filter((link) => link.visible).length === 0, `可见课程链接=${pyBefore.links.filter((link) => link.visible).length}，DOM 课程链接=${pyBefore.links.length}`, snip(pyBefore.links.map((link) => link.href).join(' | ') || '无'));
+    const calcBefore = await courseSnapshot('s-calc');
+    ok('D1', '展开按钮有课程数量和 aria-expanded=false，aria-controls 指向本卡片具名列表',
+      pyBefore.text === '另有 ' + (pyCourses.length - pyPreview.length) + ' 门课程'
+      && pyBefore.expanded === 'false' && Boolean(pyBefore.controls) && pyBefore.controls === pyBefore.listId
+      && pyBefore.label === baseSubjects.find((subject) => subject.id === 's-py').name + '的课程', fmt(pyBefore));
+    eq('D2', pyPreview, visibleHrefs(pyBefore));
 
-    const pyToggle = page.locator('a[href="/subjects/s-py"]').locator('xpath=ancestor::li[1]').getByRole('button', { name: /门课程/ });
-    await pyToggle.click();
-    await page.waitForFunction(() => {
-      const anchor = document.querySelector('a[href="/courses/course-py-1"]');
-      return Boolean(anchor && anchor.getClientRects().length > 0);
-    });
+    const pyToggle = card('s-py').locator('button[data-course-toggle]');
+    const extraCourse = card('s-py').locator('a[href="' + pyCourses.at(-1) + '"]');
+    await pyToggle.press('Enter');
+    await extraCourse.waitFor({ state: 'visible' });
     const pyExpanded = await courseSnapshot('s-py');
-    const pyLinksVisible = pyExpanded.links.filter((link) => link.visible);
-    const pyHrefs = pyLinksVisible.map((link) => link.href).sort();
-    const pyNested = pyExpanded.links.every((link) => link.nestedInSubject && !link.insideRowGrid && link.parentTag === 'UL');
-    ok('D3', PLAN[20].name, '展开后 2 门课程可见，均在学科 li 内、行网格之外（课程列表 ul 里）', pyHrefs.join(',') === '/courses/course-py-1,/courses/course-py-2' && pyNested, `可见=${pyHrefs.join(',')}；nested=${pyExpanded.links.map((link) => link.nestedInSubject).join(',')}；insideRowGrid=${pyExpanded.links.map((link) => link.insideRowGrid).join(',')}`, snip(pyLinksVisible.map((link) => link.text).join(' | ')));
-
-    const subjectHrefsAfterExpand = await page.locator('main a[href^="/subjects/"]').count();
-    ok('D4', PLAN[21].name, '课程显示后学科行数不变（仍 5），计算机组直接子 li 仍为 1（课程不是平级行）', subjectHrefsAfterExpand === 5 && pyExpanded.directLiCount === 1, `学科链接=${subjectHrefsAfterExpand}，计算机组直接 li=${pyExpanded.directLiCount}`, snip(pyExpanded.links.map((link) => link.href).join(' | ')));
-
-    const enBefore = await courseSnapshot('s-en');
-    const linBefore = await courseSnapshot('s-lin');
-    ok('D5', PLAN[22].name, 's-en 显示「1 门课程」，无课程的 s-lin 不显示课程入口', enBefore.toggle?.text.includes('1 门课程') && linBefore.toggleCount === 0, `s-en=${enBefore.toggle?.text || '无'}，s-lin toggle=${linBefore.toggleCount}`, snip(linBefore.toggle?.html || 's-lin 无课程入口'));
-
-    ok('D6', PLAN[23].name, '展开 s-py 后 s-en 课程仍收起、无可见课程链接', enBefore.toggle?.expanded === 'false' && enBefore.links.filter((link) => link.visible).length === 0, `s-en aria=${enBefore.toggle?.expanded}，可见链接=${enBefore.links.filter((link) => link.visible).length}`, snip(enBefore.toggle?.html));
-
+    eq('D3', { expanded: 'true', links: pyCourses.map((href) => ({ href, nested: true })) },
+      { expanded: pyExpanded.expanded, links: pyExpanded.links }, pyExpanded.text);
+    eq('D4', groupsExpected.map((group) => group.subjectIds), (await groupSnapshot()).map((group) => group.subjects));
+    const english = await courseSnapshot('s-en');
+    const linear = await courseSnapshot('s-lin');
+    eq('D5', [{ links: courseHrefs('s-en'), hasToggle: false }, { links: [], hasToggle: false }],
+      [english, linear].map((item) => ({ links: visibleHrefs(item), hasToggle: Boolean(item.expanded) })));
+    eq('D6', calcBefore, await courseSnapshot('s-calc'));
     await screenshot('q8-verify-courses-expanded.png');
+
     await pyToggle.click();
-    await page.waitForFunction(() => !document.querySelector('a[href="/courses/course-py-1"]'));
+    await extraCourse.waitFor({ state: 'hidden' });
     const pyCollapsed = await courseSnapshot('s-py');
-    ok('D7', PLAN[24].name, '再次点击收起：aria-expanded=false，课程链接移除/不可见', pyCollapsed.toggle?.expanded === 'false' && pyCollapsed.links.filter((link) => link.visible).length === 0, `aria=${pyCollapsed.toggle?.expanded}，可见=${pyCollapsed.links.filter((link) => link.visible).length}`, snip(pyCollapsed.toggle?.html));
-    eq('D8', PLAN[25].name, 0, await page.locator('main a[href="/courses/course-orphan"]').count(), '无归属课程（subject_id=null）不进入学科页');
+    eq('D7', { expanded: 'false', links: pyPreview }, { expanded: pyCollapsed.expanded, links: visibleHrefs(pyCollapsed) });
+    eq('D8', 0, await page.locator('main a[href="/courses/course-orphan"]').count());
+    const linkedCourse = courses.find((course) => course.id === 'course-py-1');
+    const targetCourse = '/courses/' + linkedCourse.id;
+    await card('s-py').getByRole('link', { name: new RegExp(linkedCourse.title) }).click();
+    await page.waitForURL(base + targetCourse);
+    await page.getByRole('heading', { level: 1, name: linkedCourse.title, exact: true }).waitFor();
+    ok('D9', targetCourse + ' 渲染对应课程标题', requests.includes('/api' + targetCourse), page.url(), linkedCourse.title);
+    await gotoSubjects();
 
     // ---------- E 未分类入口（数据显隐 + 真实数量） ----------
     const unclassifiedSnapshot = () => page.evaluate(() => {
@@ -606,17 +584,15 @@ let base = '';
         html: link ? link.outerHTML.slice(0, 260) : null,
       };
     });
-    const groupNames = await page.evaluate(() => [...document.querySelectorAll('main h2 > button[aria-controls]')].map((button) => (button.innerText || '').replace(/\s+/g, ' ').trim()));
-
     const looseTwo = await unclassifiedSnapshot();
-    ok('E1', PLAN[26].name, '恰好 1 个链接、可见、href=/library?subject=none', looseTwo.count === 1 && looseTwo.visible && looseTwo.href === '/library?subject=none', `count=${looseTwo.count}，visible=${looseTwo.visible}，href=${looseTwo.href}`, snip(looseTwo.html));
-    ok('E2', PLAN[27].name, '链接写出「未分类资料」与真实数量 2 份（mock 返回 2 条）', looseTwo.number === 2 && (looseTwo.text || '').includes('未分类资料') && (looseTwo.text || '').includes('2 份'), `text=${snip(looseTwo.text)}，解析数量=${looseTwo.number}`, snip(looseTwo.html));
-    ok('E6', PLAN[31].name, '未分类入口不在分组列表 section 内（页面级入口）', looseTwo.inGroupSection === false, `在分组 section 内=${looseTwo.inGroupSection}`, snip(looseTwo.html));
+    ok('E1', '恰好 1 个链接、可见、href=/library?subject=none', looseTwo.count === 1 && looseTwo.visible && looseTwo.href === '/library?subject=none', `count=${looseTwo.count}，visible=${looseTwo.visible}，href=${looseTwo.href}`, snip(looseTwo.html));
+    ok('E2', '链接写出「未分类资料」与真实数量 2 份（mock 返回 2 条）', looseTwo.number === 2 && (looseTwo.text || '').includes('未分类资料') && (looseTwo.text || '').includes('2 份'), `text=${snip(looseTwo.text)}，解析数量=${looseTwo.number}`, snip(looseTwo.html));
+    ok('E6', '未分类入口不在分组列表 section 内（页面级入口）', looseTwo.inGroupSection === false, `在分组 section 内=${looseTwo.inGroupSection}`, snip(looseTwo.html));
 
     state.unclassifiedCount = 1;
     await reloadSubjects();
     const looseOne = await unclassifiedSnapshot();
-    ok('E3', PLAN[28].name, '数量改为 1 后链接显示 1 份（不是固定文案）', looseOne.number === 1 && (looseOne.text || '').includes('1 份'), `text=${snip(looseOne.text)}，解析数量=${looseOne.number}`, snip(looseOne.html));
+    ok('E3', '数量改为 1 后链接显示 1 份（不是固定文案）', looseOne.number === 1 && (looseOne.text || '').includes('1 份'), `text=${snip(looseOne.text)}，解析数量=${looseOne.number}`, snip(looseOne.html));
 
     state.unclassifiedCount = 0;
     const docRequestsBeforeZero = documentRequests.length;
@@ -624,43 +600,51 @@ let base = '';
     const looseZero = await unclassifiedSnapshot();
     const mainText = await page.locator('main').innerText();
     const zeroGroups = await groupSnapshot();
-    ok('E4', PLAN[29].name, '未分类为 0 时链接消失且页面无「未分类资料」文案', looseZero.count === 0 && !mainText.includes('未分类资料'), `links=${looseZero.count}，文案出现=${mainText.includes('未分类资料')}`, snip(looseZero.html || '无链接'));
+    ok('E4', '未分类为 0 时链接消失且页面无「未分类资料」文案', looseZero.count === 0 && !mainText.includes('未分类资料'), `links=${looseZero.count}，文案出现=${mainText.includes('未分类资料')}`, snip(looseZero.html || '无链接'));
     const zeroRequested = documentRequests.length > docRequestsBeforeZero;
-    const unassignedGroupKept = zeroGroups.some((group) => groupNameFrom(group.text) === '未分类学科') && await page.locator('main a[href="/subjects/s-free"]').isVisible();
-    ok('E5', PLAN[30].name, '仍请求 /api/documents?subject_id=none 判断数据；未分类学科分组与学科行仍在', zeroRequested && unassignedGroupKept, `重新请求=${zeroRequested}，未分类学科组=${unassignedGroupKept}，分组=${zeroGroups.map((group) => groupNameFrom(group.text)).join('|')}`, snip(groupNames.join(' | ')));
+    const unassignedGroupKept = zeroGroups.some((group) => group.name === '未分类学科' && group.subjects.includes('s-free')) && await card('s-free').isVisible();
+    ok('E5', '重新请求未分类资料接口，未分类学科组和卡片继续显示', zeroRequested && unassignedGroupKept,
+      fmt({ zeroRequested, unassignedGroupKept, groups: zeroGroups.map((group) => group.name) }));
     await screenshot('q8-verify-unclassified-empty.png');
     state.unclassifiedCount = 2;
     await reloadSubjects();
 
-    // ---------- F 响应式与截图 ----------
-    await page.setViewportSize({ width: 390, height: 844 });
-    await gotoSubjects('paper');
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-    ok('F1', PLAN[32].name, '390px 页面 scrollWidth ≤ innerWidth', overflow === false, `overflow=${overflow}`, 'documentElement.scrollWidth 对比 innerWidth');
+    // ---------- F 响应式、皮肤与截图 ----------
+    const layouts = [];
+    for (const [width, columns] of [[1440, 3], [1024, 2], [768, 2], [390, 1]]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      const groupColumns = (await groupSnapshot()).map((group) => group.columns);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      layouts.push({ width, columns, groupColumns, overflow });
+    }
+    ok('C3', '各组按视口宽度切换为 3/2/2/1 列网格', layouts.every(({ columns, groupColumns }) =>
+      groupColumns.length === groupsExpected.length && groupColumns.every((actual) => actual === columns)), fmt(layouts));
+    ok('F1', '各宽度的页面 scrollWidth ≤ innerWidth', layouts.every((layout) => !layout.overflow), fmt(layouts));
 
-    const mobileGroups = await page.locator('main h2 > button[aria-controls]').count();
-    const mobileRowVisible = await page.locator('main a[href="/subjects/s-calc"]').isVisible();
-    const mobileToggle = page.locator('a[href="/subjects/s-py"]').locator('xpath=ancestor::li[1]').getByRole('button', { name: /门课程/ });
-    await mobileToggle.click();
-    await page.waitForFunction(() => {
-      const anchor = document.querySelector('a[href="/courses/course-py-1"]');
-      return Boolean(anchor && anchor.getClientRects().length > 0);
-    });
-    const mobileCourseVisible = await page.locator('main a[href="/courses/course-py-1"]').isVisible();
-    ok('F2', PLAN[33].name, '390px 分组可见、学科行可见、课程可展开且链接可见', mobileGroups >= 4 && mobileRowVisible && mobileCourseVisible, `分组=${mobileGroups}，学科行=${mobileRowVisible}，课程=${mobileCourseVisible}`, '移动端 390×844');
+    const mobileCardVisible = await card('s-calc').isVisible();
+    await pyToggle.click();
+    await extraCourse.waitFor({ state: 'visible' });
+    const mobileCourses = await courseSnapshot('s-py');
+    ok('F2', '390px 下学科卡片可见，展开后显示全部课程', mobileCardVisible && mobileCourses.expanded === 'true'
+      && visibleHrefs(mobileCourses).join(',') === pyCourses.join(','), fmt({ mobileCardVisible, mobileCourses }));
     await screenshot('q8-verify-mobile-390.png');
 
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await gotoSubjects('cartoon');
-    await page.locator('main h2 > button[aria-controls]').first().waitFor();
+    const themes = [];
+    for (const theme of ['paper', 'sunny', 'night', 'mist', 'cartoon']) {
+      await gotoSubjects(theme);
+      const current = await page.locator('html').getAttribute('data-theme');
+      const themeCards = await cardSnapshot();
+      themes.push({ theme, current, cards: themeCards.length, mismatched: themeCards.filter((item) => !item.themed).map((item) => item.id) });
+    }
+    ok('F4', '每套皮肤生效且所有卡片遵循该皮肤的面板样式', themes.every((theme) => theme.current === theme.theme
+      && theme.cards === baseSubjects.length && theme.mismatched.length === 0), fmt(themes));
     await screenshot('q8-verify-cartoon.png');
-    const screenshotNames = await Promise.all(['q8-verify-desktop.png', 'q8-verify-courses-expanded.png', 'q8-verify-unclassified-empty.png', 'q8-verify-mobile-390.png', 'q8-verify-cartoon.png']
-      .map(async (name) => ({ name, exists: fs.existsSync(path.join(shotsDir, name)), bytes: fs.existsSync(path.join(shotsDir, name)) ? fs.statSync(path.join(shotsDir, name)).size : 0 })));
-    ok('F3', PLAN[34].name, '5 张截图都存在且 >5KB', screenshotNames.every((shot) => shot.exists && shot.bytes > 5000), screenshotNames.map((shot) => `${shot.name}:${shot.bytes}B`).join(' | '), shotsDir);
+    ok('F3', '本次生成 5 张截图且均 >5KB', report.screenshots.length === 5 && report.screenshots.every((shot) => shot.bytes > 5000), fmt(report.screenshots), shotsDir);
 
     // ---------- 环境与隔离 ----------
-    ok('ENV3', PLAN[2].name, '外部请求 0（所有请求 origin 都是临时 preview）', externalRequests.length === 0, `外部请求=${externalRequests.length}`, snip(externalRequests.join(' | ') || '无'));
-    ok('ENV4', PLAN[3].name, 'pageerror=0 且 console error=0', report.pageErrors.length === 0 && report.consoleErrors.length === 0, `pageerror=${report.pageErrors.length}，console error=${report.consoleErrors.length}`, snip([...report.pageErrors, ...report.consoleErrors].join(' | ') || '无'));
+    ok('ENV3', '外部请求 0（所有请求 origin 都是临时 preview）', externalRequests.length === 0, `外部请求=${externalRequests.length}`, snip(externalRequests.join(' | ') || '无'));
+    ok('ENV4', 'pageerror=0 且 console error=0', report.pageErrors.length === 0 && report.consoleErrors.length === 0, `pageerror=${report.pageErrors.length}，console error=${report.consoleErrors.length}`, snip([...report.pageErrors, ...report.consoleErrors].join(' | ') || '无'));
 
     report.requests = { total: requests.length, api: requests.length, external: externalRequests.length, unclassifiedChecks: documentRequests.length, sample: requests.slice(0, 40) };
     report.mock = {
@@ -683,9 +667,9 @@ let base = '';
     }
     // 四条核心标准各自汇总；每条必须所有相关断言都通过。
     const coreItems = [
-      { id: 'META-CORE-GROUPS', label: '大类分组存在', ids: ['B1', 'B2', 'B3', 'B4'] },
-      { id: 'META-CORE-ROWS', label: '学科行为行（非卡片）', ids: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] },
-      { id: 'META-CORE-COURSES', label: '课程折叠在学科行下', ids: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8'] },
+      { id: 'META-CORE-GROUPS', label: '大类分组与折叠', ids: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'] },
+      { id: 'META-CORE-CARDS', label: '学科卡片网格', ids: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] },
+      { id: 'META-CORE-COURSES', label: '卡片内课程预览、折叠与跳转', ids: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9'] },
       { id: 'META-CORE-UNCLASSIFIED', label: '未分类入口按数据显隐并显示数量', ids: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6'] },
     ];
     for (const item of coreItems) {
@@ -696,7 +680,7 @@ let base = '';
     }
     const executedIds = new Set(report.assertions.map((assertion) => assertion.id));
     const missingPlan = PLAN.filter((item) => !executedIds.has(item.id));
-    ok('META-PLAN', '断言清单全部执行', `${PLAN.length} 条计划断言都执行`, missingPlan.length === 0, `缺失=${missingPlan.map((item) => item.id).join(',') || '无'}`, missingPlan.map((item) => item.name).join(' | '));
+    record('META-PLAN', '断言清单全部执行', `${PLAN.length} 条计划断言都执行`, `缺失=${missingPlan.map((item) => item.id).join(',') || '无'}`, missingPlan.length === 0, missingPlan.map((item) => item.name).join(' | '));
 
     const failedAssertions = report.assertions.filter((assertion) => !assertion.passed);
     report.summary = {

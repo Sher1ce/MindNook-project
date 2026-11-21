@@ -1,5 +1,8 @@
+import os
 import socket
 import sys
+
+import pytest
 
 from app import config
 from app.config import get_settings, mask_secret, resolve_bundle_dir, resolve_runtime_root, write_env_updates
@@ -24,6 +27,50 @@ def test_mask_secret_and_env_preservation(tmp_path):
     assert "CUSTOM_FLAG=keep_me" in text
     assert "DEEPSEEK_API_KEY=sk-new-secret-9999" in text
     assert "DEEPSEEK_MODEL=deepseek-chat" in text
+
+
+@pytest.mark.parametrize("newline", ["\r", "\n", "\r\n"])
+def test_write_env_updates_rejects_newlines_before_modifying_file_or_environment(tmp_path, monkeypatch, newline):
+    env_path = tmp_path / ".env"
+    env_path.write_text("DEEPSEEK_API_KEY=file-key\n", encoding="utf-8")
+    before = env_path.read_bytes()
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "process-key")
+
+    with pytest.raises(ValueError, match="DEEPSEEK_MODEL 不能包含换行符"):
+        write_env_updates({"DEEPSEEK_API_KEY": "replacement", "DEEPSEEK_MODEL": f"model{newline}EXTRA=1"}, env_path)
+
+    assert env_path.read_bytes() == before
+    assert os.environ["DEEPSEEK_API_KEY"] == "process-key"
+
+
+@pytest.mark.parametrize("new_key", [None, "", "new-provider-key"])
+def test_llm_config_base_url_change_replaces_or_clears_old_key(client, tmp_path, monkeypatch, new_key):
+    temp_env = tmp_path / ".env"
+    temp_env.write_text(
+        "# keep this comment\nCUSTOM='unrelated\nvalue'\nDEEPSEEK_API_KEY=old-file-key\n"
+        "export 'deepseek_api_key'=old-duplicate-key\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "ENV_FILE", temp_env)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "old-process-key")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+    get_settings.cache_clear()
+    body = {"base_url": "https://new-provider.example/v1", "model": "test-model"}
+    if new_key is not None:
+        body["api_key"] = new_key
+
+    response = client.put("/api/system/llm-config", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["base_url"] == body["base_url"]
+    assert response.json()["configured"] is bool(new_key)
+    assert os.environ["DEEPSEEK_API_KEY"] == (new_key or "")
+    text = temp_env.read_text(encoding="utf-8")
+    assert "old-" not in text
+    assert "# keep this comment\nCUSTOM='unrelated\nvalue'\n" in text
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    get_settings.cache_clear()
+    assert get_settings().deepseek_api_key == (new_key or "")
+    get_settings.cache_clear()
 
 
 def test_path_decoupling_frozen_and_override(tmp_path, monkeypatch):

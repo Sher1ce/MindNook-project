@@ -1,7 +1,10 @@
 """批次 A：四层分层会话记忆库中心 + 初学宽容基线与趋势巩固 + 自我评述诊断（防蒙对伪掌握）全链路测试。"""
 from datetime import timedelta
 
+import pytest
+
 from app.config import get_settings
+from app.llm import LLMError
 from app.models import (
     Chapter,
     ChatMessage,
@@ -15,7 +18,71 @@ from app.models import (
     Subject,
     now,
 )
-from app.services import ai_tools
+from app.services import ai_tools, memory_bank
+
+
+@pytest.mark.parametrize("field", ["title", "summary", "is_baseline", "status", "occurrence_count", "detail"])
+def test_memory_patch_rejects_null_fields(client, field):
+    created = client.post("/api/memories", json={"title": "原始标题", "summary": "待巩固"})
+    assert created.status_code == 200, created.text
+    path = f"/api/memories/{created.json()['id']}"
+    patch = {"title": "改名", field: None}
+    rejected = client.patch(path, json=patch)
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["detail"] == f"{field} 不可为空"
+    updated = client.patch(path, json={"self_note": None})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["title"] == "原始标题"
+    assert updated.json()["self_note"] is None
+
+
+@pytest.mark.parametrize("start_during_model", [False, True])
+def test_self_eval_blocks_summative_exam_before_and_after_model(client, db_session, monkeypatch, start_during_model):
+    monkeypatch.setattr(get_settings(), "exam_mode_enabled", True)
+    exam = Quiz(id="diagnosis-exam", title="考试卷", document_ids=[])
+    practice = Quiz(id="diagnosis-practice", title="另一张卷", document_ids=[])
+    db_session.add_all([exam, practice])
+    db_session.flush()
+    db_session.add_all([
+        Question(id="active-exam-question", quiz_id=exam.id, ordinal=1, type="true_false",
+                 stem="考试判断题", answer="原题答案标记", explanation="原题解析标记"),
+        Question(id="other-quiz-question", quiz_id=practice.id, ordinal=1, type="true_false",
+                 stem="另一张卷的判断题", answer="true"),
+    ])
+    db_session.commit()
+
+    def start_exam():
+        return client.post("/api/quizzes/diagnosis-exam/attempts/start",
+                           json={"mode": "strict", "time_limit_seconds": 60})
+
+    starts = []
+    model_calls = []
+
+    class OfflineModel:
+        def chat_once(self, messages, **kwargs):
+            model_calls.append(messages)
+            if start_during_model and len(model_calls) == 1:
+                starts.append(start_exam())
+            raise LLMError("测试降级")
+
+    monkeypatch.setattr(memory_bank, "get_llm", OfflineModel)
+    if not start_during_model:
+        starts.append(start_exam())
+    blocked = client.post("/api/memories/self-eval-diagnose", json={"question_id": "active-exam-question"})
+    assert len(starts) == 1 and starts[0].status_code == 200, [response.text for response in starts]
+    assert len(model_calls) == int(start_during_model)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json() == {"detail": "考试进行中暂不可查看诊断答案"}
+    assert client.get("/api/memories", params={"event_kind": "self_eval"}).json()["total"] == 0
+
+    other = client.post("/api/memories/self-eval-diagnose", json={"question_id": "other-quiz-question"})
+    assert other.status_code == 200, other.text
+    assert other.json()["degraded"] is True
+    assert other.json()["variants"][0]["answer"] == "true"
+    saved = client.get("/api/memories", params={"event_kind": "self_eval"}).json()
+    assert saved["total"] == 1
+    assert saved["items"][0] == other.json()["memory"]
+    assert saved["items"][0]["detail"]["variant_count"] == 1
 
 def test_memory_crud_four_tiers_and_filters(client, db_session, monkeypatch):
     math = Subject(id="sub-math", user_id="local", name="高等数学")

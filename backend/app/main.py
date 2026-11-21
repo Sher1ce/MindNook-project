@@ -3,6 +3,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import logging
 from pathlib import Path
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -57,9 +58,36 @@ from .router_notes import router as notes
 from .router_memory import router as memories
 from .services.websearch import SearchError, SearchNotConfigured
 from .services.limits import ResourceLimitError
+from .services.license_guard import TrialLicense, load_trial_license
 from .request_limits import UploadBudgetMiddleware
 
 logger = logging.getLogger(__name__)
+
+# These GET routes can persist data even though the method is normally read-only.
+TRIAL_MUTATING_GET_PATHS = re.compile(
+    r"/api/(?:ai/assistant/hints|subjects/[^/]+/assistant|"
+    r"quizzes/[^/]+/attempts/[^/]+/answers|words/plan)"
+)
+
+
+class TrialGuardMiddleware:
+    def __init__(self, app, trial: TrialLicense):
+        self.app = app
+        self.trial = trial
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope["path"]
+            method = scope["method"]
+            if (path.startswith("/api/") and not path.startswith("/api/system/")
+                    and method != "OPTIONS"
+                    and (method not in {"GET", "HEAD"} or TRIAL_MUTATING_GET_PATHS.fullmatch(path))
+                    and self.trial.is_expired()):
+                await JSONResponse(
+                    {"detail": "内测试用期已到期，请联系作者更新授权"}, status_code=403,
+                )(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 @asynccontextmanager
@@ -104,7 +132,11 @@ class SPAFiles(StaticFiles):
 
 def create_app(dist_dir=None) -> FastAPI:
     application = FastAPI(title="AI-learner", version="Beta 1.23", lifespan=lifespan)
+    trial = load_trial_license()
+    application.state.trial_license = trial
     application.add_middleware(UploadBudgetMiddleware)
+    if trial.expires_at is not None:
+        application.add_middleware(TrialGuardMiddleware, trial=trial)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

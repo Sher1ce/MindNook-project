@@ -1,8 +1,62 @@
 """批次 B：极简建课与薄资料教学（拍目录/报书名 + 历年真题反推考纲 + 随学随拍 Just-in-Time Grounding）全链路测试。"""
+from concurrent.futures import ThreadPoolExecutor
+import json
+from threading import Barrier
+
 from sqlalchemy import select
 
-from app.models import KnowledgePoint, KnowledgePrerequisite, Subject
-from app.services import research
+from app.llm import LLMNotConfigured
+from app.models import Course, CourseLesson, KnowledgePoint, KnowledgePrerequisite, LessonPoint, Subject
+from app.services import course_bootstrap, research
+
+
+def test_bootstrap_concurrent_requests_replay_one_course(client, db_session, monkeypatch):
+    rendezvous = Barrier(2, timeout=10)
+
+    class SynchronizedModel:
+        def chat_once(self, *args, **kwargs):
+            rendezvous.wait()
+            raise LLMNotConfigured("使用本地大纲")
+
+    monkeypatch.setattr(course_bootstrap, "get_llm", SynchronizedModel)
+    request = {"request_id": "boot-concurrent", "toc_text": "第一章 极限\n第二章 导数"}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(client.post, "/api/courses/bootstrap", json=request) for _ in range(2)]
+        responses = [result.result(timeout=20) for result in pending]
+
+    assert all(response.status_code == 200 for response in responses), [r.text for r in responses]
+    first, second = [response.json() for response in responses]
+    assert first["id"] == second["id"]
+    assert first["lessons"] == second["lessons"]
+    assert sorted(len(result["created_knowledge_points"]) for result in (first, second)) == [0, 2]
+    assert list(db_session.scalars(select(Course.id))) == [first["id"]]
+    assert len(list(db_session.scalars(select(CourseLesson.id)))) == 2
+
+
+def test_bootstrap_deduplicates_normalized_point_names_across_lessons(client, db_session, monkeypatch):
+    class RepeatedPointsModel:
+        def chat_once(self, *args, **kwargs):
+            return json.dumps({"lessons": [
+                {"title": "极限", "knowledge_points": [{"name": " 极限 "}, {"name": "极限"}]},
+                {"title": "导数", "knowledge_points": [{"name": "导数"}, {"name": "极限"}, {"name": "高阶导数"}]},
+            ]})
+
+    monkeypatch.setattr(course_bootstrap, "get_llm", RepeatedPointsModel)
+    response = client.post("/api/courses/bootstrap", json={"title": "微积分"})
+    assert response.status_code == 200, response.text
+    detail = response.json()
+    first_lesson, second_lesson = [lesson["id"] for lesson in detail["lessons"]]
+    points = detail["created_knowledge_points"]
+    assert [(point["name"], point["lesson_id"]) for point in points] == [
+        ("极限", first_lesson), ("导数", second_lesson), ("高阶导数", second_lesson),
+    ]
+    assert set(db_session.scalars(select(KnowledgePoint.name))) == {"极限", "导数", "高阶导数"}
+    assert set(db_session.execute(select(LessonPoint.lesson_id, LessonPoint.point_id))) == {
+        (point["lesson_id"], point["id"]) for point in points
+    }
+    assert set(db_session.execute(select(KnowledgePrerequisite.point_id, KnowledgePrerequisite.prerequisite_id))) == {
+        (points[1]["id"], points[0]["id"]), (points[2]["id"], points[1]["id"]),
+    }
 
 def test_bootstrap_outline_only_zero_text_course_and_thin_teaching(client, db_session, monkeypatch):
     """模式 1：outline_only（报书名/ISBN + 目录文本），0 正文即可开课，讲授与答疑显式携带 grounding_mode 与 grounding_notice。"""

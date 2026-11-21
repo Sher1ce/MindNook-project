@@ -12,23 +12,17 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..memory_models import (
-     CONFIDENCE_LEVELS,
-    MEMORY_EVENT_KINDS,
-    MEMORY_TIERS,
+    CONFIDENCE_LEVELS, MEMORY_EVENT_KINDS, MEMORY_TIERS,
     ArchiveSessionIn,
-    ConsolidateIn,
-    ConsolidateOut,
+    ConsolidateIn, ConsolidateOut,
     LearnerMemory,
-    MemoryCreateIn,
-    MemoryListOut,
-    MemoryOut,
-    MemoryUpdateIn,
+    MemoryCreateIn, MemoryListOut, MemoryOut, MemoryUpdateIn,
     PracticeBatchIn,
     SelfEvalDiagnoseIn,
     SelfEvalDiagnoseOut,
     SelfEvalVariant,
 )
-from ..models import Chapter, ChatMessage, ChatSession, Document, KnowledgePoint, Question, Subject, now
+from ..models import Chapter, ChatMessage, ChatSession, Document, KnowledgePoint, Question, QuizAttempt, Subject, now
 from ..schemas.ai_assistant import QueryLearnerMemoryArgs
 from .ai_contract import CODE_FORBIDDEN, ToolError, ToolOutput, iso_utc, safe_error_code
 
@@ -168,7 +162,11 @@ def update_memory(db: Session, memory_id: str, body: MemoryUpdateIn, user_id: st
     row = db.get(LearnerMemory, memory_id)
     if row is None or row.user_id != uid:
         raise HTTPException(404, "未找到指定记忆条目")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for field in ("title", "summary", "is_baseline", "status", "occurrence_count", "detail"):
+        if field in changes and changes[field] is None:
+            raise HTTPException(422, f"{field} 不可为空")
+    for field, value in changes.items():
         setattr(row, field, value)
     row.updated_at = now()
     db.flush()
@@ -484,25 +482,25 @@ def record_self_eval_memory(
     db.flush()
     return row
 
+def _check_diagnosis_exam(db: Session, uid: str, question: Question | None) -> None:
+    if question and db.scalar(select(QuizAttempt.id).where(
+        QuizAttempt.user_id == uid, QuizAttempt.quiz_id == question.quiz_id,
+        QuizAttempt.activity_kind == "summative", QuizAttempt.status == "in_progress",
+    ).limit(1)):
+        raise HTTPException(409, "考试进行中暂不可查看诊断答案")
+
 def diagnose_self_eval(db: Session, body: SelfEvalDiagnoseIn, user_id: str | None = None) -> SelfEvalDiagnoseOut:
     """防“蒙对”伪掌握：记录 self_eval 记忆并调用 LLM 生成反向原理追问与 1~2 道去幸运化变式题。"""
     uid = user_id or get_settings().default_user_id
-    refs = _ensure_owned_refs(
-        db, uid, subject_id=body.subject_id, chapter_id=body.chapter_id,
-        knowledge_point_id=body.knowledge_point_id, question_id=body.question_id,
-    )
-    question: Question | None = refs.get("question")
+    ref_ids = dict(subject_id=body.subject_id, chapter_id=body.chapter_id,
+                   knowledge_point_id=body.knowledge_point_id, question_id=body.question_id)
+    question = _ensure_owned_refs(db, uid, **ref_ids).get("question")
+    _check_diagnosis_exam(db, uid, question)
     stem = (body.stem or (question.stem if question else "") or "").strip()
     if not stem:
         raise HTTPException(422, "请提供 question_id 或题干 stem")
 
-    pseudo_mastery = bool(body.correct and body.confidence_level in {"guessed", "eliminated"})
-    memory_row = record_self_eval_memory(
-        db, user_id=uid, question=question, subject_id=body.subject_id,
-        chapter_id=body.chapter_id, knowledge_point_id=body.knowledge_point_id,
-        stem=stem, correct=body.correct, confidence_level=body.confidence_level,
-        self_note=body.self_note, error_tag=body.error_tag,
-    )
+    db.rollback()  # 结束只读事务，模型调用期间不占用连接或写锁。
     payload = {
         "stem": stem, "student_answer": body.student_answer, "correct": body.correct,
         "confidence_level": body.confidence_level, "self_note": body.self_note,
@@ -510,12 +508,7 @@ def diagnose_self_eval(db: Session, body: SelfEvalDiagnoseIn, user_id: str | Non
     degraded = False
     diagnosis = f"你在「{stem[:36]}」中标记为 {body.confidence_level}，需通过正面推导核实核心条件。"
     probing_question = f"如果不看选项，请正面说明「{stem[:30]}」成立的关键依据是什么？"
-    variants = [SelfEvalVariant(
-        type="short_answer",
-        stem=f"【去幸运化变式】请不依赖选项排除，直接写出「{stem[:30]}」的推导步骤与结论。",
-        options=[], answer=question.answer if question else "请对照定义写出必要条件与推导结论。",
-        explanation="改为简答题以消除蒙猜与排除空间。",
-    )]
+    variants: list[SelfEvalVariant] = []
     try:
         raw = get_llm().chat_once([
             {"role": "system", "content": SELF_EVAL_PROMPT},
@@ -532,11 +525,31 @@ def diagnose_self_eval(db: Session, body: SelfEvalDiagnoseIn, user_id: str | Non
         logger.info("self_eval_diagnose_degraded user_id=%s", uid, exc_info=True)
         degraded = True
 
-    if memory_row is not None:
-        memory_row.detail = {**(memory_row.detail or {}), "probing_question": probing_question, "variant_count": len(variants)}
-        db.flush()
+    with db.begin():
+        # SQLite 开考也占用写锁，复核和记忆落库之间不能插入开考事务。
+        if body.question_id and db.get_bind().dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        question = _ensure_owned_refs(db, uid, **ref_ids).get("question")
+        _check_diagnosis_exam(db, uid, question)
+        if not variants:
+            variants = [SelfEvalVariant(
+                stem=f"【去幸运化变式】请不依赖选项排除，直接写出「{stem[:30]}」的推导步骤与结论。",
+                answer=question.answer if question else "请对照定义写出必要条件与推导结论。",
+                explanation="改为简答题以消除蒙猜与排除空间。",
+            )]
+        memory_row = record_self_eval_memory(
+            db, user_id=uid, question=question, subject_id=body.subject_id,
+            chapter_id=body.chapter_id, knowledge_point_id=body.knowledge_point_id,
+            stem=stem, correct=body.correct, confidence_level=body.confidence_level,
+            self_note=body.self_note, error_tag=body.error_tag,
+        )
+        if memory_row is not None:
+            memory_row.detail = {**memory_row.detail, "probing_question": probing_question, "variant_count": len(variants)}
+            db.flush()
+        memory = MemoryOut.model_validate(memory_row) if memory_row is not None else None
+    pseudo_mastery = bool(body.correct and body.confidence_level in {"guessed", "eliminated"})
     return SelfEvalDiagnoseOut(
-        memory=MemoryOut.model_validate(memory_row) if memory_row else None,
+        memory=memory,
         pseudo_mastery=pseudo_mastery, srs_cap_interval_days=1 if pseudo_mastery else None,
         diagnosis=diagnosis, probing_question=probing_question, variants=variants, degraded=degraded,
     )

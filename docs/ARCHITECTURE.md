@@ -239,7 +239,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_review.py` | 复 | router | 队列/配额/延期、作答/SRS 历史；同时写知识证据和错题状态 |
 | `backend/app/router_search.py` | 资 | router | 跨资料/知识/题/课程/事件/聊天检索及网页/arXiv 搜索 |
 | `backend/app/router_subjects.py` | 资 | router | 学科 CRUD 与资料/片段/归档统计 |
-| `backend/app/router_system.py` | shared | router | 健康/统计，只读组合向量状态与复习到期数 |
+| `backend/app/router_system.py` | shared | router | 健康、统计、模型配置与桌面试用状态 |
 | `backend/app/router_teaching_session.py` | 教 | router | 会话创建/作答/揭示/恢复/结束与受控响应 |
 | `backend/app/router_today.py` | 复 | router | 旧今日队列/normal 计划兼容投影；旧回顾标记不双写计划完成账 |
 | `backend/app/router_words.py` | 复 | router | 离线词典、生词/例句、复习与统计 |
@@ -298,6 +298,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/knowledge_prerequisites.py` | 知 | service | 知识点前置依赖图谱（DAG）：增删查、写锁防成环与合并重挂 |
 | `backend/app/services/learning_report.py` | 知 | service | 只读学习报告组装，HTML/PDF 导出 |
 | `backend/app/services/learning_suggest.py` | 教 | service | 当前学科/课程/课时唯一共享顺序解析器与学习建议 |
+| `backend/app/services/license_guard.py` | shared | service | 依次读取可执行文件目录、运行目录、内置资源目录的本地授权，应用启动时加载，按 UTC 时钟判断试用状态 |
 | `backend/app/services/limits.py` | shared | service | 下载/文档/图片/DOCX 资源预算，不管理每日学习预算 |
 | `backend/app/services/mastery_policy.py` | 知 | service | 六档唯一薄弱判据、统一查询排序与只读进度映射 |
 | `backend/app/services/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |

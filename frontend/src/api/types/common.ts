@@ -59,3 +59,11 @@ export interface LLMConfigUpdate {
   tavily_api_key?: string | null;
   clear_tavily_key?: boolean;
 }
+
+export interface TrialStatus {
+  active: boolean;
+  expired: boolean;
+  expires_at?: string | null;
+  days_left?: number | null;
+  label?: string | null;
+}

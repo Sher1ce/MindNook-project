@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -9,8 +9,14 @@ from .services.review_queue import due_queue
 from .models import Card, Chunk, Document, Quiz, Subject
 from .schemas import HealthOut, LLMConfigIn, LLMConfigOut, StatsOut
 from .services import embeddings, orchestrator
+from .services.license_guard import TrialStatus, check_trial_status
 
 router = APIRouter(tags=["系统"])
+
+
+@router.get("/system/trial-status", response_model=TrialStatus)
+def trial_status(request: Request) -> TrialStatus:
+    return check_trial_status(request.app.state.trial_license)
 
 
 def _llm_config_out() -> LLMConfigOut:
@@ -43,8 +49,10 @@ def update_llm_config(body: LLMConfigIn):
         api_key = ""
     elif body.api_key:
         api_key = body.api_key
-    else:
+    elif body.base_url == settings.deepseek_base_url:
         api_key = settings.deepseek_api_key.strip()
+    else:
+        api_key = ""
 
     if body.clear_tavily_key:
         tavily_key = ""
@@ -53,13 +61,16 @@ def update_llm_config(body: LLMConfigIn):
     else:
         tavily_key = settings.tavily_api_key.strip()
 
-    write_env_updates({
-        "DEEPSEEK_API_KEY": api_key,
-        "DEEPSEEK_BASE_URL": body.base_url,
-        "DEEPSEEK_MODEL": body.model,
-        "VISION_MODEL": body.model if body.vision_enabled else "",
-        "TAVILY_API_KEY": tavily_key,
-    })
+    try:
+        write_env_updates({
+            "DEEPSEEK_API_KEY": api_key,
+            "DEEPSEEK_BASE_URL": body.base_url,
+            "DEEPSEEK_MODEL": body.model,
+            "VISION_MODEL": body.model if body.vision_enabled else "",
+            "TAVILY_API_KEY": tavily_key,
+        })
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     return _llm_config_out()
 
 
