@@ -19,7 +19,7 @@ function toggleValue(values: string[], value: string): string[] {
   return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
 }
 
-/** 学科档案：选一个学科，看进度和资料。大类分组 → 学科为行 → 课程收在学科行下。 */
+/** 学科档案：按大类浏览学科进度、资料和关联课程。 */
 export function SubjectsPage() {
   const toast = useToast();
   const {
@@ -37,7 +37,7 @@ export function SubjectsPage() {
   const archiveChanged = useCallback((job: ArchiveJob) => {
     if (job.status === "ready") void reload();
   }, [reload]);
-  // 归档历史组件把列表回传用来刷新行内计数；分组列表不再显示归档数，保持空实现。
+  // 归档历史回调是必填项，学科总览不依赖历史列表。
   const ignoreArchiveChange = useCallback(() => undefined, []);
 
   async function startArchive(subject: Subject) {
@@ -92,7 +92,7 @@ export function SubjectsPage() {
         </Link>
       )}
       {loading ? (
-        <Skeleton rows={4} rowClassName="h-14" label="加载学科中…" />
+        <Skeleton rows={3} rowClassName="h-40 !rounded-panel" className="grid !space-y-0 gap-3 sm:grid-cols-2 xl:grid-cols-3" label="加载学科中…" />
       ) : failed ? (
         <EmptyState
           title="学科加载失败"

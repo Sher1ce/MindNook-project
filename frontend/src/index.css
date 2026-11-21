@@ -29,7 +29,7 @@
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-display: "Instrument Serif", "Songti SC", "SimSun", "Noto Serif SC", serif;
   --font-mono: var(--font-sans);
-  --radius-panel: 22px; --radius-control: 999px; --radius-row: 10px;
+  --radius-panel: 12px; --radius-control: 8px; --radius-row: 8px;
   --shadow-float: 0 8px 24px rgba(20,20,19,.10), 0 2px 6px rgba(20,20,19,.06);
   --sidebar: var(--ground); --sidebar-border: var(--border);
   --sidebar-text: var(--text); --sidebar-muted: var(--muted);
@@ -218,7 +218,7 @@
   .button-danger { @apply border border-control bg-ground text-text; }
   .button-ghost { @apply text-muted; }
   .nav-link { @apply text-muted; }
-  .nav-link[aria-current="page"] { @apply border-transparent bg-accent font-semibold text-accent-ink; border-radius: 999px; }
+  .nav-link[aria-current="page"] { @apply border-transparent bg-accent font-semibold text-accent-ink; border-radius: 8px; }
   .filter-pill[aria-pressed="true"] { @apply border-transparent bg-active font-medium text-text; }
   .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, white); }
   .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, white); }

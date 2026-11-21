@@ -61,7 +61,7 @@ export const THEMES: readonly Theme[] = [
     name: "纸墨",
     description: "暖纸底 · 墨字 · 朱砂红/墨绿",
     darkSidebar: false,
-    radius: "面板 22 / 行 10",
+    radius: "面板 12 / 控件 8",
     displayFont: "衬线（Instrument Serif）",
     swatch: { canvas: "#f9fafb", ground: "#ffffff", accent: "#333431", text: "#1f201d", sidebar: "#ffffff" },
     copy: {

@@ -1,33 +1,32 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { LearnerMemory, MemoryStatus, MemoryTier, Subject } from "../api/types";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 
-const TIER_LABELS: Record<MemoryTier, string> = {
-  core: "L1 中枢核心",
-  subject: "L2 学科画像",
-  chapter: "L3 章节水位",
-  event: "L4 学习事件",
-};
+const TIER_TABS: { key: "" | MemoryTier; label: string }[] = [
+  { key: "", label: "全部" },
+  { key: "core", label: "中枢核心" },
+  { key: "subject", label: "学科画像" },
+  { key: "chapter", label: "章节水位" },
+  { key: "event", label: "提问与反馈" },
+];
 
 const EVENT_KIND_LABELS: Record<string, string> = {
   questioning: "提问盲区",
   training: "定时训练",
   practice: "边学边练",
-  self_eval: "自我评述",
+  self_eval: "防蒙对校准",
 };
 
-const STATUS_LABELS: Record<MemoryStatus, string> = {
-  active: "生效中",
-  resolved: "已攻克",
-  superseded: "已覆盖",
-};
+const QUICK_PREFERENCES = [
+  { title: "讲解风格：先直觉后推导", summary: "遇到新概念或公式时，先用生活类比建立直觉，再展开数学或代码推导。" },
+  { title: "易错习惯：重点抓边界条件", summary: "做题时容易忽略边界条件（如正负号、下标越界、定义域限制），批改与提示时优先提醒。" },
+  { title: "巩固偏好：做对也追问原理", summary: "即使选择题答对，只要有蒙对或排除法嫌疑，也希望追问底层原理并给 1 道变式题。" },
+] as const;
 
 export function MemoriesPage() {
   const toast = useToast();
@@ -36,6 +35,7 @@ export function MemoriesPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
   const [consolidating, setConsolidating] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(false);
 
   const [tierFilter, setTierFilter] = useState<string>("");
   const [subjectFilter, setSubjectFilter] = useState<string>("");
@@ -60,7 +60,7 @@ export function MemoriesPage() {
           subject_id: subjectFilter || undefined,
           status: statusFilter || undefined,
           q: query.trim() || undefined,
-          limit: 100,
+          limit: 120,
         }),
         api.listSubjects().catch(() => [] as Subject[]),
       ]);
@@ -78,20 +78,74 @@ export function MemoriesPage() {
     void load();
   }, [load]);
 
+  const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s.name])), [subjects]);
+  const coreItems = useMemo(() => items.filter((item) => item.tier === "core"), [items]);
+  const scopedGroups = useMemo(() => {
+    const groups = new Map<string, { label: string; rows: LearnerMemory[] }>();
+    for (const item of items) {
+      if (item.tier === "core") continue;
+      const key = item.subject_id || "__general__";
+      const label = item.subject_id ? (subjectMap.get(item.subject_id) ?? "指定学科") : "未绑定学科";
+      const bucket = groups.get(key) ?? { label, rows: [] };
+      bucket.rows.push(item);
+      groups.set(key, bucket);
+    }
+    return Array.from(groups.entries());
+  }, [items, subjectMap]);
+
   async function handleConsolidate() {
     setConsolidating(true);
     try {
       const result = await api.consolidateMemories(subjectFilter || null);
       const promoted = result.promoted_subject.length + result.promoted_core.length;
-      toast(
-        `巩固整理完成：上浮 ${promoted} 条长期规律，归档/解决 ${result.resolved_count} 条记录。`,
-        "success",
-      );
+      toast(`巩固整理完成：上浮 ${promoted} 条规律，更新 ${result.resolved_count} 条记录。`, "success");
       await load();
     } catch (error) {
       toast(error);
     } finally {
       setConsolidating(false);
+    }
+  }
+
+  async function handleQuickPreference(preset: (typeof QUICK_PREFERENCES)[number]) {
+    try {
+      await api.createMemory({ tier: "core", title: preset.title, summary: preset.summary });
+      toast(`已加入中枢记忆：${preset.title}`, "success");
+      await load();
+    } catch (error) {
+      toast(error);
+    }
+  }
+
+  async function handleSeedFromMastery() {
+    setBootstrapping(true);
+    try {
+      const weak = await api.masteryWeak(2, true);
+      let created = 0;
+      for (const group of weak.groups) {
+        if (!group.subject_id || group.items.length === 0) continue;
+        const pointNames = group.items.map((item) => item.name).join("、");
+        const tag = group.top_error_tags?.[0]?.tag ?? null;
+        await api.createMemory({
+          tier: "subject",
+          subject_id: group.subject_id,
+          title: `${group.subject_name} · 初始薄弱关注`,
+          summary: `当前共有 ${group.total_weak} 个薄弱知识点，重点关注：${pointNames}。`,
+          error_tag: tag,
+          is_baseline: true,
+        });
+        created += 1;
+      }
+      if (created === 0) {
+        toast("当前暂无明显薄弱知识点记录，可先添加学习偏好或开始练习。");
+      } else {
+        toast(`已从现有学情同步生成 ${created} 条学科初始记忆。`, "success");
+        await load();
+      }
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBootstrapping(false);
     }
   }
 
@@ -117,7 +171,7 @@ export function MemoriesPage() {
 
   async function handleSave() {
     if (!formSummary.trim()) {
-      toast("记忆摘要不能为空");
+      toast("记忆内容不能为空");
       return;
     }
     setSaving(true);
@@ -128,7 +182,7 @@ export function MemoriesPage() {
           summary: formSummary.trim(),
           error_tag: formErrorTag.trim() || null,
         });
-        toast("记忆条目已更新", "success");
+        toast("记忆已更新", "success");
       } else {
         await api.createMemory({
           tier: formTier,
@@ -138,7 +192,7 @@ export function MemoriesPage() {
           summary: formSummary.trim(),
           error_tag: formErrorTag.trim() || null,
         });
-        toast("已写入分层记忆库", "success");
+        toast("已写入记忆库", "success");
       }
       setCreateOpen(false);
       await load();
@@ -162,53 +216,60 @@ export function MemoriesPage() {
   async function handleDelete(item: LearnerMemory) {
     try {
       await api.deleteMemory(item.id);
-      toast("已移除该记忆条目", "success");
+      toast("已删除", "success");
       await load();
     } catch (error) {
       toast(error);
     }
   }
 
-  const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
+  const totalCount = Object.values(byTier).reduce((sum, n) => sum + n, 0);
 
   return (
     <>
       <PageHeader
-        title="我的学习记忆"
-        description="由大到小的四层会话记忆库：中枢核心 → 学科画像 → 章节水位 → 提问与训练反馈。你可以随时查看、修订或清理。"
+        title="记忆库"
+        description="中枢核心 → 学科画像 → 章节水位 → 提问与防蒙对反馈，跨会话持续沉淀你的学习特征"
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" busy={consolidating} onClick={() => void handleConsolidate()}>
-              整理并巩固记忆
+              整理巩固
             </Button>
-            <Button onClick={openCreate}>+ 手动添加记忆</Button>
+            <Button onClick={openCreate}>+ 记录一条</Button>
           </div>
         }
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {(["core", "subject", "chapter", "event"] as MemoryTier[]).map((tier) => (
-          <button
-            key={tier}
-            type="button"
-            onClick={() => setTierFilter((prev) => (prev === tier ? "" : tier))}
-            className={`rounded-panel border p-3.5 text-left transition-colors ${
-              tierFilter === tier ? "border-accent bg-surface" : "border-line bg-ground hover:border-control"
-            }`}
-          >
-            <div className="text-xs text-muted">{TIER_LABELS[tier]}</div>
-            <div className="num mt-1 text-2xl font-semibold text-text">{byTier[tier] ?? 0}</div>
-          </button>
-        ))}
-      </div>
+      {/* 飞书/Notion 风格紧凑工具条 */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div role="tablist" aria-label="记忆层级" className="flex flex-wrap items-center gap-1">
+          {TIER_TABS.map((tab) => {
+            const active = tierFilter === tab.key;
+            const count = tab.key === "" ? totalCount : (byTier[tab.key] ?? 0);
+            return (
+              <button
+                key={tab.key || "all"}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTierFilter(tab.key)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-sm transition-colors ${
+                  active ? "bg-surface font-semibold text-text" : "text-muted hover:bg-ground hover:text-text"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span className="num text-xs text-muted">{count}</span>
+              </button>
+            );
+          })}
+        </div>
 
-      <Card className="mb-6">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="按学科筛选"
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value)}
-            className="rounded-control border border-control bg-ground px-3 py-1.5 text-sm text-text"
+            className="h-8 text-xs"
           >
             <option value="">全部学科</option>
             {subjects.map((s) => (
@@ -219,7 +280,7 @@ export function MemoriesPage() {
             aria-label="按状态筛选"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-control border border-control bg-ground px-3 py-1.5 text-sm text-text"
+            className="h-8 text-xs"
           >
             <option value="">全部状态</option>
             <option value="active">生效中</option>
@@ -230,111 +291,137 @@ export function MemoriesPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索记忆标题、摘要或错因标签…"
-            className="min-w-[220px] flex-1 rounded-control border border-control bg-ground px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+            placeholder="搜索标题或错因…"
+            className="h-8 w-44 text-xs sm:w-52"
           />
         </div>
-      </Card>
+      </div>
 
       {loading ? (
-        <Skeleton />
-      ) : items.length === 0 ? (
-        <EmptyState
-          title="暂无匹配的学习记忆"
-          description="在学习对话、边学边练或自我评述中沉淀的内容会自动归档到这里，你也可以手动添加偏好或目标。"
-          action={<Button onClick={openCreate}>添加第一条核心记忆</Button>}
-        />
+        <Skeleton rows={3} />
       ) : (
-        <div className="space-y-3">
-          {items.map((item) => (
-            <Card key={item.id} className="transition-colors hover:border-control">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-control bg-surface px-2 py-0.5 font-medium text-text">
-                      {TIER_LABELS[item.tier]}
-                    </span>
-                    {item.event_kind && (
-                      <span className="rounded-control border border-line px-2 py-0.5 text-muted">
-                        {EVENT_KIND_LABELS[item.event_kind] ?? item.event_kind}
-                      </span>
-                    )}
-                    {item.subject_id && (
-                      <span className="rounded-control border border-line px-2 py-0.5 text-muted">
-                        {subjectMap.get(item.subject_id) ?? "指定学科"}
-                      </span>
-                    )}
-                    {item.is_baseline && (
-                      <span className="rounded-control border border-line bg-ground px-2 py-0.5 text-muted">
-                        初学基线
-                      </span>
-                    )}
-                    {item.error_tag && (
-                      <span className="rounded-control bg-accent/15 px-2 py-0.5 text-accent">
-                        #{item.error_tag}
-                      </span>
-                    )}
-                    <span className="text-muted">{STATUS_LABELS[item.status] ?? item.status}</span>
-                    {item.occurrence_count > 1 && (
-                      <span className="text-muted">· 出现 {item.occurrence_count} 次</span>
-                    )}
-                  </div>
-                  <h3 className="mt-2 font-semibold text-text">{item.title || "未命名记忆"}</h3>
-                  <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted">{item.summary}</p>
-                  {item.self_note && (
-                    <p className="mt-2 rounded-row bg-surface px-3 py-2 text-xs text-text">
-                      自我评述：{item.self_note}
-                    </p>
-                  )}
+        <div className="space-y-6">
+          {/* L1 中枢核心区 */}
+          {(tierFilter === "" || tierFilter === "core") && (
+            <section className="rounded-panel border border-line bg-ground">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-text">中枢核心印象（跨学科通用偏好）</h2>
+                  <p className="text-xs text-muted">AI 在所有课程教学与答疑前都会优先参考这里</p>
                 </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  <Button variant="secondary" onClick={() => openEdit(item)}>编辑</Button>
-                  {item.status === "active" ? (
-                    <Button variant="secondary" onClick={() => void toggleStatus(item, "resolved")}>
-                      标记已攻克
-                    </Button>
-                  ) : (
-                    <Button variant="secondary" onClick={() => void toggleStatus(item, "active")}>
-                      恢复生效
-                    </Button>
-                  )}
-                  <Button variant="secondary" onClick={() => void handleDelete(item)}>删除</Button>
-                </div>
+                <Button variant="secondary" busy={bootstrapping} onClick={() => void handleSeedFromMastery()}>
+                  从现有学情生成初始记忆
+                </Button>
               </div>
-            </Card>
-          ))}
+              {coreItems.length === 0 ? (
+                <div className="p-4">
+                  <p className="text-xs text-muted">暂无跨学科核心偏好，点击下方常用模板即可一键启用：</p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {QUICK_PREFERENCES.map((preset) => (
+                      <button
+                        key={preset.title}
+                        type="button"
+                        onClick={() => void handleQuickPreference(preset)}
+                        className="rounded-control border border-line bg-surface px-3 py-1.5 text-xs text-text transition-colors hover:border-accent"
+                      >
+                        + {preset.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {coreItems.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-text">{item.title || "核心偏好"}</span>
+                          {item.error_tag && <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-accent">#{item.error_tag}</span>}
+                        </div>
+                        <p className="mt-1 text-xs leading-5 text-muted">{item.summary}</p>
+                      </div>
+                      <div className="flex shrink-0 gap-1.5">
+                        <Button variant="ghost" onClick={() => openEdit(item)}>编辑</Button>
+                        <Button variant="ghost" onClick={() => void handleDelete(item)}>删除</Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* L2-L4 按学科分组平面流 */}
+          {scopedGroups.length === 0 && tierFilter !== "core" ? (
+            <div className="rounded-panel border border-line bg-ground px-5 py-6 text-sm">
+              <p className="font-medium text-text">暂无学科与章节事件记忆</p>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                你在测验或复习中使用「蒙对校准」、在对话中提问卡点，或点击上方「从现有学情生成初始记忆」后，各科学习轨迹会自动按学科归档于此。
+              </p>
+            </div>
+          ) : (
+            scopedGroups.map(([key, group]) => (
+              <section key={key} className="rounded-panel border border-line bg-ground">
+                <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+                  <h2 className="text-sm font-semibold text-text">{group.label}</h2>
+                  <span className="num text-xs text-muted">{group.rows.length} 条记录</span>
+                </div>
+                <ul className="divide-y divide-line">
+                  {group.rows.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="rounded bg-surface px-1.5 py-0.5 font-medium text-text">
+                            {item.event_kind ? (EVENT_KIND_LABELS[item.event_kind] ?? item.event_kind) : item.tier === "subject" ? "学科画像" : "章节水位"}
+                          </span>
+                          {item.is_baseline && <span className="text-muted">· 初学基线</span>}
+                          {item.error_tag && <span className="text-accent">#{item.error_tag}</span>}
+                          {item.status === "resolved" && <span className="text-positive">· 已攻克</span>}
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-text">{item.title || "学习记录"}</p>
+                        <p className="mt-0.5 whitespace-pre-wrap text-xs leading-5 text-muted">{item.summary}</p>
+                        {item.self_note && (
+                          <p className="mt-1.5 rounded-row bg-surface px-2.5 py-1.5 text-xs text-text">
+                            自述：{item.self_note}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button variant="ghost" onClick={() => openEdit(item)}>编辑</Button>
+                        {item.status === "active" ? (
+                          <Button variant="ghost" onClick={() => void toggleStatus(item, "resolved")}>标为已攻克</Button>
+                        ) : (
+                          <Button variant="ghost" onClick={() => void toggleStatus(item, "active")}>恢复</Button>
+                        )}
+                        <Button variant="ghost" onClick={() => void handleDelete(item)}>删除</Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
         </div>
       )}
 
       {createOpen && (
-        <Modal
-          title={editing ? "编辑学习记忆" : "新增学习记忆"}
-          onClose={() => setCreateOpen(false)}
-        >
+        <Modal title={editing ? "编辑学习记忆" : "新增学习记忆"} onClose={() => setCreateOpen(false)}>
           <div className="space-y-4">
             {!editing && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm">
                   <span className="mb-1 block font-medium">记忆层级</span>
-                  <select
-                    value={formTier}
-                    onChange={(e) => setFormTier(e.target.value as MemoryTier)}
-                    className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm"
-                  >
-                    <option value="core">L1 中枢核心（跨学科习惯/偏好）</option>
-                    <option value="subject">L2 学科记忆</option>
-                    <option value="chapter">L3 章节水位</option>
-                    <option value="event">L4 学习事件</option>
+                  <select value={formTier} onChange={(e) => setFormTier(e.target.value as MemoryTier)} className="w-full text-sm">
+                    <option value="core">中枢核心（跨学科习惯/偏好）</option>
+                    <option value="subject">学科画像</option>
+                    <option value="chapter">章节水位</option>
+                    <option value="event">提问与反馈</option>
                   </select>
                 </label>
                 {formTier !== "core" && (
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium">所属学科</span>
-                    <select
-                      value={formSubjectId}
-                      onChange={(e) => setFormSubjectId(e.target.value)}
-                      className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm"
-                    >
+                    <select value={formSubjectId} onChange={(e) => setFormSubjectId(e.target.value)} className="w-full text-sm">
                       <option value="">不绑定特定学科</option>
                       {subjects.map((s) => (
                         <option key={s.id} value={s.id}>{s.name}</option>
@@ -346,33 +433,15 @@ export function MemoriesPage() {
             )}
             <label className="block text-sm">
               <span className="mb-1 block font-medium">标题</span>
-              <input
-                type="text"
-                value={formTitle}
-                onChange={(e) => setFormTitle(e.target.value)}
-                placeholder="例如：偏好先看直觉类比再看公式推导"
-                className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm"
-              />
+              <input type="text" value={formTitle} onChange={(e) => setFormTitle(e.target.value)} placeholder="例如：偏好先看直觉类比再看公式推导" className="w-full text-sm" />
             </label>
             <label className="block text-sm">
               <span className="mb-1 block font-medium">记忆内容摘要</span>
-              <textarea
-                rows={4}
-                value={formSummary}
-                onChange={(e) => setFormSummary(e.target.value)}
-                placeholder="写清你的学习习惯、易错模式或需要 AI 注意的事项…"
-                className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm"
-              />
+              <textarea rows={4} value={formSummary} onChange={(e) => setFormSummary(e.target.value)} placeholder="写清你的学习习惯、易错模式或需要 AI 注意的事项…" className="w-full text-sm" />
             </label>
             <label className="block text-sm">
               <span className="mb-1 block font-medium">错因/标签（可选）</span>
-              <input
-                type="text"
-                value={formErrorTag}
-                onChange={(e) => setFormErrorTag(e.target.value)}
-                placeholder="如：边界条件、指针理解"
-                className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm"
-              />
+              <input type="text" value={formErrorTag} onChange={(e) => setFormErrorTag(e.target.value)} placeholder="如：边界条件、指针理解" className="w-full text-sm" />
             </label>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="secondary" onClick={() => setCreateOpen(false)}>取消</Button>

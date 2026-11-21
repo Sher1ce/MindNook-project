@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { LLMConfig } from "../api/types";
 import { Button } from "./Button";
-import { Card } from "./Card";
 import { useToast } from "./Toast";
 
 const PRESETS = [
@@ -63,7 +62,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       setBaseUrl(updated.base_url);
       setModel(updated.model);
       setVisionEnabled(updated.vision_enabled);
-      toast("模型与密钥配置已保存并立即生效，无需重启服务。", "success");
+      toast("模型与密钥配置已保存并立即生效。", "success");
       onSaved?.();
     } catch (error) {
       toast(error);
@@ -73,25 +72,25 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   }
 
   return (
-    <Card className="mb-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
         <div>
-          <h2 className="font-semibold">模型与 API 密钥配置</h2>
-          <p className="mt-1 text-sm leading-7 text-muted">
-            只需填写一个主模型 API 密钥即可驱动全流程教学与工具链；保存后即时生效，无需手动编辑 .env 或重启程序。
+          <h2 className="text-base font-semibold text-text">模型与 API 密钥</h2>
+          <p className="mt-1 text-xs text-muted">
+            只需填写一个主模型 API 密钥即可驱动教学、识图与记忆工具链，保存后热生效。
           </p>
         </div>
         <span
           className={`rounded-control px-2.5 py-1 text-xs font-medium ${
-            config?.configured ? "bg-accent text-accent-ink" : "border border-line bg-surface text-muted"
+            config?.configured ? "bg-surface text-accent border border-accent/30" : "border border-line bg-surface text-muted"
           }`}
         >
-          {config?.configured ? `已配置密钥 (${config.api_key_masked})` : "尚未配置密钥"}
+          {config?.configured ? `已配置 (${config.api_key_masked})` : "未配置密钥"}
         </span>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="text-xs text-muted">常用预设：</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted">快速预设</span>
         {PRESETS.map((preset) => (
           <button
             key={preset.label}
@@ -102,18 +101,19 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
               setModel(preset.model);
               setVisionEnabled(preset.vision);
             }}
-            className="rounded-control border border-line bg-ground px-2.5 py-1 text-xs text-text transition-colors hover:border-accent"
+            className="rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-text transition-colors hover:border-accent"
           >
             {preset.label}
           </button>
         ))}
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="block sm:col-span-2">
-          <span className="mb-1.5 block text-sm font-medium">
-            主模型 API 密钥 <span className="text-xs font-normal text-muted">（必填，如 DeepSeek / OpenAI 兼容 Key）</span>
-          </span>
+      <div className="divide-y divide-line border-t border-b border-line">
+        <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">
+          <div>
+            <div className="text-sm font-medium text-text">主模型 API 密钥</div>
+            <div className="text-xs text-muted">DeepSeek / OpenAI 兼容</div>
+          </div>
           <input
             type="password"
             autoComplete="off"
@@ -122,71 +122,74 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             onChange={(event) => setApiKey(event.target.value)}
             placeholder={
               config?.configured
-                ? `当前已保存 ${config.api_key_masked}，留空则保持不变，输入新密钥可覆盖`
+                ? `已保存 ${config.api_key_masked}，留空保持不变`
                 : "请输入 sk-... 密钥"
             }
-            className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
+            className="h-9 w-full text-sm"
           />
-        </label>
+        </div>
 
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">接口地址 (Base URL)</span>
+        <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">
+          <div>
+            <div className="text-sm font-medium text-text">接口地址 (Base URL)</div>
+            <div className="text-xs text-muted">默认兼容官方端点</div>
+          </div>
           <input
             type="url"
             disabled={loading || saving}
             value={baseUrl}
             onChange={(event) => setBaseUrl(event.target.value)}
             placeholder="https://api.deepseek.com"
-            className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
+            className="h-9 w-full text-sm"
           />
-        </label>
+        </div>
 
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">模型名称 (Model)</span>
+        <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">
+          <div>
+            <div className="text-sm font-medium text-text">模型名称 (Model)</div>
+            <div className="text-xs text-muted">如 deepseek-chat</div>
+          </div>
           <input
             type="text"
             disabled={loading || saving}
             value={model}
             onChange={(event) => setModel(event.target.value)}
             placeholder="deepseek-chat"
-            className="w-full rounded-control border border-control bg-ground px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
+            className="h-9 w-full text-sm"
           />
-        </label>
+        </div>
+
+        <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-start">
+          <div className="text-sm font-medium text-text">单密钥多模态识图</div>
+          <label className="flex items-start gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={visionEnabled}
+              disabled={loading || saving}
+              onChange={(event) => setVisionEnabled(event.target.checked)}
+            />
+            <span className="text-xs leading-5 text-muted">
+              开启后复用上方同一个密钥与模型进行拍照公式/图文转录（适合 DeepSeek V4、GPT-4o 等视觉模型）；关闭则使用本地离线 OCR。
+            </span>
+          </label>
+        </div>
       </div>
 
-      <label className="mt-4 flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={visionEnabled}
-          disabled={loading || saving}
-          onChange={(event) => setVisionEnabled(event.target.checked)}
-        />
-        <span>
-          启用单密钥多模态识图
-          <span className="mt-0.5 block text-[13px] text-muted">
-            开启后直接复用上方同一个 API 密钥与模型进行拍照公式/图文转录（适合 DeepSeek V4、GPT-4o 等支持视觉的模型）；关闭则仅使用本地离线 OCR。
-          </span>
-        </span>
-      </label>
-
-      <div className="mt-4 border-t border-line pt-3">
+      <div>
         <button
           type="button"
           onClick={() => setShowAdvanced((prev) => !prev)}
           className="text-xs font-medium text-accent hover:underline"
         >
-          {showAdvanced ? "收起可选扩展配置（联网搜索与存储路径）" : "展开可选扩展配置（联网搜索 Tavily 与本地数据目录）"}
+          {showAdvanced ? "收起可选扩展（联网搜索与存储目录）" : "展开可选扩展（联网搜索 Tavily 与存储目录）"}
         </button>
 
         {showAdvanced && (
-          <div className="mt-3 space-y-3 rounded-panel border border-line bg-surface p-3.5 text-sm">
+          <div className="mt-3 space-y-3 rounded-row border border-line bg-surface p-3.5 text-sm">
             <label className="block">
-              <span className="mb-1 block text-sm font-medium">
-                联网搜索 Tavily API 密钥{" "}
-                <span className="text-xs font-normal text-muted">
-                  （可选，{config?.tavily_configured ? `已配置 ${config.tavily_key_masked}` : "未配置"}）
-                </span>
+              <span className="mb-1 block text-xs font-medium text-text">
+                联网搜索 Tavily 密钥（可选 · {config?.tavily_configured ? `已配置 ${config.tavily_key_masked}` : "未配置"}）
               </span>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -195,15 +198,11 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                   disabled={loading || saving}
                   value={tavilyKey}
                   onChange={(event) => setTavilyKey(event.target.value)}
-                  placeholder={config?.tavily_configured ? "留空保持不变，输入新密钥可更新" : "tvly-...（不填不影响本地资料教学）"}
-                  className="min-w-[240px] flex-1 rounded-control border border-control bg-ground px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+                  placeholder={config?.tavily_configured ? "留空保持不变" : "tvly-...（不填不影响本地资料教学）"}
+                  className="h-9 min-w-[220px] flex-1 text-sm"
                 />
                 {config?.tavily_configured && (
-                  <Button
-                    variant="secondary"
-                    busy={saving}
-                    onClick={() => void handleSave({ clearTavilyKey: true })}
-                  >
+                  <Button variant="secondary" busy={saving} onClick={() => void handleSave({ clearTavilyKey: true })}>
                     清除搜索密钥
                   </Button>
                 )}
@@ -211,28 +210,23 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             </label>
             {config?.data_dir && (
               <p className="text-xs text-muted">
-                当前本地数据目录：<code className="rounded bg-ground px-1.5 py-0.5 text-text">{config.data_dir}</code>
+                本地数据目录：<code className="rounded bg-ground px-1.5 py-0.5 text-text">{config.data_dir}</code>
               </p>
             )}
           </div>
         )}
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 pt-1">
         <Button busy={saving} disabled={loading} onClick={() => void handleSave()}>
           保存并立即生效
         </Button>
         {config?.configured && (
-          <Button
-            variant="secondary"
-            busy={saving}
-            disabled={loading}
-            onClick={() => void handleSave({ clearApiKey: true })}
-          >
+          <Button variant="secondary" busy={saving} disabled={loading} onClick={() => void handleSave({ clearApiKey: true })}>
             清除已存密钥
           </Button>
         )}
       </div>
-    </Card>
+    </div>
   );
 }

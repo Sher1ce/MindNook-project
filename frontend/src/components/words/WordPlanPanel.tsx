@@ -26,8 +26,8 @@ function groupLabel(group: WordPlanGroup): string {
   return `第 ${group.index + 1} 组`;
 }
 
-/** 目标卡：本周目标 / 今日配额 / 完成进度 / 周测入口。 */
-function GoalCard({ plan, onQuiz, quizBusy }: { plan: WordPlan; onQuiz: () => void; quizBusy: boolean }) {
+/** 目标卡：本周目标 / 今日配额 / 完成进度 / 周测入口 / 调整计划。 */
+function GoalCard({ plan, onQuiz, quizBusy, onEditGoal }: { plan: WordPlan; onQuiz: () => void; quizBusy: boolean; onEditGoal: () => void }) {
   const quota = Math.max(0, plan.daily_quota);
   const doneWords = Math.max(0, plan.done?.words_done ?? 0);
   const percent = quota > 0 ? Math.min(100, Math.round((doneWords / quota) * 100)) : 0;
@@ -37,8 +37,11 @@ function GoalCard({ plan, onQuiz, quizBusy }: { plan: WordPlan; onQuiz: () => vo
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <BookOpen size={16} aria-hidden="true" className="text-muted" />
         <h2 id="word-goal-title" className="min-w-0 flex-1 text-sm font-medium text-text">
-          本周目标 · {plan.goal?.book ?? "CET-4"} {plan.goal?.target_per_week ?? 0} 词
+          {plan.goal ? `本周目标 · ${plan.goal.book} ${plan.goal.target_per_week} 词` : "尚未设定背词目标"}
         </h2>
+        <Button variant="secondary" onClick={onEditGoal}>
+          {plan.goal ? "调整计划" : "设定计划"}
+        </Button>
         {plan.stage_quiz && (
           <Button variant="secondary" disabled={quizBusy} onClick={onQuiz}>
             <Flag size={14} aria-hidden="true" />本周抽测（10 题）
@@ -66,11 +69,23 @@ function GoalCard({ plan, onQuiz, quizBusy }: { plan: WordPlan; onQuiz: () => vo
 }
 
 /** 组列表：每组 10 词一行，点开进两阶段会话；已完成显示正确率。 */
-function GroupList({ groups, onStart, busy }: { groups: WordPlanGroup[]; onStart: (group: WordPlanGroup) => void; busy: boolean }) {
+function GroupList({ groups, onStart, busy, onEditGoal, hasGoal }: { groups: WordPlanGroup[]; onStart: (group: WordPlanGroup) => void; busy: boolean; onEditGoal: () => void; hasGoal: boolean }) {
   return (
     <section aria-labelledby="word-groups-title" className="rounded-panel border border-line bg-ground p-4">
       <h2 id="word-groups-title" className="mb-2 text-sm font-medium text-text">今天的分组</h2>
-      <ul className="min-w-0 space-y-1.5">
+      {groups.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-line bg-surface px-4 py-3 text-sm">
+          <p className="text-muted">
+            {hasGoal
+              ? "今日暂无背词配额（默认仅周一至周五安排新词任务，周末为自由巩固时间，可在「生词本」查词复习或调整目标起始日）。"
+              : "还没有设定背词目标，点击右侧「设定计划」后即可自动生成每日分组。"}
+          </p>
+          <Button variant="secondary" onClick={onEditGoal}>
+            {hasGoal ? "调整计划" : "设定计划"}
+          </Button>
+        </div>
+      ) : (
+        <ul className="min-w-0 space-y-1.5">
         {groups.map((group) => {
           const meta = groupStateMeta[group.state] ?? groupStateMeta.not_started;
           const accuracy = typeof group.accuracy === "number" ? Math.round(group.accuracy * (group.accuracy <= 1 ? 100 : 1)) : null;
@@ -92,6 +107,7 @@ function GroupList({ groups, onStart, busy }: { groups: WordPlanGroup[]; onStart
           );
         })}
       </ul>
+      )}
     </section>
   );
 }
@@ -365,6 +381,24 @@ export function WordPlanPanel() {
     } finally { setBusy(false); }
   }
 
+  useEffect(() => {
+    const onStartWords = () => {
+      if (noGoal || !plan || !plan.goal) {
+        setEditingGoal(true);
+        return;
+      }
+      const next = plan.groups.find((group) => group.state !== "completed") ?? plan.groups[0];
+      if (next) {
+        void startGroup(next);
+      } else {
+        toast("今日暂无新词分组（周末休息或配额为 0），可调整计划或前往生词本复习。");
+        setEditingGoal(true);
+      }
+    };
+    window.addEventListener("ai-learner:start-words", onStartWords);
+    return () => window.removeEventListener("ai-learner:start-words", onStartWords);
+  });
+
   if (loading) return <Skeleton rows={3} />;
   if (error) {
     return (
@@ -389,7 +423,7 @@ export function WordPlanPanel() {
 
   return (
     <div className="min-w-0 space-y-4">
-      <GoalCard plan={plan} onQuiz={() => void startQuiz()} quizBusy={busy} />
+      <GoalCard plan={plan} onQuiz={() => void startQuiz()} quizBusy={busy} onEditGoal={() => setEditingGoal(true)} />
 
       {summary ? (
         <SummaryStage
@@ -422,7 +456,7 @@ export function WordPlanPanel() {
           )}
         </section>
       ) : (
-        <GroupList groups={plan.groups} onStart={(group) => void startGroup(group)} busy={busy} />
+        <GroupList groups={plan.groups} onStart={(group) => void startGroup(group)} busy={busy} onEditGoal={() => setEditingGoal(true)} hasGoal={Boolean(plan.goal)} />
       )}
 
       {editingGoal && <GoalDialog onClose={() => setEditingGoal(false)} onCreated={() => setRetry((value) => value + 1)} />}

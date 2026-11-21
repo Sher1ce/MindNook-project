@@ -24,6 +24,29 @@ function shortTime(value: string): string {
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
+function normalizeStem(title: string): string {
+  return title
+    .replace(/\.(pdf|docx|md|txt|png|jpe?g|webp)$/i, "")
+    .replace(/[（(][^）)]*(?:整理|纠错|转写|版本|副本|copy|v\d+)[^）)]*[）)]/gi, "")
+    .replace(/(?:集|版)$/u, "")
+    .replace(/[\s_-]+/g, "")
+    .toLowerCase();
+}
+
+function clusterRows(rows: DocumentRow[]): { primary: DocumentRow; siblings: DocumentRow[] }[] {
+  const groups = new Map<string, DocumentRow[]>();
+  for (const row of rows) {
+    const key = normalizeStem(row.doc.title) || row.doc.id;
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  }
+  return Array.from(groups.values()).map((bucket) => ({
+    primary: bucket[0],
+    siblings: bucket.slice(1),
+  }));
+}
+
 /** 单份资料行：标题不截断，右侧列在窄屏收进第二行。 */
 function Row({
   row, selected, detailHref, detailState, onToggle, onAssistant, onReparse, onReindex, onMove, onDelete, busy,
@@ -92,6 +115,16 @@ function Row({
         <Badge tone={statusTone[doc.status]}>{statusLabel[doc.status]}</Badge>
       </span>
       <span className="num hidden w-14 shrink-0 text-right text-[13px] leading-8 text-muted sm:block">{shortTime(doc.created_at)}</span>
+      {onAssistant && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onAssistant(doc)}
+          className="hidden h-7 shrink-0 items-center rounded-control border border-line bg-surface px-2 text-xs font-medium text-text transition-colors hover:border-accent sm:inline-flex"
+        >
+          AI 整理
+        </button>
+      )}
       <ActionMenu label={`${doc.title} 的更多操作`}>
         <Link to={detailHref}>查看详情</Link>
         {onAssistant && <button disabled={busy} onClick={() => onAssistant(doc)}>AI 文档助手整理</button>}
@@ -107,6 +140,59 @@ function Row({
 type RowHandlers = Omit<Parameters<typeof Row>[0], "row" | "selected" | "detailHref"> & {
   detailHref: (id: string) => string;
 };
+
+function ClusteredRowList({
+  rows, selection, handlers,
+}: {
+  rows: DocumentRow[];
+  selection: Set<string>;
+  handlers: RowHandlers;
+}) {
+  const [openClusters, setOpenClusters] = useState<string[]>([]);
+  const clusters = clusterRows(rows);
+  return (
+    <ul className="min-w-0">
+      {clusters.map(({ primary, siblings }) => {
+        const expanded = openClusters.includes(primary.doc.id);
+        return (
+          <div key={primary.doc.id}>
+            <Row
+              row={primary}
+              selected={selection.has(primary.doc.id)}
+              {...handlers}
+              detailHref={handlers.detailHref(primary.doc.id)}
+            />
+            {siblings.length > 0 && (
+              <div className="border-t border-line/60 bg-surface/40 px-10 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOpenClusters((old) => (old.includes(primary.doc.id) ? old.filter((id) => id !== primary.doc.id) : [...old, primary.doc.id]))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                >
+                  {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+                  <span>{expanded ? "收起关联版本" : `已自动折叠 ${siblings.length} 个同类/多格式版本`}</span>
+                </button>
+                {expanded && (
+                  <ul className="mt-1.5 border-l border-line pl-2">
+                    {siblings.map((sibling) => (
+                      <Row
+                        key={sibling.doc.id}
+                        row={sibling}
+                        selected={selection.has(sibling.doc.id)}
+                        {...handlers}
+                        detailHref={handlers.detailHref(sibling.doc.id)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </ul>
+  );
+}
 
 /** 讲次组：同讲多份资料折成一行组行，展开看明细。 */
 function Lecture({
@@ -129,6 +215,11 @@ function Lecture({
         detailHref={handlers.detailHref(row.doc.id)}
       />
     );
+  }
+  const clustered = clusterRows(group.rows);
+  // 若同讲内所有文档实际上归并成 1 个版本簇，直接按主行+折叠版本展示，减少一层嵌套。
+  if (clustered.length === 1) {
+    return <ClusteredRowList rows={group.rows} selection={selection} handlers={handlers} />;
   }
   const selectedCount = group.rows.filter((row) => selection.has(row.doc.id)).length;
   const allSelected = selectedCount === group.rows.length;
@@ -164,17 +255,9 @@ function Lecture({
         <span className="w-8 shrink-0" aria-hidden="true" />
       </div>
       {expanded && (
-        <ul className="ml-2 min-w-0 border-l border-line pl-1">
-          {group.rows.map((row) => (
-            <Row
-              key={row.doc.id}
-              row={row}
-              selected={selection.has(row.doc.id)}
-              {...handlers}
-              detailHref={handlers.detailHref(row.doc.id)}
-            />
-          ))}
-        </ul>
+        <div className="ml-2 min-w-0 border-l border-line pl-1">
+          <ClusteredRowList rows={group.rows} selection={selection} handlers={handlers} />
+        </div>
       )}
     </div>
   );
@@ -207,6 +290,7 @@ export function DocumentGroupList({
   const [openSubjects, setOpenSubjects] = useState<string[]>(() => (defaultSubject ? [defaultSubject] : []));
   const [openCourses, setOpenCourses] = useState<string[]>([]);
   const [openLectures, setOpenLectures] = useState<string[]>([]);
+  const [openSystemAssets, setOpenSystemAssets] = useState<string[]>([]);
   const seeded = useRef(false);
 
   useEffect(() => {
@@ -220,17 +304,53 @@ export function DocumentGroupList({
   const handlers = { busy, detailHref, detailState, onToggle: onToggleSelect, onAssistant, onReparse, onReindex, onMove, onDelete };
 
   function renderLectures(lectures: LectureGroup[], indent: string) {
-    return lectures.map((lecture) => (
-      <div key={lecture.key} className={indent}>
-        <Lecture
-          group={lecture}
-          expanded={lecture.rows.length === 1 || openLectures.includes(lecture.key)}
-          onToggleOpen={() => setOpenLectures((old) => toggle(old, lecture.key))}
-          selection={selection}
-          handlers={handlers}
-        />
-      </div>
-    ));
+    const isSystem = (row: DocumentRow) => row.doc.source_type === "pack" || row.doc.source_type === "archive";
+    const userLectures = lectures
+      .map((lecture) => ({ ...lecture, rows: lecture.rows.filter((row) => !isSystem(row)) }))
+      .filter((lecture) => lecture.rows.length > 0);
+    const systemRows = lectures.flatMap((lecture) => lecture.rows.filter(isSystem));
+    const systemKey = lectures.map((l) => l.key).join("|") || "sys";
+    const sysOpen = openSystemAssets.includes(systemKey);
+    return (
+      <>
+        {userLectures.map((lecture) => (
+          <div key={lecture.key} className={indent}>
+            <Lecture
+              group={lecture}
+              expanded={lecture.rows.length === 1 || openLectures.includes(lecture.key)}
+              onToggleOpen={() => setOpenLectures((old) => toggle(old, lecture.key))}
+              selection={selection}
+              handlers={handlers}
+            />
+          </div>
+        ))}
+        {systemRows.length > 0 && (
+          <div className="mt-2 rounded-row border border-line bg-surface/50 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setOpenSystemAssets((old) => toggle(old, systemKey))}
+              className="flex w-full items-center gap-2 text-left text-xs font-medium text-muted hover:text-text"
+            >
+              {sysOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              <span>内置知识包与学科归档（{systemRows.length} 份）</span>
+            </button>
+            {sysOpen && (
+              <ul className="mt-1">
+                {systemRows.map((row) => (
+                  <Row
+                    key={row.doc.id}
+                    row={row}
+                    selected={selection.has(row.doc.id)}
+                    {...handlers}
+                    detailHref={handlers.detailHref(row.doc.id)}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </>
+    );
   }
 
   return (
