@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 __all__ = [
     "Timestamp",
@@ -16,6 +16,8 @@ __all__ = [
     "EmbeddingHealth",
     "HealthOut",
     "StatsOut",
+    "LLMConfigIn",
+    "LLMConfigOut",
 ]
 
 Timestamp = Annotated[
@@ -71,3 +73,53 @@ class StatsOut(Output):
     quizzes: int
     review_due: int
     cards: int
+
+
+class LLMConfigOut(Output):
+    configured: bool
+    api_key_masked: str
+    base_url: str
+    model: str
+    vision_enabled: bool
+    vision_model: str
+    tavily_configured: bool
+    tavily_key_masked: str
+    data_dir: str
+
+
+class LLMConfigIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: str | None = Field(default=None, max_length=300)
+    clear_api_key: bool = False
+    base_url: str = Field(default="https://api.deepseek.com", min_length=1, max_length=300)
+    model: str = Field(default="deepseek-chat", min_length=1, max_length=120)
+    vision_enabled: bool = False
+    tavily_api_key: str | None = Field(default=None, max_length=300)
+    clear_tavily_key: bool = False
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if any(ch in cleaned for ch in ("\r", "\n")) or not cleaned.startswith(("http://", "https://")):
+            raise ValueError("接口地址必须以 http:// 或 https:// 开头")
+        return cleaned
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or any(ch in cleaned for ch in ("\r", "\n")):
+            raise ValueError("模型名称不能为空")
+        return cleaned
+
+    @field_validator("api_key", "tavily_api_key")
+    @classmethod
+    def validate_optional_secret(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if any(ch in cleaned for ch in ("\r", "\n")):
+            raise ValueError("密钥不能包含换行符")
+        return cleaned

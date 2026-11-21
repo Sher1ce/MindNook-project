@@ -1,16 +1,50 @@
 from functools import lru_cache
+import os
 from pathlib import Path
+import sys
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
+
+def resolve_bundle_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)).resolve()
+    return Path(__file__).resolve().parents[2]
+
+
+def resolve_runtime_root(bundle_dir: Path | None = None) -> Path:
+    override = os.environ.get("STUDY_AGENT_DATA_DIR", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        if ((exe_dir / "portable.flag").exists() or (exe_dir / ".env").exists()
+                or (exe_dir / "data").is_dir()) and os.access(exe_dir, os.W_OK):
+            return exe_dir
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+        return (base / "AI-learner").resolve()
+    return (bundle_dir or resolve_bundle_dir()).resolve()
+
+
+BUNDLE_DIR = resolve_bundle_dir()
+ROOT_DIR = resolve_runtime_root(BUNDLE_DIR)
+ENV_FILE = ROOT_DIR / ".env"
+MANAGED_ENV_KEYS = (
+    "DEEPSEEK_API_KEY",
+    "DEEPSEEK_BASE_URL",
+    "DEEPSEEK_MODEL",
+    "VISION_MODEL",
+    "TAVILY_API_KEY",
+)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=ROOT_DIR / ".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=(BUNDLE_DIR / ".env", ENV_FILE) if BUNDLE_DIR != ROOT_DIR else ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     deepseek_api_key: str = ""
@@ -63,6 +97,44 @@ class Settings(BaseSettings):
         return url.render_as_string(hide_password=False)
 
 
+def mask_secret(value: str) -> str:
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    if len(raw) <= 8:
+        return "****"
+    return f"{raw[:3]}****{raw[-4:]}"
+
+
+def write_env_updates(updates: dict[str, str], env_path: Path | None = None,
+                      *, sync_environ: bool = True) -> Path:
+    target = Path(env_path) if env_path is not None else ENV_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    existing_lines = target.read_text(encoding="utf-8").splitlines() if target.is_file() else []
+    remaining = {key: value for key, value in updates.items() if key in MANAGED_ENV_KEYS}
+    output: list[str] = []
+    for line in existing_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            output.append(line)
+            continue
+        key = line.split("=", 1)[0].strip()
+        if key in remaining:
+            output.append(f"{key}={remaining.pop(key)}")
+        else:
+            output.append(line)
+    for key, value in remaining.items():
+        output.append(f"{key}={value}")
+    target.write_text("\n".join(output) + "\n", encoding="utf-8")
+    if sync_environ:
+        for key, value in updates.items():
+            if key in MANAGED_ENV_KEYS and key in os.environ:
+                os.environ[key] = value
+    get_settings.cache_clear()
+    return target
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    env_files = (BUNDLE_DIR / ".env", ENV_FILE) if BUNDLE_DIR != ROOT_DIR else ENV_FILE
+    return Settings(_env_file=env_files)

@@ -2,15 +2,65 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
+from .config import ROOT_DIR, get_settings, mask_secret, write_env_updates
 from .curation_models import active_chunk
 from .db import get_db
 from .services.review_queue import due_queue
 from .models import Card, Chunk, Document, Quiz, Subject
-from .schemas import HealthOut, StatsOut
+from .schemas import HealthOut, LLMConfigIn, LLMConfigOut, StatsOut
 from .services import embeddings, orchestrator
 
 router = APIRouter(tags=["系统"])
+
+
+def _llm_config_out() -> LLMConfigOut:
+    settings = get_settings()
+    key = settings.deepseek_api_key.strip()
+    tavily = settings.tavily_api_key.strip()
+    vision_model = settings.vision_model.strip()
+    return LLMConfigOut(
+        configured=bool(key),
+        api_key_masked=mask_secret(key),
+        base_url=settings.deepseek_base_url,
+        model=settings.deepseek_model,
+        vision_enabled=bool(vision_model),
+        vision_model=vision_model,
+        tavily_configured=bool(tavily),
+        tavily_key_masked=mask_secret(tavily),
+        data_dir=ROOT_DIR.as_posix(),
+    )
+
+
+@router.get("/system/llm-config", response_model=LLMConfigOut)
+def get_llm_config():
+    return _llm_config_out()
+
+
+@router.put("/system/llm-config", response_model=LLMConfigOut)
+def update_llm_config(body: LLMConfigIn):
+    settings = get_settings()
+    if body.clear_api_key:
+        api_key = ""
+    elif body.api_key:
+        api_key = body.api_key
+    else:
+        api_key = settings.deepseek_api_key.strip()
+
+    if body.clear_tavily_key:
+        tavily_key = ""
+    elif body.tavily_api_key:
+        tavily_key = body.tavily_api_key
+    else:
+        tavily_key = settings.tavily_api_key.strip()
+
+    write_env_updates({
+        "DEEPSEEK_API_KEY": api_key,
+        "DEEPSEEK_BASE_URL": body.base_url,
+        "DEEPSEEK_MODEL": body.model,
+        "VISION_MODEL": body.model if body.vision_enabled else "",
+        "TAVILY_API_KEY": tavily_key,
+    })
+    return _llm_config_out()
 
 
 @router.get("/health", response_model=HealthOut)

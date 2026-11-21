@@ -37,3 +37,25 @@ export interface Stats {
   review_due: number;
   cards: number;
 }
+
+export interface LLMConfig {
+  configured: boolean;
+  api_key_masked: string;
+  base_url: string;
+  model: string;
+  vision_enabled: boolean;
+  vision_model: string;
+  tavily_configured: boolean;
+  tavily_key_masked: string;
+  data_dir: string;
+}
+
+export interface LLMConfigUpdate {
+  api_key?: string | null;
+  clear_api_key?: boolean;
+  base_url: string;
+  model: string;
+  vision_enabled: boolean;
+  tavily_api_key?: string | null;
+  clear_tavily_key?: boolean;
+}

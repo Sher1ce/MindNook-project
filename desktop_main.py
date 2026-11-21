@@ -1,0 +1,125 @@
+"""AI-learner 桌面端启动入口：自动分配本地端口、后台拉起 FastAPI，并以原生桌面窗口呈现。"""
+from __future__ import annotations
+
+import argparse
+import multiprocessing
+from pathlib import Path
+import socket
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+
+
+def _ensure_backend_path() -> Path:
+    if getattr(sys, "frozen", False):
+        bundle_dir = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)).resolve()
+    else:
+        bundle_dir = Path(__file__).resolve().parent
+    backend_dir = bundle_dir / "backend"
+    if backend_dir.is_dir() and str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+    return bundle_dir
+
+
+def _redirect_windowed_stdio(log_dir: Path) -> None:
+    """PyInstaller --windowed 模式下 stdout/stderr 为 None，重定向到日志文件避免 uvicorn 崩溃。"""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stream = (log_dir / "desktop.log").open("a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+
+
+def find_free_port(host: str = "127.0.0.1", preferred: int = 8000) -> int:
+    for candidate in (preferred, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind((host, candidate))
+                return int(sock.getsockname()[1])
+            except OSError:
+                continue
+    raise RuntimeError("无法分配可用的本地端口")
+
+
+def wait_for_server(base_url: str, timeout: float = 15.0) -> bool:
+    deadline = time.monotonic() + timeout
+    health_url = f"{base_url}/api/health"
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(health_url, timeout=1.0) as response:
+                if response.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.1)
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="AI-learner 桌面端启动器")
+    parser.add_argument("--host", default="127.0.0.1", help="本地监听地址")
+    parser.add_argument("--port", type=int, default=8000, help="首选本地端口（占用时自动顺延）")
+    parser.add_argument("--browser", action="store_true", help="使用系统默认浏览器代替内置桌面窗口")
+    parser.add_argument("--smoke-test", action="store_true", help="启动服务并完成自检后自动退出")
+    args = parser.parse_args(argv)
+
+    _ensure_backend_path()
+    from app.config import BUNDLE_DIR, ROOT_DIR
+    from app.main import create_app
+    import uvicorn
+
+    _redirect_windowed_stdio(ROOT_DIR / "logs")
+    port = find_free_port(args.host, args.port)
+    base_url = f"http://{args.host}:{port}"
+
+    app = create_app(dist_dir=BUNDLE_DIR / "frontend" / "dist")
+    config = uvicorn.Config(app, host=args.host, port=port, log_level="warning", log_config=None)
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = lambda: None
+
+    thread = threading.Thread(target=server.run, name="ai-learner-backend", daemon=True)
+    thread.start()
+
+    try:
+        if not wait_for_server(base_url):
+            raise RuntimeError(f"本地后端服务启动超时：{base_url}")
+
+        if args.smoke_test:
+            return 0
+
+        if not args.browser:
+            try:
+                import webview  # type: ignore[import-untyped]
+            except ImportError:
+                webview = None
+        else:
+            webview = None
+
+        if webview is not None:
+            webview.create_window(
+                "AI-learner · 智能学习助手",
+                base_url,
+                width=1360,
+                height=860,
+                min_size=(960, 640),
+            )
+            webview.start()
+        else:
+            webbrowser.open(base_url)
+            while thread.is_alive() and not server.should_exit:
+                time.sleep(0.3)
+        return 0
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    raise SystemExit(main())

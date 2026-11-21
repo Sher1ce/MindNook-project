@@ -16,7 +16,7 @@ from ..schemas import UserWordOut
 from . import prompts
 from .concurrency import atomic_update
 
-WORDLIST_PATH = config.ROOT_DIR / "backend" / "data" / "cet_words.json"
+WORDLIST_PATH = config.BUNDLE_DIR / "backend" / "data" / "cet_words.json"
 _words = None
 _loaded_path = None
 

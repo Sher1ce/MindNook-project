@@ -1,19 +1,19 @@
 """Load the bundled catalog lazily and install it through the text ingestion pipeline."""
 
 import logging
-from pathlib import Path
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from ..config import BUNDLE_DIR
 from ..models import Document, Subject
 from . import documents
 from .parsing import parse_text
 
 logger = logging.getLogger(__name__)
-PACKS_DIR = Path(__file__).resolve().parents[2] / "data" / "packs"
+PACKS_DIR = BUNDLE_DIR / "backend" / "data" / "packs"
 PACK_IDS = ("cet4-writing", "cet4-translation", "gaoshu-formula", "se-intro")
 
 

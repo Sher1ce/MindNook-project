@@ -5,16 +5,16 @@ import logging
 import math
 import re
 from collections import Counter
-from pathlib import Path
 
 from fastapi.responses import JSONResponse
 
+from ..config import BUNDLE_DIR
 from ..models import Course, KnowledgePoint, Subject
 from ..schemas.visualization import BinomialVizV1
 from .adaptive import normalize_difficulty
 
 logger = logging.getLogger(__name__)
-ASSET_PATH = Path(__file__).resolve().parents[1] / "assets/teaching/binomial_v1.json"
+ASSET_PATH = BUNDLE_DIR / "backend" / "app" / "assets/teaching/binomial_v1.json"
 UNAVAILABLE = "交互暂不可用，以下为文字说明"
 SAFE_TEXT = "本附件暂不可用，请继续阅读讲解并完成原有检查点。"
 

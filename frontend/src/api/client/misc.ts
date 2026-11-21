@@ -1,6 +1,6 @@
 // API 客户端：misc 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, request } from "./core";
-import type { Health, KnowledgePack, LearnerProfile, PackInstallResult, PackPreview, Stats } from "../types";
+import type { Health, KnowledgePack, LLMConfig, LLMConfigUpdate, LearnerProfile, PackInstallResult, PackPreview, Stats } from "../types";
 
 export const miscApi = {
   listPacks: () => request<KnowledgePack[]>("/packs"),
@@ -10,4 +10,6 @@ export const miscApi = {
   updateProfile: (body: LearnerProfile) => request<LearnerProfile>("/profile", json("PUT", body)),
   health: () => request<Health>("/health"),
   stats: () => request<Stats>("/stats"),
+  getLLMConfig: () => request<LLMConfig>("/system/llm-config"),
+  updateLLMConfig: (body: LLMConfigUpdate) => request<LLMConfig>("/system/llm-config", json("PUT", body)),
 };

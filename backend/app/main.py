@@ -13,7 +13,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
 from . import db
-from .config import ROOT_DIR
+from .config import BUNDLE_DIR
 from .llm import LLMError, LLMNotConfigured
 from .router_cards import router as cards
 from .router_ai import router as ai
@@ -159,7 +159,7 @@ def create_app(dist_dir=None) -> FastAPI:
         logger.exception("处理请求时发生未预期异常")
         return JSONResponse(status_code=500, content={"detail": "服务器处理失败，请稍后重试"})
 
-    dist = Path(dist_dir) if dist_dir is not None else ROOT_DIR / "frontend" / "dist"
+    dist = Path(dist_dir) if dist_dir is not None else BUNDLE_DIR / "frontend" / "dist"
     if dist.is_dir():
         application.mount("/", SPAFiles(directory=dist, html=True), name="前端")
     return application

@@ -1,6 +1,7 @@
 import { PageHeader } from "../components/PageHeader";
 import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
 import { DataManagementPanel } from "../components/DataManagementPanel";
+import { LLMConfigPanel } from "../components/LLMConfigPanel";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Health, QuoteCategoryFilter, QuotePreferences } from "../api/types";
@@ -243,6 +244,7 @@ export function SettingsPage() {
           刷新状态
         </Button>
       </>} />
+      <LLMConfigPanel onSaved={() => void load()} />
       <LearnerProfilePanel />
       <SkinPicker />
       {loading ? (
