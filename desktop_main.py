@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             webview = None
 
         if webview is not None:
+            icon_path = BUNDLE_DIR / "backend" / "app" / "assets" / "icon.ico"
             webview.create_window(
                 "AI-learner · 智能学习助手",
                 base_url,
@@ -107,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
                 height=860,
                 min_size=(960, 640),
             )
-            webview.start()
+            webview.start(icon=str(icon_path) if icon_path.exists() else None)
         else:
             webbrowser.open(base_url)
             while thread.is_alive() and not server.should_exit:

@@ -216,18 +216,31 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
         <EmptyState title="当前没有待复习的错题" description="已达到每日配额，或题目尚未到期。答错的题目会在 10 分钟后再次到期。" action={onCompleted ? <Button onClick={onCompleted}>任务已更新，继续</Button> : <Link to="/quiz" className="button-secondary inline-block rounded-control px-4 py-2 text-sm">去自测</Link>} />
       ) : (
         <>
-        <section key={item.id} className="space-y-5 border-b border-line pb-6">
+        <section key={item.id} className="mx-auto max-w-2xl rounded-xl border border-line bg-ground p-6 shadow-sm">
           <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
             <span>{item.subject_name ?? "未分类"}</span>
             <span>连续答对 {item.consecutive_correct ?? 0} 次</span>
             {item.status === "mastered" && <span className="rounded bg-surface px-2 py-1 text-positive">已掌握</span>}
           </div>
-          <h2 className="break-words text-lg font-medium">{item.stem}</h2>
-          <QuestionInput type={item.type} options={item.options} value={answer} onChange={setAnswer} disabled={busy || feedback !== null} />
+          <div className="mt-4 text-base font-medium leading-relaxed text-text">
+            <MarkdownAnswer content={item.stem} />
+          </div>
+          <div className="mt-5">
+            <QuestionInput type={item.type} options={item.options} value={answer} onChange={setAnswer} disabled={busy || feedback !== null} />
+          </div>
           {!feedback ? (
-            <Button busy={busy} disabled={!answer.trim()} onClick={() => void check()}>提交答案</Button>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+              <Button busy={busy} disabled={!answer.trim()} onClick={() => void check()}>提交答案</Button>
+              {!onCompleted && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" disabled={busy || !items.length} onClick={() => { setBatchRemaining(5); setEnded(false); }}>先做 5 题</Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => void defer()}>剩余顺延明天</Button>
+                  <Button variant="ghost" disabled={busy} onClick={() => catalog ? setCatalog(null) : void showCatalog()}>{catalog ? "收起错题列表" : "全部错题与历史"}</Button>
+                </div>
+              )}
+            </div>
           ) : (
-            <div className="space-y-4" aria-live="polite">
+            <div className="mt-6 space-y-4 border-t border-line pt-5" aria-live="polite">
               <p className={`font-medium ${feedback.correct ? "text-positive" : "text-negative"}`}>{feedback.correct ? "回答正确" : "回答错误"}</p>
               <section><h3 className="mb-2 font-medium">正确答案</h3><MarkdownAnswer content={item.correct_answer} /></section>
               <section><h3 className="mb-2 font-medium">答案解析</h3><MarkdownAnswer content={item.explanation || "暂无答案解析"} /></section>
@@ -241,10 +254,15 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
                 correct={feedback.correct}
               />
               <p className="text-sm text-muted">可按实际掌握程度自评，或直接按作答结果保存。</p>
-              <div className="flex flex-wrap gap-3">
-                <Button busy={busy} onClick={() => void attempt()}>保存并继续</Button>
-                <Button variant="secondary" disabled={busy} onClick={() => void attempt(5)}>会了</Button>
-                <Button variant="secondary" disabled={busy} onClick={() => void attempt(1)}>不会</Button>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button busy={busy} onClick={() => void attempt()}>保存并继续</Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => void attempt(5)}>会了</Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => void attempt(1)}>不会</Button>
+                </div>
+                {!onCompleted && (
+                  <Button variant="ghost" disabled={busy} onClick={() => catalog ? setCatalog(null) : void showCatalog()}>{catalog ? "收起错题列表" : "全部错题与历史"}</Button>
+                )}
               </div>
             </div>
           )}
@@ -252,12 +270,14 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
         </>
       )}
       {!onCompleted && !loading && !failed && <>
-        <div className="my-6 flex flex-wrap gap-3">
-          <Button variant="secondary" disabled={busy || !items.length || feedback !== null} onClick={() => { setBatchRemaining(5); setEnded(false); }}>先做 5 题</Button>
-          <Button variant="secondary" disabled={busy || feedback !== null} onClick={() => void defer()}>剩余顺延明天</Button>
-          <Button variant="ghost" disabled={busy} onClick={() => catalog ? setCatalog(null) : void showCatalog()}>{catalog ? "收起错题列表" : "全部错题与历史"}</Button>
-        </div>
-        {batchRemaining !== null && !ended && <p className="mb-4 text-sm text-muted">本轮再做 {Math.min(batchRemaining, items.length)} 题</p>}
+        {!item && (
+          <div className="my-6 flex flex-wrap gap-3">
+            <Button variant="secondary" disabled={busy || !items.length || feedback !== null} onClick={() => { setBatchRemaining(5); setEnded(false); }}>先做 5 题</Button>
+            <Button variant="secondary" disabled={busy || feedback !== null} onClick={() => void defer()}>剩余顺延明天</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => catalog ? setCatalog(null) : void showCatalog()}>{catalog ? "收起错题列表" : "全部错题与历史"}</Button>
+          </div>
+        )}
+        {batchRemaining !== null && !ended && <p className="mx-auto mt-3 max-w-2xl text-sm text-muted">本轮再做 {Math.min(batchRemaining, items.length)} 题</p>}
         {catalog && <section aria-label="错题历史列表" className="space-y-4">
           <h2 className="text-lg font-medium">全部错题与历史</h2>
           {!catalog.length && <p className="text-sm text-muted">当前学科还没有错题。</p>}

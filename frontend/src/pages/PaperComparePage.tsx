@@ -133,8 +133,8 @@ function PaperCompareResult() {
       segments={<nav aria-label="论文研究" className="flex flex-wrap gap-3 text-sm"><Link to="/papers" className="inline-flex min-h-11 items-center">分析</Link><Link to="/papers/compare" aria-current="page" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">对比</Link><Link to="/papers?packs=1" className="inline-flex min-h-11 items-center">知识包</Link></nav>} />
     {loading ? <section aria-busy="true" className="space-y-4">
       <h2 className="text-lg font-medium">{comparisonId ? "正在读取对比结果" : "正在生成对比与综述"}</h2>
-      <p role="status" className="text-sm text-muted">{comparisonId ? "正在加载已保存的论文快照。" : "正在逐篇核对六个字段并整合证据，通常需要一至两分钟。"}</p>
-      <div className="rounded-panel border border-line bg-ground p-5"><Skeleton rows={6} rowClassName="h-16" label="加载六字段对比表中" /></div>
+      <p role="status" className="text-sm text-muted">{comparisonId ? "正在加载已保存的对比快照。" : "正在逐篇核对核心维度并整理证据，通常需要一至两分钟。"}</p>
+      <div className="rounded-panel border border-line bg-ground p-5"><Skeleton rows={6} rowClassName="h-16" label="加载多维对比表中" /></div>
     </section> : error ? <section role="alert" className="space-y-4 rounded-panel border border-line bg-ground p-5">
       <h2 className="text-lg font-medium">对比暂未完成</h2><p className="text-sm text-negative">{error}</p>
       {missingAnalysis && <p className="text-sm">请先在资料库完成各篇论文分析，再重新选择 2 至 5 篇论文进行对比。</p>}
@@ -145,11 +145,11 @@ function PaperCompareResult() {
       <Link to="/library" className="inline-block text-sm underline underline-offset-4">去资料库做论文分析</Link>
     </section> : <div className="space-y-8">
       <section aria-labelledby="compare-table-title" className="min-w-0 space-y-3">
-        <h2 id="compare-table-title" className="text-lg font-medium">六字段对比 · {comparison.papers.length} 篇</h2>
-        <p id="compare-table-help" className="text-sm text-muted">可横向滚动查看各篇论文，点击引用查看原文依据。缺失字段显示为「未提及」。</p>
+        <h2 id="compare-table-title" className="text-lg font-medium">多维对比 · {comparison.papers.length} 篇</h2>
+        <p id="compare-table-help" className="text-sm text-muted">可横向滚动查看各篇论文，点击引用查看原文依据。缺失项显示为「未提及」。</p>
         <div tabIndex={0} role="region" aria-label="论文横向对比表" aria-describedby="compare-table-help" className="max-w-full overflow-x-auto rounded-panel border border-line bg-ground">
           <table className="w-full table-fixed border-collapse text-left text-sm leading-7" style={{ minWidth: `${120 + comparison.papers.length * 260}px` }}>
-            <caption className="sr-only">六字段与所选论文的横向对比</caption>
+            <caption className="sr-only">各维度与所选论文的横向对比</caption>
             <colgroup><col style={{ width: "120px" }} />{comparison.papers.map(paper => <col key={paper.ref_no} />)}</colgroup>
             <thead><tr><th scope="col" className="sticky left-0 z-10 bg-ground p-4 align-top font-medium">对比字段</th>
               {comparison.papers.map(paper => <th key={paper.ref_no} scope="col" className="p-4 align-top font-medium">
@@ -185,7 +185,7 @@ function PaperCompareResult() {
       </aside>}
       <section aria-labelledby="review-title" className="space-y-5">
         <h2 id="review-title" className="text-lg font-medium">对比综述</h2>
-        <p className="text-sm text-muted">模型依据原文证据归纳，请核对摘录与结论。适用场景为推断。</p>
+        <p className="text-sm text-muted">以下综述依据原文证据整理，适用场景为综合推断，请结合原文摘录核对结论。</p>
         {reviewSections.map(([key, title]) => <section key={key} aria-labelledby={`review-${key}`} className="rounded-panel border border-line bg-ground p-5">
           <h3 id={`review-${key}`} className="mb-3 font-medium">{title}</h3>
           {comparison.review[key].length > 0 ? <ul className="space-y-4 text-sm leading-7">{comparison.review[key].map((claim, index) => <li key={index}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CheckCircle2, ChevronRight, Flag, Plus } from "lucide-react";
 import clsx from "clsx";
 import { api } from "../../api/client";
@@ -48,7 +48,7 @@ function GoalCard({ plan, onQuiz, quizBusy, onEditGoal }: { plan: WordPlan; onQu
           </Button>
         )}
       </div>
-      <dl className="mt-3 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl className="mt-3 grid min-w-0 grid-cols-2 gap-3">
         <div><dt className="text-[13px] text-muted">今日配额</dt><dd className="num mt-0.5 text-lg text-text">{quota} 词 · {groups} 组</dd></div>
         <div><dt className="text-[13px] text-muted">已完成</dt><dd className="num mt-0.5 text-lg text-text">{doneWords} 词</dd></div>
         <div><dt className="text-[13px] text-muted">完成组数</dt><dd className="num mt-0.5 text-lg text-text">{plan.done?.groups_done ?? 0} 组</dd></div>
@@ -72,7 +72,7 @@ function GoalCard({ plan, onQuiz, quizBusy, onEditGoal }: { plan: WordPlan; onQu
 function GroupList({ groups, onStart, busy, onEditGoal, hasGoal }: { groups: WordPlanGroup[]; onStart: (group: WordPlanGroup) => void; busy: boolean; onEditGoal: () => void; hasGoal: boolean }) {
   return (
     <section aria-labelledby="word-groups-title" className="rounded-panel border border-line bg-ground p-4">
-      <h2 id="word-groups-title" className="mb-2 text-sm font-medium text-text">今天的分组</h2>
+      <h2 id="word-groups-title" className="mb-2 text-sm font-medium text-text">今日分组</h2>
       {groups.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-line bg-surface px-4 py-3 text-sm">
           <p className="text-muted">
@@ -214,7 +214,7 @@ function SummaryStage({ summary, onNext, onBack, nextLabel }: {
     <div className="min-w-0 space-y-3" aria-label="组结算">
       <div className="rounded-panel border border-line bg-ground p-5">
         <p className="flex items-center gap-2 text-sm font-medium text-text"><CheckCircle2 size={16} aria-hidden="true" className="text-positive" />本组完成</p>
-        <dl className="mt-3 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4">
+        <dl className="mt-3 grid min-w-0 grid-cols-2 gap-3">
           <div><dt className="text-[13px] text-muted">答对</dt><dd className="num mt-0.5 text-lg text-text">{summary.correct_count} / {summary.tested}</dd></div>
           <div><dt className="text-[13px] text-muted">正确率</dt><dd className="num mt-0.5 text-lg text-text">{Math.round((summary.accuracy ?? 0) * (summary.accuracy <= 1 ? 100 : 1))}%</dd></div>
           <div><dt className="text-[13px] text-muted">完成词数</dt><dd className="num mt-0.5 text-lg text-text">{summary.words_done}</dd></div>
@@ -280,7 +280,17 @@ function GoalDialog({ onClose, onCreated }: { onClose: () => void; onCreated: ()
  * 单词学习（Q1）：目标卡 → 分组 → 两阶段会话（闪卡自评 → 选择题）→ 结算；周测同界面。
  * 答题判分与证据写入全在服务端，前端只串流程。
  */
-export function WordPlanPanel() {
+export function WordPlanPanel({
+  leftTop,
+  bookPanel,
+  activeSubTab = "today",
+  reminderCard,
+}: {
+  leftTop?: ReactNode;
+  bookPanel?: ReactNode;
+  activeSubTab?: "today" | "book";
+  reminderCard?: ReactNode;
+} = {}) {
   const toast = useToast();
   const [plan, setPlan] = useState<WordPlan | null>(null);
   const [loading, setLoading] = useState(true);
@@ -399,65 +409,83 @@ export function WordPlanPanel() {
     return () => window.removeEventListener("ai-learner:start-words", onStartWords);
   });
 
-  if (loading) return <Skeleton rows={3} />;
-  if (error) {
-    return (
-      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
-        <p className="min-w-0 flex-1 break-words">{error}</p>
-        <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
+  const todayMain = loading ? (
+    <Skeleton rows={3} />
+  ) : error ? (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
+      <p className="min-w-0 flex-1 break-words">{error}</p>
+      <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
+    </div>
+  ) : noGoal || !plan ? (
+    <EmptyState
+      title="还没有单词目标"
+      description="设定一个目标（例如 CET-4 每周 100 词），系统会把词表拆成每天 2 组、每组 10 词。"
+      action={<Button onClick={() => setEditingGoal(true)}><Plus size={16} aria-hidden="true" />设定目标</Button>}
+    />
+  ) : summary ? (
+    <SummaryStage
+      summary={summary}
+      onNext={() => { const next = nextGroup ?? plan.groups.find((group) => group.state !== "completed"); if (next) void startGroup(next); else { setSummary(null); } }}
+      onBack={() => { setSummary(null); setSession(null); }}
+      nextLabel={activeGroup === -1 ? "开始下一组" : nextGroup ? `继续 ${groupLabel(nextGroup)}` : "完成今日"}
+    />
+  ) : session ? (
+    <section aria-label="单词会话" className="rounded-panel border border-line bg-ground p-4">
+      <div className="mb-3 flex min-w-0 items-center gap-2">
+        <h2 className="min-w-0 flex-1 text-sm font-medium text-text">
+          {session.kind === "stage_quiz" ? "本周抽测" : groupLabel({ index: session.group_index } as WordPlanGroup)} · {session.stage === "flashcard" ? "闪卡自评" : "选择题"}
+        </h2>
+        <Button variant="secondary" onClick={() => { setSession(null); setSummary(null); }}>退出</Button>
       </div>
-    );
-  }
-  if (noGoal || !plan) {
-    return (
-      <>
-        <EmptyState
-          title="还没有单词目标"
-          description="设定一个目标（例如 CET-4 每周 100 词），系统会把词表拆成每天 2 组、每组 10 词。"
-          action={<Button onClick={() => setEditingGoal(true)}><Plus size={16} aria-hidden="true" />设定目标</Button>}
-        />
-        {editingGoal && <GoalDialog onClose={() => setEditingGoal(false)} onCreated={() => setRetry((value) => value + 1)} />}
-      </>
-    );
-  }
+      {session.stage === "flashcard" ? (
+        <FlashcardStage session={session} onRated={(ratings) => void submitRatings(ratings)} busy={busy} />
+      ) : session.stage === "finished" ? (
+        <Button disabled={busy} onClick={() => void finish()}>结算本组</Button>
+      ) : (
+        <>
+          <ChoiceStage session={session} onAnswer={answer} busy={busy} />
+          <div className="mt-3 border-t border-line pt-3">
+            <Button disabled={busy || (session.answers?.length ?? 0) < (session.questions?.length ?? 0)} onClick={() => void finish()}>
+              结算本组
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  ) : (
+    <GroupList groups={plan.groups} onStart={(group) => void startGroup(group)} busy={busy} onEditGoal={() => setEditingGoal(true)} hasGoal={Boolean(plan.goal)} />
+  );
 
   return (
-    <div className="min-w-0 space-y-4">
-      <GoalCard plan={plan} onQuiz={() => void startQuiz()} quizBusy={busy} onEditGoal={() => setEditingGoal(true)} />
-
-      {summary ? (
-        <SummaryStage
-          summary={summary}
-          onNext={() => { const next = nextGroup ?? plan.groups.find((group) => group.state !== "completed"); if (next) void startGroup(next); else { setSummary(null); } }}
-          onBack={() => { setSummary(null); setSession(null); }}
-          nextLabel={activeGroup === -1 ? "开始下一组" : nextGroup ? `继续 ${groupLabel(nextGroup)}` : "完成今日"}
-        />
-      ) : session ? (
-        <section aria-label="单词会话" className="rounded-panel border border-line bg-ground p-4">
-          <div className="mb-3 flex min-w-0 items-center gap-2">
-            <h2 className="min-w-0 flex-1 text-sm font-medium text-text">
-              {session.kind === "stage_quiz" ? "本周抽测" : groupLabel({ index: session.group_index } as WordPlanGroup)} · {session.stage === "flashcard" ? "闪卡自评" : "选择题"}
-            </h2>
-            <Button variant="secondary" onClick={() => { setSession(null); setSummary(null); }}>退出</Button>
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0 space-y-4">
+        {leftTop}
+        {activeSubTab === "book" ? (
+          bookPanel
+        ) : (
+          <div id="english-word-practice" role="tabpanel" aria-labelledby="words-tab-today" tabIndex={-1} className="scroll-mt-6 outline-none">
+            {todayMain}
           </div>
-          {session.stage === "flashcard" ? (
-            <FlashcardStage session={session} onRated={(ratings) => void submitRatings(ratings)} busy={busy} />
-          ) : session.stage === "finished" ? (
-            <Button disabled={busy} onClick={() => void finish()}>结算本组</Button>
-          ) : (
-            <>
-              <ChoiceStage session={session} onAnswer={answer} busy={busy} />
-              <div className="mt-3 border-t border-line pt-3">
-                <Button disabled={busy || (session.answers?.length ?? 0) < (session.questions?.length ?? 0)} onClick={() => void finish()}>
-                  结算本组
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
-      ) : (
-        <GroupList groups={plan.groups} onStart={(group) => void startGroup(group)} busy={busy} onEditGoal={() => setEditingGoal(true)} hasGoal={Boolean(plan.goal)} />
-      )}
+        )}
+      </div>
+
+      <aside aria-label="每日目标与提醒" className="space-y-4">
+        {plan ? (
+          <GoalCard plan={plan} onQuiz={() => void startQuiz()} quizBusy={busy} onEditGoal={() => setEditingGoal(true)} />
+        ) : !loading && !error ? (
+          <section aria-labelledby="word-goal-empty-title" className="rounded-panel border border-line bg-ground p-4">
+            <div className="flex items-center gap-2">
+              <BookOpen size={16} aria-hidden="true" className="text-muted" />
+              <h2 id="word-goal-empty-title" className="text-sm font-medium text-text">每日单词目标</h2>
+            </div>
+            <p className="mt-2 text-xs text-muted">尚未设定背词目标，设定后将在此显示每日配额与进度。</p>
+            <Button className="mt-3 w-full" onClick={() => setEditingGoal(true)}>
+              <Plus size={16} aria-hidden="true" />设定目标
+            </Button>
+          </section>
+        ) : null}
+        {reminderCard}
+      </aside>
 
       {editingGoal && <GoalDialog onClose={() => setEditingGoal(false)} onCreated={() => setRetry((value) => value + 1)} />}
     </div>

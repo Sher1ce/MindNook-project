@@ -18,6 +18,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+ICON_PATH = ROOT / "backend" / "app" / "assets" / "icon.ico"
 
 REQUIRED_ASSETS = (
     (ROOT / "frontend" / "dist", "frontend/dist"),
@@ -73,6 +74,8 @@ def build_pyinstaller_command(*, onefile: bool = False, console: bool = False,
         "--paths",
         str(ROOT / "backend"),
     ]
+    if ICON_PATH.exists():
+        cmd.extend(["--icon", str(ICON_PATH)])
     if onefile and trial:
         cmd.extend(["--distpath", str(_release_dir(name, onefile=True, trial=True))])
     for src, dest in assets:

@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, FileText } from "lucide-react";
+import { ArrowRight, BookOpen, Clock, FolderOpen, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import type { Course, Document, Stats, WordbookStats } from "../api/types";
 import { AssistantHints } from "../components/assistant/AssistantHints";
-import { HomeFocusHero } from "../components/home/HomeFocusHero";
-import { HomeOverview } from "../components/home/HomeOverview";
-import { PendingPanel } from "../components/home/PendingPanel";
+import { AgentWorkspace } from "../components/chat/AgentWorkspace";
 import { OnboardingGuide } from "../components/OnboardingGuide";
-import { PageHeader } from "../components/PageHeader";
 import { SubjectModal } from "../components/SubjectModal";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
-/** 首页（/）：今日学习聚焦台，只呈现今天该学什么与关键待办，不堆叠全库管理控件。 */
+/** 首页（/）：以学习 Agent 对话为核心主画布，右侧搭配紧凑今日学习上下文栏。 */
 export function HomePage() {
   const navigate = useNavigate();
   useQuickAskRegister(null);
@@ -48,69 +45,124 @@ export function HomePage() {
 
   useEffect(() => { void loadHome(); }, [loadHome]);
 
+  const activeCourse =
+    courses.find((c) => c.total_lessons > 0 && c.completed_lessons < c.total_lessons)
+    ?? courses[0]
+    ?? null;
+  const courseProgress = activeCourse && activeCourse.total_lessons > 0
+    ? Math.round((activeCourse.completed_lessons / activeCourse.total_lessons) * 100)
+    : 0;
   const pendingConfirm = documents.filter((d) => d.needs_confirmation || d.classification?.needs_confirmation).length;
   const failedDocs = documents.filter((d) => d.status === "failed").length;
-  const recentDocs = [...documents]
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 3);
+  const reviewDue = stats?.review_due ?? 0;
 
   return (
     <>
-      <PageHeader
-        title="首页"
-        description="今天该学什么、从哪继续"
-        secondaryActions={
-          <Link to="/library" className="button-secondary inline-flex min-h-11 items-center justify-center rounded-control px-4 py-2 text-sm font-medium">
-            前往资料库
-          </Link>
-        }
-      />
-      <OnboardingGuide
-        documentCount={stats?.documents ?? null}
-        subjectCount={subjectCount}
-        loading={loading || !statsChecked}
-        onCreateSubject={() => setCreatingSubject(true)}
-        onImport={() => navigate("/library", { state: { onboardingImport: true } })}
-      />
-      <HomeFocusHero courses={courses} />
-      <HomeOverview stats={stats} statsChecked={statsChecked} knowledgeCount={knowledgeCount} wordbookStats={wordbookStats} />
-      <AssistantHints />
-      <PendingPanel
-        reviewDue={stats?.review_due ?? 0}
-        pendingConfirm={pendingConfirm}
-        failedDocuments={failedDocs}
-      />
-      <section aria-labelledby="home-recent-docs" className="rounded-panel border border-line bg-ground p-5">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 id="home-recent-docs" className="text-base font-semibold text-text">最近资料</h2>
-          <Link to="/library" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
-            管理全部资料（{documents.length}）<ArrowRight size={13} aria-hidden="true" />
-          </Link>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_296px]">
+        {/* 主画布：Agent 对话核心 */}
+        <div className="min-w-0">
+          <AgentWorkspace embedded />
         </div>
-        {!recentDocs.length ? (
-          <p className="text-sm text-muted">
-            还没有导入学习资料，前往<Link to="/library" className="mx-1 text-accent underline">资料库</Link>上传讲义、PDF 或笔记即可开始学习。
-          </p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {recentDocs.map((doc) => (
-              <li key={doc.id} className="flex min-w-0 items-center justify-between gap-3 py-2.5">
+
+        {/* 右侧紧凑学习上下文栏 */}
+        <aside aria-label="今日学习概览" className="min-w-0 space-y-3.5">
+          <OnboardingGuide
+            documentCount={stats?.documents ?? null}
+            subjectCount={subjectCount}
+            loading={loading || !statsChecked}
+            onCreateSubject={() => setCreatingSubject(true)}
+            onImport={() => navigate("/library", { state: { onboardingImport: true } })}
+          />
+
+          {/* 继续学习 */}
+          <section className="rounded-panel border border-line bg-ground p-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+                <Sparkles size={13} className="text-accent" /> 继续学习
+              </span>
+              {activeCourse && (
+                <span className="num text-xs font-medium text-accent">{courseProgress}%</span>
+              )}
+            </div>
+            {activeCourse ? (
+              <>
+                <h2 className="line-clamp-2 text-sm font-semibold text-text">{activeCourse.title}</h2>
+                <p className="mt-1 text-xs text-muted">
+                  已完成 {activeCourse.completed_lessons} / {activeCourse.total_lessons} 讲
+                </p>
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface">
+                  <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${courseProgress}%` }} />
+                </div>
                 <Link
-                  to={`/library/document/${encodeURIComponent(doc.id)}`}
-                  title={doc.title}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-sm font-medium text-text hover:text-accent hover:underline"
+                  to={`/courses/${encodeURIComponent(activeCourse.id)}`}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-2 text-xs font-medium text-accent-ink hover:opacity-90"
                 >
-                  <FileText size={15} className="shrink-0 text-muted" aria-hidden="true" />
-                  <span className="min-w-0 truncate">{doc.title}</span>
+                  继续学习 <ArrowRight size={13} />
                 </Link>
-                <span className="shrink-0 text-xs text-muted">
-                  {doc.status === "ready" ? "已就绪" : doc.status === "failed" ? "解析失败" : "处理中"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+              </>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-xs text-muted">还没有进行中的课程，可以从学科里生成一门。</p>
+                <Link
+                  to="/subjects"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-control border border-line bg-surface px-3 py-2 text-xs font-medium text-text hover:border-accent/50"
+                >
+                  前往学习 <ArrowRight size={13} />
+                </Link>
+              </div>
+            )}
+          </section>
+
+          {/* 今日待办 */}
+          <section className="rounded-panel border border-line bg-ground p-4">
+            <h2 className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Clock size={13} /> 今日待办
+            </h2>
+            <div className="space-y-2 text-xs">
+              <Link
+                to="/practice"
+                className="flex items-center justify-between rounded-row border border-line bg-surface/50 px-3 py-2 hover:border-accent/40"
+              >
+                <span className="text-text">到期错题复习</span>
+                <span className="num font-medium text-accent">{reviewDue} 题</span>
+              </Link>
+              {(pendingConfirm > 0 || failedDocs > 0) && (
+                <Link
+                  to="/library"
+                  className="flex items-center justify-between rounded-row border border-line bg-surface/50 px-3 py-2 hover:border-accent/40"
+                >
+                  <span className="text-text">资料待处理</span>
+                  <span className="num font-medium text-warning">{pendingConfirm + failedDocs} 份</span>
+                </Link>
+              )}
+            </div>
+          </section>
+
+          {/* 精简学习数字 */}
+          <section className="rounded-panel border border-line bg-ground p-4">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <Link to="/library" className="rounded-row p-2 hover:bg-surface/70">
+                <FolderOpen size={14} className="mx-auto text-muted" />
+                <p className="num mt-1 text-sm font-semibold text-text">{stats?.documents ?? documents.length}</p>
+                <p className="text-[11px] text-muted">资料</p>
+              </Link>
+              <Link to="/knowledge/heatmap" className="rounded-row p-2 hover:bg-surface/70">
+                <BookOpen size={14} className="mx-auto text-muted" />
+                <p className="num mt-1 text-sm font-semibold text-text">{knowledgeCount ?? stats?.cards ?? 0}</p>
+                <p className="text-[11px] text-muted">知识点</p>
+              </Link>
+              <Link to="/english" className="rounded-row p-2 hover:bg-surface/70">
+                <Sparkles size={14} className="mx-auto text-muted" />
+                <p className="num mt-1 text-sm font-semibold text-text">{wordbookStats?.total ?? 0}</p>
+                <p className="text-[11px] text-muted">生词本</p>
+              </Link>
+            </div>
+          </section>
+
+          <AssistantHints />
+        </aside>
+      </div>
+
       {creatingSubject && (
         <SubjectModal
           onClose={() => setCreatingSubject(false)}

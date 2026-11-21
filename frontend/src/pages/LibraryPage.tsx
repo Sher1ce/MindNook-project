@@ -2,15 +2,15 @@ import { CreateChapter } from "../components/ChapterControls";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
+import { Search, Plus, ChevronRight, SlidersHorizontal, UploadCloud } from "lucide-react";
 import { api } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, Chapter, Course, DocumentScope, KnowledgePoint } from "../api/types";
 import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
-import { LibraryUploadZone } from "../components/library/LibraryUploadZone";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
+import { DocumentPreviewDrawer } from "../components/library/DocumentPreviewDrawer";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { DocumentAssistantModal } from "../components/library/DocumentAssistantModal";
@@ -82,8 +82,11 @@ export function LibraryPage() {
   const [moving, setMoving] = useState<Document | null>(null);
   const [deleting, setDeleting] = useState<Document | null>(null);
   const [assisting, setAssisting] = useState<Document | null>(null);
+  const [previewing, setPreviewing] = useState<Document | null>(null);
   const [deduping, setDeduping] = useState(false);
   const [autoOrganizing, setAutoOrganizing] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   // 分组列表的筛选/排序进 URL：详情页返回时靠 from 原样复原，链接也可分享。
   const statusFilter = (params.get("status") ?? "") as StatusFilter;
   const typeFilter = params.get("type") ?? "";
@@ -377,12 +380,24 @@ export function LibraryPage() {
       return next;
     }, { replace: true });
   };
+  const activeFilterCount = (statusFilter ? 1 : 0) + (typeFilter ? 1 : 0) + anomalies.length;
+  const scopeLabel = subjectId === "none"
+    ? "未分类资料"
+    : activeSubject?.name ?? activeCategory?.name ?? "全部资料";
+
   return (
     <>
+      <input ref={fileRef} type="file" multiple accept=".pdf,.docx,.md,.txt,image/png,image/jpeg,image/webp,image/bmp" className="hidden" onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); }} />
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
-      <PageHeader title="资料库" description="按分类与学科整理学习资料，支持拖拽上传"
-        secondaryActions={<><Button disabled={busy} onClick={() => setAutoOrganizing(true)}>一键智能整理</Button><Button variant="secondary" disabled={busy} onClick={() => setDeduping(true)}>智能去重</Button><Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button></>}
+      <PageHeader
+        title="资料库"
+        description={`${scopeLabel} · ${visibleDocs.length} 份`}
+        secondaryActions={<>
+          <Button disabled={busy} onClick={() => fileRef.current?.click()}><Plus size={15} /> 上传资料</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setAutoOrganizing(true)}>一键智能整理</Button>
+        </>}
         overflowActions={<>
+          <button disabled={busy} onClick={() => setDeduping(true)}>智能去重</button>
           <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
           <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
           <button disabled={busy} onClick={() => setMode("arxiv")}>arXiv 检索</button>
@@ -400,23 +415,36 @@ export function LibraryPage() {
         onChanged={reloadAll}
         progress={categoryProgress}
       >
+      <div
+        className="relative min-h-[360px]"
+        onDragOver={(event) => {
+          if (event.dataTransfer?.types.includes("Files")) {
+            event.preventDefault();
+            setDragOver(true);
+          }
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget === event.target) setDragOver(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragOver(false);
+          if (event.dataTransfer?.files?.length) void upload(event.dataTransfer.files);
+        }}
+      >
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center rounded-panel border-2 border-dashed border-accent bg-ground/90 backdrop-blur-[1px]">
+          <UploadCloud size={28} className="text-accent" />
+          <p className="mt-2 text-sm font-medium text-text">松开即可上传到「{scopeLabel}」</p>
+        </div>
+      )}
+      {progress !== null && (
+        <div role="status" className="mb-3 rounded-row border border-line bg-ground px-3.5 py-2 text-xs text-muted">
+          正在上传资料… {progress}%
+        </div>
+      )}
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
-      {subjectId ? (() => {
-        const cleanDesc = subjectId === "none"
-          ? "尚未归入学科的资料"
-          : (activeSubject?.description && !/^旧学科\s+[0-9a-f]{6,}/i.test(activeSubject.description) ? activeSubject.description : "");
-        return (
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3">
-            <span className="text-muted">{subjectId === "none" ? <Folder size={18} /> : <BookOpen size={18} />}</span>
-            <div className="min-w-0 flex-1">
-              <h2 className="break-words text-sm font-semibold">{subjectId === "none" ? "未分类资料" : activeSubject?.name ?? "学科资料"}</h2>
-              {cleanDesc && <p className="mt-0.5 break-words text-xs text-muted">{cleanDesc}</p>}
-            </div>
-            <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
-          </div>
-        );
-      })() : null}
-        <div className="mb-4 flex min-w-0 items-center gap-2 xl:hidden">
+        <div className="mb-3 flex min-w-0 items-center gap-2 xl:hidden">
         <div ref={subjectFilters} onScroll={updateSubjectScroll} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId && !categoryId} onClick={() => filter("subject", "")}>全部资料</Button>
           {subjects.map((subject) => <Button key={subject.id} variant="secondary" style={subjectStyle(subject.id)} className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="subject-dot" />{subject.name}（{subject.document_count}）</Button>)}
@@ -425,44 +453,50 @@ export function LibraryPage() {
         </div>
         {moreSubjects && <Button variant="secondary" className="mb-2 h-11 w-11 shrink-0 !px-0" aria-label="向右查看更多学科" onClick={() => subjectFilters.current?.scrollBy({ left: 240, behavior: "smooth" })}><ChevronRight size={18} /></Button>}
         </div>
-      {uploadSubjectId && <div className="mb-5 flex flex-wrap gap-2" aria-label="按章节筛选">
-        <Button variant="secondary" aria-pressed={!chapterId} className="filter-pill" onClick={() => filter("chapter", "")}>全部章节</Button>
-        {chapters.map((chapter) => <Button key={chapter.id} variant="secondary" aria-pressed={chapterId === chapter.id} className="filter-pill" onClick={() => filter("chapter", chapter.id)}>{chapter.name}</Button>)}
-        <Button variant="secondary" className="rounded-full" onClick={() => setCreatingChapter(true)}>＋新建章节</Button>
-        {chapterError && <p role="alert" className="text-sm text-negative">{chapterError} <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
+      {uploadSubjectId && chapters.length > 0 && <div className="mb-3 flex flex-wrap gap-1.5" aria-label="按章节筛选">
+        <Button variant="secondary" aria-pressed={!chapterId} className="filter-pill !min-h-8 !py-1 text-xs" onClick={() => filter("chapter", "")}>全部章节</Button>
+        {chapters.map((chapter) => <Button key={chapter.id} variant="secondary" aria-pressed={chapterId === chapter.id} className="filter-pill !min-h-8 !py-1 text-xs" onClick={() => filter("chapter", chapter.id)}>{chapter.name}</Button>)}
+        <Button variant="secondary" className="!min-h-8 rounded-full !py-1 text-xs" onClick={() => setCreatingChapter(true)}>＋章节</Button>
+        {chapterError && <p role="alert" className="text-sm text-negative">{chapterError} <button className="underline" onClick={() => setChapterRetry((n) => n + 1)}>重试</button></p>}
       </div>}
       {creatingChapter && uploadSubjectId && <CreateChapter key={uploadSubjectId} subjectId={uploadSubjectId} onClose={() => setCreatingChapter(false)} onCreated={() => { setCreatingChapter(false); setChapterRetry((n) => n + 1); }} />}
-      {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
-      <LibraryUploadZone busy={busy} progress={progress} inputRef={fileRef} onFiles={(files) => void upload(files)} />
-      {uploadFailures.length > 0 && <section aria-label="上传失败的文件" className="mb-6 space-y-3">
+      {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="underline" onClick={() => void loadSubjects()}>重试</button></p>}
+      {uploadFailures.length > 0 && <section aria-label="上传失败的文件" className="mb-4 space-y-2">
         {uploadFailures.map((failure, index) => <div key={`${failure.file.name}-${index}`} className="flex flex-wrap items-center gap-3">
           <p role="alert" className="min-w-0 flex-1 break-words text-sm text-negative">{failure.file.name}：{failure.error}</p>
           <Button variant="secondary" disabled={busy} onClick={() => void upload([failure.file])}>重试上传</Button>
         </div>)}
       </section>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-0 basis-full lg:basis-0 lg:flex-1">
-          <Search size={16} className="absolute left-3 top-3 text-muted" aria-hidden="true" />
+        <label className="relative min-w-0 flex-1">
+          <Search size={15} className="absolute left-3 top-2.5 text-muted" aria-hidden="true" />
           <input
             aria-label="搜索资料"
-            aria-describedby="library-search-hint"
-            className="w-full !pl-9"
-            placeholder="按标题 / 标签搜索…"
+            className="h-9 w-full !pl-9 text-sm"
+            placeholder="搜索标题或标签…（支持拖拽文件到此处上传）"
             value={q}
             onChange={(e) => filter("q", e.target.value)}
           />
         </label>
-        <select aria-label="标签筛选" value={tag} onChange={(e) => filter("tag", e.target.value)}>
-          <option value="">全部标签</option>
-          {allTags.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
+        {allTags.length > 0 && (
+          <select aria-label="标签筛选" className="h-9 text-sm" value={tag} onChange={(e) => filter("tag", e.target.value)}>
+            <option value="">全部标签</option>
+            {allTags.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        )}
+        <Button
+          variant="secondary"
+          className="!min-h-9 !px-3 text-xs"
+          aria-expanded={filtersOpen || activeFilterCount > 0}
+          onClick={() => setFiltersOpen((v) => !v)}
+        >
+          <SlidersHorizontal size={14} />
+          筛选{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+        </Button>
       </div>
-      <p id="library-search-hint" className="mb-3 text-[13px] text-muted">
-        支持按标题/标签筛选；完整正文检索请使用左侧「全局搜索」（Ctrl+Shift+K）。
-      </p>
-      {!loading && !failed && (
+      {!loading && !failed && (filtersOpen || activeFilterCount > 0) && (
         <DocumentFilterBar
           filters={filters}
           onChange={applyFilters}
@@ -505,8 +539,9 @@ export function LibraryPage() {
         <DocumentGroupList
           groups={groups}
           selection={selected}
-          defaultSubject={defaultSubject}
-          flatSingleGroup={Boolean(subjectId)}
+          defaultSubject={defaultSubject ?? undefined}
+          showSubjectTag={!subjectId}
+          onPreview={setPreviewing}
           onToggleSelect={toggleSelect}
           onSelectMany={selectMany}
           busy={busy}
@@ -515,8 +550,6 @@ export function LibraryPage() {
           onReindex={(doc) => void operate(() => api.reindex(doc.id))}
           onMove={setMoving}
           onDelete={setDeleting}
-          detailHref={(id) => `/library/document/${encodeURIComponent(id)}`}
-          detailState={detailState}
         />
       )}
       {busy && progress === null && (
@@ -524,7 +557,21 @@ export function LibraryPage() {
           <Spinner /> 操作中…
         </p>
       )}
+      </div>
       </LibraryCategoryLayout>
+      <DocumentPreviewDrawer
+        document={previewing}
+        subjects={subjects}
+        detailHref={previewing ? `/library/document/${encodeURIComponent(previewing.id)}` : "/library"}
+        detailState={detailState}
+        onClose={() => setPreviewing(null)}
+        onUpdated={async () => { refresh(); await loadSubjects(); }}
+        onMove={setMoving}
+        onAssistant={setAssisting}
+        onReparse={(doc) => void operate(() => api.reparse(doc.id))}
+        onReindex={(doc) => void operate(() => api.reindex(doc.id))}
+        onDelete={(doc) => { setPreviewing(null); setDeleting(doc); }}
+      />
       {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
       {creatingCategory && <CategoryEditDialog mode="create" categories={categories} parent={activeCategory} onClose={() => setCreatingCategory(false)} onSaved={reloadAll} />}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}

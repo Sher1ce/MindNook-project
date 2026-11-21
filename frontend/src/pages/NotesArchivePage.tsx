@@ -81,7 +81,7 @@ function GenerateDialog({ courses, notesByLesson, onClose, onDone }: {
           </select>
         </label>
         <p className="text-[13px] leading-6 text-muted">
-          一个讲次一份笔记：AI 按「结论—要点—为什么重要—怎么用—易错点—例题—自测—引用」生成草稿，确认后才算定稿。
+          每节讲次对应一份笔记，将自动整理核心结论、要点、易错点与例题为草稿，确认后即可定稿。
         </p>
         {existing && <p className="text-[13px] text-accent">该讲次已有草稿，可直接继续编辑。</p>}
         {error && <p role="alert" className="text-[13px] text-negative">{error}</p>}
@@ -144,7 +144,7 @@ export function NotesArchivePage() {
     <>
       <PageHeader
         title="学习档案"
-        description="我这一章的 AI 笔记"
+        description="课程笔记与复习归档"
         primaryAction={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />生成笔记</Button>}
       />
 
@@ -178,7 +178,7 @@ export function NotesArchivePage() {
       ) : !notes.length ? (
         <EmptyState
           title="还没有笔记"
-          description="笔记是 AI 按你这一章的课程内容 + 你的错题生成的复习材料，确认后可以进复习。"
+          description="课后归纳的重点与错题复盘都会保存在这里，确认后可加入复习计划。"
           action={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />去讲次生成第一份</Button>}
         />
       ) : !groups.length ? (

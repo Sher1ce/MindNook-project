@@ -35,8 +35,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
   const [researchOpen, setResearchOpen] = useState(true);
   const researchId = mobile ? "mobile-research-navigation" : "research-navigation";
   const packs = pathname === "/papers" && new URLSearchParams(search).get("packs") === "1";
-  const version = health?.version ?? "Beta 1.22";
-  const status = !checked ? "检测中…" : health?.status === "ok" ? "后端服务正常" : "后端不可用";
+  const version = !health?.version || health.version.startsWith("Beta") ? "v1.0" : health.version;
   const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
   const labelClass = mobile ? "" : "hidden lg:inline";
 
@@ -53,11 +52,11 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
       {closeButton}
       </div>
       <nav aria-label="主导航" className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-2 py-3 lg:px-4">
-        <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+Shift+K" className={`${linkClass} w-full text-muted hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent`}
+        <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+K" className={`${linkClass} w-full text-muted hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent`}
           onClick={() => { onNavigate?.(); onSearch(); }}>
           <Search size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>全局搜索</span>
-          <kbd className={mobile ? "hidden" : "ml-auto hidden text-xs lg:inline"}>⌃⇧K</kbd>
+          <kbd className={mobile ? "hidden" : "ml-auto hidden text-xs lg:inline"}>⌃K</kbd>
         </button>
         {groups.map((group) => (
           <div key={group.label}>
@@ -99,11 +98,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
           <Settings size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>设置</span>
         </NavLink>
-        <div className="mt-4 flex items-center gap-2 px-3 text-[13px] text-muted" title={status} role="status">
-          <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${!checked ? "bg-muted" : health?.status === "ok" ? "bg-positive" : "bg-negative"}`} />
-          <span className={mobile ? "" : "sr-only lg:not-sr-only"}>{status}</span>
-        </div>
-        <p className={`num mt-1 pl-[26px] text-[13px] text-muted ${mobile ? "" : "hidden lg:block"}`}>{version}</p>
+        <p className={`num mt-3 px-3 text-[12px] text-muted/80 ${mobile ? "" : "hidden lg:block"}`}>{version}</p>
       </div>
     </div>
   );

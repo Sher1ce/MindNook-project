@@ -16,27 +16,6 @@ import { CategoryEditDialog, CategoryMoveDialog, SubjectAssignDialog } from "./C
 type MenuState = { node: CategoryNode; anchor: HTMLElement } | null;
 type EditState = { mode: "create"; parent: CategoryNode | null } | { mode: "rename"; node: CategoryNode } | null;
 
-function countLabel(node: CategoryNode): string {
-  const counts = categoryCounts(node);
-  if (!counts.subjects && !counts.documents) return "空";
-  return `${counts.subjects} 学科 · ${counts.documents} 资料`;
-}
-
-/** 分类节点的掌握度徽章；没有数据（或 0%）时什么都不渲染，不留一堆无区分度的 0%。 */
-function ProgressChip({ percent }: { percent?: number }) {
-  if (typeof percent !== "number" || !Number.isFinite(percent) || percent <= 0) return null;
-  const value = Math.min(100, Math.round(percent));
-  return (
-    <span
-      className="num shrink-0 rounded-control bg-surface px-1.5 text-[13px] leading-5 text-accent"
-      title={`掌握度 ${value}%`}
-      aria-label={`掌握度 ${value}%`}
-    >
-      {value}%
-    </span>
-  );
-}
-
 function menuPosition(anchor: HTMLElement) {
   const rect = anchor.getBoundingClientRect();
   const width = Math.min(232, window.innerWidth - 16);
@@ -66,7 +45,7 @@ function MenuItem({ children, icon, onClick, disabled }: {
 
 /** 资料库左侧分类树：展开/选中、节点 ⋯ 菜单、未分类学科归类。 */
 export function CategoryTreePanel({
-  categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged, progress,
+  categories, loading, error, selectedId, subjects, onSelect, onRetry, onChanged, progress: _progress,
   onCollapse, onClose, focusClose = false, className,
 }: {
   categories: CategoryNode[];
@@ -197,30 +176,38 @@ export function CategoryTreePanel({
       const hasChildren = node.children.length > 0;
       return (
         <div key={node.id}>
-          <div className={clsx("flex items-center gap-0.5 rounded-row pr-0.5", selected && "bg-active")}>
+          <div className={clsx("group/node flex items-center gap-0.5 rounded-row pr-0.5", selected && "bg-active")}>
             <button
               type="button"
               aria-label={hasChildren ? `${open ? "收起" : "展开"}「${node.name}」` : undefined}
               aria-expanded={hasChildren ? open : undefined}
               disabled={!hasChildren}
               onClick={() => toggle(node.id)}
-              className="flex h-8 w-6 shrink-0 items-center justify-center rounded text-muted disabled:cursor-default"
+              className="flex h-8 w-5 shrink-0 items-center justify-center rounded text-muted disabled:cursor-default"
             >
               {hasChildren
-                ? (open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />)
+                ? (open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />)
                 : <span aria-hidden="true" className="block h-1 w-1 rounded-full bg-control" />}
             </button>
             <button
               type="button"
               aria-current={selected ? "true" : undefined}
               onClick={() => select(node.id)}
-              className="flex min-h-9 min-w-0 flex-1 flex-col justify-center rounded-row px-1 py-1 text-left hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              className="flex h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-row px-1.5 text-left hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
             >
-              <span className={clsx("truncate text-[13px]", selected && "font-medium")} title={node.name}>{node.name}</span>
-              <span className="flex min-w-0 items-baseline justify-between gap-2">
-                <span className="num truncate text-[13px] leading-4 text-muted">{countLabel(node)}</span>
-                <ProgressChip percent={progress?.[node.id]} />
-              </span>
+              {(() => {
+                const counts = categoryCounts(node);
+                return (
+                  <>
+                    <span className={clsx("truncate text-[13px]", selected ? "font-medium text-text" : counts.documents ? "text-text" : "text-muted")} title={node.name}>
+                      {node.name}
+                    </span>
+                    {counts.documents > 0 && (
+                      <span className="num shrink-0 text-[11px] text-muted">{counts.documents}</span>
+                    )}
+                  </>
+                );
+              })()}
             </button>
             <button
               type="button"
@@ -231,13 +218,16 @@ export function CategoryTreePanel({
                 event.stopPropagation();
                 setMenu(menu?.node.id === node.id ? null : { node, anchor: event.currentTarget });
               }}
-              className="flex h-8 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
+              className={clsx(
+                "flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted transition-opacity hover:bg-surface hover:text-text",
+                menu?.node.id === node.id ? "opacity-100" : "opacity-0 group-hover/node:opacity-100 focus-visible:opacity-100",
+              )}
             >
-              <MoreHorizontal size={15} aria-hidden="true" />
+              <MoreHorizontal size={14} aria-hidden="true" />
             </button>
           </div>
           {open && hasChildren && (
-            <div className="ml-3 border-l border-line pl-1">{renderNodes(node.children)}</div>
+            <div className="ml-2.5 border-l border-line pl-1">{renderNodes(node.children)}</div>
           )}
         </div>
       );
@@ -279,35 +269,32 @@ export function CategoryTreePanel({
               type="button"
               aria-current={!selectedId ? "true" : undefined}
               onClick={() => select(null)}
-              className={clsx("flex w-full flex-col rounded-row px-2 py-1.5 text-left hover:bg-surface", !selectedId && "bg-active")}
+              className={clsx("flex h-9 w-full items-center justify-between gap-2 rounded-row px-2 text-left hover:bg-surface", !selectedId && "bg-active")}
             >
               <span className="truncate text-[13px] font-medium">全部资料</span>
-              <span className="flex min-w-0 items-baseline justify-between gap-2">
-                <span className="num truncate text-[13px] leading-4 text-muted">{totals.subjects} 学科 · {totals.documents} 资料</span>
-                <ProgressChip percent={progress?.[""]} />
-              </span>
+              <span className="num shrink-0 text-[11px] text-muted">{totals.documents}</span>
             </button>
             {categories.length ? (
               <div className="mt-1">{renderNodes(categories)}</div>
             ) : (
               <p className="px-2 py-3 text-[13px] text-muted">还没有分类。点上方 + 新建根分类。</p>
             )}
-            <div className="mt-3 border-t border-line pt-2">
-              <p className="px-2 pb-1 text-[13px] text-muted">未分类学科（{unassigned.length}）</p>
-              {unassigned.length === 0 ? (
-                <p className="px-2 pb-2 text-[13px] text-muted">全部学科都已归类。</p>
-              ) : unassigned.map((subject) => (
-                <div key={subject.id} className="flex items-center gap-2 rounded-row px-2 py-1 hover:bg-surface">
-                  <span className="subject-dot shrink-0" style={subjectStyle(subject.id)} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-[13px]" title={subject.name}>{subject.name}</span>
-                  <button type="button" disabled={busy} onClick={() => setAssigning(subject)}
-                    aria-label={`把「${subject.name}」移动到分类`}
-                    className="shrink-0 rounded-control px-2 py-1 text-[13px] text-accent hover:bg-ground disabled:opacity-50">
-                    归类
-                  </button>
-                </div>
-              ))}
-            </div>
+            {unassigned.length > 0 && (
+              <div className="mt-3 border-t border-line pt-2">
+                <p className="px-2 pb-1 text-[12px] text-muted">未分类学科（{unassigned.length}）</p>
+                {unassigned.map((subject) => (
+                  <div key={subject.id} className="flex items-center gap-2 rounded-row px-2 py-1 hover:bg-surface">
+                    <span className="subject-dot shrink-0" style={subjectStyle(subject.id)} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate text-[13px]" title={subject.name}>{subject.name}</span>
+                    <button type="button" disabled={busy} onClick={() => setAssigning(subject)}
+                      aria-label={`把「${subject.name}」移动到分类`}
+                      className="shrink-0 rounded-control px-2 py-1 text-[12px] text-accent hover:bg-ground disabled:opacity-50">
+                      归类
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>

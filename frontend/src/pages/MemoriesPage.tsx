@@ -229,7 +229,6 @@ export function MemoriesPage() {
     <>
       <PageHeader
         title="记忆库"
-        description="中枢核心 → 学科画像 → 章节水位 → 提问与防蒙对反馈，跨会话持续沉淀你的学习特征"
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" busy={consolidating} onClick={() => void handleConsolidate()}>

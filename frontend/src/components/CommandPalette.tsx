@@ -1,11 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, FileText, GraduationCap, History, ListChecks, MessageSquare, Search, X } from "lucide-react";
+import { BookOpen, CornerDownLeft, FileText, GraduationCap, History, ListChecks, MessageSquare, Search, X } from "lucide-react";
 import { api } from "../api/client";
 import type { SearchResult, SearchType } from "../api/types";
 import { formatLearningTime } from "../utils/learning";
 import { Button } from "./Button";
-import { Modal } from "./Modal";
 import { Skeleton } from "./Skeleton";
 
 const groups = [
@@ -23,9 +22,11 @@ function readHistory(): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(historyKey) ?? "[]");
     return Array.isArray(stored)
-      ? [...new Set(stored.filter((value): value is string => typeof value === "string").map(value => value.trim()).filter(Boolean))].slice(0, 8)
+      ? [...new Set(stored.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean))].slice(0, 8)
       : [];
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 
 function resultPath(result: SearchResult): string {
@@ -45,6 +46,7 @@ export function CommandPalette({ onClose, focusRequest = 0, showHelp = false }: 
   onClose: () => void; focusRequest?: number; showHelp?: boolean;
 }) {
   const navigate = useNavigate();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -57,9 +59,22 @@ export function CommandPalette({ onClose, focusRequest = 0, showHelp = false }: 
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const ordered = groups.flatMap(group => results.filter(result => result.type === group.type && (filter === "all" || filter === result.type)));
+  const ordered = groups.flatMap((group) => results.filter((result) => result.type === group.type && (filter === "all" || filter === result.type)));
   const trimmed = query.trim();
   const itemCount = trimmed ? ordered.length : history.length;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const previous = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      document.body.style.overflow = overflow;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, []);
 
   useEffect(() => {
     setHelpOpen(showHelp);
@@ -67,7 +82,7 @@ export function CommandPalette({ onClose, focusRequest = 0, showHelp = false }: 
   }, [focusRequest, showHelp]);
 
   useEffect(() => {
-    try { localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* Search still works when storage is unavailable. */ }
+    try { localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* ignore */ }
   }, [history]);
 
   useEffect(() => {
@@ -79,16 +94,16 @@ export function CommandPalette({ onClose, focusRequest = 0, showHelp = false }: 
     if (!trimmed) return () => controller.abort();
     const timer = setTimeout(() => {
       void api.search(trimmed, controller.signal)
-        .then(data => {
+        .then((data) => {
           if (controller.signal.aborted) return;
           setResults(data.results);
-          setHistory(previous => [trimmed, ...previous.filter(value => value !== trimmed)].slice(0, 8));
+          setHistory((previous) => [trimmed, ...previous.filter((value) => value !== trimmed)].slice(0, 8));
         })
-        .catch(cause => {
+        .catch((cause) => {
           if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "搜索失败，请重试。");
         })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    }, 300);
+    }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [trimmed, retry]);
 
@@ -105,111 +120,241 @@ export function CommandPalette({ onClose, focusRequest = 0, showHelp = false }: 
     input.current?.focus();
   }
 
-  function closeHelp() {
-    setHelpOpen(false);
-    input.current?.focus();
-  }
-
   function open(result: SearchResult) {
     onClose();
     navigate(resultPath(result));
   }
 
-  return <><Modal title="全局搜索" onClose={onClose}>
-    <label className="flex min-w-0 items-center gap-2 rounded-control border border-control bg-ground px-3 focus-within:ring-2 focus-within:ring-accent">
-      <Search size={18} aria-hidden="true" className="shrink-0 text-muted" />
-      <input ref={input} autoFocus role="combobox" aria-label="搜索全部学习内容" aria-autocomplete="list"
-        aria-expanded={itemCount > 0} aria-controls={listId}
-        aria-activedescendant={selected < itemCount ? `${listId}-${selected}` : undefined}
-        value={query} placeholder="搜索资料、知识点、题目、课程、记录和对话"
-        className="min-h-11 w-full min-w-0 !rounded-none !border-0 !bg-transparent !px-0 !text-base text-text focus-visible:!outline-none"
-        onChange={event => { setSelected(0); setQuery(event.target.value); }}
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "?" && !trimmed) {
-            event.preventDefault();
-            setHelpOpen(true);
-          }
-          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && itemCount) {
-            event.preventDefault();
-            setSelected(index => (index + (event.key === "ArrowDown" ? 1 : -1) + itemCount) % itemCount);
-          }
-          if (event.key === "Enter" && itemCount) {
-            event.preventDefault();
-            if (trimmed && ordered[selected]) open(ordered[selected]);
-            else if (!trimmed && history[selected]) searchAgain(history[selected]);
-          }
-        }} />
-    </label>
-    <p className="mt-3 text-xs text-muted">Ctrl+K 优先用于搜索；问 AI 请用 Ctrl+J（原 Ctrl+K）。</p>
-    <div role="group" aria-label="结果类型筛选" className="mt-4 flex flex-wrap gap-2">
-      {[{ type: "all", label: "全部" }, ...groups].map(({ type, label }) => <button
-        key={type} type="button" aria-pressed={filter === type}
-        onClick={() => { setSelected(0); setFilter(type as SearchType | "all"); }}
-        className={`min-h-11 rounded-control border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${filter === type ? "border-accent bg-accent text-accent-ink" : "border-control text-text hover:bg-surface"}`}>
-        {label}
-      </button>)}
-    </div>
-    <p className="my-3 text-xs text-muted" role="status" aria-live="polite">
-      {!trimmed ? "最近搜索" : loading ? "正在搜索…" : error ? "搜索未完成" : `找到 ${ordered.length} 条结果，每类最多显示 20 条`}
-    </p>
-    {loading && <Skeleton label="正在搜索学习内容" />}
-    {error && <div role="alert" className="py-4 text-sm text-negative">
-      <p>{error}</p><Button variant="secondary" className="mt-3" onClick={() => setRetry(value => value + 1)}>重试搜索</Button>
-    </div>}
-    {!loading && !error && trimmed && !ordered.length && <div className="py-4 text-sm text-muted">
-      <p className="font-medium text-text">没有匹配内容</p>
-      <p className="mt-2">换个关键词，或试试更短的词。</p>
-      {filter !== "all" ? <Button variant="secondary" className="mt-3" onClick={() => setFilter("all")}>去掉类型筛选</Button>
-        : <p className="mt-2">当前已搜索全部类型，试试其他关键词。</p>}
-    </div>}
-    {!trimmed && !history.length && <p className="py-4 text-sm text-muted">暂无搜索历史，输入关键词开始搜索。最近 8 条关键词会保存在此浏览器。</p>}
-    <div ref={list} id={listId} role="listbox" aria-label={trimmed ? "搜索结果" : "最近搜索"} className="max-h-[40dvh] space-y-2 overflow-y-auto overscroll-contain">
-      {!trimmed && history.map((value, index) => <div key={value} role="presentation" className="flex min-w-0 items-center gap-2">
-        <button type="button" role="option" id={`${listId}-${index}`} aria-selected={selected === index} tabIndex={-1}
-          onMouseEnter={() => setSelected(index)} onClick={() => searchAgain(value)}
-          className={`flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-row p-3 text-left text-sm focus-visible:ring-2 focus-visible:ring-accent ${selected === index ? "bg-surface text-accent" : "text-text hover:bg-surface"}`}>
-          <History size={16} aria-hidden="true" className="shrink-0" /><span className="min-w-0 break-all">{value}</span>
-        </button>
-        <button type="button" aria-label={`删除搜索记录：${value}`} title="删除搜索记录"
-          onClick={() => {
-            setHistory(previous => previous.filter(item => item !== value));
-            setSelected(0);
-            input.current?.focus();
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-label="全局搜索"
+      aria-modal="true"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      className="mx-auto mt-[8vh] w-[min(640px,92vw)] overflow-hidden rounded-panel border border-line bg-ground p-0 text-text shadow-float animate-panel-in backdrop:bg-black/35"
+    >
+      {/* 顶部无边框 Spotlight 搜索输入栏 */}
+      <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <Search size={18} aria-hidden="true" className="shrink-0 text-muted" />
+        <input
+          ref={input}
+          autoFocus
+          role="combobox"
+          aria-label="搜索全部学习内容"
+          aria-autocomplete="list"
+          aria-expanded={itemCount > 0}
+          aria-controls={listId}
+          aria-activedescendant={selected < itemCount ? `${listId}-${selected}` : undefined}
+          value={query}
+          placeholder="搜索资料、知识点、课程、题目或对话…"
+          className="h-8 w-full min-w-0 border-0 bg-transparent px-0 text-[15px] text-text placeholder:text-muted/70 focus:outline-none"
+          onChange={(event) => { setSelected(0); setQuery(event.target.value); setHelpOpen(false); }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "?" && !trimmed) {
+              event.preventDefault();
+              setHelpOpen((v) => !v);
+            }
+            if ((event.key === "ArrowDown" || event.key === "ArrowUp") && itemCount) {
+              event.preventDefault();
+              setSelected((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + itemCount) % itemCount);
+            }
+            if (event.key === "Enter" && itemCount) {
+              event.preventDefault();
+              if (trimmed && ordered[selected]) open(ordered[selected]);
+              else if (!trimmed && history[selected]) searchAgain(history[selected]);
+            }
           }}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-negative focus-visible:ring-2 focus-visible:ring-accent">
-          <X size={16} aria-hidden="true" />
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="清空搜索"
+            onClick={() => { setQuery(""); input.current?.focus(); }}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-row text-muted hover:bg-surface hover:text-text"
+          >
+            <X size={15} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="shrink-0 rounded-control border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted hover:text-text"
+        >
+          Esc
         </button>
-      </div>)}
-      {groups.map(({ type, label, icon: Icon }) => {
-        const entries = ordered.filter(result => result.type === type);
-        if (!entries.length) return null;
-        return <div key={type} role="group" aria-label={label}>
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-muted"><Icon size={16} aria-hidden="true" />{label}<span className="num">{entries.length}</span></h3>
-          {entries.map(result => {
-            const index = ordered.indexOf(result);
-            return <button key={result.id} type="button" role="option" id={`${listId}-${index}`}
-              aria-selected={selected === index} tabIndex={-1}
-              onMouseEnter={() => setSelected(index)} onClick={() => open(result)}
-              className={`block min-h-11 w-full rounded-row p-3 text-left focus-visible:ring-2 focus-visible:ring-accent ${selected === index ? "bg-surface text-accent" : "text-text hover:bg-surface"}`}>
-              <span className="block break-words text-sm font-medium">{result.title}</span>
-              <span className="mt-1 block break-words text-xs text-muted">{[result.subject_name, result.understanding_status, result.created_at && result.type === "events" ? formatLearningTime(result.created_at) : null].filter(Boolean).join(" · ")}</span>
-              <span className="mt-1 line-clamp-2 break-words text-sm text-muted">{result.snippet}</span>
-            </button>;
+      </div>
+
+      {/* 紧凑单行类型筛选 */}
+      {!helpOpen && (
+        <div role="group" aria-label="结果类型筛选" className="flex items-center gap-1 overflow-x-auto border-b border-line px-3 py-1.5">
+          {[{ type: "all", label: "全部" }, ...groups].map(({ type, label }) => {
+            const active = filter === type;
+            return (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={active}
+                onClick={() => { setSelected(0); setFilter(type as SearchType | "all"); }}
+                className={`shrink-0 rounded-control px-2.5 py-1 text-xs font-medium transition-colors ${
+                  active ? "bg-accent text-accent-ink" : "text-muted hover:bg-surface hover:text-text"
+                }`}
+              >
+                {label}
+              </button>
+            );
           })}
-        </div>;
-      })}
-    </div>
-    <p className="mt-4 text-xs leading-5 text-muted">↑↓ 选择 · Enter 打开 · Esc 关闭 · Ctrl+K 再次聚焦</p>
-    <button type="button" onClick={() => setHelpOpen(true)} className="mt-2 min-h-11 rounded-control px-3 text-sm text-accent hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent">? 快捷键帮助</button>
-  </Modal>
-  {helpOpen && <Modal title="搜索快捷键帮助" compact onClose={closeHelp}>
-    <dl className="space-y-3 text-sm">
-      {[["↑ / ↓", "选择结果或最近搜索"], ["Enter", "打开结果或重新搜索"], ["Esc", "关闭当前弹层"], ["Ctrl+K", "打开搜索或再次聚焦"], ["Ctrl+Shift+K", "兼容原搜索快捷键"], ["Ctrl+J", "打开或关闭问 AI"], ["?", "打开此帮助（输入框为空时也可用）"]].map(([key, description]) =>
-        <div key={key} className="flex flex-wrap justify-between gap-2"><dt className="font-medium text-text">{key}</dt><dd className="text-muted">{description}</dd></div>)}
-    </dl>
-    <p className="mt-4 text-xs leading-5 text-muted">Mac 可用 ⌘ 替代 Ctrl。Ctrl+K 与旧版问 AI 冲突时，优先打开搜索。</p>
-    <Button variant="secondary" className="mt-4" onClick={closeHelp}>返回搜索</Button>
-  </Modal>}
-  </>;
+          {trimmed && !loading && !error && (
+            <span className="ml-auto shrink-0 pr-1 text-[11px] text-muted" role="status" aria-live="polite">
+              {ordered.length} 条结果
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* 内容区 */}
+      {helpOpen ? (
+        <div className="space-y-2.5 p-4 text-sm">
+          <div className="flex items-center justify-between">
+            <span className="font-medium text-text">快捷键</span>
+            <button type="button" onClick={() => { setHelpOpen(false); input.current?.focus(); }} className="text-xs text-accent hover:underline">
+              返回搜索
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {[
+              ["Ctrl + K", "打开全局搜索"],
+              ["Ctrl + J", "打开随手问 AI"],
+              ["↑ / ↓", "上下切换结果"],
+              ["Enter", "打开选中项"],
+              ["Esc", "关闭搜索"],
+            ].map(([k, desc]) => (
+              <div key={k} className="flex items-center justify-between rounded-row border border-line bg-surface/50 px-3 py-2 text-xs">
+                <span className="text-muted">{desc}</span>
+                <kbd className="rounded border border-line bg-ground px-1.5 py-0.5 font-mono text-[11px] text-text">{k}</kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div ref={list} id={listId} role="listbox" aria-label={trimmed ? "搜索结果" : "最近搜索"} className="max-h-[46dvh] overflow-y-auto overscroll-contain p-2">
+          {loading && <div className="p-2"><Skeleton label="正在搜索学习内容" /></div>}
+          {error && (
+            <div role="alert" className="p-4 text-sm text-negative">
+              <p>{error}</p>
+              <Button variant="secondary" className="mt-2" onClick={() => setRetry((value) => value + 1)}>重试</Button>
+            </div>
+          )}
+          {!loading && !error && trimmed && !ordered.length && (
+            <div className="py-10 text-center text-sm text-muted">
+              <p className="font-medium text-text">未找到与「{trimmed}」相关的内容</p>
+              {filter !== "all" && (
+                <button type="button" onClick={() => setFilter("all")} className="mt-2 text-xs text-accent hover:underline">
+                  查看全部分类结果
+                </button>
+              )}
+            </div>
+          )}
+          {!trimmed && !history.length && (
+            <div className="py-10 text-center text-sm text-muted">
+              输入关键词即可检索资料、知识点、课程与历史对话
+            </div>
+          )}
+          {!trimmed && history.length > 0 && (
+            <div className="space-y-0.5">
+              <p className="px-2.5 py-1 text-[11px] font-medium text-muted">最近搜索</p>
+              {history.map((value, index) => (
+                <div key={value} role="presentation" className="flex min-w-0 items-center gap-1">
+                  <button
+                    type="button"
+                    role="option"
+                    id={`${listId}-${index}`}
+                    aria-selected={selected === index}
+                    tabIndex={-1}
+                    onMouseEnter={() => setSelected(index)}
+                    onClick={() => searchAgain(value)}
+                    className={`flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-row px-2.5 text-left text-sm ${
+                      selected === index ? "bg-surface text-accent" : "text-text hover:bg-surface/70"
+                    }`}
+                  >
+                    <History size={14} aria-hidden="true" className="shrink-0 text-muted" />
+                    <span className="min-w-0 truncate">{value}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`删除搜索记录：${value}`}
+                    onClick={() => {
+                      setHistory((previous) => previous.filter((item) => item !== value));
+                      setSelected(0);
+                      input.current?.focus();
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-row text-muted hover:bg-surface hover:text-negative"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {trimmed && !loading && !error && groups.map(({ type, label, icon: Icon }) => {
+            const entries = ordered.filter((result) => result.type === type);
+            if (!entries.length) return null;
+            return (
+              <div key={type} role="group" aria-label={label} className="mb-2 last:mb-0">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-muted">
+                  <Icon size={13} aria-hidden="true" />
+                  <span>{label}</span>
+                  <span className="num opacity-70">{entries.length}</span>
+                </div>
+                {entries.map((result) => {
+                  const index = ordered.indexOf(result);
+                  const active = selected === index;
+                  const meta = [result.subject_name, result.understanding_status, result.created_at && result.type === "events" ? formatLearningTime(result.created_at) : null].filter(Boolean).join(" · ");
+                  return (
+                    <button
+                      key={result.id}
+                      type="button"
+                      role="option"
+                      id={`${listId}-${index}`}
+                      aria-selected={active}
+                      tabIndex={-1}
+                      onMouseEnter={() => setSelected(index)}
+                      onClick={() => open(result)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-row px-3 py-2 text-left ${
+                        active ? "bg-surface text-accent" : "text-text hover:bg-surface/70"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-medium">{result.title}</span>
+                          {meta && <span className="shrink-0 text-[11px] text-muted">{meta}</span>}
+                        </div>
+                        {result.snippet && (
+                          <p className="mt-0.5 line-clamp-1 text-xs text-muted">{result.snippet}</p>
+                        )}
+                      </div>
+                      {active && <CornerDownLeft size={14} aria-hidden="true" className="shrink-0 text-accent" />}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 极简底部提示条 */}
+      <div className="flex items-center justify-between border-t border-line bg-surface/40 px-4 py-2 text-[11px] text-muted">
+        <span>↑↓ 选择 · Enter 打开 · Esc 关闭</span>
+        <button
+          type="button"
+          onClick={() => setHelpOpen((v) => !v)}
+          className="hover:text-text"
+        >
+          {helpOpen ? "返回" : "? 快捷键"}
+        </button>
+      </div>
+    </dialog>
+  );
 }

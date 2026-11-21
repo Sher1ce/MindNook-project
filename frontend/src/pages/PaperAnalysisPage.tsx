@@ -111,14 +111,14 @@ function PaperAnalysisResult() {
       title="选择一篇论文开始分析"
       description="从资料库选择 PDF 或网页资料，生成论文解读。"
       action={<Link to="/library" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">去资料库选择论文</Link>}
-    /> : loading ? <div role="status" aria-live="polite"><p className="mb-4">正在解析论文并生成解读，可能需要约一分钟…</p><Skeleton rows={4} /></div>
+    /> : loading ? <div role="status" aria-live="polite"><p className="mb-4">正在解析论文并整理精读内容，可能需要约一分钟…</p><Skeleton rows={4} /></div>
       : error ? <div role="alert" className="space-y-4"><p className="text-negative">{error}</p>
         {(analysisId || documentId || sourceUrl) && <Button onClick={() => setRetry(n => n + 1)}>重试分析</Button>}</div>
       : paper && <div className="space-y-8">
         <div className="space-y-3">
           {source && <a href={source} target="_blank" rel="noreferrer" className="break-all text-sm underline underline-offset-4">查看原文</a>}
           {paper.warnings.map(warning => <p key={warning} className="text-sm text-warning">{warning}</p>)}
-          <p className="text-sm text-muted">解读由模型依据提取文字生成，请对照原文核实数据、公式与结论。</p>
+          <p className="text-sm text-muted">内容依据原文提取整理，重要数据、公式与结论请以原文为准。</p>
         </div>
         <PaperGuide analysisId={paper.id} onAvailableChange={setGuideReady} />
         <nav aria-label="解读分区" className="flex flex-wrap gap-x-4 gap-y-3 text-sm">

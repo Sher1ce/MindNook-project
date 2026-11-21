@@ -5,9 +5,9 @@ import { Button } from "../../components/Button";
 import { ActionMenu } from "../../components/ActionMenu";
 
 const tabs = [
-  { id: "documents", label: "资料", icon: FileText },
-  { id: "knowledge", label: "知识点", icon: BookOpen },
   { id: "courses", label: "课程", icon: GraduationCap },
+  { id: "knowledge", label: "知识点", icon: BookOpen },
+  { id: "documents", label: "资料", icon: FileText },
   { id: "learning", label: "学习", icon: PlayCircle },
   { id: "records", label: "记录", icon: History },
   { id: "archives", label: "归档", icon: Archive },
@@ -17,7 +17,7 @@ export type SubjectTab = (typeof tabs)[number]["id"];
 
 export function useSubjectTab() {
   const [params, setParams] = useSearchParams();
-  const tab = tabs.find(item => item.id === params.get("tab"))?.id ?? "documents";
+  const tab = tabs.find(item => item.id === params.get("tab"))?.id ?? "courses";
   function setTab(value: (typeof tabs)[number]["id"]) {
     setParams(previous => { const next = new URLSearchParams(previous); next.set("tab", value); return next; });
   }

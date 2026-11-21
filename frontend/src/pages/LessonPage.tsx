@@ -36,6 +36,8 @@ export function LessonPage() {
   const [completing, setCompleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [generatingNote, setGeneratingNote] = useState(false);
+  const [notePromptDismissed, setNotePromptDismissed] = useState(false);
 
   const requests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
 
@@ -82,6 +84,7 @@ export function LessonPage() {
 
   useEffect(() => {
     setStarting(false); setExerciseBusy(false); setCompleting(false); setSubmitting(false);
+    setGeneratingNote(false); setNotePromptDismissed(false);
     void load();
     return () => requests.cancel();
   }, [load, requests]);
@@ -150,6 +153,26 @@ export function LessonPage() {
       if (request.current()) toast(cause);
     } finally {
       if (request.current()) setCompleting(false);
+    }
+  }
+
+  async function handleGenerateNote() {
+    if (generatingNote) return;
+    setGeneratingNote(true);
+    try {
+      const existing = await api.listNotes({ lessonId, limit: 1 });
+      if (existing.items.length > 0) {
+        toast("该讲次已有笔记，正在打开", "success");
+        navigate(`/notes/${encodeURIComponent(existing.items[0].id)}`);
+        return;
+      }
+      const note = await api.generateNote({ lesson_id: lessonId });
+      toast("本节笔记已归纳", "success");
+      navigate(`/notes/${encodeURIComponent(note.id)}`);
+    } catch (cause) {
+      toast(cause);
+    } finally {
+      setGeneratingNote(false);
     }
   }
 
@@ -364,6 +387,32 @@ export function LessonPage() {
               </div>
             </div>
           </Card>
+
+          {completed && !notePromptDismissed && (
+            <div
+              role="region"
+              aria-label="课后笔记归纳提示"
+              className="flex flex-col gap-3 rounded-panel border border-line bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="text-sm text-text">本节学习已完成，需要现在归纳本节笔记吗？</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={generatingNote}
+                  onClick={() => setNotePromptDismissed(true)}
+                >
+                  暂不
+                </Button>
+                <Button
+                  busy={generatingNote}
+                  disabled={generatingNote}
+                  onClick={() => void handleGenerateNote()}
+                >
+                  {generatingNote ? "正在归纳…" : "归纳本节笔记"}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
 
         <aside className="min-w-0">

@@ -1,4 +1,3 @@
-import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -18,15 +17,41 @@ export function EnglishPage() {
     }
   }, [tab, params, setParams]);
   return <>
-    <PageHeader title="英语学习" description="积累核心词汇，练习四六级写作与翻译"
-      primaryAction={tab === "words" && <Button onClick={() => {
-        const target = document.getElementById("english-word-practice");
-        target?.scrollIntoView({ behavior: "smooth", block: "start" });
-        window.dispatchEvent(new CustomEvent("ai-learner:start-words"));
-      }}>开始背单词</Button>}
-      segments={<div role="tablist" aria-label="英语学习" className="flex flex-wrap gap-2">
-      {([['words', '单词'], ['writing', '写作']] as const).map(([value, label]) => <button key={value} id={`english-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`english-panel-${value}`} onClick={() => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); }} className={`transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 border-b-2 px-5 py-3 text-sm ${tab === value ? "border-accent font-medium text-text" : "border-transparent text-muted"}`}>{label}</button>)}
-    </div>} />
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+      <div className="flex min-w-0 items-center gap-6">
+        <h1 className="text-xl font-semibold text-text">英语学习</h1>
+        <div role="tablist" aria-label="英语学习" className="flex items-center gap-1">
+          {([["words", "单词"], ["writing", "写作"]] as const).map(([value, label]) => (
+            <button
+              key={value}
+              id={`english-tab-${value}`}
+              role="tab"
+              aria-selected={tab === value}
+              aria-controls={`english-panel-${value}`}
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.set("tab", value);
+                setParams(next);
+              }}
+              className={`rounded-control px-3.5 py-1.5 text-sm transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.98] ${
+                tab === value
+                  ? "bg-surface font-medium text-text"
+                  : "text-muted hover:bg-surface/60 hover:text-text"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === "words" && (
+        <Button onClick={() => {
+          const target = document.getElementById("english-word-practice");
+          target?.scrollIntoView({ behavior: "smooth", block: "start" });
+          window.dispatchEvent(new CustomEvent("ai-learner:start-words"));
+        }}>开始背单词</Button>
+      )}
+    </header>
     <div role="tabpanel" id="english-panel-words" aria-labelledby="english-tab-words" hidden={tab !== "words"}><WordsTab /></div>
     <div role="tabpanel" id="english-panel-writing" aria-labelledby="english-tab-writing" hidden={tab !== "writing"}>{(visitedWriting || tab === "writing") && <WritingTab />}</div>
   </>;
