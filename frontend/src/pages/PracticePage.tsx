@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { PracticeEntryCards } from "../components/practice/PracticeEntryCards";
+import { Skeleton } from "../components/Skeleton";
 import { TodayPage } from "./TodayPage";
 import { QuizPage } from "./QuizPage";
 import { ReviewPage } from "./ReviewPage";
@@ -26,8 +27,9 @@ function formatDue(value: string): string {
 }
 
 /** 今日任务顶部的待复测入口；没有到期题目时不占位。 */
-function RetentionCard() {
+function RetentionCard({ onReview }: { onReview?: () => void }) {
   const [summary, setSummary] = useState<RetentionSummary | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   // R7：复测作答与计划共享状态，作答成功 / 关闭弹窗后统一失效计划缓存。
@@ -36,28 +38,44 @@ function RetentionCard() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoadFailed(false);
     void api.retentionSummary(undefined, controller.signal).then((data) => {
       if (!controller.signal.aborted) setSummary(data);
     }).catch(() => {
-      // 概览不可用时保持页面原样，不阻断今日任务。
-      if (!controller.signal.aborted) setSummary(null);
+      if (!controller.signal.aborted) {
+        setSummary(null);
+        setLoadFailed(true);
+      }
     });
     return () => controller.abort();
   }, [revision, invalidatePlan]);
 
-  if (!summary || summary.due_today <= 0) return null;
+  if (!summary || summary.due_today <= 0) {
+    if (!onReview) return null;
+    if (loadFailed) return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm text-negative">
+        复测概览加载失败。<Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>重试</Button>
+      </div>
+    );
+    if (!summary) return <div role="status" aria-label="正在加载复测概览"><Skeleton rows={2} /></div>;
+    return (
+      <section aria-label="今日复测" className="py-6">
+        <h2 className="text-base font-semibold text-text">今天没有到期的复测</h2>
+        <p className="mb-3 mt-1 text-sm text-muted">到期的复测会出现在这里。现在可以先复习错题。</p>
+        <Button variant="secondary" onClick={onReview}>去复习错题</Button>
+      </section>
+    );
+  }
   const rate = summary.passed_rate_7d === null ? "近 7 天暂无判定" : `近 7 天通过率 ${summary.passed_rate_7d}%`;
   return (
-    <section aria-label="今日复测" className="mb-6">
+    <section aria-label="今日复测" className="mb-4 border-b border-line">
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="b-card flex w-full flex-wrap items-center justify-between gap-4 p-5 text-left transition-colors hover:border-accent"
+        className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-3 text-left transition-colors hover:bg-surface"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface text-accent">
-            <RotateCcw size={20} />
-          </span>
+          <RotateCcw size={18} aria-hidden="true" className="shrink-0 text-accent" />
           <span className="min-w-0">
             <span className="block text-base font-semibold text-text">待复测 {summary.due_today} 题</span>
             <span className="mt-0.5 block break-words text-sm text-muted">到期错题按 3 天间隔回访 · {rate}</span>
@@ -146,18 +164,18 @@ function RetentionModal({ summary, onClose, onAnswered }: {
         <p role="status" className="mt-4 text-sm text-muted">今天没有到期的复测，去完成今日任务吧。</p>
       ) : (
         <>
-          <ol className="mt-4 space-y-4">
+          <ol className="mt-4 divide-y divide-line border-y border-line">
             {items.map((item, index) => {
               const result = results[item.event_id];
               return (
-                <li key={item.event_id} className="rounded-row border border-line p-4">
+                <li key={item.event_id} className="py-4">
                   <p className="break-words text-sm font-medium text-text">
                     <span className="num mr-2 text-muted">{index + 1}.</span>
                     <span className="whitespace-pre-wrap">{item.question}</span>
                   </p>
                   <p className="mt-1 text-xs text-muted">到期时间 {formatDue(item.due_at)}</p>
                   {result ? (
-                    <div role="status" className="mt-3 rounded-row border border-line bg-surface p-3 text-sm">
+                    <div role="status" className="mt-3 rounded-row bg-surface p-3 text-sm">
                       <p className={`font-medium ${result.correct ? "text-positive" : "text-negative"}`}>
                         {result.correct ? "回答正确，已巩固" : "回答错误，建议回看讲义块"}
                       </p>
@@ -201,7 +219,7 @@ function RetentionModal({ summary, onClose, onAnswered }: {
             })}
           </ol>
           {finished && (
-            <p role="status" className="mt-4 rounded-row border border-line bg-surface p-3 text-sm text-positive">
+            <p role="status" className="mt-4 text-sm text-positive">
               本次 {items.length} 道复测已完成，结果已写入学情记录。
             </p>
           )}
@@ -251,20 +269,36 @@ function SuggestionWhenIdle() {
   return <LearningSuggestionCard />;
 }
 
+function PracticeNavigation({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
+  return (
+    <>
+      <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
+        overflowActions={<>
+          <Button variant="ghost" aria-current={tab === "today" ? "page" : undefined} onClick={() => onSelect("today")}>今日任务</Button>
+          <Button variant="ghost" aria-current={tab === "good-questions" ? "page" : undefined} onClick={() => onSelect("good-questions")}>好题库</Button>
+          <Button variant="ghost" aria-current={tab === "cram" ? "page" : undefined} onClick={() => onSelect("cram")}>考试救急</Button>
+        </>} />
+      <div className="mb-4 border-b border-line [&>[role=tablist]]:mb-0 [&>[role=tablist]]:gap-0 sm:[&>[role=tablist]]:flex
+        [&_.entry-card]:flex-row [&_.entry-card]:items-center [&_.entry-card]:rounded-none [&_.entry-card]:!border-x-0 [&_.entry-card]:!border-t-0 [&_.entry-card]:!border-b [&_.entry-card]:!border-transparent [&_.entry-card]:bg-transparent [&_.entry-card]:px-3 [&_.entry-card]:py-2
+        [&_.entry-card:hover]:translate-y-0 [&_.entry-card:hover]:bg-surface [&_.entry-card[aria-selected=true]]:!border-accent [&_.entry-card[aria-selected=true]]:bg-active [&_.entry-card[aria-selected=true]]:shadow-none
+        [&_.entry-card>span:first-child]:justify-start [&_.entry-card>span:first-child>span:first-child]:text-sm
+        [&_.entry-card_span[aria-label]]:rounded-control [&_.entry-card_span[aria-label]]:bg-surface [&_.entry-card_span[aria-label]]:text-muted [&_.entry-card>span+span]:hidden">
+        <PracticeEntryCards tab={tab} onSelect={onSelect} />
+      </div>
+    </>
+  );
+}
+
 function R7PracticePage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "review";
   const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
   return <DailyPlanProvider>
     <PlanModeSync tab={tab} />
-    <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
-      primaryAction={tab !== "quiz" && <Button onClick={() => select("quiz")}>开始练习</Button>}
-
-      overflowActions={<><Button variant="ghost" onClick={() => select("today")}>今日任务</Button><Button variant="ghost" onClick={() => select("good-questions")}>好题库</Button><Button variant="ghost" onClick={() => select("cram")}>考试救急</Button></>} />
-    <PracticeEntryCards tab={tab} onSelect={select} />
+    <PracticeNavigation tab={tab} onSelect={select} />
     <div id="practice-content" role="tabpanel" className="min-w-0">
       {tab === "quiz" ? <QuizPage embedded />
-        : tab === "retest" ? <RetentionCard />
+        : tab === "retest" ? <RetentionCard onReview={() => select("review")} />
         : tab === "today" ? <><DailyPlanPanel /><SuggestionWhenIdle /></>
         : tab === "good-questions" ? <GoodQuestionsPage embedded />
         : tab === "cram" ? <CramPage embedded />
@@ -280,13 +314,9 @@ function LegacyPracticePage() {
   const tab = params.get("tab") ?? "review";
   const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
   return <>
-    <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
-      primaryAction={tab !== "quiz" && <Button onClick={() => select("quiz")}>开始练习</Button>}
-
-      overflowActions={<><Button variant="ghost" onClick={() => select("today")}>今日任务</Button><Button variant="ghost" onClick={() => select("good-questions")}>好题库</Button><Button variant="ghost" onClick={() => select("cram")}>考试救急</Button></>} />
-    <PracticeEntryCards tab={tab} onSelect={select} />
+    <PracticeNavigation tab={tab} onSelect={select} />
     <div id="practice-content" role="tabpanel" className="min-w-0">
-      {tab === "quiz" ? <QuizPage embedded /> : tab === "retest" ? <><RetentionCard /><DailyPlanPanel /></> : tab === "today" ? <><RetentionCard /><DailyPlanPanel /><LearningSuggestionCard /><TodayPage embedded /></> : tab === "good-questions" ? <GoodQuestionsPage embedded /> : tab === "cram" ? <CramPage embedded /> : <ReviewPage embedded />}
+      {tab === "quiz" ? <QuizPage embedded /> : tab === "retest" ? <><RetentionCard onReview={() => select("review")} /><DailyPlanPanel /></> : tab === "today" ? <><RetentionCard /><DailyPlanPanel /><LearningSuggestionCard /><TodayPage embedded /></> : tab === "good-questions" ? <GoodQuestionsPage embedded /> : tab === "cram" ? <CramPage embedded /> : <ReviewPage embedded />}
     </div>
   </>;
 }

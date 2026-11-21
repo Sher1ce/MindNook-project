@@ -8,7 +8,6 @@ import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, Re
 import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
-import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { ChatMessageItem } from "../components/ChatMessageItem";
 import { AnswerModeSelect } from "../components/AnswerModeSelect";
@@ -130,7 +129,6 @@ export function ChatPage() {
   const [stream, setStream] = useState<StreamView | null>(null);
   const [following, setFollowing] = useState(true);
   const [sessionsOpen, setSessionsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const streamRef = useRef<StreamView | null>(null);
   const frameRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -522,9 +520,8 @@ export function ChatPage() {
   const locked = busy || sending || loading;
   const exhausted = usage.used >= usage.limit;
   return (
-    <div className="chat-page flex h-[calc(100dvh-96px)] min-h-0 flex-col md:h-auto">
-      <PageHeader title="对话" description="联网模式可选资料答疑 / 联网补充 / 自动；联网时单独标注网页来源，资料引用与网页引用分开显示"
-        primaryAction={<Button disabled={locked} onClick={() => void create()}><Plus size={16} />新建对话</Button>}
+    <div className="chat-page flex min-h-0 flex-col">
+      <PageHeader title="对话" description="用学习资料答疑，按需联网补充来源"
         overflowActions={current && <>
           <Button variant="ghost" disabled={locked || messageLoading} onClick={() => {
             const url = URL.createObjectURL(new Blob([messages.map(message => `## ${message.role === "user" ? "我" : "AI"}\n\n${message.content}`).join("\n\n")], { type: "text/markdown;charset=utf-8" }));
@@ -532,35 +529,41 @@ export function ChatPage() {
           }}>导出对话</Button>
           <Button variant="danger" disabled={locked} onClick={() => void remove(current)}>删除对话</Button>
         </>} />
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-white md:min-h-[650px] md:flex-row">
-        <div className="flex shrink-0 items-center gap-2 border-b border-line p-2 md:hidden">
-          <Button variant="secondary" className="min-w-0 flex-1" aria-expanded={sessionsOpen} aria-controls="chat-sessions" onClick={() => setSessionsOpen(!sessionsOpen)}>
+      <div className="relative grid min-h-0 flex-1 border-y border-line bg-ground md:min-h-[min(38rem,calc(100dvh-8rem))] md:grid-cols-[12rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)]">
+        <div className="flex h-14 min-w-0 items-center justify-between gap-1 border-b border-line bg-surface px-2 md:col-start-1 md:row-start-1 md:border-r">
+          <h2 className="hidden text-sm font-semibold text-text md:block">会话</h2>
+          <Button variant="ghost" className="min-w-0 justify-start !px-2 md:hidden" aria-expanded={sessionsOpen} aria-controls="chat-sessions" onClick={() => setSessionsOpen(!sessionsOpen)}>
             <span title={current?.title ?? "会话列表"} className="truncate">{current?.title ?? "会话列表"}</span><ChevronDown size={16} className="shrink-0" />
           </Button>
+          <Button variant="ghost" className="shrink-0 !gap-1 !px-2" disabled={locked} onClick={() => void create()}><Plus size={16} aria-hidden="true" />新建对话</Button>
         </div>
-        <aside id="chat-sessions" className={`${sessionsOpen || initError ? "block" : "hidden"} absolute inset-x-0 top-16 z-10 max-h-[60%] w-full overflow-y-auto border-b border-line bg-white p-3 md:static md:block md:max-h-none md:w-60 md:shrink-0 md:border-b-0 md:border-r`}>
+        <aside id="chat-sessions" aria-label="会话列表" className={`${sessionsOpen || initError ? "block" : "hidden"} absolute inset-x-0 top-14 z-10 max-h-72 min-w-0 overflow-y-auto border-b border-line bg-surface p-2 md:static md:col-start-1 md:row-start-2 md:block md:max-h-none md:border-b-0 md:border-r`}>
           {loading ? (
             <Skeleton rowClassName="h-12" />
           ) : initError ? (
-            <EmptyState title="会话加载失败" action={<Button variant="secondary" onClick={() => void initialize()}>重试</Button>} />
+            <div role="alert" className="flex flex-wrap items-center gap-2 p-2 text-sm text-negative">
+              会话加载失败<Button variant="secondary" onClick={() => void initialize()}>重试</Button>
+            </div>
           ) : (
-            <div className="stagger-list max-h-48 space-y-2 overflow-y-auto md:max-h-[70vh]">
+            <div className="max-h-[65dvh] space-y-1 overflow-y-auto">
               {sessions.map((session) => (
                 <div
                   key={session.id}
-                  className={`flex items-center rounded-lg ${current?.id === session.id ? "bg-active text-text" : "hover:bg-surface"}`}
+                  className={`flex min-w-0 items-center rounded-control ${current?.id === session.id ? "bg-active text-text" : "hover:bg-ground"}`}
                 >
                   <button
                     disabled={locked || messageLoading}
+                    aria-current={current?.id === session.id ? "true" : undefined}
+                    title={session.title}
                     onClick={() => void choose(session)}
-                    className="min-w-0 flex-1 truncate p-3 text-left text-sm transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100"
+                    className="min-w-0 flex-1 truncate rounded-control px-2 py-2 text-left text-sm transition-colors"
                   >
                     {session.title}
                   </button>
                   <button
                     disabled={locked}
                     aria-label={`删除会话 ${session.title}`}
-                  className="mr-2 p-1 text-muted transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out hover:text-text active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
+                    className="flex w-11 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:text-negative disabled:opacity-40 md:h-8 md:w-8"
                     onClick={() => void remove(session)}
                   >
                     <Trash2 size={14} />
@@ -570,40 +573,43 @@ export function ChatPage() {
             </div>
           )}
         </aside>
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <section className="flex min-h-0 min-w-0 flex-col md:col-start-2 md:row-span-2 md:row-start-1">
           {current && (
             <>
-              <details open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)} className="shrink-0 border-b border-line p-3 md:p-4">
-                <summary className="cursor-pointer text-sm text-muted">会话设置</summary>
-                <div className="max-h-[25dvh] space-y-3 overflow-y-auto pt-3 md:max-h-none">
-                <div className="flex gap-2">
-                  <input
-                    aria-label="会话标题"
-                    className="min-w-0 flex-1 font-medium"
-                    value={title}
-                    disabled={locked}
-                    onChange={(event) => setTitle(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void rename();
-                    }}
-                  />
-                  <Button
-                    variant="secondary"
-                    disabled={locked || !title.trim() || title.trim() === current.title}
-                    onClick={() => void rename()}
-                  >
-                    <Save size={15} />
-                    保存标题
-                  </Button>
-                </div>
-                <details>
-                  <summary className="num cursor-pointer text-sm text-muted">
-                    资料范围：{scope.length ? `已选 ${scope.length} 份` : "全库"}
-                  </summary>
-                  <div className="pt-2">
-                    <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={locked} />
+              <details className="shrink-0 border-b border-line px-3 md:px-4">
+                <summary className="cursor-pointer py-3 text-sm text-muted hover:text-text">
+                  <span className="ml-1 font-medium text-text">会话设置</span>
+                  <span className="ml-2 hidden max-w-[65%] truncate align-bottom md:inline-block" title={current.title}>{current.title}</span>
+                </summary>
+                <div className="max-h-[25dvh] space-y-3 overflow-y-auto pb-3 md:max-h-none">
+                  <div className="flex gap-2">
+                    <input
+                      aria-label="会话标题"
+                      className="min-w-0 flex-1 font-medium"
+                      value={title}
+                      disabled={locked}
+                      onChange={(event) => setTitle(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") void rename();
+                      }}
+                    />
+                    <Button
+                      variant="secondary"
+                      disabled={locked || !title.trim() || title.trim() === current.title}
+                      onClick={() => void rename()}
+                    >
+                      <Save size={15} />
+                      保存标题
+                    </Button>
                   </div>
-                </details>
+                  <details>
+                    <summary className="num cursor-pointer text-sm text-muted">
+                      资料范围：{scope.length ? `已选 ${scope.length} 份` : "全库"}
+                    </summary>
+                    <div className="pt-2">
+                      <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={locked} />
+                    </div>
+                  </details>
                 </div>
               </details>
               <div className="relative flex min-h-0 flex-1 flex-col">
@@ -612,28 +618,23 @@ export function ChatPage() {
                   onScroll={handleScroll}
                   tabIndex={0}
                   aria-label="对话消息"
-                  className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 md:max-h-[60vh] md:min-h-64 md:p-5"
+                  className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 md:max-h-[60dvh] md:!min-h-64 md:p-4 ${!messages.length && !stream ? "!min-h-40" : ""}`}
                 >
                   {messageLoading ? (
                     <Skeleton rowClassName="h-24" />
                   ) : messageError ? (
-                    <EmptyState title="消息加载失败" action={<Button variant="secondary" onClick={() => void choose(current)}>重试</Button>} />
+                    <div role="alert" className="flex flex-wrap items-center gap-3 py-2 text-sm text-negative">
+                      消息加载失败<Button variant="secondary" onClick={() => void choose(current)}>重试</Button>
+                    </div>
                   ) : !messages.length && !stream ? (
-                    <EmptyState
-                      title="开始一段学习对话"
-                      description="例如：这份资料的核心概念是什么？"
-                      action={
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            setDraft("请总结资料中的核心概念");
-                            textarea.current?.focus();
-                          }}
-                        >
-                          试试这个问题
-                        </Button>
-                      }
-                    />
+                    <div className="mx-auto max-w-lg py-6 md:py-10">
+                      <h2 className="text-base font-semibold text-text">开始一段学习对话</h2>
+                      <p className="mb-2 mt-1 text-sm text-muted">例如：这份资料的核心概念是什么？</p>
+                      <Button variant="secondary" onClick={() => {
+                        setDraft("请总结资料中的核心概念");
+                        textarea.current?.focus();
+                      }}>试试这个问题</Button>
+                    </div>
                   ) : (
                     messages.map((message, index) => (
                       <ChatMessageItem
@@ -676,7 +677,7 @@ export function ChatPage() {
                   </div>
                 )}
               </div>
-              <div className="shrink-0 border-t border-line bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))] md:p-4">
+              <div className="shrink-0 border-t border-line bg-ground p-3 pb-[max(12px,env(safe-area-inset-bottom))] md:px-4">
                 {stream && (
                   <div
                     role="status"
@@ -691,18 +692,15 @@ export function ChatPage() {
                           ? stageText(stream.activeStage)
                           : "正在准备研究…"}
                     </span>
-                    <span className="ml-auto shrink-0">研究助理</span>
                   </div>
                 )}
-                <div className="mb-3">
+                <div className="mb-2 grid gap-2">
                   <AnswerModeSelect
                     value={answerMode}
                     scopeCount={scope.length}
                     onChange={changeMode}
                     disabled={locked || messageLoading || messageError}
                   />
-                </div>
-                <div className="mb-3">
                   <WebModeSelect
                     value={webMode}
                     onChange={changeWebMode}
@@ -712,7 +710,7 @@ export function ChatPage() {
                 <textarea
                   ref={textarea}
                   aria-label="输入问题"
-                  className="max-h-56 min-h-20 w-full resize-none border-control bg-white"
+                  className="block max-h-56 min-h-20 w-full resize-none border-control bg-canvas"
                   value={draft}
                   disabled={locked || messageLoading || messageError}
                   placeholder="输入问题，Enter 发送，Shift+Enter 换行"

@@ -7,6 +7,7 @@ import { useToast } from "./Toast";
 const PRESETS = [
   { label: "DeepSeek 默认", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", vision: true },
   { label: "DeepSeek 推理", baseUrl: "https://api.deepseek.com", model: "deepseek-reasoner", vision: false },
+  { label: "智谱免费 (GLM-4-Flash)", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", vision: false },
   { label: "OpenAI 兼容", baseUrl: "https://api.openai.com/v1", model: "gpt-4o", vision: true },
 ] as const;
 
