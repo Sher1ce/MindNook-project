@@ -272,7 +272,7 @@ function SuggestionWhenIdle() {
 function PracticeNavigation({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
   return (
     <>
-      <PageHeader title="练习" description="从错题、自测和复测中巩固所学"
+      <PageHeader title="练习"
         overflowActions={<>
           <Button variant="ghost" aria-current={tab === "today" ? "page" : undefined} onClick={() => onSelect("today")}>今日任务</Button>
           <Button variant="ghost" aria-current={tab === "good-questions" ? "page" : undefined} onClick={() => onSelect("good-questions")}>好题库</Button>

@@ -5,6 +5,7 @@ import { ApiError, api, examApi } from "../api/client";
 import type { Document, ExamEstimate, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
 import { DocumentSelect } from "../components/DocumentSelect";
@@ -46,6 +47,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const [result, setResult] = useState<QuizResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{ kind: "open"; key: string } | { kind: "exit" } | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
   // D1：summative 未开考时后端不返回 questions，所有访问统一走这个兜底数组。
@@ -151,8 +153,12 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       setBusy(false);
     }
   }
-  async function open(key: string) {
-    if (quiz && !result && Object.values(answers).some(Boolean) && !window.confirm("离开后本次未提交的答案将丢失，是否继续？")) return;
+  function resetQuiz() {
+    setQuiz(null);
+    setResult(null);
+    setAnswers({});
+  }
+  async function loadQuizByKey(key: string) {
     setBusy(true);
     try {
       const data = await api.quiz(key);
@@ -161,9 +167,17 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       setAnswers(data.last_attempt?.answers ?? {});
     } catch (error) {
       toast(error);
+      throw error;
     } finally {
       setBusy(false);
     }
+  }
+  function open(key: string) {
+    if (quiz && !result && Object.values(answers).some(Boolean)) {
+      setPendingConfirm({ kind: "open", key });
+      return;
+    }
+    void loadQuizByKey(key).catch(() => undefined);
   }
   async function submit() {
     if (!quiz) return;
@@ -191,10 +205,10 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
             variant="secondary"
             disabled={busy || examRunning}
             onClick={() => {
-              if (result || window.confirm("确定结束本次答题？未提交答案将丢失。")) {
-                setQuiz(null);
-                setResult(null);
-                setAnswers({});
+              if (result) {
+                resetQuiz();
+              } else {
+                setPendingConfirm({ kind: "exit" });
               }
             }}
           >
@@ -372,7 +386,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                   {item.last_score === null ? "未提交" : `${item.last_score} 分`}
                 </p>
               </div>
-              <Button variant="secondary" className="shrink-0 whitespace-nowrap" disabled={busy || examRunning} onClick={() => void open(item.id)}>
+              <Button variant="secondary" className="shrink-0 whitespace-nowrap" disabled={busy || examRunning} onClick={() => open(item.id)}>
                 查看
               </Button>
             </Card>
@@ -391,6 +405,23 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               开始出题
             </Button>
           }
+        />
+      )}
+      {pendingConfirm && (
+        <ConfirmActionDialog
+          title={pendingConfirm.kind === "open" ? "切换自测记录" : "结束本次答题"}
+          confirmLabel={pendingConfirm.kind === "open" ? "继续查看" : "确定结束"}
+          description={pendingConfirm.kind === "open"
+            ? "离开后本次未提交的答案将丢失，是否继续？"
+            : "确定结束本次答题？未提交答案将丢失。"}
+          onClose={() => setPendingConfirm(null)}
+          onConfirm={async () => {
+            if (pendingConfirm.kind === "open") {
+              await loadQuizByKey(pendingConfirm.key);
+            } else {
+              resetQuiz();
+            }
+          }}
         />
       )}
     </>

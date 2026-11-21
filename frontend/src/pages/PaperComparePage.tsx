@@ -128,7 +128,7 @@ function PaperCompareResult() {
   const citedEvidence = reference?.evidence.filter(item => item.ref_no === reference.refNo) ?? [];
   const sourceLink = citedPaper && paperSourceLink(citedPaper.source_url);
   return <>
-    <PageHeader title="论文对比" description={comparison?.title ?? "横向阅读研究问题、方法与实验依据"} backTo="/papers"
+    <PageHeader title="论文对比" description={comparison?.title} backTo="/papers"
       secondaryActions={<PaperCompareActions />}
       segments={<nav aria-label="论文研究" className="flex flex-wrap gap-3 text-sm"><Link to="/papers" className="inline-flex min-h-11 items-center">分析</Link><Link to="/papers/compare" aria-current="page" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">对比</Link><Link to="/papers?packs=1" className="inline-flex min-h-11 items-center">知识包</Link></nav>} />
     {loading ? <section aria-busy="true" className="space-y-4">

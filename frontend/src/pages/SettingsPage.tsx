@@ -78,7 +78,7 @@ function QuotePreferencesPanel() {
           onChange={(event) => setEnabled(event.target.checked)}
         />
         <span>
-          在资料库页头显示今日名言
+          在首页问候区显示今日名言
           <span className="mt-0.5 block text-xs text-muted">每天固定一句；关闭后不显示卡片，收藏仍保留。</span>
         </span>
       </label>
@@ -235,7 +235,6 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="设置"
-        description={`AI-learner ${health ? health.version : "Beta 1.23"} · 本地桌面端配置中心`}
         overflowActions={
           <Button variant="secondary" busy={loading} onClick={() => void load()}>
             刷新状态

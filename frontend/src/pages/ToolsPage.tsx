@@ -4,7 +4,7 @@ import { PageHeader } from "../components/PageHeader";
 
 export function ToolsPage() {
   return <>
-    <PageHeader title="工具" description="处理学习资料的常用工具" />
+    <PageHeader title="工具" />
     <ul aria-label="可用工具" className="border-y border-line">
       <li>
         <Link to="/ocr" className="group flex min-h-14 items-center gap-3 px-2 py-3 transition-colors hover:bg-surface sm:px-3">

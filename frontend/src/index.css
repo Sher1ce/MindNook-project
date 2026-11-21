@@ -462,7 +462,7 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .animate-spin, .animate-pulse, .animate-bounce, .animate-ping { animation: none !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
-  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop, .animate-drawer-right, .animate-popover-down, .animate-popover-up { animation-name: fade-in; }
+  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop, .animate-drawer-right, .animate-drawer-right-out, .animate-popover-down, .animate-popover-up { animation-name: fade-in; }
   .library-layout { transition: none !important; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
   .cartoon-pop, .cartoon-float, .cartoon-twinkle, .star-particle { animation: none !important; }
@@ -485,7 +485,8 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   outline: none !important;
   box-shadow: none !important;
 }
-aside[aria-label="应用侧栏"] { background: var(--sidebar); border-color: var(--sidebar-border); }
+aside[aria-label="应用侧栏"] { background: var(--canvas); border-color: var(--sidebar-border); }
+:root[data-theme="night"] aside[aria-label="应用侧栏"] { background: var(--sidebar); }
 aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link { color: var(--sidebar-muted); }
@@ -524,8 +525,12 @@ aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stro
 
 /* S2 分类树：桌面主区左侧 240px 栏，可按折叠按钮收成 44px 导轨；<1280 由 JS 切抽屉。 */
 @keyframes drawer-right-in {
-  from { opacity: 0; transform: translate3d(28px, 0, 0); }
+  from { opacity: 0.65; transform: translate3d(100%, 0, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes drawer-right-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(100%, 0, 0); }
 }
 @keyframes popover-down-in {
   from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.97); }
@@ -535,7 +540,8 @@ aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stro
   from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
-.animate-drawer-right { animation: drawer-right-in 240ms var(--ease-drawer) both; }
+.animate-drawer-right { animation: drawer-right-in 360ms var(--ease-drawer) both; }
+.animate-drawer-right-out { animation: drawer-right-out 280ms var(--ease-drawer) both; }
 .animate-popover-down { transform-origin: top left; animation: popover-down-in 160ms var(--ease-out) both; }
 .animate-popover-up { transform-origin: bottom left; animation: popover-up-in 160ms var(--ease-out) both; }
 

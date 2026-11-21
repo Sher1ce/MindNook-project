@@ -6,6 +6,7 @@ import type { ArchiveJob, Subject } from "../api/types";
 import { ArchiveDialog, startOrResumeArchive } from "../components/ArchiveDialog";
 import { ArchiveHistory } from "../components/ArchiveHistory";
 import { Button } from "../components/Button";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
@@ -29,6 +30,7 @@ export function SubjectsPage() {
   const [editor, setEditor] = useState<Subject | "new" | null>(null);
   const [history, setHistory] = useState<Subject | null>(null);
   const [archiveJob, setArchiveJob] = useState<ArchiveJob | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{ kind: "archive" | "delete"; subject: Subject } | null>(null);
   const [busy, setBusy] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [expandedCourses, setExpandedCourses] = useState<string[]>([]);
@@ -42,32 +44,37 @@ export function SubjectsPage() {
 
   async function startArchive(subject: Subject) {
     if (!subject.document_count || busy) return;
-    if (!window.confirm(`为“${subject.name}”生成学科归档？预计耗时 1–3 分钟，可离开页面，任务会在后台继续。`)) return;
     setBusy(true);
     try {
       const job = await startOrResumeArchive(subject.id, toast);
       setArchiveJob(job);
       archiveChanged(job);
-    } catch (error) { toast(error); }
-    finally { setBusy(false); }
+    } catch (error) {
+      toast(error);
+      throw error;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function remove(subject: Subject) {
     if (busy) return;
-    if (!window.confirm(`确定删除学科“${subject.name}”？资料不会被删除，将移至未分类。`)) return;
     setBusy(true);
     try {
       await api.deleteSubject(subject.id);
       await reload();
-    } catch (error) { toast(error); }
-    finally { setBusy(false); }
+    } catch (error) {
+      toast(error);
+      throw error;
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <>
       <PageHeader
         title="学科档案"
-        description="选一个学科，看进度和资料"
         primaryAction={<Button onClick={() => setEditor("new")}><Plus size={16} aria-hidden="true" />新建学科</Button>}
         overflowActions={<>
           <button onClick={() => setCollapsedGroups([])}>展开全部大类</button>
@@ -118,8 +125,12 @@ export function SubjectsPage() {
             busy,
             onEdit: setEditor,
             onHistory: setHistory,
-            onArchive: (subject) => void startArchive(subject),
-            onDelete: (subject) => void remove(subject),
+            onArchive: (subject) => {
+              if (subject.document_count && !busy) setConfirmAction({ kind: "archive", subject });
+            },
+            onDelete: (subject) => {
+              if (!busy) setConfirmAction({ kind: "delete", subject });
+            },
           }}
         />
       )}
@@ -135,6 +146,20 @@ export function SubjectsPage() {
       )}
       {archiveJob && (
         <ArchiveDialog key={archiveJob.id} initialJob={archiveJob} onClose={() => setArchiveJob(null)} onChanged={archiveChanged} />
+      )}
+      {confirmAction && (
+        <ConfirmActionDialog
+          title={confirmAction.kind === "archive" ? "生成学科归档" : "删除学科"}
+          confirmLabel={confirmAction.kind === "archive" ? "开始生成" : "确认删除"}
+          danger={confirmAction.kind === "delete"}
+          description={confirmAction.kind === "archive"
+            ? `为“${confirmAction.subject.name}”生成学科归档？预计耗时 1–3 分钟，可离开页面，任务会在后台继续。`
+            : `确定删除学科“${confirmAction.subject.name}”？资料不会被删除，将移至未分类。`}
+          onClose={() => setConfirmAction(null)}
+          onConfirm={() => confirmAction.kind === "archive"
+            ? startArchive(confirmAction.subject)
+            : remove(confirmAction.subject)}
+        />
       )}
     </>
   );

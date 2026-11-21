@@ -7,6 +7,7 @@ import type { Card as NoteCard, Document } from "../api/types";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { Badge } from "../components/Badge";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { EmptyState } from "../components/EmptyState";
 import { Skeleton } from "../components/Skeleton";
 import { DocumentSelect } from "../components/DocumentSelect";
@@ -20,6 +21,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   const [count, setCount] = useState(5);
   const [flipped, setFlipped] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<NoteCard | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const form = useRef<HTMLDivElement>(null);
@@ -64,7 +66,6 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
     }
   }
   async function remove(card: NoteCard) {
-    if (!window.confirm(`确定删除卡片“${card.front}”？`)) return;
     setBusy(true);
     try {
       await api.deleteCard(card.id);
@@ -72,13 +73,14 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
       setFlipped((old) => old.filter((key) => key !== card.id));
     } catch (error) {
       toast(error);
+      throw error;
     } finally {
       setBusy(false);
     }
   }
   return (
     <>
-      {!embedded && <PageHeader title="学习卡片" description="翻转卡片，主动回忆关键知识" secondaryActions={<Link to="/knowledge" className="text-sm text-accent underline">返回知识点</Link>} />}
+      {!embedded && <PageHeader title="学习卡片" secondaryActions={<Link to="/knowledge" className="text-sm text-accent underline">返回知识点</Link>} />}
       <Card className="mb-6">
         <div ref={form}>
           <h2 className="mb-4 font-semibold">生成笔记卡片</h2>
@@ -152,7 +154,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
                 <button
                   aria-label={`删除卡片 ${card.front}`}
                   disabled={busy}
-                  onClick={() => void remove(card)}
+                  onClick={() => setConfirmDelete(card)}
                   className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-white p-2 text-muted opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
                 >
                   <Trash2 size={16} />
@@ -196,6 +198,15 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
             );
           })}
         </div>
+      )}
+      {confirmDelete && (
+        <ConfirmActionDialog
+          title="删除卡片"
+          confirmLabel="确认删除"
+          description={`确定删除卡片“${confirmDelete.front}”？`}
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => remove(confirmDelete)}
+        />
       )}
     </>
   );

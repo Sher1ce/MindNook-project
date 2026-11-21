@@ -76,7 +76,6 @@ export function CoursesPage() {
     <>
       <PageHeader
         title="课程"
-        description="把资料串成一条学习路径，按课时推进并留下进度"
         primaryAction={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setBootstrapOpen(true)}>极简建课（目录/真题）</Button>

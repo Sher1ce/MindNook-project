@@ -114,6 +114,7 @@ export function useAgentChat() {
   const [stream, setStream] = useState<StreamView | null>(null);
   const [following, setFollowing] = useState(true);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<ChatSession | null>(null);
   const streamRef = useRef<StreamView | null>(null);
   const frameRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -234,6 +235,22 @@ export function useAgentChat() {
     api.documents().then(setDocuments).catch(toast);
   }, [initialize, toast]);
 
+  useEffect(() => {
+    const onExternalChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source === "chat") return;
+      void api.sessions().then((data) => {
+        const list = data.filter((session) => session.title !== QUICK_ASK_TITLE);
+        setSessions(list);
+        if (current && !list.some((s) => s.id === current.id) && list.length) {
+          void choose(list[0]);
+        }
+      }).catch(() => undefined);
+    };
+    window.addEventListener("ai-learner:sessions-changed", onExternalChange);
+    return () => window.removeEventListener("ai-learner:sessions-changed", onExternalChange);
+  }, [choose, current]);
+
   useEffect(() => () => {
     abortRef.current?.abort();
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
@@ -278,12 +295,17 @@ export function useAgentChat() {
     scrollToBottom();
   }
 
+  function notifySessionsChanged() {
+    window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
+  }
+
   async function create() {
     setBusy(true);
     try {
       const session = await api.createSession(scope);
       setSessions((list) => [session, ...list]);
       await choose(session);
+      notifySessionsChanged();
     } catch (error) {
       toast(error);
     } finally {
@@ -298,6 +320,7 @@ export function useAgentChat() {
       const session = await api.renameSession(current.id, title.trim());
       setCurrent(session);
       setSessions((list) => list.map((item) => (item.id === session.id ? session : item)));
+      notifySessionsChanged();
     } catch (error) {
       toast(error);
     } finally {
@@ -305,8 +328,17 @@ export function useAgentChat() {
     }
   }
 
-  async function remove(session: ChatSession) {
-    if (!window.confirm(`确定删除会话“${session.title}”？`)) return;
+  function requestRemove(session: ChatSession) {
+    setPendingDelete(session);
+  }
+
+  function cancelRemove() {
+    setPendingDelete(null);
+  }
+
+  async function confirmRemove() {
+    const session = pendingDelete;
+    if (!session) return;
     setBusy(true);
     try {
       await api.deleteSession(session.id);
@@ -320,6 +352,8 @@ export function useAgentChat() {
           await choose(fresh);
         }
       }
+      setPendingDelete(null);
+      notifySessionsChanged();
     } catch (error) {
       toast(error);
     } finally {
@@ -483,9 +517,9 @@ export function useAgentChat() {
     answerMode, changeMode, webMode, changeWebMode, usage, exhausted,
     title, setTitle, draft, setDraft, loading, busy, sending,
     messageLoading, messageError, initError, stream, following,
-    sessionsOpen, setSessionsOpen, locked,
+    sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, textarea,
-    initialize, choose, create, rename, remove, send, askVariant,
+    initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,
     documentImported, handleScroll, resumeFollow,
   };
 }

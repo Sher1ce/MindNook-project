@@ -144,7 +144,6 @@ export function NotesArchivePage() {
     <>
       <PageHeader
         title="学习档案"
-        description="课程笔记与复习归档"
         primaryAction={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />生成笔记</Button>}
       />
 

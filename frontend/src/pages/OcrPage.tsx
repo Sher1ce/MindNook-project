@@ -197,7 +197,7 @@ export function OcrPage() {
 
   return (
     <>
-      <PageHeader title="识图" description="把图片转成可编辑文字，存入资料库或直接提问" />
+      <PageHeader title="识图" />
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-line py-2">

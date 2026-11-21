@@ -1,7 +1,7 @@
 // Domain: 资 - 学科档案按大类展示学科卡片及关联课程。
 import clsx from "clsx";
 import { ArrowRight, ChevronRight } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Course, Subject } from "../../api/types";
 import { coursePercent } from "../../utils/courses";
 import { subjectStyle } from "../../utils/colors";
@@ -95,6 +95,7 @@ function SubjectCard({ subject, metrics, courses, expanded, onToggleCourses, act
   onToggleCourses: () => void;
   actions: SubjectActions;
 }) {
+  const navigate = useNavigate();
   const href = `/subjects/${encodeURIComponent(subject.id)}`;
   const description = subject.description?.trim();
   const knowledge = metrics?.knowledge;
@@ -103,7 +104,15 @@ function SubjectCard({ subject, metrics, courses, expanded, onToggleCourses, act
   const activity = parseActivity(metrics?.activity);
 
   return (
-    <li data-subject={subject.id} style={subjectStyle(subject.id)} className="flex min-w-0 flex-col rounded-panel border border-line bg-ground p-4">
+    <li
+      data-subject={subject.id}
+      style={subjectStyle(subject.id)}
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest("a, button, [role='menu'], [role='menuitem']")) return;
+        navigate(href);
+      }}
+      className="flex min-w-0 cursor-pointer flex-col rounded-panel border border-line bg-ground p-4 transition-[border-color,box-shadow,transform] duration-150 hover:border-accent/50 hover:shadow-sm"
+    >
       <div className="flex items-start justify-between gap-2">
         <h3 className="m-0 min-w-0 text-[17px] font-bold leading-6">
           <Link to={href} className="flex min-h-9 items-start gap-2 py-1.5 text-text underline-offset-4 hover:underline">

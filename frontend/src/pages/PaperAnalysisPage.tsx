@@ -100,7 +100,7 @@ function PaperAnalysisResult() {
     finally { setBusy(null); }
   }
   return <>
-    <PageHeader title="论文研究" description={paper?.title ?? "从研究问题到实验依据，逐项读懂论文"}
+    <PageHeader title="论文研究" description={paper?.title}
       backTo="/library"
       primaryAction={<Button onClick={() => setImportOpen(true)}>导入论文</Button>}
       segments={<nav aria-label="论文研究" className="flex flex-wrap items-center gap-3 text-sm"><Link aria-current="page" to="/papers" className="min-h-11 inline-flex items-center font-medium underline underline-offset-4">分析</Link><Link to="/papers/compare" className="min-h-11 inline-flex items-center">对比</Link><Button variant="ghost" onClick={() => setPacksOpen(true)}>知识包</Button></nav>}

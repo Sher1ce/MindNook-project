@@ -1,28 +1,51 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
-import { Archive, Brain, Flame, FolderOpen, Home, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import type { Health } from "../api/types";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import {
+  Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
+  FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
+  PanelLeftClose, PanelLeftOpen, Search, Settings, Trash2, Wrench, X,
+} from "lucide-react";
+import { api } from "../api/client";
+import type { ChatSession, Health } from "../api/types";
+import { ConfirmActionDialog } from "./ConfirmActionDialog";
+import { QUICK_ASK_TITLE } from "./quickAsk/QuickAskContext";
+import { useToast } from "./Toast";
 
-// 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
-const groups = [
-  { label: "导航", links: [
-    ["/", "首页", Home], ["/library", "资料库", FolderOpen], ["/subjects", "学习", GraduationCap],
-    ["/practice", "练习", ClipboardList],
-    ["/knowledge/heatmap", "掌握热力图", Flame], ["/memories", "记忆库", Brain], ["/english", "英语", BookMarked],
-    ["/chat", "对话", MessagesSquare],
-  ] },
-  { label: "工具", links: [
-    ["/tools", "识图", Wrench],
-  ] },
-] as const;
+type NavItem = { to: string; label: string; Icon: typeof Home; match?: (pathname: string, search: string) => boolean };
+type NavGroup = { key: string; label: string; items: NavItem[] };
 
-const researchLinks = [
-  ["/papers", "论文分析", FileText],
-  ["/papers/compare", "多篇对比", Layers],
-  ["/papers?packs=1", "知识包", Package],
-] as const;
+const navGroups: NavGroup[] = [
+  {
+    key: "learn",
+    label: "学习",
+    items: [
+      { to: "/subjects", label: "课程学习", Icon: GraduationCap },
+      { to: "/practice", label: "巩固自测", Icon: ClipboardList },
+      { to: "/english", label: "单词作文", Icon: BookMarked },
+    ],
+  },
+  {
+    key: "insights",
+    label: "学情与资料",
+    items: [
+      { to: "/knowledge/heatmap", label: "掌握热力图", Icon: Flame },
+      { to: "/memories", label: "记忆库", Icon: Brain },
+      { to: "/notes/archive", label: "学习档案", Icon: Archive },
+      { to: "/library", label: "资料库", Icon: FolderOpen },
+    ],
+  },
+  {
+    key: "tools",
+    label: "工具与研究",
+    items: [
+      { to: "/tools", label: "识图", Icon: Wrench },
+      { to: "/papers", label: "论文分析", Icon: FileText, match: (p, s) => p === "/papers" && new URLSearchParams(s).get("packs") !== "1" },
+      { to: "/papers/compare", label: "多篇对比", Icon: Layers },
+      { to: "/papers?packs=1", label: "知识包", Icon: Package, match: (p, s) => p === "/papers" && new URLSearchParams(s).get("packs") === "1" },
+    ],
+  },
+];
 
-/** 不在侧栏、但仍可直接访问的页面标题（移动端顶栏用）。 */
 const pageTitles: Record<string, string> = {
   "/cards": "学习卡片", "/knowledge": "知识点", "/courses": "课程", "/ocr": "识图",
   "/today": "今日任务", "/quiz": "自测", "/review": "错题本", "/good-questions": "好题库", "/cram": "考试救急",
@@ -36,19 +59,51 @@ type NavigationProps = {
   onSearch: () => void;
 };
 
-function Navigation({ health, checked: _checked, collapsed = false, onToggleCollapse, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
+function Navigation({
+  health, checked: _checked, collapsed = false, onToggleCollapse, onSearch, mobile = false, onNavigate, closeButton,
+}: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
   const { pathname, search } = useLocation();
-  const [researchOpen, setResearchOpen] = useState(true);
-  const researchId = mobile ? "mobile-research-navigation" : "research-navigation";
-  const packs = pathname === "/papers" && new URLSearchParams(search).get("packs") === "1";
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ learn: true, insights: true, tools: true, recent: true });
+  const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
+  const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
   const version = !health?.version || health.version.startsWith("Beta") ? "v1.0" : health.version;
   const slim = !mobile && collapsed;
-  const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150 `;
+  const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
+  const activeSessionId = new URLSearchParams(search).get("session");
+
+  const loadRecentSessions = useCallback(() => {
+    void api.sessions()
+      .then((list) => setRecentSessions(list.filter((s) => s.title !== QUICK_ASK_TITLE).slice(0, 6)))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => { loadRecentSessions(); }, [loadRecentSessions, pathname]);
+  useEffect(() => {
+    const onSessionsChanged = () => loadRecentSessions();
+    window.addEventListener("ai-learner:sessions-changed", onSessionsChanged);
+    return () => window.removeEventListener("ai-learner:sessions-changed", onSessionsChanged);
+  }, [loadRecentSessions]);
+
+  const toggleGroup = (key: string) => setOpenGroups((old) => ({ ...old, [key]: !old[key] }));
+
+  async function confirmDeleteSession() {
+    if (!deletingSession) return;
+    try {
+      await api.deleteSession(deletingSession.id);
+      setRecentSessions((old) => old.filter((s) => s.id !== deletingSession.id));
+      setDeletingSession(null);
+      window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "sidebar" } }));
+    } catch (cause) {
+      toast(cause);
+    }
+  }
 
   return (
     <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
-      <div className={`flex shrink-0 border-b border-line/70 ${slim ? "flex-col items-center gap-1 py-2" : "h-12 items-center justify-between px-3"}`}>
+      <div className={`flex shrink-0 ${slim ? "flex-col items-center gap-1 py-2" : "h-11 items-center justify-between px-3"}`}>
         <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 首页" className="flex min-w-0 items-center gap-2.5">
           <img src="/icon.svg" alt="" aria-hidden="true" width={24} height={24} className="shrink-0 rounded-[7px]" />
           {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">AI-learner</span>}
@@ -59,65 +114,153 @@ function Navigation({ health, checked: _checked, collapsed = false, onToggleColl
             aria-label={slim ? "展开左侧边栏" : "收起左侧边栏"}
             title={slim ? "展开侧边栏" : "收起侧边栏"}
             onClick={onToggleCollapse}
-            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-text md:flex"
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-ground/80 hover:text-text md:flex"
           >
             {slim ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
           </button>
         )}
         {closeButton}
       </div>
-      <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain py-3 ${slim ? "px-1.5" : "px-2.5"}`}>
-        <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+K" className={`${linkClass} w-full text-muted hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent`}
-          onClick={() => { onNavigate?.(); onSearch(); }}>
-          <Search size={16} className="shrink-0" aria-hidden="true" />
-          <span className={labelClass}>全局搜索</span>
-          {!slim && !mobile && <kbd className="ml-auto text-xs opacity-75">⌃K</kbd>}
-        </button>
-        {groups.map((group) => (
-          <div key={group.label}>
-            {!slim && <p className="mb-1.5 px-2.5 text-[12px] text-muted">{group.label}</p>}
-            <div className="space-y-0.5">
-              {group.links.map(([to, label, Icon]) => (
-                <NavLink key={to} to={to} end={to === "/"} title={label} aria-label={label}
-                  className={linkClass} onClick={onNavigate}>
-                  <Icon size={16} className="shrink-0" aria-hidden="true" />
-                  <span className={labelClass}>{label}</span>
-                </NavLink>
-              ))}
-              {group.label === "工具" && <>
-                <button type="button" title="论文研究" aria-label="论文研究" aria-expanded={!slim && researchOpen} aria-controls={researchId}
-                  onClick={() => {
-                    if (slim && onToggleCollapse) onToggleCollapse();
-                    else setResearchOpen(value => !value);
-                  }} className={`${linkClass} w-full text-left`}>
-                  <FileText size={16} className="shrink-0" aria-hidden="true" />
-                  <span className={labelClass}>论文研究</span>
-                  {!slim && <ChevronDown size={14} aria-hidden="true" className={`ml-auto shrink-0 transition-transform ${researchOpen ? "" : "-rotate-90"}`} />}
+
+      <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain py-2 ${slim ? "px-1.5" : "px-2.5"}`}>
+        <div className="space-y-0.5">
+          <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+K" className={`${linkClass} w-full text-muted hover:bg-ground/70 focus-visible:ring-2 focus-visible:ring-accent`}
+            onClick={() => { onNavigate?.(); onSearch(); }}>
+            <Search size={16} className="shrink-0" aria-hidden="true" />
+            <span className={labelClass}>全局搜索</span>
+            {!slim && !mobile && <kbd className="ml-auto text-xs opacity-75">⌃K</kbd>}
+          </button>
+          <NavLink to="/" end title="首页" aria-label="首页" className={linkClass} onClick={onNavigate}>
+            <Home size={16} className="shrink-0" aria-hidden="true" />
+            <span className={labelClass}>首页</span>
+          </NavLink>
+        </div>
+
+        {/* 三组可折叠分类 + grid-rows 顺滑上补动画 */}
+        {navGroups.map((group) => {
+          const isOpen = openGroups[group.key] !== false;
+          return (
+            <div key={group.key}>
+              {!slim && (
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(group.key)}
+                  className="mb-1 flex w-full items-center justify-between rounded-row px-2.5 py-1 text-[12px] font-medium text-muted transition-colors hover:text-text"
+                >
+                  <span>{group.label}</span>
+                  <ChevronDown size={13} className={`transition-transform duration-200 ${isOpen ? "" : "-rotate-90"}`} />
                 </button>
-                {!slim && researchOpen && <div id={researchId} className={mobile ? "research-navigation space-y-0.5 pl-3" : "space-y-0.5 pl-3"}>
-                  {researchLinks.map(([to, label, Icon]) => {
-                    const selected = to === "/papers?packs=1" ? packs : to === "/papers" ? pathname === to && !packs : pathname === to;
-                    return <Link key={to} to={to} title={label} aria-label={label} aria-current={selected ? "page" : undefined}
-                      className={`${linkClass}${selected ? " active" : ""}`} onClick={onNavigate}>
-                      <Icon size={16} className="shrink-0" aria-hidden="true" /><span className={labelClass}>{label}</span>
-                    </Link>;
+              )}
+              <div
+                className={slim ? "space-y-0.5" : `grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+                  isOpen ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className={slim ? "space-y-0.5" : "min-h-0 space-y-0.5 overflow-hidden"}>
+                  {group.items.map(({ to, label, Icon, match }) => {
+                    const customActive = match ? match(pathname, search) : undefined;
+                    if (customActive !== undefined) {
+                      return (
+                        <NavLink
+                          key={to}
+                          to={to}
+                          title={label}
+                          aria-label={label}
+                          aria-current={customActive ? "page" : undefined}
+                          className={`${linkClass}${customActive ? " active" : ""}`}
+                          onClick={onNavigate}
+                        >
+                          <Icon size={16} className="shrink-0" aria-hidden="true" />
+                          <span className={labelClass}>{label}</span>
+                        </NavLink>
+                      );
+                    }
+                    return (
+                      <NavLink key={to} to={to} title={label} aria-label={label} className={linkClass} onClick={onNavigate}>
+                        <Icon size={16} className="shrink-0" aria-hidden="true" />
+                        <span className={labelClass}>{label}</span>
+                      </NavLink>
+                    );
                   })}
-                </div>}
-              </>}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        {/* 同一根左侧栏下半段的「最近对话」：零额外占用横向宽度 */}
+        {!slim && recentSessions.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              aria-expanded={openGroups.recent !== false}
+              onClick={() => toggleGroup("recent")}
+              className="mb-1 flex w-full items-center justify-between rounded-row px-2.5 py-1 text-[12px] font-medium text-muted transition-colors hover:text-text"
+            >
+              <span>最近对话</span>
+              <ChevronDown size={13} className={`transition-transform duration-200 ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
+            </button>
+            <div
+              className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+                openGroups.recent !== false ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
+              }`}
+            >
+              <div className="min-h-0 space-y-0.5 overflow-hidden">
+                {recentSessions.map((session) => {
+                  const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
+                  return (
+                    <div
+                      key={session.id}
+                      className={`group/session flex items-center rounded-row pr-1 transition-colors ${active ? "bg-ground/90 text-text font-medium" : "hover:bg-ground/60"}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigate?.();
+                          navigate(`/?session=${encodeURIComponent(session.id)}`);
+                        }}
+                        title={session.title}
+                        className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-muted hover:text-text"
+                      >
+                        <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
+                        <span className="truncate">{session.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`删除会话 ${session.title}`}
+                        onClick={() => setDeletingSession(session)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover/session:opacity-100 focus-visible:opacity-100"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        ))}
+        )}
       </nav>
+
+      {/* 左下角：只保留设置与版本号 */}
       <div className={`shrink-0 pb-3 pt-2 ${slim ? "px-1.5" : "px-2.5"}`}>
-        <NavLink to="/notes/archive" title="学习档案" aria-label="学习档案" className={linkClass} onClick={onNavigate}>
-          <Archive size={16} className="shrink-0" aria-hidden="true" /><span className={labelClass}>学习档案</span>
-        </NavLink>
         <NavLink to="/settings" title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
           <Settings size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>设置</span>
         </NavLink>
-        {!slim && <p className="num mt-2.5 px-2.5 text-[12px] text-muted/80">{version}</p>}
+        {!slim && <p className="num mt-2 px-2.5 text-[12px] text-muted/75">{version}</p>}
       </div>
+
+      {deletingSession && (
+        <ConfirmActionDialog
+          title="删除会话"
+          description={`确定删除会话「${deletingSession.title}」吗？删除后无法恢复。`}
+          confirmLabel="删除"
+          onConfirm={confirmDeleteSession}
+          onClose={() => setDeletingSession(null)}
+        />
+      )}
     </div>
   );
 }
@@ -130,16 +273,14 @@ export function Sidebar(props: NavigationProps) {
   const close = useRef<HTMLButtonElement>(null);
   const title = (() => {
     if (location.pathname === "/settings") return "设置";
-    if (location.pathname === "/library") return "首页";
+    if (location.pathname === "/library") return "资料库";
     if (location.pathname === "/papers" && new URLSearchParams(location.search).get("packs") === "1") return "知识包";
     if (location.pathname === "/papers/compare") return "论文对比";
     if (location.pathname === "/papers") return "论文分析";
     if (location.pathname.startsWith("/learning/")) return "学习";
-    const links = groups.flatMap((group) => [...group.links]);
-    const match = links.find(([path]) => (path === "/"
-      ? location.pathname === "/"
-      : location.pathname === path || location.pathname.startsWith(`${path}/`)));
-    return match?.[1] ?? pageTitles[location.pathname] ?? "AI-learner";
+    const allItems = navGroups.flatMap((g) => g.items);
+    const match = allItems.find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
+    return match?.label ?? pageTitles[location.pathname] ?? "AI-learner";
   })();
 
   useEffect(() => { setOpen(false); }, [location.key]);
@@ -164,7 +305,7 @@ export function Sidebar(props: NavigationProps) {
   return <>
     <aside
       aria-label="应用侧栏"
-      className={`fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-line bg-ground transition-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:flex ${
+      className={`fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden bg-canvas transition-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:flex ${
         props.collapsed ? "w-14" : "w-56"
       }`}
     >
@@ -180,7 +321,7 @@ export function Sidebar(props: NavigationProps) {
       </button>
     </header>
     {open && <dialog ref={dialog} id="mobile-navigation" aria-label="应用导航" aria-modal="true" className="mobile-navigation m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 text-text backdrop:bg-black/30" onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
-      <div className="h-full w-[calc(100%_-_24px)] animate-panel-in bg-ground pb-[env(safe-area-inset-bottom)]" >
+      <div className="h-full w-[calc(100%_-_24px)] animate-panel-in bg-ground pb-[env(safe-area-inset-bottom)]">
         <Navigation {...props} mobile onNavigate={() => setOpen(false)} closeButton={<button ref={close} type="button" aria-label="关闭菜单" onClick={() => setOpen(false)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted"><X size={20} aria-hidden="true" /></button>} />
       </div>
     </dialog>}

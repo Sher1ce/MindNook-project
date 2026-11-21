@@ -72,7 +72,7 @@ export function KnowledgeHeatmapPage() {
 
   return (
     <>
-      <PageHeader title="知识地图" description="找薄弱点与前置依赖，决定下一步复习什么" />
+      <PageHeader title="知识地图" />
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t border-line py-3 text-sm text-negative">
           <p className="min-w-0 flex-1 break-words">{error}</p>

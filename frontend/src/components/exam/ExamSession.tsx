@@ -5,6 +5,7 @@ import { LockKeyhole } from "lucide-react";
 import type { ExamEstimate, Quiz } from "../../api/types";
 import { Button } from "../Button";
 import { Card } from "../Card";
+import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { MathText } from "../MathText";
 import { QuestionInput } from "../QuestionInput";
 import { Skeleton } from "../Skeleton";
@@ -42,8 +43,10 @@ function useMobile(): boolean {
 export function ExamSession({ quiz, estimate, onError, onRunningChange, onSealed, onResumeActive, onFocusQuestion }: Props) {
   const s = useExamSession(quiz.id, onError, onSealed);
   const mobile = useMobile();
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const running = s.phase === "running";
   useEffect(() => {
+    if (!running) setConfirmSubmitOpen(false);
     onRunningChange(running);
     return () => onRunningChange(false);
   }, [running, onRunningChange]);
@@ -80,11 +83,14 @@ export function ExamSession({ quiz, estimate, onError, onRunningChange, onSealed
   }
 
   const answered = questions.filter((q) => (s.answers[q.id] ?? "").trim()).length;
+  const left = questions.length - answered;
   const overPreset = progress?.mode !== "strict" && s.remainingSeconds === null && progress?.time_limit_seconds != null && s.elapsedSeconds > progress.time_limit_seconds;
 
   function confirmSubmit() {
-    const left = questions.length - answered;
-    if (left > 0 && !window.confirm(`还有 ${left} 题未作答，交卷后不能再修改，确定交卷？`)) return;
+    if (left > 0) {
+      setConfirmSubmitOpen(true);
+      return;
+    }
     void s.submit();
   }
 
@@ -127,6 +133,16 @@ export function ExamSession({ quiz, estimate, onError, onRunningChange, onSealed
           {submitButton}
           <span className="min-w-0 text-[13px] text-muted">可以不答完就交卷，未答题目记为“未作答”，不算错题。</span>
         </div>
+      )}
+      {confirmSubmitOpen && (
+        <ConfirmActionDialog
+          title="确认交卷"
+          confirmLabel="确认交卷"
+          danger={false}
+          description={`还有 ${left} 题未作答，交卷后不能再修改，确定交卷？`}
+          onClose={() => setConfirmSubmitOpen(false)}
+          onConfirm={() => s.submit()}
+        />
       )}
     </>
   );
