@@ -25,6 +25,9 @@ function shortTime(value: string): string {
 }
 
 function normalizeStem(title: string): string {
+  if (/习题.*答案/i.test(title)) {
+    return "__answer_series_exercises__";
+  }
   return title
     .replace(/\.(pdf|docx|md|txt|png|jpe?g|webp)$/i, "")
     .replace(/[（(][^）)]*(?:整理|纠错|转写|版本|副本|copy|v\d+)[^）)]*[）)]/gi, "")
@@ -72,7 +75,7 @@ function Row({
     (kind === "warning" || kind === "duplicate" || (kind === "unindexed" && !isSystemAsset))
   ));
   return (
-    <li className={clsx("flex min-w-0 items-start gap-3 border-t border-line px-3 py-3", selected && "bg-active")}>
+    <li className={clsx("group flex min-w-0 items-start gap-3 border-t border-line px-3 py-2.5 transition-colors hover:bg-surface/40", selected && "bg-active")}>
       <input
         type="checkbox"
         className="mt-1 h-4 w-4 shrink-0 accent-accent"
@@ -108,19 +111,19 @@ function Row({
           )}
         </p>
       </div>
-      <span className="hidden w-20 shrink-0 items-center justify-end sm:flex">
-        <Badge>{typeLabel[doc.source_type] ?? doc.source_type}</Badge>
+      <span className="hidden shrink-0 items-center gap-2 text-xs text-muted sm:flex">
+        <span>{typeLabel[doc.source_type] ?? doc.source_type}</span>
+        {doc.status !== "ready" && (
+          <Badge tone={statusTone[doc.status]}>{statusLabel[doc.status]}</Badge>
+        )}
+        <span className="num w-11 text-right">{shortTime(doc.created_at)}</span>
       </span>
-      <span className="hidden w-20 shrink-0 justify-end sm:flex">
-        <Badge tone={statusTone[doc.status]}>{statusLabel[doc.status]}</Badge>
-      </span>
-      <span className="num hidden w-14 shrink-0 text-right text-[13px] leading-8 text-muted sm:block">{shortTime(doc.created_at)}</span>
       {onAssistant && (
         <button
           type="button"
           disabled={busy}
           onClick={() => onAssistant(doc)}
-          className="hidden h-7 shrink-0 items-center rounded-control border border-line bg-surface px-2 text-xs font-medium text-text transition-colors hover:border-accent sm:inline-flex"
+          className="hidden h-7 shrink-0 items-center rounded-control border border-line bg-ground px-2 text-xs font-medium text-text transition-[opacity,border-color] hover:border-accent sm:inline-flex sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
         >
           AI 整理
         </button>
@@ -308,22 +311,31 @@ export function DocumentGroupList({
     const userLectures = lectures
       .map((lecture) => ({ ...lecture, rows: lecture.rows.filter((row) => !isSystem(row)) }))
       .filter((lecture) => lecture.rows.length > 0);
+    const namedLectures = userLectures.filter((lecture) => lecture.rows.length > 1 && lecture.label !== "未分讲次");
+    const looseRows = userLectures
+      .filter((lecture) => lecture.rows.length === 1 || lecture.label === "未分讲次")
+      .flatMap((lecture) => lecture.rows);
     const systemRows = lectures.flatMap((lecture) => lecture.rows.filter(isSystem));
     const systemKey = lectures.map((l) => l.key).join("|") || "sys";
     const sysOpen = openSystemAssets.includes(systemKey);
     return (
       <>
-        {userLectures.map((lecture) => (
+        {namedLectures.map((lecture) => (
           <div key={lecture.key} className={indent}>
             <Lecture
               group={lecture}
-              expanded={lecture.rows.length === 1 || openLectures.includes(lecture.key)}
+              expanded={openLectures.includes(lecture.key)}
               onToggleOpen={() => setOpenLectures((old) => toggle(old, lecture.key))}
               selection={selection}
               handlers={handlers}
             />
           </div>
         ))}
+        {looseRows.length > 0 && (
+          <div className={indent}>
+            <ClusteredRowList rows={looseRows} selection={selection} handlers={handlers} />
+          </div>
+        )}
         {systemRows.length > 0 && (
           <div className="mt-2 rounded-row border border-line bg-surface/50 px-3 py-2">
             <button
