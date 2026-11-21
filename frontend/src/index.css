@@ -474,7 +474,8 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 /* 深色侧栏（night 主题）：仅桌面侧栏换肤，移动端抽屉保持浅色 */
 /* Keep this outside the base layer so outline-none utilities on inputs cannot
    erase the keyboard indicator. Also covers summary and focusable regions. */
-:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 1px; }
+:focus:not(:focus-visible) { outline: none !important; }
 aside[aria-label="应用侧栏"] { background: var(--sidebar); border-color: var(--sidebar-border); }
 aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }

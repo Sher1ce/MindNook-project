@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
-import { ChevronDown, ChevronRight, Layers } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { Document } from "../../api/types";
-import { usesCourseGroups, type DocumentRow, type LectureGroup, type SubjectGroup } from "../../utils/documentGroups";
+import { type DocumentRow, type LectureGroup, type SubjectGroup } from "../../utils/documentGroups";
 import { subjectStyle } from "../../utils/colors";
 import { ActionMenu } from "../ActionMenu";
 import { Badge } from "../Badge";
@@ -203,75 +203,6 @@ function ClusteredRowList({
   );
 }
 
-/** 讲次组：同讲多份资料折成一行组行，展开看明细。 */
-function Lecture({
-  group, expanded, onToggleOpen, selection, handlers,
-}: {
-  group: LectureGroup;
-  expanded: boolean;
-  onToggleOpen: () => void;
-  selection: Set<string>;
-  handlers: RowHandlers;
-}) {
-  // 单份资料的讲次不出组头：直接渲染成一条列表行，讲次名放在行的归属里。
-  if (group.rows.length === 1) {
-    const row = group.rows[0];
-    return (
-      <Row
-        row={row}
-        selected={selection.has(row.doc.id)}
-        {...handlers}
-        detailHref={handlers.detailHref(row.doc.id)}
-      />
-    );
-  }
-  const clustered = clusterRows(group.rows);
-  // 若同讲内所有文档实际上归并成 1 个版本簇，直接按主行+折叠版本展示，减少一层嵌套。
-  if (clustered.length === 1) {
-    return <ClusteredRowList rows={group.rows} selection={selection} handlers={handlers} />;
-  }
-  const selectedCount = group.rows.filter((row) => selection.has(row.doc.id)).length;
-  const allSelected = selectedCount === group.rows.length;
-  return (
-    <div className="min-w-0">
-      <div className="flex min-w-0 items-center gap-2 rounded-row bg-surface/60 px-2 py-1.5 hover:bg-surface">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-label={`${expanded ? "收起" : "展开"}「${group.label}」`}
-          onClick={onToggleOpen}
-          className="flex h-9 w-7 shrink-0 items-center justify-center rounded text-muted hover:text-text"
-        >
-          {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-        </button>
-        <input
-          type="checkbox"
-          className="h-4 w-4 shrink-0 accent-accent"
-          checked={allSelected}
-          disabled={handlers.busy}
-          aria-label={`选择讲次「${group.label}」下全部 ${group.rows.length} 份资料`}
-          onChange={(event) => {
-            for (const row of group.rows) handlers.onToggle(row.doc.id, event.target.checked);
-          }}
-        />
-        <button type="button" onClick={onToggleOpen} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <span className="truncate text-[13px] font-medium text-text" title={group.label}>{group.label}</span>
-          <span className="num shrink-0 rounded-control bg-ground px-1.5 text-[13px] leading-5 text-muted">
-            同讲 {group.rows.length} 份
-          </span>
-        </button>
-        <span className="num hidden w-16 shrink-0 text-right text-[13px] text-muted sm:block">{group.chunks} 片段</span>
-        <span className="w-8 shrink-0" aria-hidden="true" />
-      </div>
-      {expanded && (
-        <div className="ml-2 min-w-0 border-l border-line pl-1">
-          <ClusteredRowList rows={group.rows} selection={selection} handlers={handlers} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 /**
  * 资料库分组列表：学科 → 课程 → 讲次 → 资料。
  * 有可信的 /documents/scopes 归属时渲染课程层；接口不可用时课程层自动隐藏，退回「学科 → 讲次」。
@@ -295,10 +226,7 @@ export function DocumentGroupList({
   detailHref: (id: string) => string;
   detailState?: unknown;
 }) {
-  const showCourses = usesCourseGroups(groups);
   const [openSubjects, setOpenSubjects] = useState<string[]>(() => (defaultSubject ? [defaultSubject] : []));
-  const [openCourses, setOpenCourses] = useState<string[]>([]);
-  const [openLectures, setOpenLectures] = useState<string[]>([]);
   const [openSystemAssets, setOpenSystemAssets] = useState<string[]>([]);
   const seeded = useRef(false);
 
@@ -306,7 +234,6 @@ export function DocumentGroupList({
     if (seeded.current || !defaultSubject) return;
     seeded.current = true;
     setOpenSubjects((old) => (old.includes(defaultSubject) ? old : [...old, defaultSubject]));
-    // 讲次默认收起：单份资料的讲次直接显示行，同讲多份的折成一行组等用户展开。
   }, [defaultSubject]);
 
   const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
@@ -314,43 +241,29 @@ export function DocumentGroupList({
 
   function renderLectures(lectures: LectureGroup[], indent: string) {
     const isSystem = (row: DocumentRow) => row.doc.source_type === "pack" || row.doc.source_type === "archive";
-    const userLectures = lectures
-      .map((lecture) => ({ ...lecture, rows: lecture.rows.filter((row) => !isSystem(row)) }))
-      .filter((lecture) => lecture.rows.length > 0);
-    const namedLectures = userLectures.filter((lecture) => lecture.rows.length > 1 && lecture.label !== "未分讲次");
-    const looseRows = userLectures
-      .filter((lecture) => lecture.rows.length === 1 || lecture.label === "未分讲次")
-      .flatMap((lecture) => lecture.rows);
+    const userRows = lectures.flatMap((lecture) => lecture.rows.filter((row) => !isSystem(row)));
     const systemRows = lectures.flatMap((lecture) => lecture.rows.filter(isSystem));
     const systemKey = lectures.map((l) => l.key).join("|") || "sys";
     const sysOpen = openSystemAssets.includes(systemKey);
     return (
       <>
-        {namedLectures.map((lecture) => (
-          <div key={lecture.key} className={indent}>
-            <Lecture
-              group={lecture}
-              expanded={openLectures.includes(lecture.key)}
-              onToggleOpen={() => setOpenLectures((old) => toggle(old, lecture.key))}
-              selection={selection}
-              handlers={handlers}
-            />
-          </div>
-        ))}
-        {looseRows.length > 0 && (
+        {userRows.length > 0 && (
           <div className={indent}>
-            <ClusteredRowList rows={looseRows} selection={selection} handlers={handlers} />
+            <ClusteredRowList rows={userRows} selection={selection} handlers={handlers} />
           </div>
         )}
         {systemRows.length > 0 && (
-          <div className="mt-2 rounded-row border border-line bg-surface/50 px-3 py-2">
+          <div className="border-t border-line bg-surface/35 px-3 py-2">
             <button
               type="button"
               onClick={() => setOpenSystemAssets((old) => toggle(old, systemKey))}
-              className="flex w-full items-center gap-2 text-left text-xs font-medium text-muted hover:text-text"
+              className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium text-muted hover:text-text"
             >
-              {sysOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-              <span>内置知识包与学科归档（{systemRows.length} 份）</span>
+              <span className="inline-flex items-center gap-1.5">
+                {sysOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                <span>内置知识包与学科归档（{systemRows.length} 份）</span>
+              </span>
+              <span className="text-[11px] text-muted">{sysOpen ? "收起" : "展开"}</span>
             </button>
             {sysOpen && (
               <ul className="mt-1">
@@ -376,7 +289,6 @@ export function DocumentGroupList({
       {groups.map((group) => {
         const open = openSubjects.includes(group.key);
         const ids = group.courses.flatMap((course) => course.lectures.flatMap((lecture) => lecture.rows.map((row) => row.doc.id)));
-        const lectureCount = group.courses.reduce((sum, course) => sum + course.lectures.length, 0);
         const selectedCount = ids.filter((id) => selection.has(id)).length;
         return (
           <li key={group.key} className="min-w-0 overflow-hidden rounded-panel border border-line bg-ground">
@@ -411,48 +323,8 @@ export function DocumentGroupList({
               <span className="num hidden shrink-0 text-[13px] text-muted sm:block">{group.chunks} 片段</span>
             </div>
             {open && (
-              <div className="min-w-0 border-t border-line bg-ground px-2 pb-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 text-[13px] text-muted">
-                  <Layers size={14} aria-hidden="true" />
-                  <span>
-                    {showCourses ? `${group.courses.filter((course) => course.trusted).length} 门课程 · ` : ""}
-                    {lectureCount} 个讲次
-                  </span>
-                </div>
-                {showCourses
-                  ? group.courses.map((course) => {
-                    const courseOpen = course.trusted && openCourses.includes(`${group.key}:${course.key}`);
-                    if (!course.trusted) {
-                      // 未归课程：不显示课程组头，直接列讲次（不猜）。
-                      return <div key={`${group.key}:none`} className="min-w-0">{renderLectures(course.lectures, "")}</div>;
-                    }
-                    return (
-                      <div key={`${group.key}:${course.key}`} className="mb-1 min-w-0 overflow-hidden rounded-row border border-line">
-                        <div className="flex min-w-0 items-center gap-2 bg-surface px-2 py-1.5">
-                          <button
-                            type="button"
-                            aria-expanded={courseOpen}
-                            aria-label={`${courseOpen ? "收起" : "展开"}课程「${course.label}」`}
-                            onClick={() => setOpenCourses((old) => toggle(old, `${group.key}:${course.key}`))}
-                            className="flex h-8 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-text"
-                          >
-                            {courseOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setOpenCourses((old) => toggle(old, `${group.key}:${course.key}`))}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                          >
-                            <span className="truncate text-[13px] font-medium text-text" title={course.label}>{course.label}</span>
-                            <span className="num shrink-0 rounded-control bg-ground px-1.5 text-[13px] leading-5 text-muted">{course.docCount} 份</span>
-                          </button>
-                          <span className="num hidden shrink-0 text-[13px] text-muted sm:block">{course.lectures.length} 讲</span>
-                        </div>
-                        {courseOpen && <div className="min-w-0 px-1 pb-1">{renderLectures(course.lectures, "")}</div>}
-                      </div>
-                    );
-                  })
-                  : renderLectures(group.courses.flatMap((course) => course.lectures), "")}
+              <div className="min-w-0 border-t border-line bg-ground">
+                {renderLectures(group.courses.flatMap((course) => course.lectures), "")}
               </div>
             )}
           </li>
