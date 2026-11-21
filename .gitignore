@@ -53,3 +53,8 @@ tests/artifacts/**/*.db-wal
 
 # 运行时产物（隐私卫生）
 tests/artifacts/
+
+# ---- desktop build ----
+build/
+dist/
+*.spec
