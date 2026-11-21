@@ -5,6 +5,9 @@ import { api } from "../api/client";
 import type { Health, TrialStatus } from "../api/types";
 import { Sidebar } from "./Sidebar";
 import { RouteFallback } from "./RouteFallback";
+
+const SIDEBAR_COLLAPSE_KEY = "ai-learner.sidebar-collapsed.v1";
+
 export function Layout({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
   // 所有页面登记基础上下文，页面和详情组件可补充具体对象。
@@ -12,6 +15,16 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [trial, setTrial] = useState<TrialStatus | null>(null);
   const [checked, setChecked] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "1"; } catch { return false; }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(SIDEBAR_COLLAPSE_KEY, next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  };
   const content = useRef<HTMLDivElement>(null);
   const [hasHeading, setHasHeading] = useState(false);
   // Loading, empty and error branches may not render a PageHeader. Observe the
@@ -56,8 +69,14 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
   return (
     <>
       <a href="#page-main" className="skip-link">跳到主要内容</a>
-      <Sidebar health={health} checked={checked} onSearch={onSearch} />
-      <main id="page-main" tabIndex={-1} className="min-h-[calc(100dvh-48px)] min-w-0 bg-canvas md:min-h-screen md:pl-16 lg:pl-60">
+      <Sidebar health={health} checked={checked} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onSearch={onSearch} />
+      <main
+        id="page-main"
+        tabIndex={-1}
+        className={`min-h-[calc(100dvh-48px)] min-w-0 bg-canvas transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:min-h-screen ${
+          sidebarCollapsed ? "md:pl-14" : "md:pl-56"
+        }`}
+      >
         <div
           className={
             isFullBleed

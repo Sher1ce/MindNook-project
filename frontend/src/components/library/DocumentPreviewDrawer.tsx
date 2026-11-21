@@ -108,9 +108,9 @@ export function DocumentPreviewDrawer({
       aria-modal="true"
       aria-label={`预览：${document.title}`}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      className="fixed inset-0 z-40 flex justify-end bg-black/25 backdrop-blur-[1px]"
+      className="animate-fade-in fixed inset-0 z-40 flex justify-end bg-black/25 backdrop-blur-[1px]"
     >
-      <aside className="flex h-full w-full max-w-[560px] flex-col border-l border-line bg-ground shadow-float animate-panel-in">
+      <aside className="animate-drawer-right flex h-full w-full max-w-[560px] flex-col border-l border-line bg-ground shadow-float">
         {/* 顶部标题区 */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0 flex-1">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { Archive, Brain, Flame, FolderOpen, Home, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search } from "lucide-react";
+import { Archive, Brain, Flame, FolderOpen, Home, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { Health } from "../api/types";
 
 // 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
@@ -28,39 +28,54 @@ const pageTitles: Record<string, string> = {
   "/today": "今日任务", "/quiz": "自测", "/review": "错题本", "/good-questions": "好题库", "/cram": "考试救急",
 };
 
-type NavigationProps = { health: Health | null; checked: boolean; onSearch: () => void };
+type NavigationProps = {
+  health: Health | null;
+  checked: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  onSearch: () => void;
+};
 
-function Navigation({ health, checked, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
+function Navigation({ health, checked: _checked, collapsed = false, onToggleCollapse, onSearch, mobile = false, onNavigate, closeButton }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
   const { pathname, search } = useLocation();
   const [researchOpen, setResearchOpen] = useState(true);
   const researchId = mobile ? "mobile-research-navigation" : "research-navigation";
   const packs = pathname === "/papers" && new URLSearchParams(search).get("packs") === "1";
   const version = !health?.version || health.version.startsWith("Beta") ? "v1.0" : health.version;
-  const linkClass = `nav-link flex ${mobile ? "h-11" : "h-8"} items-center gap-2.5 rounded-row border-2 border-transparent px-3 text-sm transition-[background-color,border-color,color] duration-150 `;
-  const labelClass = mobile ? "" : "hidden lg:inline";
+  const slim = !mobile && collapsed;
+  const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150 `;
+  const labelClass = slim ? "hidden" : "inline";
 
   return (
     <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
-      <div className={`flex shrink-0 items-center ${mobile ? "justify-between px-4" : "justify-center lg:justify-start"}`}>
-      <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 首页" className={`flex min-h-24 shrink-0 items-center gap-3 ${mobile ? "px-3" : "px-2 lg:px-5"}`}>
-        <img src="/icon.svg" alt="" aria-hidden="true" width={30} height={30} className="shrink-0 rounded-[9px]" />
-        <div className={mobile ? "min-w-0" : "hidden min-w-0 lg:block"}>
-          <p className="text-base font-medium text-text">AI-learner</p>
-          <p className="mt-0.5 text-[13px] text-muted">每天学会一点点</p>
-        </div>
-      </NavLink>
-      {closeButton}
+      <div className={`flex shrink-0 border-b border-line/70 ${slim ? "flex-col items-center gap-1 py-2" : "h-12 items-center justify-between px-3"}`}>
+        <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 首页" className="flex min-w-0 items-center gap-2.5">
+          <img src="/icon.svg" alt="" aria-hidden="true" width={24} height={24} className="shrink-0 rounded-[7px]" />
+          {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">AI-learner</span>}
+        </NavLink>
+        {!mobile && onToggleCollapse && (
+          <button
+            type="button"
+            aria-label={slim ? "展开左侧边栏" : "收起左侧边栏"}
+            title={slim ? "展开侧边栏" : "收起侧边栏"}
+            onClick={onToggleCollapse}
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-text md:flex"
+          >
+            {slim ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </button>
+        )}
+        {closeButton}
       </div>
-      <nav aria-label="主导航" className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-2 py-3 lg:px-4">
+      <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain py-3 ${slim ? "px-1.5" : "px-2.5"}`}>
         <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+K" className={`${linkClass} w-full text-muted hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent`}
           onClick={() => { onNavigate?.(); onSearch(); }}>
           <Search size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>全局搜索</span>
-          <kbd className={mobile ? "hidden" : "ml-auto hidden text-xs lg:inline"}>⌃K</kbd>
+          {!slim && !mobile && <kbd className="ml-auto text-xs opacity-75">⌃K</kbd>}
         </button>
         {groups.map((group) => (
           <div key={group.label}>
-            <p className={`mb-2 px-3 text-[13px] text-muted ${mobile ? "" : "hidden lg:block"}`}>{group.label}</p>
+            {!slim && <p className="mb-1.5 px-2.5 text-[12px] text-muted">{group.label}</p>}
             <div className="space-y-0.5">
               {group.links.map(([to, label, Icon]) => (
                 <NavLink key={to} to={to} end={to === "/"} title={label} aria-label={label}
@@ -70,13 +85,16 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
                 </NavLink>
               ))}
               {group.label === "工具" && <>
-                <button type="button" title="论文研究" aria-label="论文研究" aria-expanded={researchOpen} aria-controls={researchId}
-                  onClick={() => setResearchOpen(value => !value)} className={`${linkClass} w-full text-left`}>
+                <button type="button" title="论文研究" aria-label="论文研究" aria-expanded={!slim && researchOpen} aria-controls={researchId}
+                  onClick={() => {
+                    if (slim && onToggleCollapse) onToggleCollapse();
+                    else setResearchOpen(value => !value);
+                  }} className={`${linkClass} w-full text-left`}>
                   <FileText size={16} className="shrink-0" aria-hidden="true" />
                   <span className={labelClass}>论文研究</span>
-                  <ChevronDown size={14} aria-hidden="true" className={`${mobile ? "" : "hidden lg:block"} ml-auto shrink-0 ${researchOpen ? "" : "-rotate-90"}`} />
+                  {!slim && <ChevronDown size={14} aria-hidden="true" className={`ml-auto shrink-0 transition-transform ${researchOpen ? "" : "-rotate-90"}`} />}
                 </button>
-                {researchOpen && <div id={researchId} className={mobile ? "research-navigation space-y-0.5" : "space-y-0.5 lg:pl-3"}>
+                {!slim && researchOpen && <div id={researchId} className={mobile ? "research-navigation space-y-0.5 pl-3" : "space-y-0.5 pl-3"}>
                   {researchLinks.map(([to, label, Icon]) => {
                     const selected = to === "/papers?packs=1" ? packs : to === "/papers" ? pathname === to && !packs : pathname === to;
                     return <Link key={to} to={to} title={label} aria-label={label} aria-current={selected ? "page" : undefined}
@@ -90,7 +108,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
           </div>
         ))}
       </nav>
-      <div className="shrink-0 px-2 pb-4 pt-2 lg:px-4">
+      <div className={`shrink-0 pb-3 pt-2 ${slim ? "px-1.5" : "px-2.5"}`}>
         <NavLink to="/notes/archive" title="学习档案" aria-label="学习档案" className={linkClass} onClick={onNavigate}>
           <Archive size={16} className="shrink-0" aria-hidden="true" /><span className={labelClass}>学习档案</span>
         </NavLink>
@@ -98,7 +116,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
           <Settings size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>设置</span>
         </NavLink>
-        <p className={`num mt-3 px-3 text-[12px] text-muted/80 ${mobile ? "" : "hidden lg:block"}`}>{version}</p>
+        {!slim && <p className="num mt-2.5 px-2.5 text-[12px] text-muted/80">{version}</p>}
       </div>
     </div>
   );
@@ -144,7 +162,12 @@ export function Sidebar(props: NavigationProps) {
   }, [open]);
 
   return <>
-    <aside aria-label="应用侧栏" className="fixed inset-y-0 left-0 z-20 hidden w-16 flex-col border-r border-line bg-ground md:flex lg:w-60">
+    <aside
+      aria-label="应用侧栏"
+      className={`fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-line bg-ground transition-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:flex ${
+        props.collapsed ? "w-14" : "w-56"
+      }`}
+    >
       <Navigation {...props} />
     </aside>
     <header className="app-mobile-header sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-line bg-ground px-2 md:hidden">

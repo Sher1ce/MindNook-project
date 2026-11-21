@@ -17,6 +17,7 @@ interface AgentWorkspaceProps {
   embedded?: boolean;
   rightSidebar?: ReactNode;
   rightOpen?: boolean;
+  rightSummary?: string;
   onToggleRight?: () => void;
 }
 
@@ -26,6 +27,7 @@ interface AgentWorkspaceProps {
 export function AgentWorkspace({
   rightSidebar,
   rightOpen = false,
+  rightSummary,
   onToggleRight,
 }: AgentWorkspaceProps) {
   const chat = useAgentChat();
@@ -35,17 +37,19 @@ export function AgentWorkspace({
     <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-ground">
       {/* 中间主画布：铺满可用高度与宽度 */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+        <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-4">
           <div className="flex min-w-0 items-center gap-1.5">
+            <span className="hidden text-xs text-muted sm:inline">学习工作台</span>
+            <span className="hidden text-xs text-muted/60 sm:inline">/</span>
             <button
               type="button"
               aria-expanded={chat.sessionsOpen}
               onClick={() => chat.setSessionsOpen((v) => !v)}
-              className="inline-flex min-w-0 max-w-[280px] items-center gap-2 rounded-control px-2.5 py-1.5 text-sm font-medium text-text hover:bg-surface"
+              className="inline-flex min-w-0 max-w-[260px] items-center gap-1.5 rounded-control px-2 py-1 text-sm font-medium text-text hover:bg-surface"
             >
-              <MessageSquare size={15} className="shrink-0 text-accent" aria-hidden="true" />
+              <MessageSquare size={14} className="shrink-0 text-accent" aria-hidden="true" />
               <span className="truncate">{chat.current?.title ?? "新对话"}</span>
-              <ChevronDown size={14} className={`shrink-0 text-muted transition-transform ${chat.sessionsOpen ? "rotate-180" : ""}`} />
+              <ChevronDown size={13} className={`shrink-0 text-muted transition-transform ${chat.sessionsOpen ? "rotate-180" : ""}`} />
             </button>
 
             {chat.current && (
@@ -82,8 +86,8 @@ export function AgentWorkspace({
               </button>
             )}
             <Button
-              variant="secondary"
-              className="!min-h-8 !px-3 !py-1 text-xs"
+              variant="ghost"
+              className="!min-h-8 !px-2.5 !py-1 text-xs"
               disabled={chat.locked}
               onClick={() => void chat.create()}
             >
@@ -97,16 +101,23 @@ export function AgentWorkspace({
                 title={rightOpen ? "收起学习概览" : "展开学习概览"}
                 aria-expanded={rightOpen}
                 onClick={onToggleRight}
-                className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-control px-2 text-xs transition-colors ${
+                  rightOpen ? "bg-surface text-text" : "text-muted hover:bg-surface hover:text-text"
+                }`}
               >
-                {rightOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+                {!rightOpen && rightSummary && (
+                  <span className="hidden rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium text-accent sm:inline">
+                    {rightSummary}
+                  </span>
+                )}
+                {rightOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
               </button>
             )}
           </div>
 
           {/* 轻量悬浮会话列表 */}
           {chat.sessionsOpen && (
-            <div className="absolute left-4 top-11 z-20 w-72 rounded-panel border border-line bg-ground p-2 shadow-float animate-panel-in">
+            <div className="animate-popover-down absolute left-4 top-11 z-20 w-72 rounded-panel border border-line bg-ground p-2 shadow-float">
               {chat.loading ? (
                 <Skeleton rowClassName="h-9" />
               ) : chat.initError ? (
@@ -190,9 +201,9 @@ export function AgentWorkspace({
                   <Button variant="secondary" onClick={() => chat.current && void chat.choose(chat.current)}>重试</Button>
                 </div>
               ) : !chat.messages.length && !chat.stream ? (
-                <div className="mx-auto max-w-xl py-16 text-center">
-                  <h2 className="text-lg font-semibold text-text">今天想学点什么？</h2>
-                  <p className="mt-1.5 text-sm text-muted">直接提问、围绕资料答疑，或让我为你出题检验掌握度</p>
+                <div className="mx-auto max-w-xl py-20 text-center">
+                  <h2 className="text-xl font-semibold tracking-tight text-text">今天想学点什么？</h2>
+                  <p className="mt-2 text-sm text-muted">直接提问、围绕资料答疑，或让我为你出题检验掌握度</p>
                   <div className="mt-6 flex flex-wrap justify-center gap-2">
                     {STARTER_PROMPTS.map((prompt) => (
                       <button
@@ -202,7 +213,7 @@ export function AgentWorkspace({
                           chat.setDraft(prompt);
                           chat.textarea.current?.focus();
                         }}
-                        className="rounded-control border border-line bg-surface/60 px-3.5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/50 hover:bg-surface"
+                        className="rounded-control bg-surface/75 px-3.5 py-2 text-xs text-muted transition-colors hover:bg-surface hover:text-text"
                       >
                         {prompt}
                       </button>
@@ -279,12 +290,21 @@ export function AgentWorkspace({
       </div>
 
       {/* 可折叠的右侧贴边栏 */}
-      {rightOpen && rightSidebar && (
+      {rightSidebar && (
         <aside
           aria-label="今日学习概览"
-          className="hidden h-full w-[300px] shrink-0 overflow-y-auto overscroll-contain border-l border-line bg-surface/35 p-4 md:block"
+          aria-hidden={!rightOpen}
+          className={`hidden h-full shrink-0 overflow-hidden bg-surface/35 transition-[width,border-color] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:block ${
+            rightOpen ? "w-[300px] border-l border-line" : "pointer-events-none w-0 border-l-0"
+          }`}
         >
-          {rightSidebar}
+          <div
+            className={`h-full w-[300px] overflow-y-auto overscroll-contain p-4 transition-[transform,opacity] duration-[200ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
+              rightOpen ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0"
+            }`}
+          >
+            {rightSidebar}
+          </div>
         </aside>
       )}
     </div>

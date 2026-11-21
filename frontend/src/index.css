@@ -46,7 +46,7 @@
   --illus-stroke-strong: 2.2; --illus-stroke-main: 1.8; --illus-stroke-line: 1.2; --illus-stroke-detail: .9;
   --illus-glow: none;
   --fs-title: 24px; --fs-greeting: 44px; --fs-section: 15px; --fs-kpi: 32px; --fs-body: 15px; --fs-small: 13px;
-  --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1);
+  --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
 }
 
 /* 晴日 B-lite：明亮浅底 + 饱和主色 + 大圆角 + 无衬线标题 */
@@ -462,7 +462,8 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .animate-spin, .animate-pulse, .animate-bounce, .animate-ping { animation: none !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
-  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop { animation-name: fade-in; }
+  .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop, .animate-drawer-right, .animate-popover-down, .animate-popover-up { animation-name: fade-in; }
+  .library-layout { transition: none !important; }
   .animate-fade-up, .stagger-enter { animation-delay: 0ms; }
   .cartoon-pop, .cartoon-float, .cartoon-twinkle, .star-particle { animation: none !important; }
   button:active, a:active, [role="button"]:active, .card-interactive:active { transform: none !important; }
@@ -522,8 +523,25 @@ aside[aria-label="应用侧栏"] a[aria-label="AI-learner 资料库"] svg { stro
 }
 
 /* S2 分类树：桌面主区左侧 240px 栏，可按折叠按钮收成 44px 导轨；<1280 由 JS 切抽屉。 */
+@keyframes drawer-right-in {
+  from { opacity: 0; transform: translate3d(28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes popover-down-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes popover-up-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.animate-drawer-right { animation: drawer-right-in 240ms var(--ease-drawer) both; }
+.animate-popover-down { transform-origin: top left; animation: popover-down-in 160ms var(--ease-out) both; }
+.animate-popover-up { transform-origin: bottom left; animation: popover-up-in 160ms var(--ease-out) both; }
+
 .library-layout { display: grid; min-width: 0; gap: 24px; }
 @media (min-width: 1280px) {
+  .library-layout { transition: grid-template-columns 240ms var(--ease-drawer); }
   .library-layout[data-tree="expanded"] { grid-template-columns: 240px minmax(0, 1fr); }
   .library-layout[data-tree="collapsed"] { grid-template-columns: 44px minmax(0, 1fr); }
 }
