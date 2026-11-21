@@ -87,7 +87,7 @@ export function AgentComposer({
           ref={textareaRef}
           aria-label="输入问题"
           rows={2}
-          className="block max-h-44 min-h-[56px] w-full resize-none border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[15px] leading-relaxed text-text placeholder:text-muted/70 focus:outline-none focus:ring-0"
+          className="agent-composer-field block max-h-44 min-h-[56px] w-full resize-none px-4 pt-3.5 pb-1.5 text-[15px] leading-relaxed text-text placeholder:text-muted/70"
           value={draft}
           disabled={disabled}
           placeholder="问任何学习问题，或结合资料提问…（Enter 发送，Shift+Enter 换行）"
@@ -123,7 +123,7 @@ export function AgentComposer({
                 disabled={disabled}
                 value={answerMode}
                 onChange={(event) => onAnswerModeChange(event.target.value as ResearchMode)}
-                className="cursor-pointer border-0 bg-transparent py-0 pl-0 pr-4 text-xs font-medium text-inherit focus:outline-none focus:ring-0"
+                className="agent-composer-field cursor-pointer py-0 pl-0 pr-4 text-xs font-medium text-inherit"
               >
                 <option value="auto">自动模式</option>
                 <option value="material">资料答疑</option>
@@ -138,7 +138,7 @@ export function AgentComposer({
                 disabled={disabled}
                 value={webMode}
                 onChange={(event) => onWebModeChange(event.target.value as ChatWebMode)}
-                className="cursor-pointer border-0 bg-transparent py-0 pl-0 pr-4 text-xs font-medium text-inherit focus:outline-none focus:ring-0"
+                className="agent-composer-field cursor-pointer py-0 pl-0 pr-4 text-xs font-medium text-inherit"
               >
                 <option value="material">仅用资料</option>
                 <option value="supplement">联网补充</option>

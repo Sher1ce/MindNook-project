@@ -52,31 +52,38 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
       clearInterval(timer);
     };
   }, []);
+  const isFullBleed = pathname === "/" || pathname.startsWith("/chat");
   return (
     <>
       <a href="#page-main" className="skip-link">跳到主要内容</a>
       <Sidebar health={health} checked={checked} onSearch={onSearch} />
       <main id="page-main" tabIndex={-1} className="min-h-[calc(100dvh-48px)] min-w-0 bg-canvas md:min-h-screen md:pl-16 lg:pl-60">
-        <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,64px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8">
-          {trial?.active && (
+        <div
+          className={
+            isFullBleed
+              ? "flex h-[calc(100dvh-48px)] w-full min-w-0 flex-col overflow-hidden md:h-dvh"
+              : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,64px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
+          }
+        >
+          {Boolean(trial?.expires_at) && (
             <div
               role="status"
-              className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-row border px-3.5 py-2 text-xs ${
-                trial.expired
+              className={`${isFullBleed ? "mx-4 mt-3 shrink-0" : "mb-4"} flex flex-wrap items-center justify-between gap-2 rounded-row border px-3.5 py-2 text-xs ${
+                trial?.expired
                   ? "border-negative/40 bg-surface text-negative font-medium"
                   : "border-line bg-ground text-muted"
               }`}
             >
               <span>
-                {trial.expired
+                {trial?.expired
                   ? `${trial.label || "内测试用版"}已到期，写入与 AI 功能已锁定，请联系作者更新授权。`
-                  : `${trial.label || "内测试用版"} · 剩余 ${trial.days_left ?? 0} 天`}
+                  : `${trial?.label || "内测试用版"} · 剩余 ${trial?.days_left ?? 0} 天`}
               </span>
-              {trial.expires_at && <span>有效期至 {trial.expires_at.slice(0, 10)}</span>}
+              {trial?.expires_at && <span>有效期至 {trial.expires_at.slice(0, 10)}</span>}
             </div>
           )}
           {!hasHeading && <h1 className="sr-only" data-page-fallback>{fallbackTitle}</h1>}
-          <div ref={content} key={pathname} className="page-content min-w-0">
+          <div ref={content} key={pathname} className={isFullBleed ? "page-content flex min-h-0 min-w-0 flex-1 flex-col" : "page-content min-w-0"}>
             {/* 懒加载页面的 loading 兜底放在内容列里：侧栏/顶栏保持挂载，不整屏白闪。 */}
             <Suspense fallback={<RouteFallback />}>
               <Outlet />

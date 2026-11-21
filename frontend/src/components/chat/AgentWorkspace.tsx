@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowDown, ChevronDown, Download, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowDown, ChevronDown, Download, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "../Button";
 import { ChatMessageItem } from "../ChatMessageItem";
 import { Skeleton } from "../Skeleton";
@@ -13,249 +13,280 @@ const STARTER_PROMPTS = [
   "帮我对比容易混淆的知识点",
 ];
 
+interface AgentWorkspaceProps {
+  embedded?: boolean;
+  rightSidebar?: ReactNode;
+  rightOpen?: boolean;
+  onToggleRight?: () => void;
+}
+
 /**
- * Antigravity 风格居中对话工作区：可用于首页主画布，也可用于独立 /chat 页面。
+ * Antigravity 风格全屏画布对话工作区：左侧贴紧导航栏、右侧支持可折叠侧栏，不再嵌套悬浮卡片边框。
  */
-export function AgentWorkspace({ embedded = false }: { embedded?: boolean }) {
+export function AgentWorkspace({
+  rightSidebar,
+  rightOpen = false,
+  onToggleRight,
+}: AgentWorkspaceProps) {
   const chat = useAgentChat();
   const [renaming, setRenaming] = useState(false);
 
   return (
-    <div
-      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-panel border border-line bg-ground/60 ${
-        embedded ? "h-[calc(100dvh-7.5rem)] min-h-[540px]" : "h-[calc(100dvh-6rem)] min-h-[560px]"
-      }`}
-    >
-      {/* 极简顶部栏：会话切换下拉 + 新建对话 */}
-      <header className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line bg-ground px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={chat.sessionsOpen}
-            onClick={() => chat.setSessionsOpen((v) => !v)}
-            className="inline-flex min-w-0 max-w-[260px] items-center gap-2 rounded-control px-2.5 py-1.5 text-sm font-medium text-text hover:bg-surface"
-          >
-            <MessageSquare size={15} className="shrink-0 text-accent" aria-hidden="true" />
-            <span className="truncate">{chat.current?.title ?? "学习助手"}</span>
-            <ChevronDown size={14} className={`shrink-0 text-muted transition-transform ${chat.sessionsOpen ? "rotate-180" : ""}`} />
-          </button>
-
-          {chat.current && (
+    <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-ground">
+      {/* 中间主画布：铺满可用高度与宽度 */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+          <div className="flex min-w-0 items-center gap-1.5">
             <button
               type="button"
-              title="重命名当前会话"
-              onClick={() => setRenaming((v) => !v)}
-              className="hidden h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text sm:inline-flex"
+              aria-expanded={chat.sessionsOpen}
+              onClick={() => chat.setSessionsOpen((v) => !v)}
+              className="inline-flex min-w-0 max-w-[280px] items-center gap-2 rounded-control px-2.5 py-1.5 text-sm font-medium text-text hover:bg-surface"
             >
-              <Pencil size={13} />
+              <MessageSquare size={15} className="shrink-0 text-accent" aria-hidden="true" />
+              <span className="truncate">{chat.current?.title ?? "新对话"}</span>
+              <ChevronDown size={14} className={`shrink-0 text-muted transition-transform ${chat.sessionsOpen ? "rotate-180" : ""}`} />
             </button>
-          )}
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {chat.current && chat.messages.length > 0 && (
-            <button
-              type="button"
-              title="导出对话为 Markdown"
-              disabled={chat.locked || chat.messageLoading}
-              onClick={() => {
-                if (!chat.current) return;
-                const md = chat.messages.map((m) => `## ${m.role === "user" ? "我" : "AI"}\n\n${m.content}`).join("\n\n");
-                const url = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = `${chat.current.title}.md`;
-                link.click();
-                URL.revokeObjectURL(url);
-              }}
-              className="hidden h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text sm:inline-flex"
-            >
-              <Download size={15} />
-            </button>
-          )}
-          <Button
-            variant="secondary"
-            className="!min-h-8 !px-3 !py-1 text-xs"
-            disabled={chat.locked}
-            onClick={() => void chat.create()}
-          >
-            <Plus size={14} aria-hidden="true" />
-            新对话
-          </Button>
-        </div>
-
-        {/* 轻量悬浮会话列表 */}
-        {chat.sessionsOpen && (
-          <div className="absolute left-4 top-12 z-20 w-72 rounded-panel border border-line bg-ground p-2 shadow-float animate-panel-in">
-            {chat.loading ? (
-              <Skeleton rowClassName="h-9" />
-            ) : chat.initError ? (
-              <div className="p-2 text-xs text-negative">
-                会话加载失败 <button type="button" className="underline" onClick={() => void chat.initialize()}>重试</button>
-              </div>
-            ) : (
-              <div className="max-h-72 space-y-0.5 overflow-y-auto">
-                {chat.sessions.map((session) => (
-                  <div
-                    key={session.id}
-                    className={`flex items-center rounded-row ${chat.current?.id === session.id ? "bg-surface text-accent font-medium" : "hover:bg-surface/60"}`}
-                  >
-                    <button
-                      type="button"
-                      disabled={chat.locked || chat.messageLoading}
-                      onClick={() => void chat.choose(session)}
-                      className="min-w-0 flex-1 truncate px-2.5 py-2 text-left text-xs"
-                    >
-                      {session.title}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={chat.locked}
-                      aria-label={`删除会话 ${session.title}`}
-                      onClick={() => void chat.remove(session)}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-row text-muted hover:text-negative"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
-              </div>
+            {chat.current && (
+              <button
+                type="button"
+                title="重命名当前会话"
+                onClick={() => setRenaming((v) => !v)}
+                className="hidden h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text sm:inline-flex"
+              >
+                <Pencil size={13} />
+              </button>
             )}
           </div>
-        )}
-      </header>
 
-      {/* 按需展开的标题重命名条 */}
-      {renaming && chat.current && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface/50 px-4 py-2">
-          <input
-            aria-label="会话标题"
-            className="h-8 min-w-0 flex-1 rounded-control border border-control bg-ground px-2.5 text-xs"
-            value={chat.title}
-            disabled={chat.locked}
-            onChange={(event) => chat.setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                void chat.rename();
-                setRenaming(false);
-              }
-            }}
-          />
-          <Button
-            variant="secondary"
-            className="!min-h-8 !px-3 !py-1 text-xs"
-            disabled={chat.locked || !chat.title.trim() || chat.title.trim() === chat.current.title}
-            onClick={() => { void chat.rename(); setRenaming(false); }}
-          >
-            保存
-          </Button>
-        </div>
-      )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {chat.current && chat.messages.length > 0 && (
+              <button
+                type="button"
+                title="导出对话为 Markdown"
+                disabled={chat.locked || chat.messageLoading}
+                onClick={() => {
+                  if (!chat.current) return;
+                  const md = chat.messages.map((m) => `## ${m.role === "user" ? "我" : "AI"}\n\n${m.content}`).join("\n\n");
+                  const url = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = `${chat.current.title}.md`;
+                  link.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="hidden h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text sm:inline-flex"
+              >
+                <Download size={15} />
+              </button>
+            )}
+            <Button
+              variant="secondary"
+              className="!min-h-8 !px-3 !py-1 text-xs"
+              disabled={chat.locked}
+              onClick={() => void chat.create()}
+            >
+              <Plus size={14} aria-hidden="true" />
+              新对话
+            </Button>
+            {onToggleRight && (
+              <button
+                type="button"
+                aria-label={rightOpen ? "收起右侧学习栏" : "展开右侧学习栏"}
+                title={rightOpen ? "收起学习概览" : "展开学习概览"}
+                aria-expanded={rightOpen}
+                onClick={onToggleRight}
+                className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text"
+              >
+                {rightOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+              </button>
+            )}
+          </div>
 
-      {/* 居中对话流 */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={chat.scrollRef}
-          onScroll={chat.handleScroll}
-          tabIndex={0}
-          aria-label="对话消息"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6"
-        >
-          <div className="mx-auto max-w-3xl space-y-5">
-            {chat.messageLoading ? (
-              <Skeleton rowClassName="h-20" />
-            ) : chat.messageError ? (
-              <div role="alert" className="flex items-center gap-3 py-4 text-sm text-negative">
-                消息加载失败
-                <Button variant="secondary" onClick={() => chat.current && void chat.choose(chat.current)}>重试</Button>
-              </div>
-            ) : !chat.messages.length && !chat.stream ? (
-              <div className="mx-auto max-w-xl py-10 text-center">
-                <h2 className="text-lg font-semibold text-text">今天想学点什么？</h2>
-                <p className="mt-1.5 text-sm text-muted">直接提问、围绕资料答疑，或让我为你出题检验掌握度</p>
-                <div className="mt-6 flex flex-wrap justify-center gap-2">
-                  {STARTER_PROMPTS.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => {
-                        chat.setDraft(prompt);
-                        chat.textarea.current?.focus();
-                      }}
-                      className="rounded-control border border-line bg-ground px-3.5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/50 hover:bg-surface"
+          {/* 轻量悬浮会话列表 */}
+          {chat.sessionsOpen && (
+            <div className="absolute left-4 top-11 z-20 w-72 rounded-panel border border-line bg-ground p-2 shadow-float animate-panel-in">
+              {chat.loading ? (
+                <Skeleton rowClassName="h-9" />
+              ) : chat.initError ? (
+                <div className="p-2 text-xs text-negative">
+                  会话加载失败 <button type="button" className="underline" onClick={() => void chat.initialize()}>重试</button>
+                </div>
+              ) : (
+                <div className="max-h-72 space-y-0.5 overflow-y-auto">
+                  {chat.sessions.map((session) => (
+                    <div
+                      key={session.id}
+                      className={`flex items-center rounded-row ${chat.current?.id === session.id ? "bg-surface text-accent font-medium" : "hover:bg-surface/60"}`}
                     >
-                      {prompt}
-                    </button>
+                      <button
+                        type="button"
+                        disabled={chat.locked || chat.messageLoading}
+                        onClick={() => void chat.choose(session)}
+                        className="min-w-0 flex-1 truncate px-2.5 py-2 text-left text-xs"
+                      >
+                        {session.title}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={chat.locked}
+                        aria-label={`删除会话 ${session.title}`}
+                        onClick={() => void chat.remove(session)}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-row text-muted hover:text-negative"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   ))}
                 </div>
-              </div>
-            ) : (
-              chat.messages.map((message, index) => (
-                <ChatMessageItem
-                  key={message.id}
-                  message={message}
-                  defaultSubjectId={chat.current?.document_ids.map((id) => chat.documents.find((doc) => doc.id === id)?.subject_id).find((id): id is string => !!id)}
-                  question={message.role === "assistant" ? previousUserContent(chat.messages, index) : undefined}
-                  actionsDisabled={chat.locked}
-                  onImported={chat.documentImported}
-                  onAskVariant={chat.askVariant}
-                />
-              ))
-            )}
+              )}
+            </div>
+          )}
+        </header>
 
-            {chat.stream && (
-              <>
-                <ChatMessageItem message={chat.stream.user} onImported={chat.documentImported} />
-                <ChatMessageItem
-                  message={chat.stream.assistant}
-                  streaming
-                  activeStage={chat.stream.activeStage}
-                  question={chat.stream.user.content}
-                  actionsDisabled={chat.locked}
-                  onImported={chat.documentImported}
-                  onAskVariant={chat.askVariant}
-                />
-              </>
-            )}
-
-            {chat.sending && !chat.stream && (
-              <p role="status" className="flex items-center gap-2 text-xs text-muted">
-                <Spinner /> 思考中…
-              </p>
-            )}
-          </div>
-        </div>
-
-        {chat.stream && !chat.following && (
-          <div className="pointer-events-none absolute bottom-4 right-4">
-            <Button variant="secondary" className="pointer-events-auto !min-h-8 !px-3 text-xs shadow-sm" onClick={chat.resumeFollow}>
-              <ArrowDown size={14} /> 回到底部
+        {/* 按需展开的标题重命名条 */}
+        {renaming && chat.current && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface/50 px-4 py-2">
+            <input
+              aria-label="会话标题"
+              className="h-8 min-w-0 flex-1 rounded-control border border-control bg-ground px-2.5 text-xs"
+              value={chat.title}
+              disabled={chat.locked}
+              onChange={(event) => chat.setTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  void chat.rename();
+                  setRenaming(false);
+                }
+              }}
+            />
+            <Button
+              variant="secondary"
+              className="!min-h-8 !px-3 !py-1 text-xs"
+              disabled={chat.locked || !chat.title.trim() || chat.title.trim() === chat.current.title}
+              onClick={() => { void chat.rename(); setRenaming(false); }}
+            >
+              保存
             </Button>
           </div>
         )}
+
+        {/* 居中对话流 */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={chat.scrollRef}
+            onScroll={chat.handleScroll}
+            tabIndex={0}
+            aria-label="对话消息"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6"
+          >
+            <div className="mx-auto max-w-3xl space-y-5">
+              {chat.messageLoading ? (
+                <Skeleton rowClassName="h-20" />
+              ) : chat.messageError ? (
+                <div role="alert" className="flex items-center gap-3 py-4 text-sm text-negative">
+                  消息加载失败
+                  <Button variant="secondary" onClick={() => chat.current && void chat.choose(chat.current)}>重试</Button>
+                </div>
+              ) : !chat.messages.length && !chat.stream ? (
+                <div className="mx-auto max-w-xl py-16 text-center">
+                  <h2 className="text-lg font-semibold text-text">今天想学点什么？</h2>
+                  <p className="mt-1.5 text-sm text-muted">直接提问、围绕资料答疑，或让我为你出题检验掌握度</p>
+                  <div className="mt-6 flex flex-wrap justify-center gap-2">
+                    {STARTER_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => {
+                          chat.setDraft(prompt);
+                          chat.textarea.current?.focus();
+                        }}
+                        className="rounded-control border border-line bg-surface/60 px-3.5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/50 hover:bg-surface"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                chat.messages.map((message, index) => (
+                  <ChatMessageItem
+                    key={message.id}
+                    message={message}
+                    defaultSubjectId={chat.current?.document_ids.map((id) => chat.documents.find((doc) => doc.id === id)?.subject_id).find((id): id is string => !!id)}
+                    question={message.role === "assistant" ? previousUserContent(chat.messages, index) : undefined}
+                    actionsDisabled={chat.locked}
+                    onImported={chat.documentImported}
+                    onAskVariant={chat.askVariant}
+                  />
+                ))
+              )}
+
+              {chat.stream && (
+                <>
+                  <ChatMessageItem message={chat.stream.user} onImported={chat.documentImported} />
+                  <ChatMessageItem
+                    message={chat.stream.assistant}
+                    streaming
+                    activeStage={chat.stream.activeStage}
+                    question={chat.stream.user.content}
+                    actionsDisabled={chat.locked}
+                    onImported={chat.documentImported}
+                    onAskVariant={chat.askVariant}
+                  />
+                </>
+              )}
+
+              {chat.sending && !chat.stream && (
+                <p role="status" className="flex items-center gap-2 text-xs text-muted">
+                  <Spinner /> 思考中…
+                </p>
+              )}
+            </div>
+          </div>
+
+          {chat.stream && !chat.following && (
+            <div className="pointer-events-none absolute bottom-4 right-4">
+              <Button variant="secondary" className="pointer-events-auto !min-h-8 !px-3 text-xs shadow-sm" onClick={chat.resumeFollow}>
+                <ArrowDown size={14} /> 回到底部
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* 底部一体化输入区 */}
+        <div className="shrink-0 px-4 pb-5 pt-2 sm:px-6">
+          <AgentComposer
+            textareaRef={chat.textarea}
+            draft={chat.draft}
+            onDraftChange={chat.setDraft}
+            onSend={() => void chat.send()}
+            sending={chat.sending}
+            disabled={chat.locked || chat.messageLoading || chat.messageError}
+            stream={chat.stream}
+            documents={chat.documents}
+            scope={chat.scope}
+            onScopeChange={chat.setScope}
+            answerMode={chat.answerMode}
+            onAnswerModeChange={chat.changeMode}
+            webMode={chat.webMode}
+            onWebModeChange={chat.changeWebMode}
+            usage={chat.usage}
+            exhausted={chat.exhausted}
+          />
+        </div>
       </div>
 
-      {/* 底部一体化输入区 */}
-      <div className="shrink-0 bg-gradient-to-t from-canvas/80 via-canvas/40 to-transparent px-4 pb-4 pt-2">
-        <AgentComposer
-          textareaRef={chat.textarea}
-          draft={chat.draft}
-          onDraftChange={chat.setDraft}
-          onSend={() => void chat.send()}
-          sending={chat.sending}
-          disabled={chat.locked || chat.messageLoading || chat.messageError}
-          stream={chat.stream}
-          documents={chat.documents}
-          scope={chat.scope}
-          onScopeChange={chat.setScope}
-          answerMode={chat.answerMode}
-          onAnswerModeChange={chat.changeMode}
-          webMode={chat.webMode}
-          onWebModeChange={chat.changeWebMode}
-          usage={chat.usage}
-          exhausted={chat.exhausted}
-        />
-      </div>
+      {/* 可折叠的右侧贴边栏 */}
+      {rightOpen && rightSidebar && (
+        <aside
+          aria-label="今日学习概览"
+          className="hidden h-full w-[300px] shrink-0 overflow-y-auto overscroll-contain border-l border-line bg-surface/35 p-4 md:block"
+        >
+          {rightSidebar}
+        </aside>
+      )}
     </div>
   );
 }
