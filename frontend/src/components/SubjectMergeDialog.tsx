@@ -76,7 +76,7 @@ export function SubjectMergeDialog({ subjects, onClose }: { subjects: Subject[];
             </p>
             <ul className="max-h-32 space-y-1 overflow-y-auto text-muted">
               {result.chapters.map((ch) => (
-                <li key={ch.note_id} className="truncate">
+                <li key={ch.note_id} title={ch.title} className="truncate">
                   · {ch.title}（v{ch.version} · {ch.status === "confirmed" ? "定稿" : "草稿"}）
                 </li>
               ))}

@@ -170,7 +170,7 @@ export function TutorActions({
                 onClick={() => void openPoint(point)}
                 className="inline-flex max-w-full items-center rounded-control border border-control bg-ground px-3 py-1 text-left text-[13px] text-accent transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-accent active:scale-[0.98]"
               >
-                <span className="truncate">{point.name}</span>
+                <span title={point.name} className="truncate">{point.name}</span>
               </button>
             ))}
           </div>

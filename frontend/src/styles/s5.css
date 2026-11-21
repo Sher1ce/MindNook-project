@@ -17,16 +17,18 @@
   .b-card-hover:hover, .card-interactive:hover { transform: translateY(-2px); box-shadow: var(--shadow-float); }
 }
 
-/* 卡通皮肤：保留圆润，但粗黑描边只留给主按钮；次级按钮和卡片退为细边。 */
+/* 森系绿（cartoon）：保持与全站一致的细边与克制悬停，避免触摸端粘连 hover。 */
 html:root[data-theme="cartoon"] .b-card { border: 1px solid var(--border); }
 html:root[data-theme="cartoon"] .quote-strip { border-width: 1px; border-color: var(--border); }
-html:root[data-theme="cartoon"] .button-secondary { border: 1.5px solid var(--control-border); min-height: 44px; font-weight: 600; }
+html:root[data-theme="cartoon"] .button-secondary { border: 1px solid var(--control-border); min-height: 44px; font-weight: 600; }
 html:root[data-theme="cartoon"] .button-primary { border: 0; }
 html:root[data-theme="cartoon"] .button-ghost { min-height: 44px; font-weight: 600; }
-html:root[data-theme="cartoon"] [role="tablist"] > [role="tab"]:not(.entry-card) { border: 1.5px solid transparent; background: transparent; color: var(--muted); }
+html:root[data-theme="cartoon"] [role="tablist"] > [role="tab"]:not(.entry-card) { border: 1px solid transparent; background: transparent; color: var(--muted); }
 html:root[data-theme="cartoon"] [role="tablist"] > [role="tab"][aria-selected="true"]:not(.entry-card) { background: var(--active); color: var(--text); }
 html:root[data-theme="cartoon"] .entry-card[aria-selected="true"] { border-color: var(--accent); }
-html:root[data-theme="cartoon"] .b-card-hover:hover, html:root[data-theme="cartoon"] .card-interactive:hover { transform: translateY(-2px); }
+@media (hover: hover) and (pointer: fine) {
+  html:root[data-theme="cartoon"] .b-card-hover:hover, html:root[data-theme="cartoon"] .card-interactive:hover { transform: translateY(-2px); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .b-card-hover:hover, .card-interactive:hover, html:root[data-theme="cartoon"] .b-card-hover:hover, html:root[data-theme="cartoon"] .card-interactive:hover { transform: none; }

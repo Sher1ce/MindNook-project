@@ -81,7 +81,7 @@ function Row({
           )}
         </p>
       </div>
-      <span className="hidden w-14 shrink-0 items-center justify-end sm:flex">
+      <span className="hidden w-20 shrink-0 items-center justify-end sm:flex">
         <Badge>{typeLabel[doc.source_type] ?? doc.source_type}</Badge>
       </span>
       <span className="hidden w-20 shrink-0 justify-end sm:flex">

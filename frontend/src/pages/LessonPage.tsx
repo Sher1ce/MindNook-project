@@ -246,7 +246,7 @@ export function LessonPage() {
     <>
       <Link to={`/courses/${courseId}`} className="mb-4 inline-flex min-h-11 max-w-full items-center gap-1.5 text-[13px] text-muted md:min-h-0">
         <ArrowLeft size={14} aria-hidden="true" />
-        <span className="min-w-0 truncate">{course.title}</span>
+        <span title={course.title} className="min-w-0 truncate">{course.title}</span>
       </Link>
 
       <PageHeader title={lesson.title} description={`第 ${index + 1} 课 / 共 ${lessons.length} 课`}

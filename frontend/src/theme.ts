@@ -43,6 +43,20 @@ export interface Theme {
 /** 设置页预览元数据；swatch / radius 必须与 index.css 的 :root[data-theme] token 同步。 */
 export const THEMES: readonly Theme[] = [
   {
+    id: "cartoon",
+    name: "森系绿",
+    description: "柔绿画布 · 暖白卡片 · 森林绿",
+    darkSidebar: false,
+    radius: "面板 16 / 行 10",
+    displayFont: "无衬线（Instrument Sans）",
+    swatch: { canvas: "#eff5e7", ground: "#fcfdf8", accent: "#14801b", text: "#1f241b", sidebar: "#fcfdf8" },
+    copy: {
+      greeting: "冲鸭！今天的 XP 还差一点。",
+      empty: "背包空空，先装满资料再出发！",
+      done: "任务全清！星星都归你了。",
+    },
+  },
+  {
     id: "paper",
     name: "纸墨",
     description: "暖纸底 · 墨字 · 朱砂红/墨绿",
@@ -98,20 +112,6 @@ export const THEMES: readonly Theme[] = [
       done: "雾散了，今天到这里就很好。",
     },
   },
-  {
-    id: "cartoon",
-    name: "卡通",
-    description: "明艳多色 · 粗描边 · 大圆角",
-    darkSidebar: false,
-    radius: "面板 28 / 行 18",
-    displayFont: "无衬线（Instrument Sans）",
-    swatch: { canvas: "#eaf4d3", ground: "#fffdf3", accent: "#14801b", text: "#1f241b", sidebar: "#fffdf3" },
-    copy: {
-      greeting: "冲鸭！今天的 XP 还差一点。",
-      empty: "背包空空，先装满资料再出发！",
-      done: "任务全清！星星都归你了。",
-    },
-  },
 ];
 
 const STORAGE_KEY = "ui_theme";
@@ -147,15 +147,15 @@ export function applyTheme(id: ThemeId, options: { persist?: boolean } = {}): vo
   }
 }
 
-/** 读取当前生效的主题 id（缺省 paper）。 */
+/** 读取当前生效的主题 id（缺省 cartoon 森系绿）。 */
 export function resolveTheme(): ThemeId {
   const current = document.documentElement.dataset.theme;
-  return isThemeId(current) ? current : "paper";
+  return isThemeId(current) ? current : "cartoon";
 }
 
 /**
  * 启动时初始化：?theme= 查询参数作临时覆盖（不写入 localStorage，便于截图审计），
- * 其次读 localStorage('ui_theme')，均无则缺省 paper。
+ * 其次读 localStorage('ui_theme')，均无则缺省 cartoon（森系绿）。
  */
 export function initTheme(): void {
   const fromUrl = new URLSearchParams(window.location.search).get("theme");
@@ -163,7 +163,7 @@ export function initTheme(): void {
     applyTheme(fromUrl, { persist: false });
     return;
   }
-  applyTheme(readStoredTheme() ?? "paper", { persist: false });
+  applyTheme(readStoredTheme() ?? "cartoon", { persist: false });
 }
 
 export function setTheme(id: ThemeId): void {

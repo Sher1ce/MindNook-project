@@ -535,7 +535,7 @@ export function ChatPage() {
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-white md:min-h-[650px] md:flex-row">
         <div className="flex shrink-0 items-center gap-2 border-b border-line p-2 md:hidden">
           <Button variant="secondary" className="min-w-0 flex-1" aria-expanded={sessionsOpen} aria-controls="chat-sessions" onClick={() => setSessionsOpen(!sessionsOpen)}>
-            <span className="truncate">{current?.title ?? "会话列表"}</span><ChevronDown size={16} className="shrink-0" />
+            <span title={current?.title ?? "会话列表"} className="truncate">{current?.title ?? "会话列表"}</span><ChevronDown size={16} className="shrink-0" />
           </Button>
         </div>
         <aside id="chat-sessions" className={`${sessionsOpen || initError ? "block" : "hidden"} absolute inset-x-0 top-16 z-10 max-h-[60%] w-full overflow-y-auto border-b border-line bg-white p-3 md:static md:block md:max-h-none md:w-60 md:shrink-0 md:border-b-0 md:border-r`}>

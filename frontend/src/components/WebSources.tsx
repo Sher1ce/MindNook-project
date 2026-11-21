@@ -72,7 +72,7 @@ export function WebSources({ citations, onImported }: {
             <li key={`${citation.index}-${citation.url}`} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
               <span className="num shrink-0 text-accent">[W{citation.index}]</span>
               <span className="min-w-0 flex-1 truncate" title={citation.title}>{citation.title}</span>
-              <span className="max-w-full truncate text-[13px] text-muted">{citation.domain}</span>
+              <span title={citation.domain} className="max-w-full truncate text-[13px] text-muted">{citation.domain}</span>
               {url ? (
                 <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-accent underline underline-offset-2" aria-label={`打开网页：${citation.title}`}>打开</a>
               ) : <span className="text-[13px] text-muted">链接不可用</span>}

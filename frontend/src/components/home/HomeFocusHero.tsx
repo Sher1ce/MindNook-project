@@ -53,7 +53,7 @@ export function HomeFocusHero({ courses }: { courses: Course[] }) {
           <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
             <div className="min-w-0 max-w-xl">
               <p className="text-xs font-medium tracking-wide text-muted">{hero.eyebrow}</p>
-              <h2 id="home-focus-title" className="mt-2 line-clamp-2 break-words text-2xl font-normal leading-snug text-text md:text-[32px]">
+              <h2 id="home-focus-title" title={hero.title} className="mt-2 line-clamp-2 break-words text-2xl font-normal leading-snug text-text md:text-[32px]">
                 {hero.title}
               </h2>
               {hero.meta && <p className="mt-2 text-sm text-muted">{hero.meta}</p>}
@@ -80,7 +80,10 @@ export function HomeFocusHero({ courses }: { courses: Course[] }) {
                 <span className="num text-sm font-medium text-text">{xp} / {DAILY_XP_GOAL} XP</span>
               </div>
               <div aria-hidden="true" className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface">
-                <div className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
+                <div
+                  className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-200"
+                  style={{ transform: `scaleX(${pct / 100})`, transitionTimingFunction: "var(--ease-out)" }}
+                />
               </div>
               <div className="num mt-3 flex items-center justify-between text-xs text-muted">
                 <span>连续 {progress.streak} 天 · 本周 {progress.weekDays} 天</span>

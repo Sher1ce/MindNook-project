@@ -22,7 +22,7 @@ export function CourseCard({ course }: { course: Course }) {
         <div className="flex items-start justify-between gap-3">
           <span className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
             <span className="subject-dot" style={subjectStyle(course.subject_id)} aria-hidden="true" />
-            <span className="truncate">{course.subject_name ?? "未分学科"}</span>
+            <span title={course.subject_name ?? "未分学科"} className="truncate">{course.subject_name ?? "未分学科"}</span>
           </span>
           <CourseStatusBadge status={course.status} />
         </div>

@@ -10,6 +10,7 @@ import { r7PlanEnabled } from "./utils/r7";
 
 // 首屏公共页（首页 / 学习）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
 // 其余 18 个页面按路由拆包，由 Layout 内容列里的 <Suspense> 兜底。
+import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { DocumentDetailPage } from "./pages/DocumentDetailPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
@@ -73,7 +74,7 @@ export function App() {
     {searchOpen && <CommandPalette focusRequest={searchFocus} showHelp={searchHelp} onClose={() => setSearchOpen(false)} />}
     <Routes>
       <Route element={<Layout onSearch={openSearch} />}>
-        <Route index element={<LibraryPage />} />
+        <Route index element={<HomePage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="library/document/:documentId" element={<DocumentDetailPage />} />
         <Route path="papers" element={<PaperAnalysisPage />} />

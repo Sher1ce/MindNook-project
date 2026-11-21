@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { Archive, Flame, Library, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search } from "lucide-react";
+import { Archive, Flame, FolderOpen, Home, GraduationCap, BookMarked, MessagesSquare, ClipboardList, Wrench, FileText, Layers, Package, ChevronDown, Settings, Menu, X, Search } from "lucide-react";
 import type { Health } from "../api/types";
 
 // 主导航与工具分组；卡片、考试救急、好题库等仍可通过 /practice 的 Tab 或原路径访问。
 const groups = [
   { label: "导航", links: [
-    ["/", "首页", Library], ["/subjects", "学习", GraduationCap],
+    ["/", "首页", Home], ["/library", "资料库", FolderOpen], ["/subjects", "学习", GraduationCap],
     ["/practice", "练习", ClipboardList],
     ["/knowledge/heatmap", "掌握热力图", Flame], ["/english", "英语", BookMarked],
     ["/chat", "对话", MessagesSquare],
@@ -64,7 +64,7 @@ function Navigation({ health, checked, onSearch, mobile = false, onNavigate, clo
             <p className={`mb-2 px-3 text-[13px] text-muted ${mobile ? "" : "hidden lg:block"}`}>{group.label}</p>
             <div className="space-y-0.5">
               {group.links.map(([to, label, Icon]) => (
-                <NavLink key={to} to={to === "/" && pathname === "/library" ? "/library" : to} end={to === "/"} title={label} aria-label={label}
+                <NavLink key={to} to={to} end={to === "/"} title={label} aria-label={label}
                   className={linkClass} onClick={onNavigate}>
                   <Icon size={16} className="shrink-0" aria-hidden="true" />
                   <span className={labelClass}>{label}</span>
@@ -156,7 +156,7 @@ export function Sidebar(props: NavigationProps) {
       <button ref={trigger} type="button" aria-label="打开菜单" aria-haspopup="dialog" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-text">
         <Menu size={20} aria-hidden="true" />
       </button>
-      <span className="min-w-0 truncate text-[14px] font-medium">{title}</span>
+      <span title={title} className="min-w-0 truncate text-[14px] font-medium">{title}</span>
       <button type="button" aria-label="全局搜索" onClick={props.onSearch} className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-text focus-visible:ring-2 focus-visible:ring-accent">
         <Search size={20} aria-hidden="true" />
       </button>

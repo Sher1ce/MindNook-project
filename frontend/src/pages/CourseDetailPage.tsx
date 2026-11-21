@@ -115,7 +115,7 @@ export function CourseDetailPage() {
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
               <span className="inline-flex min-w-0 items-center gap-2">
                 <span className="subject-dot" style={subjectStyle(course.subject_id)} aria-hidden="true" />
-                <span className="truncate">{course.subject_name ?? "未分学科"}</span>
+                <span title={course.subject_name ?? "未分学科"} className="truncate">{course.subject_name ?? "未分学科"}</span>
               </span>
               <span aria-hidden="true">·</span>
               <CourseStatusBadge status={course.status} />

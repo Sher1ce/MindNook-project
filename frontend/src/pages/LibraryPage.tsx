@@ -1,11 +1,11 @@
 import { CreateChapter } from "../components/ChapterControls";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Plus, Folder, BookOpen, ChevronRight } from "lucide-react";
 import { api } from "../api/client";
 import { imageFileError, isSupportedImage } from "../utils/imageFiles";
-import type { Document, Chapter, DocumentScope, Stats, WordbookStats, Course, KnowledgePoint } from "../api/types";
+import type { Document, Chapter, Course, DocumentScope, KnowledgePoint } from "../api/types";
 import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
@@ -14,10 +14,6 @@ import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { PageHeader } from "../components/PageHeader";
-import { HomeFocusHero } from "../components/home/HomeFocusHero";
-import { HomeOverview } from "../components/home/HomeOverview";
-import { AssistantHints } from "../components/assistant/AssistantHints";
-import { PendingPanel } from "../components/home/PendingPanel";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
@@ -37,7 +33,6 @@ import { BulkMoveDialog } from "../components/library/BulkMoveDialog";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { CategoryEditDialog } from "../components/category/CategoryDialogs";
-import { OnboardingGuide } from "../components/OnboardingGuide";
 export function LibraryPage() {
   const toast = useToast();
   const location = useLocation();
@@ -94,26 +89,13 @@ export function LibraryPage() {
   const [scopes, setScopes] = useState<Map<string, DocumentScope>>(() => new Map());
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [wordbookStats, setWordbookStats] = useState<WordbookStats | null>(null);
-  const [knowledgeCount, setKnowledgeCount] = useState<number | null>(null);
-  const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
-  const [statsChecked, setStatsChecked] = useState(false);
-  // 首页「待处理」要的是全库口径；只在不带任何筛选的那次加载里记账，避免把筛选结果当成全库。
-  const [globalCounts, setGlobalCounts] = useState({ pendingConfirm: 0, failed: 0 });
-  // Refresh global totals after uploads, imports and deletions as well as on entry.
+  const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
   useEffect(() => {
     let live = true;
-    void Promise.allSettled([api.stats(), api.wordbookStats(), api.listKnowledgePoints()]).then(([overview, words, points]) => {
-      if (!live) return;
-      setStats(overview.status === "fulfilled" ? overview.value : null);
-      setWordbookStats(words.status === "fulfilled" ? words.value : null);
-      const pointList = points.status === "fulfilled" && Array.isArray(points.value) ? points.value : [];
-      setKnowledgeCount(pointList.length);
-      setKnowledgePoints(pointList);
-      setStatsChecked(true);
-    });
+    void api.listKnowledgePoints().then((points) => {
+      if (live) setKnowledgePoints(Array.isArray(points) ? points : []);
+    }).catch(() => {});
     return () => { live = false; };
   }, [documents]);
   useEffect(() => {
@@ -198,12 +180,6 @@ export function LibraryPage() {
         : await api.listDocuments({ q, tag, subjectId });
       if (current !== generation.current) return;
       setDocuments([...docs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
-      if (!q && !tag && !subjectId && !categoryId) {
-        setGlobalCounts({
-          pendingConfirm: docs.filter((doc) => doc.needs_confirmation || doc.classification?.needs_confirmation).length,
-          failed: docs.filter((doc) => doc.status === "failed").length,
-        });
-      }
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
       setFailed(false);
     } catch (error) {
@@ -320,7 +296,6 @@ export function LibraryPage() {
       setBusy(false);
     }
   }
-  const scopedCourses = categoryScope ? courses.filter((course) => Boolean(course.subject_id && categoryScope.has(course.subject_id))) : courses;
   // 分类树进度徽章：分类节点取子树下学科知识点的掌握度；没有数据（或 0%）的节点不显示。
   const categoryProgress = useMemo(
     () => categoryMasteryPercents(categories, subjects, knowledgePoints),
@@ -399,8 +374,8 @@ export function LibraryPage() {
   return (
     <>
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
-      <PageHeader title="首页" description="今天该学什么、从哪继续"
-        secondaryActions={<><Link to="/subjects" className="button-secondary inline-flex min-h-11 items-center justify-center rounded-control px-4 py-2 text-sm font-medium">开始学习</Link><Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button></>}
+      <PageHeader title="资料库" description="按分类与学科整理学习资料，支持拖拽上传"
+        secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
         overflowActions={<>
           <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
           <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
@@ -408,27 +383,6 @@ export function LibraryPage() {
           <button onClick={() => setCreatingCategory(true)}>新建分类</button>
         </>}
       />
-      <OnboardingGuide
-        documentCount={stats?.documents ?? null}
-        subjectCount={subjectsLoaded ? subjects.length : null}
-        loading={loading || failed || subjectsFailed || !statsChecked}
-        onCreateSubject={() => setCreatingSubject(true)}
-        onImport={() => navigate("/library", { state: { onboardingImport: true } })}
-      />
-      <HomeFocusHero courses={scopedCourses} />
-      <HomeOverview stats={stats} statsChecked={statsChecked} knowledgeCount={knowledgeCount} wordbookStats={wordbookStats} />
-      <AssistantHints />
-      <PendingPanel
-        reviewDue={stats?.review_due ?? 0}
-        pendingConfirm={globalCounts.pendingConfirm}
-        failedDocuments={globalCounts.failed}
-      />
-      <div className="mb-4 flex items-center justify-between gap-3 border-t border-line pt-6">
-        <div>
-          <h2 className="text-lg font-semibold text-text">我的资料库</h2>
-          <p className="text-xs text-muted">按分类与学科整理学习资料，支持拖拽上传</p>
-        </div>
-      </div>
       <LibraryCategoryLayout
         categories={categories}
         loading={categoriesLoading}
@@ -495,7 +449,7 @@ export function LibraryPage() {
         </select>
       </div>
       <p id="library-search-hint" className="mb-3 text-[13px] text-muted">
-        当前只搜标题与标签；按内容检索需要后端接口，暂未开放。
+        支持按标题/标签筛选；完整正文检索请使用左侧「全局搜索」（Ctrl+Shift+K）。
       </p>
       {!loading && !failed && (
         <DocumentFilterBar
