@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentDetail, DocumentScope, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
+import type { ArchiveJob, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -96,5 +96,15 @@ export const documentsApi = {
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
   reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
+  duplicateCandidates: (subjectId?: string) =>
+    request<DuplicateCandidates>(`/documents/duplicates/candidates${subjectId && subjectId !== "none" ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
+  mergeDocuments: (body: { primary_id: string; duplicate_ids: string[]; new_title?: string }) =>
+    request<{ primary: Document; duplicate_ids: string[] }>("/documents/merge", json("POST", body)),
+  unfoldDocument: (key: string) =>
+    request<Document>(`/documents/${id(key)}/unfold`, json("POST")),
+  assistantAnalyzeDocument: (key: string) =>
+    request<DocumentAssistantAnalyze>(`/documents/${id(key)}/assistant-analyze`, json("POST")),
+  assistantApplyDocument: (key: string, body: { base_hash: string; title?: string | null; doc_role?: string | null; errata_patches: ErrataPatch[] }) =>
+    request<DocumentAssistantApply>(`/documents/${id(key)}/assistant-apply`, json("POST", body)),
   deleteDocument: (key: string) => remove(`/documents/${id(key)}`),
 };

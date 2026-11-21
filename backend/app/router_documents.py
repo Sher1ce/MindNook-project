@@ -16,17 +16,17 @@ from .config import get_settings
 from .db import get_db
 from .models import Chunk, Document, Subject
 from .schemas import (
-    ArxivIn, DocumentDetail, DocumentOut, DocumentPatch, DocumentSummaryOut,
-    OK, SummarizeOut, TextIn, URLIn,
+    ArxivIn, DocumentAssistantAnalyzeOut, DocumentAssistantApplyIn, DocumentAssistantApplyOut,
+    DocumentDetail, DocumentMergeIn, DocumentMergeOut, DocumentOut, DocumentPatch,
+    DocumentSummaryOut, DuplicateCandidatesOut, OK, SummarizeOut, TextIn, URLIn,
 )
-from .services import content_search, document_scope
+from .services import document_assistant, document_organizer
 from .services import documents as service
 from .services import ocr
 from .services import limits
 from .services.downloads import download
 from .services.knowledge import point_out, points_for_document
 from .services.summarize import summarize_document
-from .services.chapters import validate_chapter
 
 router = APIRouter(prefix="/documents", tags=["文档"])
 
@@ -34,10 +34,13 @@ router = APIRouter(prefix="/documents", tags=["文档"])
 @router.get("", response_model=list[DocumentOut])
 def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
                    limit: int = Query(100, ge=1, le=500),
+                   include_superseded: bool = False,
                    db: Session = Depends(get_db)):
     query = select(Document).where(
         Document.user_id == get_settings().default_user_id
     )
+    if not include_superseded:
+        query = query.where(Document.superseded_by.is_(None))
     if subject_id is not None:
         query = query.where(Document.subject_id == (None if subject_id == "none" else subject_id))
     if q:
@@ -93,10 +96,7 @@ def document_scopes(subject_id: str | None = None,
     identifier = (subject_id or "").strip()
     if identifier:
         service.owned(db, Subject, identifier)
-    return document_scope.resolve_scopes(
-        db, get_settings().default_user_id,
-        subject_id=identifier or None, limit=limit,
-    )
+    return service.visible_document_scopes(db, get_settings().default_user_id, identifier or None, limit)
 
 
 @router.get("/search")
@@ -110,10 +110,39 @@ def search_document_content(q: str = "", subject_id: str | None = None,
     identifier = (subject_id or "").strip()
     if identifier:
         service.owned(db, Subject, identifier)
-    return content_search.search_content(
-        db, get_settings().default_user_id, query,
-        subject_id=identifier or None, limit=limit,
-    )
+    return service.search_visible_content(db, get_settings().default_user_id, query, identifier or None, limit)
+
+
+@router.get("/duplicates/candidates", response_model=DuplicateCandidatesOut)
+def duplicate_candidates(subject_id: str | None = None, db: Session = Depends(get_db)):
+    identifier = (subject_id or "").strip() or None
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return document_organizer.duplicate_candidates(db, get_settings().default_user_id, identifier)
+
+
+@router.post("/merge", response_model=DocumentMergeOut)
+def merge_documents(body: DocumentMergeIn, db: Session = Depends(get_db)):
+    primary = document_organizer.merge_documents(
+        db, get_settings().default_user_id, body.primary_id, body.duplicate_ids, body.new_title)
+    return {"primary": service.document_out(db, primary), "duplicate_ids": list(dict.fromkeys(body.duplicate_ids))}
+
+
+@router.post("/{document_id}/unfold", response_model=DocumentOut)
+def unfold_document(document_id: str, db: Session = Depends(get_db)):
+    document = document_organizer.unfold_document(db, get_settings().default_user_id, document_id)
+    return service.document_out(db, document)
+
+
+@router.post("/{document_id}/assistant-analyze", response_model=DocumentAssistantAnalyzeOut)
+def assistant_analyze(document_id: str, db: Session = Depends(get_db)):
+    return document_assistant.assistant_analyze(db, get_settings().default_user_id, document_id)
+
+
+@router.post("/{document_id}/assistant-apply", response_model=DocumentAssistantApplyOut)
+def assistant_apply(document_id: str, body: DocumentAssistantApplyIn, db: Session = Depends(get_db)):
+    result = document_assistant.assistant_apply(db, get_settings().default_user_id, document_id, body)
+    return {**result, "document": service.document_out(db, result["document"])}
 
 
 def download_document(db: Session, url: str, source_type: str, title: str | None = None,
@@ -243,22 +272,7 @@ def get_raw(document_id: str, db: Session = Depends(get_db)):
 
 @router.patch("/{document_id}", response_model=DocumentOut)
 def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(get_db)):
-    document = service.owned(db, Document, document_id)
-    if "subject_id" in body.model_fields_set:
-        service.validate_subject(db, body.subject_id)
-        document.subject_id = body.subject_id
-        if "chapter_id" not in body.model_fields_set and document.chapter_id:
-            chapter = validate_chapter(db, document.chapter_id)
-            if chapter.subject_id != document.subject_id:
-                document.chapter_id = None
-    if "chapter_id" in body.model_fields_set:
-        chapter = validate_chapter(db, body.chapter_id, document.subject_id)
-        document.chapter_id = body.chapter_id
-        if chapter:
-            document.subject_id = chapter.subject_id
-    for key, value in body.model_dump(exclude_none=True).items():
-        setattr(document, key, value)
-    db.commit()
+    document = service.patch_document(db, get_settings().default_user_id, document_id, body)
     return service.document_out(db, document)
 
 

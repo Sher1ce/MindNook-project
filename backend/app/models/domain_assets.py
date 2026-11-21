@@ -17,6 +17,10 @@ class Document(Identity, Owned, Created, Base):
     title: Mapped[str] = mapped_column(Text)
     filename: Mapped[str | None] = mapped_column(Text)
     source_type: Mapped[str] = mapped_column(String(20))
+    doc_role: Mapped[str | None] = mapped_column(String(24))
+    superseded_by: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), index=True
+    )
     source_url: Mapped[str | None] = mapped_column(Text)
     file_path: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list] = mapped_column(JSON, default=list)

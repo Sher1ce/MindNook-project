@@ -57,7 +57,56 @@ export interface Document extends ClassificationResponse {
   error: string | null;
   /** 后端标记索引已过期（内容更新后未重建）；旧数据可能没有该字段。 */
   stale?: boolean;
+  doc_role?: string | null;
+  superseded_by?: string | null;
+  folded_count?: number;
   created_at: string;
+}
+
+export interface DuplicatePair {
+  left_id: string;
+  right_id: string;
+  exact_match: boolean;
+  jaccard_similarity: number;
+  sequence_similarity: number;
+  left_coverage: number;
+  right_coverage: number;
+  recommended_primary_id: string;
+}
+
+export interface DuplicateCluster {
+  document_ids: string[];
+  recommended_primary_id: string;
+}
+
+export interface DuplicateCandidates {
+  pairs: DuplicatePair[];
+  clusters: DuplicateCluster[];
+}
+
+export interface ErrataPatch {
+  locator: string;
+  original: string;
+  correction: string;
+}
+
+export interface ErrataFinding extends ErrataPatch {
+  reason: string;
+}
+
+export interface DocumentAssistantAnalyze {
+  suggested_title: string | null;
+  suggested_role: string | null;
+  errata_findings: ErrataFinding[];
+  layout_summary: string;
+  base_hash: string;
+  degraded: boolean;
+}
+
+export interface DocumentAssistantApply {
+  document: Document;
+  version_id: string | null;
+  base_hash: string;
 }
 
 /** GET /documents/scopes 的一项：后端按现有事实反推的课程/讲次归属（不落库）。 */

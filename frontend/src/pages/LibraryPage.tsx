@@ -13,6 +13,8 @@ import { LibraryUploadZone } from "../components/library/LibraryUploadZone";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
+import { DocumentAssistantModal } from "../components/library/DocumentAssistantModal";
+import { DuplicateMergeModal } from "../components/library/DuplicateMergeModal";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
@@ -78,6 +80,8 @@ export function LibraryPage() {
   const [creatingSubject, setCreatingSubject] = useState(false);
   const [moving, setMoving] = useState<Document | null>(null);
   const [deleting, setDeleting] = useState<Document | null>(null);
+  const [assisting, setAssisting] = useState<Document | null>(null);
+  const [deduping, setDeduping] = useState(false);
   // 分组列表的筛选/排序进 URL：详情页返回时靠 from 原样复原，链接也可分享。
   const statusFilter = (params.get("status") ?? "") as StatusFilter;
   const typeFilter = params.get("type") ?? "";
@@ -375,7 +379,7 @@ export function LibraryPage() {
     <>
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader title="资料库" description="按分类与学科整理学习资料，支持拖拽上传"
-        secondaryActions={<Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button>}
+        secondaryActions={<><Button variant="secondary" disabled={busy} onClick={() => setDeduping(true)}>智能去重</Button><Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>上传资料</Button></>}
         overflowActions={<>
           <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
           <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
@@ -405,7 +409,7 @@ export function LibraryPage() {
           <Button variant="secondary" onClick={() => filter("subject", "")}>返回全部</Button>
         </div>
       ) : null}
-        <div className="mb-6 flex min-w-0 items-center gap-2">
+        <div className="mb-4 flex min-w-0 items-center gap-2 xl:hidden">
         <div ref={subjectFilters} onScroll={updateSubjectScroll} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId && !categoryId} onClick={() => filter("subject", "")}>全部资料</Button>
           {subjects.map((subject) => <Button key={subject.id} variant="secondary" style={subjectStyle(subject.id)} className="filter-pill num shrink-0" aria-pressed={subjectId === subject.id} onClick={() => filter("subject", subject.id)}><span aria-hidden="true" className="subject-dot" />{subject.name}（{subject.document_count}）</Button>)}
@@ -498,6 +502,7 @@ export function LibraryPage() {
           onToggleSelect={toggleSelect}
           onSelectMany={selectMany}
           busy={busy}
+          onAssistant={setAssisting}
           onReparse={(doc) => void operate(() => api.reparse(doc.id))}
           onReindex={(doc) => void operate(() => api.reindex(doc.id))}
           onMove={setMoving}
@@ -518,6 +523,8 @@ export function LibraryPage() {
       {moving && <DocumentMoveDialog document={moving} subjects={subjects} categories={categories} onClose={() => setMoving(null)} onMoved={async () => { refresh(); await loadSubjects(); }} />}
       {deleting && <DocumentDeleteDialog document={deleting} onClose={() => setDeleting(null)} onDeleted={async () => { refresh(); await loadSubjects(); }} />}
       {bulkMoving && <BulkMoveDialog documents={documents.filter((doc) => selected.has(doc.id))} subjects={subjects} onClose={() => setBulkMoving(false)} onMoved={async () => { setSelected(new Set()); refresh(); await loadSubjects(); }} />}
+      {assisting && <DocumentAssistantModal document={assisting} onClose={() => setAssisting(null)} onApplied={async () => { refresh(); await loadSubjects(); }} />}
+      {deduping && <DuplicateMergeModal subjectId={subjectId} documents={documents} onClose={() => setDeduping(false)} onMerged={async () => { refresh(); await loadSubjects(); }} />}
     </>
   );
 }

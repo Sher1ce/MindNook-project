@@ -10,6 +10,12 @@ from .knowledge import KnowledgePointOut
 __all__ = [
     "DocumentOut",
     "DocumentDetail",
+    "DocumentMergeIn",
+    "DocumentMergeOut",
+    "DuplicateCandidatesOut",
+    "DocumentAssistantAnalyzeOut",
+    "DocumentAssistantApplyIn",
+    "DocumentAssistantApplyOut",
     "ArchiveIn",
     "ArchiveJobOut",
     "ArchiveJobPage",
@@ -44,6 +50,9 @@ __all__ = [
 ]
 
 class DocumentOut(Output):
+    doc_role: str | None = None
+    superseded_by: str | None = None
+    folded_count: int = 0
     chapter_id: str | None = None
     chapter_name: str | None = None
     classification: dict | None = None
@@ -71,6 +80,80 @@ class DocumentDetail(DocumentOut):
     # 清洗层（决策 §19）：老数据没有 content_clean 时 has_clean=False、clean_stats=None。
     has_clean: bool = False
     clean_stats: dict | None = None
+
+
+DocumentRole = Annotated[str, Field(min_length=1, max_length=24, pattern=r"^[a-z][a-z0-9_-]*$")]
+DocumentTitle = Annotated[str, Field(min_length=1, max_length=300)]
+DocumentId = Annotated[str, Field(min_length=1, max_length=36)]
+
+
+class DocumentMergeIn(BaseModel):
+    primary_id: DocumentId
+    duplicate_ids: list[DocumentId] = Field(min_length=1, max_length=500)
+    new_title: DocumentTitle | None = None
+
+
+class DocumentMergeOut(Output):
+    primary: DocumentOut
+    duplicate_ids: list[str]
+
+
+class DuplicatePair(Output):
+    left_id: str
+    right_id: str
+    exact_match: bool
+    jaccard_similarity: float
+    sequence_similarity: float
+    left_coverage: float
+    right_coverage: float
+    recommended_primary_id: str
+
+
+class DuplicateCluster(Output):
+    document_ids: list[str]
+    recommended_primary_id: str
+
+
+class DuplicateCandidatesOut(Output):
+    pairs: list[DuplicatePair]
+    clusters: list[DuplicateCluster]
+
+
+class ErrataPatch(BaseModel):
+    locator: str = Field(min_length=1, max_length=250)
+    original: str = Field(min_length=1, max_length=900)
+    correction: str = Field(max_length=900)
+
+
+class ErrataFinding(ErrataPatch):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class DocumentAssistantDraft(BaseModel):
+    suggested_title: DocumentTitle | None
+    suggested_role: DocumentRole | None
+    errata_findings: list[ErrataFinding] = Field(max_length=50)
+    layout_summary: str = Field(max_length=1500)
+
+
+class DocumentAssistantAnalyzeOut(DocumentAssistantDraft):
+    base_hash: str
+    degraded: bool
+
+
+class DocumentAssistantApplyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    title: DocumentTitle | None = None
+    doc_role: DocumentRole | None = None
+    errata_patches: list[ErrataPatch] = Field(default_factory=list, max_length=50)
+
+
+class DocumentAssistantApplyOut(Output):
+    document: DocumentOut
+    version_id: str | None
+    base_hash: str
 
 
 class ArchiveIn(BaseModel):

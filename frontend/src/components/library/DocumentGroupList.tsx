@@ -26,13 +26,14 @@ function shortTime(value: string): string {
 
 /** 单份资料行：标题不截断，右侧列在窄屏收进第二行。 */
 function Row({
-  row, selected, detailHref, detailState, onToggle, onReparse, onReindex, onMove, onDelete, busy,
+  row, selected, detailHref, detailState, onToggle, onAssistant, onReparse, onReindex, onMove, onDelete, busy,
 }: {
   row: DocumentRow;
   selected: boolean;
   detailHref: string;
   detailState?: unknown;
   onToggle: (id: string, checked: boolean) => void;
+  onAssistant?: (doc: Document) => void;
   onReparse: (doc: Document) => void;
   onReindex: (doc: Document) => void;
   onMove: (doc: Document) => void;
@@ -42,8 +43,11 @@ function Row({
   const { doc } = row;
   // 「未分讲次」不写在每一行里（学科组内重复且无信息量），有讲次才显示归属。
   const attribution = [row.course, row.lecture === "未分讲次" ? "" : row.lecture].filter(Boolean).join(" · ");
-  // 行内只留「值得动手」的异常；未关联知识点/待确认归类是体检项，交给筛选与详情页。
-  const anomalyLabels = row.anomalies.filter((kind) => kind === "warning" || kind === "unindexed" || kind === "duplicate");
+  // 系统归档/知识包不参与“未建索引”焦虑提示；行内只留值得处理的异常。
+  const isSystemAsset = doc.source_type === "archive" || doc.source_type === "pack";
+  const anomalyLabels = row.anomalies.filter((kind) => (
+    (kind === "warning" || kind === "duplicate" || (kind === "unindexed" && !isSystemAsset))
+  ));
   return (
     <li className={clsx("flex min-w-0 items-start gap-3 border-t border-line px-3 py-3", selected && "bg-active")}>
       <input
@@ -90,6 +94,7 @@ function Row({
       <span className="num hidden w-14 shrink-0 text-right text-[13px] leading-8 text-muted sm:block">{shortTime(doc.created_at)}</span>
       <ActionMenu label={`${doc.title} 的更多操作`}>
         <Link to={detailHref}>查看详情</Link>
+        {onAssistant && <button disabled={busy} onClick={() => onAssistant(doc)}>AI 文档助手整理</button>}
         <button disabled={busy || doc.status === "processing"} onClick={() => onReparse(doc)}>重新解析</button>
         <button disabled={busy || doc.status === "processing"} onClick={() => onReindex(doc)}>重建索引</button>
         <button disabled={busy} onClick={() => onMove(doc)}>移动到分类</button>
@@ -182,7 +187,7 @@ function Lecture({
  */
 export function DocumentGroupList({
   groups, selection, defaultSubject, onToggleSelect, onSelectMany, busy,
-  onReparse, onReindex, onMove, onDelete, detailHref, detailState,
+  onAssistant, onReparse, onReindex, onMove, onDelete, detailHref, detailState,
 }: {
   groups: SubjectGroup[];
   selection: Set<string>;
@@ -190,6 +195,7 @@ export function DocumentGroupList({
   onToggleSelect: (id: string, checked: boolean) => void;
   onSelectMany: (ids: string[], checked: boolean) => void;
   busy: boolean;
+  onAssistant?: (doc: Document) => void;
   onReparse: (doc: Document) => void;
   onReindex: (doc: Document) => void;
   onMove: (doc: Document) => void;
@@ -211,7 +217,7 @@ export function DocumentGroupList({
   }, [defaultSubject]);
 
   const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
-  const handlers = { busy, detailHref, detailState, onToggle: onToggleSelect, onReparse, onReindex, onMove, onDelete };
+  const handlers = { busy, detailHref, detailState, onToggle: onToggleSelect, onAssistant, onReparse, onReindex, onMove, onDelete };
 
   function renderLectures(lectures: LectureGroup[], indent: string) {
     return lectures.map((lecture) => (

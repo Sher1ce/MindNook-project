@@ -3,13 +3,14 @@ import heapq
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import case, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from ..curation_models import active_chunk
 from ..config import get_settings
 from ..models import Chunk, Document
 from . import embeddings
+from .documents import ANSWER_ROLES
 from .sections import normalize_section
 
 MAX_VECTOR_CANDIDATES = 1024
@@ -34,13 +35,16 @@ class Hit:
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
              k: int = 8, section_filter: str | None = None,
              user_id: str | None = None,
-             subject_id: str | None = None) -> list[Hit]:
+             subject_id: str | None = None, *, include_answer_keys: bool = False) -> list[Hit]:
     """用户/学科范围必须显式传入（AI 工具层/内容搜索），缺省沿用本地用户。"""
     k = max(0, min(k, MAX_RETRIEVAL_K))
     if not k:
         return []
     user_id = user_id or get_settings().default_user_id
-    scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id, Document.status == "ready"]
+    scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id,
+             Document.status == "ready", Document.superseded_by.is_(None)]
+    if not include_answer_keys:
+        scope.append(func.coalesce(Document.doc_role, "").not_in(ANSWER_ROLES))
     if document_ids:
         scope.append(Document.id.in_(document_ids))
     if subject_id is not None:
@@ -67,7 +71,12 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
         return [Hit(chunk, title) for chunk, title in rows]
 
     params = {"user_id": user_id}
-    filters = "NOT EXISTS (SELECT 1 FROM curation_retired_chunks rc WHERE rc.chunk_id=c.id) AND c.user_id=:user_id AND d.user_id=:user_id AND d.status='ready'"
+    filters = ("NOT EXISTS (SELECT 1 FROM curation_retired_chunks rc WHERE rc.chunk_id=c.id) "
+               "AND c.user_id=:user_id AND d.user_id=:user_id AND d.status='ready' AND d.superseded_by IS NULL")
+    if not include_answer_keys:
+        roles = {f"answer_role_{index}": role for index, role in enumerate(ANSWER_ROLES)}
+        params.update(roles)
+        filters += " AND COALESCE(d.doc_role, '') NOT IN (" + ", ".join(f":{name}" for name in roles) + ")"
     if document_ids:
         names = []
         for index, document_id in enumerate(document_ids):

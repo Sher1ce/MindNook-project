@@ -1,15 +1,19 @@
 import logging
+import re
+from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..curation_models import CurationRetiredChunk, active_chunk
 from ..config import ROOT_DIR, get_settings
-from ..models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Subject, new_id, now
-from ..schemas import DocumentOut
+from ..models import ArchiveJob, Chapter, Chunk, Course, CourseLesson, Document, PaperComparison, Subject, new_id, now
+from ..schemas import DocumentOut, DocumentPatch
 from . import embeddings, text_clean
 from .limits import check_bytes
 from .chunking import chunk_pages
@@ -18,6 +22,54 @@ from .parsing import ParsedPage, ParseError, parse_file
 STORAGE_ROOT = ROOT_DIR
 
 logger = logging.getLogger(__name__)
+ANSWER_ROLES = ("answer", "answers", "answer_key", "answer-key", "solution", "solutions")
+_ANSWER_NAME = re.compile(r"答案|解答|answer[\s_-]*key|solutions?\s*(?:\.|$)", re.I)
+_ANSWER_HEADING = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:参考答案|标准答案|答案(?:与解析)?|习题解答|answer[\s_-]*key)"
+    r"\s*(?:[:：]|$)", re.I | re.M,
+)
+
+
+def is_answer_document(document: Document, *, title: str | None = None,
+                       role: str | None = None, tags: list[str] | None = None) -> bool:
+    metadata = " ".join((title if title is not None else document.title,
+                         document.filename or "", " ".join(tags if tags is not None else document.tags or [])))
+    return ((role if role is not None else document.doc_role) in ANSWER_ROLES
+            or bool(_ANSWER_NAME.search(metadata))
+            or bool(_ANSWER_HEADING.search(document.content_clean or "")))
+
+
+def preserve_answer_role(document: Document) -> None:
+    if is_answer_document(document) and document.doc_role not in ANSWER_ROLES:
+        document.doc_role = "answer"
+
+
+@contextmanager
+def document_write(session: Session):
+    """Acquire the SQLite write lock before validating document state."""
+    try:
+        if session.get_bind().dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+        yield
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+
+def owned_document(session: Session, user_id: str, document_id: str, *, lock=False) -> Document:
+    query = select(Document).where(Document.id == document_id, Document.user_id == user_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    document = session.scalar(query)
+    if document is None:
+        raise HTTPException(404, "未找到指定记录")
+    return document
+
+
+def has_folded_relation(session: Session, document: Document) -> bool:
+    return document.superseded_by is not None or bool(session.scalar(
+        select(Document.id).where(Document.superseded_by == document.id).limit(1)))
 
 
 @dataclass
@@ -80,15 +132,19 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
     identifiers = [document.id for document in documents]
     # Identify saved comparison notes in the existing chunk-count query so regular
     # document lists retain their fixed query count, including notes without chunks.
+    folded = Document.__table__.alias("folded")
+    folded_count = select(func.count()).where(
+        folded.c.superseded_by == Document.id, folded.c.user_id == Document.user_id,
+    ).correlate(Document).scalar_subquery()
     chunk_counts = session.execute(select(
-        Document.id, func.count(Chunk.id.distinct()), func.max(PaperComparison.id),
+        Document.id, func.count(Chunk.id.distinct()), func.max(PaperComparison.id), folded_count,
     ).select_from(Document).outerjoin(Chunk, (Chunk.document_id == Document.id) & (Chunk.user_id == Document.user_id) & active_chunk())
         .outerjoin(PaperComparison, (PaperComparison.note_document_id == Document.id)
                    & (PaperComparison.user_id == Document.user_id))
         .where(Document.id.in_(identifiers), Document.user_id == documents[0].user_id)
         .group_by(Document.id)).all()
-    counts = {identifier: count for identifier, count, _ in chunk_counts}
-    comparison_notes = {identifier for identifier, _, comparison_id in chunk_counts if comparison_id}
+    counts = {identifier: (count, folded) for identifier, count, _, folded in chunk_counts}
+    comparison_notes = {identifier for identifier, _, comparison_id, _ in chunk_counts if comparison_id}
     subjects = dict(session.execute(select(Subject.id, Subject.name).where(
         Subject.id.in_({doc.subject_id for doc in documents}), Subject.user_id == documents[0].user_id,
     )).all())
@@ -100,14 +156,86 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
               for document in documents}
     return [DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
-           if key not in {"chunk_count", "subject_name", "raw_available", "chapter_name", "classification", "stale", "warnings"}},
+           if key not in {"chunk_count", "folded_count", "subject_name", "raw_available", "chapter_name",
+                          "classification", "stale", "warnings"}},
         **{**states[document.id],
            "warnings": list(dict.fromkeys((document.warnings or []) +
                states[document.id].get("warnings", [])))},
         chapter_name=chapters.get(document.chapter_id),
         raw_available=raw_path(document) is not None,
-        subject_name=subjects.get(document.subject_id), chunk_count=counts.get(document.id, 0),
+        subject_name=subjects.get(document.subject_id), chunk_count=counts[document.id][0],
+        folded_count=counts[document.id][1],
     ) for document in documents]
+
+
+def visible_document_scopes(db: Session, user_id: str, subject_id: str | None, limit: int):
+    from .document_scope import scope_of
+
+    documents = select(Document).where(Document.user_id == user_id, Document.superseded_by.is_(None))
+    courses = select(Course).where(Course.user_id == user_id)
+    if subject_id is not None:
+        documents = documents.where(Document.subject_id == subject_id)
+        courses = courses.where(Course.subject_id == subject_id)
+    rows = db.scalars(documents.order_by(Document.created_at.desc(), Document.id.desc()).limit(limit)).all()
+    if not rows:
+        return []
+    course_rows = db.scalars(courses.order_by(Course.created_at, Course.id)).all()
+    lessons_by_course = defaultdict(list)
+    if course_rows:
+        for lesson in db.scalars(select(CourseLesson).where(
+                CourseLesson.course_id.in_([course.id for course in course_rows])
+        ).order_by(CourseLesson.order_index, CourseLesson.id)):
+            lessons_by_course[lesson.course_id].append(lesson)
+    chapter_ids = {row.chapter_id for row in rows if row.chapter_id}
+    chapters = {chapter.id: chapter for chapter in db.scalars(select(Chapter).where(
+        Chapter.id.in_(chapter_ids), Chapter.user_id == user_id))} if chapter_ids else {}
+    return [scope_of(row, course_rows, lessons_by_course, chapters) for row in rows]
+
+
+def search_visible_content(db: Session, user_id: str, query: str, subject_id: str | None, limit: int):
+    from . import content_search
+    from .retrieval import retrieve
+    from .search import contains_text
+
+    def search_rows():
+        cleaned = " ".join(re.findall(r"[^\W_]+", query))
+        if len(cleaned) >= content_search.FTS_MIN_QUERY and content_search.fts_ready(db):
+            try:
+                hits = retrieve(db, query, k=min(max(limit * 4, 8), 60), user_id=user_id,
+                                subject_id=subject_id, include_answer_keys=True)
+                meta = content_search._document_meta(db, user_id, {hit.chunk.document_id for hit in hits})
+                results = content_search._group([
+                    row(hit.chunk, *meta.get(hit.chunk.document_id, (hit.document_title, None)), hit.score)
+                    for hit in hits
+                ], limit, "fts")
+                if results:
+                    return results
+            except SQLAlchemyError:
+                logger.warning("正文搜索 FTS 读取失败，降级 LIKE")
+        statement = select(Chunk, Document.title, Subject.name).join(
+            Document, Document.id == Chunk.document_id
+        ).outerjoin(
+            Subject, (Subject.id == Document.subject_id) & (Subject.user_id == user_id)
+        ).where(Chunk.user_id == user_id, Document.user_id == user_id,
+                Document.status == "ready", Document.superseded_by.is_(None), active_chunk(),
+                or_(contains_text(Chunk.text, query), contains_text(Chunk.heading, query)))
+        if subject_id is not None:
+            statement = statement.where(Document.subject_id == subject_id)
+        statement = statement.order_by(Document.created_at.desc(), Chunk.ordinal, Chunk.id)
+        return content_search._group([
+            row(chunk, title, subject, content_search.LIKE_SCORE)
+            for chunk, title, subject in db.execute(statement.limit(min(max(limit * 4, 8), 80)))
+        ], limit, "like")
+
+    def row(chunk, title, subject, score):
+        return {"chunk_id": chunk.id, "document_id": chunk.document_id, "text": chunk.text,
+                "locator": chunk.locator, "title": title, "subject": subject, "score": score}
+
+    try:
+        return search_rows()
+    except SQLAlchemyError:
+        logger.warning("正文搜索 LIKE 读取失败", exc_info=True)
+        return []
 
 
 def raw_path(document: Document) -> Path | None:
@@ -233,6 +361,38 @@ def validate_subject(session: Session, subject_id: str | None) -> None:
         Subject.id == subject_id, Subject.user_id == get_settings().default_user_id
     )) is None:
         raise HTTPException(400, "学科不存在")
+
+
+def patch_document(session: Session, user_id: str, document_id: str, body: DocumentPatch) -> Document:
+    from .chapters import validate_chapter
+
+    with document_write(session):
+        document = owned_document(session, user_id, document_id, lock=True)
+        subject_id, chapter_id = document.subject_id, document.chapter_id
+        if "subject_id" in body.model_fields_set:
+            subject_id = body.subject_id
+            validate_subject(session, subject_id)
+            if "chapter_id" not in body.model_fields_set and chapter_id:
+                chapter = validate_chapter(session, chapter_id)
+                if chapter.subject_id != subject_id:
+                    chapter_id = None
+        if "chapter_id" in body.model_fields_set:
+            chapter = validate_chapter(session, body.chapter_id, subject_id)
+            chapter_id = body.chapter_id
+            if chapter:
+                subject_id = chapter.subject_id
+        title = body.title if body.title is not None else document.title
+        is_answer = is_answer_document(document)
+        new_answer = is_answer_document(document, title=title, tags=body.tags)
+        if (subject_id != document.subject_id or (new_answer and not is_answer)) and has_folded_relation(
+                session, document):
+            raise HTTPException(409, "请先展开相关资料，再改变学科或答案资料归属")
+        if is_answer and not new_answer:
+            preserve_answer_role(document)
+        document.subject_id, document.chapter_id = subject_id, chapter_id
+        for key, value in body.model_dump(exclude_none=True, exclude={"subject_id", "chapter_id"}).items():
+            setattr(document, key, value)
+    return document
 
 
 def new_document(session: Session, *, title: str, source_type: str,

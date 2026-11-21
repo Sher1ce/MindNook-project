@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from fastapi import HTTPException, Request
 
 from sqlalchemy import create_engine, event, inspect, text
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import NoSuchTableError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -84,7 +84,11 @@ def ensure_document_clean_columns(target_engine) -> None:
     if target_engine.dialect.name != "sqlite":
         return
     with target_engine.begin() as connection:
-        present = {row[1] for row in connection.execute(text("PRAGMA table_info(documents)"))}
+        if not connection.exec_driver_sql(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'"
+        ).first():
+            raise NoSuchTableError("documents")
+        present = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(documents)")}
         for column, definition in _DOCUMENT_CLEAN_COLUMNS:
             if column not in present:
                 connection.execute(text(f"ALTER TABLE documents ADD COLUMN {column} {definition}"))
@@ -101,6 +105,26 @@ def ensure_assistant_schema(target_engine) -> None:
         }:
             connection.execute(text(
                 "ALTER TABLE user_settings ADD COLUMN ai_proactive_hints BOOLEAN NOT NULL DEFAULT 1"))
+
+
+def ensure_smart_library_columns(target_engine) -> None:
+    if target_engine.dialect.name != "sqlite":
+        return
+    with target_engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        if not connection.exec_driver_sql(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'"
+        ).first():
+            raise NoSuchTableError("documents")
+        present = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(documents)")}
+        for column, definition in (
+            ("doc_role", "VARCHAR(24)"),
+            ("superseded_by", "VARCHAR(36) REFERENCES documents(id) ON DELETE SET NULL"),
+        ):
+            if column not in present:
+                connection.exec_driver_sql(f"ALTER TABLE documents ADD COLUMN {column} {definition}")
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_documents_superseded_by ON documents (superseded_by)")
 
 
 def _sqlite_mastery(wrong, reviews, correct, activity):
@@ -172,6 +196,7 @@ def ensure_performance_indexes() -> None:
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    ensure_smart_library_columns(engine)
     from .exam_migration import migrate_exam_schema
     migrate_exam_schema(engine)
     ensure_assistant_schema(engine)
