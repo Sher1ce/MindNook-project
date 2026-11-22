@@ -355,8 +355,14 @@ export function useAgentChat() {
     }
   }
 
-  async function send(options: { content?: string; mode?: ResearchMode } = {}) {
-    const content = (options.content ?? draft).trim();
+  async function send(options: { content?: string; mode?: ResearchMode; imageContext?: string } = {}) {
+    const rawContent = (options.content ?? draft).trim();
+    const imageContext = (options.imageContext ?? "").trim();
+    const content = imageContext
+      ? rawContent
+        ? `${rawContent}\n\n[图片识图内容]\n${imageContext}`
+        : `请帮我讲解图片里的内容：\n\n[图片识图内容]\n${imageContext}`
+      : rawContent;
     if (!current || !content || sending || busy || messageLoading || messageError) return;
     if (abortRef.current) return;
     const sessionId = current.id;
