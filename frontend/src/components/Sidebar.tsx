@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
   FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
@@ -164,7 +164,7 @@ function Navigation({
                     const customActive = match ? match(pathname, search) : undefined;
                     if (customActive !== undefined) {
                       return (
-                        <NavLink
+                        <Link
                           key={to}
                           to={to}
                           title={label}
@@ -175,7 +175,7 @@ function Navigation({
                         >
                           <Icon size={16} className="shrink-0" aria-hidden="true" />
                           <span className={labelClass}>{label}</span>
-                        </NavLink>
+                        </Link>
                       );
                     }
                     return (
