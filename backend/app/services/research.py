@@ -17,7 +17,11 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..llm import get_llm
 from ..models import ChatMessage, Document, WebUsage
-from . import prompts, websearch, wisdom_router
+from . import agent_engine, prompts, websearch, wisdom_router
+from .agent_engine import (
+    guard_chat_persist as guard_chat_persist,
+    suppress_web_for_wisdom as suppress_web_for_wisdom,
+)
 from .coverage import coverage, query_terms
 from .chat_context import prepend_context
 from .retrieval import retrieve
@@ -67,6 +71,7 @@ class Plan:
     session_doc_ids: list[str] | None = None
     wisdom_route: object | None = None
     wisdom_event: dict | None = None
+    agent: agent_engine.AgentResult | None = None
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -368,7 +373,7 @@ def run(db: Session, plan: Plan):
     key = settings.tavily_api_key.strip()
     search_error = None
 
-    if plan.web_search == "off":
+    if plan.web_search == "off" or suppress_web_for_wisdom(w_route):
         plan.skip_reason = "off"
     elif w_route.wisdom_active and w_route.scope_kind == "empty":
         plan.skip_reason = "scope_empty"
@@ -464,6 +469,27 @@ def run(db: Session, plan: Plan):
     yield {"stage": "generate", "detail": "正在整理答案…"}
 
 
+def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool):
+    route = plan.wisdom_route
+    identifiers = plan.document_ids or None
+    decision = subject_id = None
+    if route is not None and route.wisdom_active:
+        if route.scope_kind == "empty":
+            return
+        if route.scope_kind == "restricted":
+            identifiers = route.matched_document_ids
+        decision = route.decision
+        subject_id = route.subject_id
+    plan.agent = yield from agent_engine.run_agent(
+        db, plan.llm, plan.messages, user_id=user_id, stream=stream,
+        decision=decision, document_ids=identifiers, subject_id=subject_id,
+        initial_citations=local_citation_map(plan),
+    )
+    if plan.agent.degraded_reason:
+        yield {"stage": "agent_degraded", "detail": "工具流程已结束，继续整理回答…",
+               "reason_code": plan.agent.degraded_reason}
+
+
 class CitationFilter:
     """增量过滤伪造的 [n]/[Wn]；跨增量到达的编号会被暂存到完整后再判断。"""
 
@@ -504,12 +530,15 @@ def stream_answer(plan: Plan):
         reply = getattr(w_route, "degraded_reply", "") or "当前指定范围内未找到可用资料，请先调整资料范围或补充阶段备注。"
         yield reply
         return
-    local = set(range(1, len(plan.hits) + 1))
+    local = set(local_citation_map(plan))
     web = {source["index"] for source in plan.sources}
     citation_filter = CitationFilter(local, web)
     llm = plan.llm if plan.llm is not None else get_llm()
     streamer = getattr(llm, "chat_stream", None)
-    chunks = streamer(plan.messages) if callable(streamer) else [llm.chat(plan.messages)]
+    if plan.agent and plan.agent.chunks:
+        chunks = plan.agent.chunks
+    else:
+        chunks = streamer(plan.messages) if callable(streamer) else [llm.chat(plan.messages)]
     try:
         for chunk in chunks:
             if not isinstance(chunk, str) or not chunk:
@@ -526,16 +555,24 @@ def stream_answer(plan: Plan):
         yield tail
 
 
+def local_citation_map(plan: Plan) -> dict[int, dict]:
+    available = {
+        index: {"index": index, "document_id": hit.chunk.document_id, "document_title": hit.document_title,
+                "locator": hit.chunk.locator, "quote": hit.chunk.text[:200]}
+        for index, hit in enumerate(plan.hits, 1)
+    }
+    if plan.agent:
+        available.update(plan.agent.citations)
+    return available
+
+
+def cited_local(available: dict[int, dict], content: str) -> list[dict]:
+    indices = dict.fromkeys(int(value) for value in re.findall(r"\[(\d+)\]", content))
+    return [available[index] for index in indices if index in available]
+
+
 def citations(plan: Plan, content: str) -> tuple[list[dict], list[dict]]:
-    available = {index: hit for index, hit in enumerate(plan.hits, 1)}
-    indices = list(dict.fromkeys(int(value) for value in re.findall(r"\[(\d+)\]", content)))
-    local = [
-        {"index": index, "document_id": available[index].chunk.document_id,
-         "document_title": available[index].document_title,
-         "locator": available[index].chunk.locator,
-         "quote": available[index].chunk.text[:200]}
-        for index in indices if index in available
-    ]
+    local = cited_local(local_citation_map(plan), content)
     web = [
         {key: source[key] for key in ("index", "title", "url", "domain", "fetched_at")}
         for source in plan.sources
@@ -544,7 +581,7 @@ def citations(plan: Plan, content: str) -> tuple[list[dict], list[dict]]:
 
 
 def meta(plan: Plan) -> dict:
-    return {
+    metadata = {
         "mode_used": plan.mode,
         "context_used": plan.context_used,
         "web_search_used": bool(plan.sources),
@@ -556,3 +593,7 @@ def meta(plan: Plan) -> dict:
         "usage_limit": plan.usage_limit,
         "suggest_ingest": plan.suggest_ingest,
     }
+    if plan.agent and plan.agent.degraded_reason:
+        metadata["agent_degraded"] = True
+        metadata["agent_degraded_reason"] = plan.agent.degraded_reason
+    return metadata

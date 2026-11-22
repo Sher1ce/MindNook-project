@@ -1,20 +1,10 @@
-"""应用内 AI 只读工具层（Codex 裁决 §4，2026-11-15）。
+"""应用内 AI 只读工具层（docs/design/ai-intelligence-ruling.md §4）。
 
-契约要点（docs/design/ai-intelligence-ruling.md §4.2–4.7、§7）：
-* ToolResult 信封由 `ai_contract` 统一构造：{status, data, as_of_utc,
-  source_versions, truncated, reason_code?}；status ∈ ok|empty|unavailable|forbidden|
-  budget_exceeded，失败用稳定 reason_code（INVALID_ARGS/FORBIDDEN/TIMEOUT/...）；
-* 参数 schema 严格：ID 1–64、Query 1–200、limit 按工具上限（5/8/10/10）、
-  未知字段拒绝、get_mistakes 的 point/subject 严格 oneOf；
-* P0 安全投影：owned 校验（越权与不存在同为 forbidden）、答案隔离（错题只回
-  题干或主题，不回答案/原始作答/订正建议；答案类资料不进入检索引用）、
-  资料/知识点/学科范围取交集且交集为空直接 empty（绝不退到全库）；
-* 单次读取默认 2s 超时、预算会话 ≤8 次/回合 ≤5 次、序列化 ≤16KiB、片段 ≤800 字符；
-* 审计只写结构化日志（tool/args_hash/duration_ms/result_size/user_id/status/
-  reason_code/budget 用量），不落库、不写业务表；写操作不在本层（§4.8）。
-
-数据模型允许知识点无归属学科：此时 item.subject_id=null、subject="未归属"，
-是 schema 中唯一允许的字段例外，其余字段严格按裁决集合。
+参数由严格 schema 验证，结果和错误由 ai_contract 统一封装。
+越权与不存在均为 forbidden，资料、知识点和学科范围取交集。
+错题只返回题干/主题，答案类资料排除在引用外。
+单次读取默认 2s，旧入口默认会话 ≤8 次、回合 ≤5 次，单结果 ≤16KiB。
+审计日志仅含参数指纹、运行状态和预算用量。知识点可无归属学科。
 """
 from __future__ import annotations
 
@@ -105,7 +95,7 @@ MISTAKE_QUESTION_CHARS = 240
 MISTAKE_TOPIC_CHARS = 100
 REASON_CHARS = 120
 _ANSWER_KEY = re.compile(r"答案|解答|answer\s*key", re.I)
-_EXECUTOR: ThreadPoolExecutor | None = None
+_EXECUTOR = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS, thread_name_prefix="ai-tool")
 _BUDGETS: dict[str, ToolBudget] = {}
 _BUDGET_LOCK = threading.Lock()
 
@@ -198,8 +188,6 @@ def _weak_reasons(db: Session, user_id: str, point_id: str) -> list[str]:
     return safe_error_codes(causes, limit=MAX_WEAK_REASONS)
 
 
-# ---- 五个只读工具（每个函数只 SELECT，用户范围必须显式传入） ----
-
 def search_knowledge_points(db: Session, user_id: str,
                             args: SearchKnowledgePointsArgs) -> ToolOutput:
     if args.subject_id is not None:
@@ -245,12 +233,24 @@ def search_knowledge_points(db: Session, user_id: str,
                       truncated=truncated)
 
 
-def search_chunks(db: Session, user_id: str, args: SearchChunksArgs) -> ToolOutput:
-    subject = _owned_subject(db, user_id, args.subject_id) if args.subject_id else None
+@dataclass(frozen=True)
+class ChunkScope:
+    """Server-owned retrieval scope. Agent chunk reads always use the S1 safe projection."""
+
+    document_ids: tuple[str, ...] | None = None
+    subject_id: str | None = None
+
+
+def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
+                  *, scope: ChunkScope | None = None) -> ToolOutput:
+    empty = {"items": [], "total_returned": 0}
+    if scope and scope.subject_id and args.subject_id not in (None, scope.subject_id):
+        return _empty(empty)
+    subject_id = args.subject_id or (scope.subject_id if scope else None)
+    subject = _owned_subject(db, user_id, subject_id) if subject_id else None
     point = _owned_point(db, user_id, args.knowledge_point_id) \
         if args.knowledge_point_id else None
     document = _owned_document(db, user_id, args.document_id) if args.document_id else None
-    empty = {"items": [], "total_returned": 0}
     # 范围取交集：任一已声明范围互不相交时直接 empty，绝不退到全库检索。
     if point is not None and subject is not None and point.subject_id != subject.id:
         return _empty(empty)
@@ -269,10 +269,15 @@ def search_chunks(db: Session, user_id: str, args: SearchChunksArgs) -> ToolOutp
             return _empty(empty)
     elif document is not None:
         document_ids = [document.id]
+    if scope and scope.document_ids is not None:
+        document_ids = (list(scope.document_ids) if document_ids is None else
+                        [identifier for identifier in document_ids if identifier in scope.document_ids])
+        if not document_ids:
+            return _empty(empty)
     try:
         hits = retrieve(db, args.query, document_ids=document_ids,
                         k=min(max(args.limit * 3, args.limit), 60),
-                        user_id=user_id, subject_id=subject.id if subject else None)
+                        user_id=user_id, subject_id=subject_id, safe_chunks_only=scope is not None)
     except SQLAlchemyError:
         _LOGGER.warning("AI 工具检索失败", exc_info=True)
         raise ToolError(CODE_UNAVAILABLE, "资料检索暂时不可用") from None
@@ -476,14 +481,6 @@ def specs() -> list[dict]:
 
 # ---- 执行器：schema 校验、预算、超时、体积上限、结构化信封、审计 ----
 
-def _worker_pool() -> ThreadPoolExecutor:
-    global _EXECUTOR
-    if _EXECUTOR is None:
-        _EXECUTOR = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS,
-                                       thread_name_prefix="ai-tool")
-    return _EXECUTOR
-
-
 def _session_factory():
     from ..db import SessionLocal  # 延迟导入：测试会替换 SessionLocal
     return SessionLocal
@@ -507,10 +504,12 @@ def reset_budgets() -> None:
 
 
 def _execute(tool: Tool, args: ToolArgs, user_id: str,
-             session_factory=None) -> ToolOutput:
+             session_factory=None, chunk_scope: ChunkScope | None = None) -> ToolOutput:
     factory = session_factory or _session_factory()
     with factory() as session:
         try:
+            if tool.name == "search_chunks" and chunk_scope is not None:
+                return tool.handler(session, user_id, args, scope=chunk_scope)
             return tool.handler(session, user_id, args)
         except ToolError:
             raise
@@ -553,7 +552,8 @@ def _failure(name: str, started: float, as_of: str, code: str, args_hash: str,
 
 def call(name: str, arguments: Any, *, user_id: str,
          timeout: float | None = None,
-         budget: ToolBudget | None = None, session_factory=None) -> dict:
+         budget: ToolBudget | None = None, session_factory=None,
+         chunk_scope: ChunkScope | None = None) -> dict:
     """执行一个只读工具；失败返回 ToolResult 信封，不向调用方抛异常。"""
     started = time.perf_counter()
     as_of = utc_now_iso()
@@ -574,7 +574,7 @@ def call(name: str, arguments: Any, *, user_id: str,
         return _failure(name, started, as_of, CODE_INVALID_ARGS,
                         args_hash, user_id, budget)
     effective_timeout = normalize_timeout(timeout)
-    future = _worker_pool().submit(_execute, tool, args, user_id, session_factory)
+    future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope)
     try:
         output = future.result(timeout=effective_timeout)
     except FuturesTimeout:

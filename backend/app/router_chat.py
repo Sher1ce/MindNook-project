@@ -23,6 +23,7 @@ from .services import prompts, research, websearch, wisdom_router
 from .services.coverage import coverage
 from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
+from .services.exam_guard import guard_output
 from .services.retrieval import retrieve
 from .services.profile import prompt_context
 from .services.chat_save import ChatSaveIn, ChatSaveOut, save_message, save_key
@@ -138,8 +139,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     )
     wisdom_payload = None
     if w_route.wisdom_active and w_route.scope_kind == "empty":
-        from .services.exam_guard import guard_output
-        guard_output(db)
+        research.guard_chat_persist(db)
         content = w_route.degraded_reply
         citations = []
         web_citations = []
@@ -227,7 +227,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     sources = []
     web_query = None
     skipped_reason = "off"
-    if body.web_search == "fallback":
+    if body.web_search == "fallback" and not research.suppress_web_for_wisdom(w_route):
         skipped_reason = "hit_local" if local_ok else "no_config"
         if not local_ok and settings.tavily_api_key.strip():
             web_query = body.content
@@ -260,22 +260,23 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})
     messages.append({"role": "user", "content": prepend_context(body.content, context_block)})
-    content = llm.chat(messages)
-    from .services.exam_guard import guard_output
+    plan = research.Plan(session_id=session_id, question=body.content, document_ids=identifiers,
+                         hits=hits, llm=llm, messages=messages, wisdom_route=w_route)
+    for _ in research.prepare_agent(db, plan, user_id=session.user_id, stream=False):
+        pass
+    agent = plan.agent
+    if wisdom_payload is not None and agent and agent.degraded_reason:
+        wisdom_payload.update(degraded=True, agent_degraded_reason=agent.degraded_reason)
     guard_output(db)
-    available = {index: hit for index, hit in enumerate(hits, 1)}
+    content = "".join(agent.chunks) if agent and agent.chunks else llm.chat(messages)
+    guard_output(db)
+    available = research.local_citation_map(plan)
     # 同时移除无效正文编号，使正文引用与返回的引用列表一致。
     content = re.sub(r"\[(\d+)\]", lambda match: match.group() if int(match[1]) in available else "", content)
     if body.web_search == "fallback":
         available_web = {source["index"] for source in sources}
         content = re.sub(r"\[W(\d+)\]", lambda match: match.group() if int(match[1]) in available_web else "", content)
-    indices = list(dict.fromkeys(int(value) for value in re.findall(r"\[(\d+)\]", content)))
-    citations = [
-        {"index": index, "document_id": available[index].chunk.document_id,
-         "document_title": available[index].document_title,
-         "locator": available[index].chunk.locator, "quote": available[index].chunk.text[:200]}
-        for index in indices
-    ]
+    citations = research.cited_local(available, content)
     user = ChatMessage(session_id=session_id, role="user", content=body.content)
     web_status = dict(
         web_search_used=bool(sources), web_search_query=web_query,
@@ -284,6 +285,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
     )
     assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
                             citations=citations, web_citations=web_citations, **web_status)
+    research.guard_chat_persist(db)
     db.add_all([user, assistant])
     session.updated_at = now()
     db.commit()
@@ -314,18 +316,23 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
     )
 
     bind = db.get_bind()
+    user_id = session.user_id
 
     def generate(stream_db):
         try:
             with closing(research.run(stream_db, plan)) as stages:
                 for stage in stages:
-                    from .services.exam_guard import guard_output
                     guard_output(stream_db)
                     yield _sse("stage", stage)
             if plan.wisdom_event is not None:
                 guard_output(stream_db)
                 yield _sse("wisdom", plan.wisdom_event)
+            with closing(research.prepare_agent(stream_db, plan, user_id=user_id, stream=True)) as stages:
+                for stage in stages:
+                    guard_output(stream_db)
+                    yield _sse("stage", stage)
             parts = []
+            guard_output(stream_db)
             with closing(research.stream_answer(plan)) as answer:
                 for delta in answer:
                     guard_output(stream_db)
@@ -335,9 +342,11 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
             if not content.strip():
                 raise LLMError("模型返回了空内容，请重试")
             citations, web_citations = research.citations(plan, content)
+            guard_output(stream_db)
             yield _sse("citations", {"citations": citations, "web_citations": web_citations})
             plan.usage_today = research.usage_today(stream_db)
             metadata = research.meta(plan)
+            guard_output(stream_db)
             yield _sse("meta", metadata)
             user = ChatMessage(session_id=session_id, role="user", content=body.content)
             assistant = ChatMessage(
@@ -348,6 +357,7 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
                 web_search_skipped_reason=plan.skip_reason,
             )
             session = owned(stream_db, ChatSession, session_id)
+            research.guard_chat_persist(stream_db)
             stream_db.add_all([user, assistant])
             session.updated_at = now()
             stream_db.commit()

@@ -331,6 +331,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/exam_guard.py` | 教 | service | 持久考试问答/可视化锁及辅助答案入口守卫 |
 | `backend/app/services/quotes.py` | 资 | service | 北京时间日确定性名言、偏好/收藏和种子导入 |
 | `backend/app/services/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答 |
+| `backend/app/services/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
+| `backend/app/services/llm.py` | 聊 | service | OpenAI 兼容 `tools` / `tool_calls` 请求与流式/非流式解析（按 `tool_call_id` 回填） |
 | `backend/app/services/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |
 | `backend/app/services/retrieval.py` | 资 | service | 用户/材料/章节范围的 FTS5+可选向量混合召回 |
 | `backend/app/services/review_queue.py` | 复 | service | 北京时间配额、学科均衡及到期队列，复用 SRS 日期 |
