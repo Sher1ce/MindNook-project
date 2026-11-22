@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, Bookmark, ChevronDown, Download, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowDown, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../../api/client";
 import type { QuoteCategoryFilter, TodayQuote } from "../../api/types";
 import { Button } from "../Button";
@@ -12,9 +12,9 @@ import { AgentComposer } from "./AgentComposer";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
 
 const STARTER_PROMPTS = [
-  "梳理我最近资料里的核心概念框架",
-  "结合我的薄弱点出 2 道针对性练习题",
-  "帮我对比容易混淆的知识点",
+  { prompt: "梳理我最近资料里的核心概念框架", Icon: Compass },
+  { prompt: "结合我的薄弱点出 2 道针对性练习题", Icon: Sparkles },
+  { prompt: "帮我对比容易混淆的知识点", Icon: GitCompare },
 ];
 
 interface AgentWorkspaceProps {
@@ -261,7 +261,8 @@ export function AgentWorkspace({
                     <Button variant="secondary" onClick={() => chat.current && void chat.choose(chat.current)}>重试</Button>
                   </div>
                 ) : !chat.messages.length && !chat.stream ? (
-                  <div className="mx-auto max-w-xl py-16 text-center">
+                  <div className="mx-auto max-w-xl py-20 text-center">
+                    <img src="/icon.svg" alt="" aria-hidden="true" width={36} height={36} className="mx-auto mb-3 rounded-[10px]" />
                     <h2 className="text-xl font-semibold tracking-tight text-text">今天想学点什么？</h2>
 
                     {/* 今日名言：替换 AI 说明书式副标题 */}
@@ -294,22 +295,6 @@ export function AgentWorkspace({
                         </div>
                       </div>
                     )}
-
-                    <div className="mt-7 flex flex-wrap justify-center gap-2">
-                      {STARTER_PROMPTS.map((prompt) => (
-                        <button
-                          key={prompt}
-                          type="button"
-                          onClick={() => {
-                            chat.setDraft(prompt);
-                            chat.textarea.current?.focus();
-                          }}
-                          className="rounded-control bg-surface/80 px-3.5 py-2 text-xs text-muted transition-colors hover:bg-surface hover:text-text"
-                        >
-                          {prompt}
-                        </button>
-                      ))}
-                    </div>
                   </div>
                 ) : (
                   chat.messages.map((message, index) => (
@@ -359,6 +344,24 @@ export function AgentWorkspace({
 
           {/* 底部一体化输入区：同一张纯白画布，无横线切割 */}
           <div className="shrink-0 px-4 pb-5 pt-2 sm:px-6">
+            {!chat.messages.length && !chat.stream && !chat.messageLoading && !chat.messageError && (
+              <div className="mx-auto mb-2.5 w-full max-w-3xl space-y-0.5">
+                {STARTER_PROMPTS.map(({ prompt, Icon }) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => {
+                      chat.setDraft(prompt);
+                      chat.textarea.current?.focus();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-row px-2.5 py-2 text-left text-[13px] text-muted transition-colors hover:bg-surface/80 hover:text-text"
+                  >
+                    <Icon size={15} className="shrink-0 text-muted/80" aria-hidden="true" />
+                    <span className="truncate">{prompt}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <AgentComposer
               textareaRef={chat.textarea}
               draft={chat.draft}

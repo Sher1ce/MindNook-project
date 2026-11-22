@@ -41,17 +41,24 @@
 - **`Q1, Q2…`（Question）**：页面细节、排版、动效、文案等小改动与体验微调；
 - **`S1, S2…`（Significance）**：涉及底层数据架构、核心链路、前后端新能力的重大改动。
 
-### 待执行的 Q 级清单
-1. **`Q1` · 左侧栏分类标题放大与去点击绿框**
-   - 将 [Sidebar.tsx](file:///D:/Projects/study-agent/frontend/src/components/Sidebar.tsx) 中 `学习`、`学情与资料`、`工具与研究`、`最近对话` 四个分类栏标题放大到 `14px`、`font-semibold`、`h-9`（增强主层级指引感，展开后子项轻度缩进），并去掉鼠标点击时套上的粗绿焦点外框。
-2. **`Q2` · 首页引导项下移至输入框正上方（对齐 Antigravity 排版）**
-   - 将 [AgentWorkspace.tsx](file:///D:/Projects/study-agent/frontend/src/components/chat/AgentWorkspace.tsx) 空对话画布中央的 3 条引导提问移至底部输入卡片正上方，与输入框左边缘对齐，改为 3 行带精致小图标的纵向列表；画布正中央仅保留纯粹的品牌标识、主问候语「今天想学点什么？」与今日名言。
+### 待执行与已收口的 Q 级清单
+1. **`Q1` · 左侧栏分类标题放大与去点击绿框** ✅ 已完成
+   - 已将 [Sidebar.tsx](file:///D:/Projects/study-agent/frontend/src/components/Sidebar.tsx) 中 `学习`、`学情与资料`、`工具与研究`、`最近对话` 四个分类栏标题放大到 `14px`、`font-semibold`、`h-9`（展开子项轻度缩进 `pl-2`），并抑制鼠标点击触发 `:focus-visible` 粗绿框（保留键盘 Tab 聚焦）。
+2. **`Q2` · 首页引导项下移至输入框正上方（对齐 Antigravity 排版）** ✅ 已完成
+   - 已将 [AgentWorkspace.tsx](file:///D:/Projects/study-agent/frontend/src/components/chat/AgentWorkspace.tsx) 空对话画布中央的 3 条引导提问移至底部输入卡片正上方，与输入框左边缘严格对齐，改为 3 行带精致小图标的纵向列表；画布正中央仅保留品牌图标、主问候语「今天想学点什么？」与今日名言。
 
 ---
 
 ## 三、S1 重大架构规划：「智慧库」（AI 认知中枢 · 与记忆库合二为一）
 
-> 本架构方案已讨论定稿，定位为下一阶段的头号核心升级（`S1`）。
+> **设计规格书已联合定稿归档**：详见 [s1-wisdom-hub-algorithm.md](design/s1-wisdom-hub-algorithm.md)  
+> **联合评审方**：Leader（Gemini 4 Neon） × Codex `gpt-6.2-sol`（代码摸底与 SQLite DDL 验证） × Codex `gpt-6.2-astra`（核心算法挑战定稿与边界数值复算）
+>
+> **核心定稿要点**：
+> - 两级自进化子技能体系（Seeded → Candidate → $s\ge 0.88$ 防传递合并 → Promoted，正向可测能力与错误签名分离）；
+> - 对话优先微检验闭环（`q_i` 分层权重 + 防刷权重上限 2.0 + `chat_micro` 仅对父知识点计「见过」，微检验永不单授 `solid`）；
+> - 解耦修复 $D$ / 探索 $X$ / 复测 $H$ 三队列 + 零人工似然表 $J(t)$ 最大分割探测 + 自动发现跨章 `shared_weakness` 边（$c_{A\to B}\ge 0.90$、1-hop 上限 `0.15`）；
+> - 服务端确定性签发 6 种教学主动作（`Pedagogical Action Policy`）+ 1,800 tokens / $\le 8\text{ KiB}$ 简报 + 上线前 4 条答案/记忆隔离护栏。
 
 ### 1. 核心定位与「三库」分工
 - **资料库（原始投喂箱，保真）**：按分类与学科保管上传的原始文件，通过 AI 审查、去重与勘误确保材料可用性，完成后退居幕后。

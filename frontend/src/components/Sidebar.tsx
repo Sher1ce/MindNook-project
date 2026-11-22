@@ -145,11 +145,12 @@ function Navigation({
                 <button
                   type="button"
                   aria-expanded={isOpen}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleGroup(group.key)}
-                  className="mb-1 flex w-full items-center justify-between rounded-row px-2.5 py-1 text-[12px] font-medium text-muted transition-colors hover:text-text"
+                  className="mb-0.5 flex h-9 w-full items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-ground/60 hover:text-text focus:outline-none"
                 >
                   <span>{group.label}</span>
-                  <ChevronDown size={13} className={`transition-transform duration-200 ${isOpen ? "" : "-rotate-90"}`} />
+                  <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${isOpen ? "" : "-rotate-90"}`} />
                 </button>
               )}
               <div
@@ -157,7 +158,7 @@ function Navigation({
                   isOpen ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
                 }`}
               >
-                <div className={slim ? "space-y-0.5" : "min-h-0 space-y-0.5 overflow-hidden"}>
+                <div className={slim ? "space-y-0.5" : "min-h-0 space-y-0.5 overflow-hidden pl-2"}>
                   {group.items.map(({ to, label, Icon, match }) => {
                     const customActive = match ? match(pathname, search) : undefined;
                     if (customActive !== undefined) {
@@ -195,18 +196,19 @@ function Navigation({
             <button
               type="button"
               aria-expanded={openGroups.recent !== false}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleGroup("recent")}
-              className="mb-1 flex w-full items-center justify-between rounded-row px-2.5 py-1 text-[12px] font-medium text-muted transition-colors hover:text-text"
+              className="mb-0.5 flex h-9 w-full items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-ground/60 hover:text-text focus:outline-none"
             >
               <span>最近对话</span>
-              <ChevronDown size={13} className={`transition-transform duration-200 ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
+              <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
             </button>
             <div
               className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
                 openGroups.recent !== false ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
               }`}
             >
-              <div className="min-h-0 space-y-0.5 overflow-hidden">
+              <div className="min-h-0 space-y-0.5 overflow-hidden pl-2">
                 {recentSessions.map((session) => {
                   const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
                   return (
