@@ -1,5 +1,17 @@
 # AI-learner 当前状态看板
 
+## 2026-11-22 S1 智慧库全量交付（S1-A + S1-B）与 Q1–Q2 收口
+
+| 交付 / 检查 | 结果与证据 |
+| --- | --- |
+| 基线与提交链 | `9ad7044`（Q1–Q2 UI 优化与 S1 规格书归档）→ `82e30c8`（S1-A 全栈交付与 Codex 审查清零）→ `02d4f44`（S1-B 记忆链/5 态诊断/教法排序/可撤销聚类收口） |
+| 规格与恢复入口 | `docs/design/s1-wisdom-hub-algorithm.md`、`docs/V1-FOLLOWUP-PLAN.md`、`docs/checkpoints/2026-11-22-s1-wisdom-hub-complete.md` |
+| 后端数据与服务 | S1-A + S1-B 全部增量表（`document_profiles` / `wisdom_nodes` / `wisdom_subskills` / `wisdom_observations` / `wisdom_micro_checks` / `wisdom_policy_logs` / `wisdom_jobs` / `wisdom_links` / `wisdom_diagnoses` / `wisdom_subskill_merges` + `LearnerMemory` 5 列部分唯一索引）与幂等迁移；新增 `router_wisdom.py` 与 **13 个新服务模块**（`wisdom_scoring` / `wisdom_subskills_logic` / `wisdom_grader` / `wisdom_policy` / `wisdom_graph_algo` / `document_profiles` / `wisdom_spine` / `wisdom_observations` / `wisdom_micro_checks` / `wisdom_router` / `wisdom_links` / `wisdom_diagnosis` / `wisdom_clustering`）；架构映射 **164/164（0 errors）** |
+| 前端一体化交付 | Antigravity 极简双栏「智慧库」（线性主干 + 1-hop 关联记忆链跳转 + 完整保留四层全部记忆）；首页 `MicroCheckCard` 与 5 步诊断轨（支持刷新断点恢复 `active_check`）；资料用途备注（首页输入弹层 `ScopeDocumentPicker` + 资料库预览抽屉 `DocumentProfileEditor` 含 `expected_revision` 409 刷新） |
+| 审查与实测结果 | **前端构建**：`npm.cmd run build` exit 0（`2292 modules`）；**快速门禁**：`quality_gate.py --fast` **OVERALL PASS**（Ruff / ESLint `0 errors` / TS / `760` 文件 `0 violations` / `164/164`，`pytest` 按 `--fast` 跳过）；**专项与回归测试（11 组）**：**`244 passed`**；**对抗审查**：Codex (`gpt-6.2-sol`) 完成 S1-A 只读审查（6 P0 + 9 P1 全部清零），S1-B 中途 Codex 触达 5h 额度上限后由 Leader（Neon High）逐行审计并修复 5 项真实缺陷 |
+| 桌面端双版同步 | `scripts/build_desktop.py` 重建并同步至 `dist/AI-learner-正式版`（严格纯净 3 项：`_internal` / `AI-learner.exe` / `portable.flag`）与 `dist/AI-learner-本地测试版`（完整保留 `data/` / `logs/` / `.env`，`--smoke-test` 退出码 **`0`**） |
+| 待办 / 未运行项 | 本地测试版真机实测（真实资料与模型效果）、不带 `--fast` 的完整全仓门禁及阶段二历史 R7 用例清理 |
+
 ## 2026-11-15 Q1 单词目标与两阶段会话（后端已实现，待 Lead 独立审查 / PO 验收）
 
 | 交付 / 检查 | 结果与证据 |
