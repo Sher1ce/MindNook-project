@@ -46,6 +46,8 @@
    - 已将 [Sidebar.tsx](file:///D:/Projects/study-agent/frontend/src/components/Sidebar.tsx) 中 `学习`、`学情与资料`、`工具与研究`、`最近对话` 四个分类栏标题放大到 `14px`、`font-semibold`、`h-9`（展开子项轻度缩进 `pl-2`），并抑制鼠标点击触发 `:focus-visible` 粗绿框（保留键盘 Tab 聚焦）。
 2. **`Q2` · 首页引导项下移至输入框正上方（对齐 Antigravity 排版）** ✅ 已完成
    - 已将 [AgentWorkspace.tsx](file:///D:/Projects/study-agent/frontend/src/components/chat/AgentWorkspace.tsx) 空对话画布中央的 3 条引导提问移至底部输入卡片正上方，与输入框左边缘严格对齐，改为 3 行带精致小图标的纵向列表；画布正中央仅保留品牌图标、主问候语「今天想学点什么？」与今日名言。
+3. **`Q3` · 学习档案页消除右上角重复生成按钮并归位工具栏** ✅ 已完成
+   - 已移除 [NotesArchivePage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/NotesArchivePage.tsx) 顶栏 `PageHeader` 右上角 `生成笔记` 按钮；空态仅保留唯一居中的「生成第一份笔记」，已有笔记时将「生成笔记」与「合成学科大笔记」统一收纳在搜索筛选工具栏同一行并对齐高度。
 
 ---
 

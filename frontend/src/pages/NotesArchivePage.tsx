@@ -142,10 +142,7 @@ export function NotesArchivePage() {
 
   return (
     <>
-      <PageHeader
-        title="学习档案"
-        primaryAction={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />生成笔记</Button>}
-      />
+      <PageHeader title="学习档案" />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
@@ -162,8 +159,17 @@ export function NotesArchivePage() {
             </button>
           ))}
         </div>
-        {subjects.length > 0 && notes.length > 0 && (
-          <Button variant="secondary" onClick={() => setMerging(true)}>合成学科大笔记</Button>
+        {notes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {subjects.length > 0 && (
+              <Button variant="secondary" className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setMerging(true)}>
+                合成学科大笔记
+              </Button>
+            )}
+            <Button className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setGenerating(true)}>
+              <Plus size={15} aria-hidden="true" />生成笔记
+            </Button>
+          </div>
         )}
       </div>
 
@@ -178,7 +184,7 @@ export function NotesArchivePage() {
         <EmptyState
           title="还没有笔记"
           description="课后归纳的重点与错题复盘都会保存在这里，确认后可加入复习计划。"
-          action={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />去讲次生成第一份</Button>}
+          action={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />生成第一份笔记</Button>}
         />
       ) : !groups.length ? (
         <EmptyState title="没有匹配的笔记" description="换一个关键词，或把状态筛选切回「全部」。" />
