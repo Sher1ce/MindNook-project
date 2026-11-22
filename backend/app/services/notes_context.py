@@ -8,11 +8,13 @@ from fastapi import HTTPException
 from sqlalchemy import exists, func, select
 
 from ..curation_models import active_chunk
+from ..memory_models import LearnerMemory
 from ..models import (
     Chapter, ChatMessage, ChatSession, Chunk, Course, CourseLesson, Document,
     KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion,
     LessonPoint, MistakeState, Question, Quiz, QuizAttempt, Subject, TeachingSession,
 )
+from ..wisdom_models import WisdomNode, WisdomNodePoint, WisdomNodeSkill, WisdomSubskill
 from .ai_contract import safe_error_code
 from .mastery_policy import is_weak, status_of
 
@@ -150,12 +152,33 @@ def context_for(db, scope, points):
                             "asked_at": message.created_at.isoformat()})
         if len(history) >= 3:
             break
-    return {"title": scope.title, "sources": sources, "mistakes": trouble,
-            "mastery": [{"point_id": point.id, "name": point.name[:100],
-                         "stage": status_of(point), "weak": is_weak(point),
-                         "wrong_count": point.wrong_count, "calibrated": bool(point.calibrated)}
-                        for point in sorted(points, key=lambda point: point.id)],
-            "question_history": history}
+    result = {"title": scope.title, "sources": sources, "mistakes": trouble,
+              "mastery": [{"point_id": point.id, "name": point.name[:100],
+                           "stage": status_of(point), "weak": is_weak(point),
+                           "wrong_count": point.wrong_count, "calibrated": bool(point.calibrated)}
+                          for point in sorted(points, key=lambda point: point.id)],
+              "question_history": history}
+    if scope.point_ids:
+        matched_nodes = list(db.scalars(
+            select(WisdomNode).join(WisdomNodePoint, WisdomNodePoint.node_id == WisdomNode.id).where(
+                WisdomNode.user_id == scope.user_id, WisdomNode.subject_id == scope.subject_id,
+                WisdomNode.status == "active", WisdomNodePoint.point_id.in_(scope.point_ids),
+            ).order_by(WisdomNode.spine_order.asc()).limit(6)
+        ))
+        if matched_nodes:
+            node_ids = [n.id for n in matched_nodes]
+            weak_skills = list(db.scalars(
+                select(WisdomSubskill.title).join(WisdomNodeSkill, WisdomNodeSkill.sub_skill_id == WisdomSubskill.id)
+                .join(LearnerMemory, LearnerMemory.sub_skill_id == WisdomSubskill.id).where(
+                    WisdomNodeSkill.node_id.in_(node_ids), LearnerMemory.user_id == scope.user_id,
+                    LearnerMemory.status == "active", LearnerMemory.memory_kind.in_(("wisdom_chapter", "failure_mode")),
+                ).limit(6)
+            ))
+            result["wisdom_focus"] = {
+                "spine_nodes": [{"node_id": n.id, "title": n.title[:100], "spine_order": n.spine_order} for n in matched_nodes],
+                "weak_subskills": [t[:100] for t in dict.fromkeys(weak_skills)],
+            }
+    return result
 
 
 def scope_for_note(note):

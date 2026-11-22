@@ -1,454 +1,312 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { RefreshCw } from "lucide-react";
 import { api } from "../api/client";
-import type { LearnerMemory, MemoryStatus, MemoryTier, Subject } from "../api/types";
+import type {
+  Subject,
+  WisdomMicroCheckPublic,
+  WisdomMicroCheckSubmitResponse,
+  WisdomNodeView,
+  WisdomOverviewResponse,
+} from "../api/types";
 import { Button } from "../components/Button";
-import { Modal } from "../components/Modal";
-import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
+import { AllMemoriesPanel } from "../components/wisdom/AllMemoriesPanel";
+import { WisdomNodeDetail } from "../components/wisdom/WisdomNodeDetail";
+import { WisdomSpinePanel } from "../components/wisdom/WisdomSpinePanel";
 
-const TIER_TABS: { key: "" | MemoryTier; label: string }[] = [
-  { key: "", label: "全部" },
-  { key: "core", label: "中枢核心" },
-  { key: "subject", label: "学科画像" },
-  { key: "chapter", label: "章节水位" },
-  { key: "event", label: "提问与反馈" },
-];
+type WisdomViewTab = "spine" | "memories";
 
-const EVENT_KIND_LABELS: Record<string, string> = {
-  questioning: "提问盲区",
-  training: "定时训练",
-  practice: "边学边练",
-  self_eval: "防蒙对校准",
-};
-
-const QUICK_PREFERENCES = [
-  { title: "讲解风格：先直觉后推导", summary: "遇到新概念或公式时，先用生活类比建立直觉，再展开数学或代码推导。" },
-  { title: "易错习惯：重点抓边界条件", summary: "做题时容易忽略边界条件（如正负号、下标越界、定义域限制），批改与提示时优先提醒。" },
-  { title: "巩固偏好：做对也追问原理", summary: "即使选择题答对，只要有蒙对或排除法嫌疑，也希望追问底层原理并给 1 道变式题。" },
-] as const;
-
+/**
+ * 统一入口「智慧库」（形态 A：与记忆库合二为一）。
+ * 默认展示 Antigravity 双栏「学科脉络」，可一键切回「全部记忆」完整保留四层记忆管理。
+ */
 export function MemoriesPage() {
   const toast = useToast();
-  const [items, setItems] = useState<LearnerMemory[]>([]);
-  const [byTier, setByTier] = useState<Record<string, number>>({});
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab: WisdomViewTab = searchParams.get("tab") === "memories" ? "memories" : "spine";
+  const [viewTab, setViewTab] = useState<WisdomViewTab>(initialTab);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [subjectId, setSubjectId] = useState<string>(() => searchParams.get("subject_id") ?? "");
+
+  const [overview, setOverview] = useState<WisdomOverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  const [activeCheck, setActiveCheck] = useState<WisdomMicroCheckPublic | null>(null);
+  const [issuingCheck, setIssuingCheck] = useState(false);
+  const checkSessionRef = useRef<string | null>(null);
+
+  const [createMemoryNonce, setCreateMemoryNonce] = useState(0);
+  const [consolidateNonce, setConsolidateNonce] = useState(0);
   const [consolidating, setConsolidating] = useState(false);
-  const [bootstrapping, setBootstrapping] = useState(false);
 
-  const [tierFilter, setTierFilter] = useState<string>("");
-  const [subjectFilter, setSubjectFilter] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<string>("active");
-  const [query, setQuery] = useState<string>("");
-
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editing, setEditing] = useState<LearnerMemory | null>(null);
-  const [formTier, setFormTier] = useState<MemoryTier>("core");
-  const [formSubjectId, setFormSubjectId] = useState<string>("");
-  const [formTitle, setFormTitle] = useState<string>("");
-  const [formSummary, setFormSummary] = useState<string>("");
-  const [formErrorTag, setFormErrorTag] = useState<string>("");
-  const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
+  const loadSubjects = useCallback(async () => {
     try {
-      const [res, subjectList] = await Promise.all([
-        api.memories({
-          tier: tierFilter || undefined,
-          subject_id: subjectFilter || undefined,
-          status: statusFilter || undefined,
-          q: query.trim() || undefined,
-          limit: 120,
-        }),
-        api.listSubjects().catch(() => [] as Subject[]),
-      ]);
-      setItems(res.items);
-      setByTier(res.by_tier);
-      setSubjects(subjectList);
+      const list = await api.listSubjects();
+      setSubjects(list);
+    } catch {
+      // 保留 overview 返回的学科列表作为回退
+    }
+  }, []);
+
+  const loadOverview = useCallback(async (targetSubjectId?: string) => {
+    setLoadingOverview(true);
+    try {
+      const data = await api.wisdomOverview(targetSubjectId || undefined);
+      setOverview(data);
+      if (!targetSubjectId && data.subject_id) {
+        setSubjectId((prev) => prev || data.subject_id || "");
+      }
+      setSelectedNodeId((prev) => {
+        if (prev && data.nodes.some((n) => n.id === prev)) return prev;
+        return data.nodes[0]?.id ?? null;
+      });
     } catch (error) {
       toast(error);
     } finally {
-      setLoading(false);
+      setLoadingOverview(false);
     }
-  }, [tierFilter, subjectFilter, statusFilter, query, toast]);
+  }, [toast]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadSubjects();
+  }, [loadSubjects]);
 
-  const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s.name])), [subjects]);
-  const coreItems = useMemo(() => items.filter((item) => item.tier === "core"), [items]);
-  const scopedGroups = useMemo(() => {
-    const groups = new Map<string, { label: string; rows: LearnerMemory[] }>();
-    for (const item of items) {
-      if (item.tier === "core") continue;
-      const key = item.subject_id || "__general__";
-      const label = item.subject_id ? (subjectMap.get(item.subject_id) ?? "指定学科") : "未绑定学科";
-      const bucket = groups.get(key) ?? { label, rows: [] };
-      bucket.rows.push(item);
-      groups.set(key, bucket);
+  useEffect(() => {
+    if (viewTab === "spine") {
+      void loadOverview(subjectId);
     }
-    return Array.from(groups.entries());
-  }, [items, subjectMap]);
+  }, [viewTab, subjectId, loadOverview]);
 
-  async function handleConsolidate() {
-    setConsolidating(true);
-    try {
-      const result = await api.consolidateMemories(subjectFilter || null);
-      const promoted = result.promoted_subject.length + result.promoted_core.length;
-      toast(`巩固整理完成：上浮 ${promoted} 条规律，更新 ${result.resolved_count} 条记录。`, "success");
-      await load();
-    } catch (error) {
-      toast(error);
-    } finally {
-      setConsolidating(false);
+  const subjectOptions = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; nodeCount?: number }>();
+    for (const s of subjects) {
+      map.set(s.id, { id: s.id, name: s.name });
     }
-  }
-
-  async function handleQuickPreference(preset: (typeof QUICK_PREFERENCES)[number]) {
-    try {
-      await api.createMemory({ tier: "core", title: preset.title, summary: preset.summary });
-      toast(`已加入中枢记忆：${preset.title}`, "success");
-      await load();
-    } catch (error) {
-      toast(error);
+    for (const s of overview?.subjects ?? []) {
+      const existing = map.get(s.id);
+      map.set(s.id, { id: s.id, name: existing?.name ?? s.name, nodeCount: s.node_count });
     }
+    return Array.from(map.values());
+  }, [subjects, overview?.subjects]);
+
+  const effectiveSubjectId = subjectId || overview?.subject_id || subjectOptions[0]?.id || "";
+  const nodes = useMemo(() => overview?.nodes ?? [], [overview?.nodes]);
+  const selectedNode = useMemo(
+    () => nodes.find((n) => n.id === selectedNodeId) ?? nodes[0] ?? null,
+    [nodes, selectedNodeId],
+  );
+
+  function switchTab(next: WisdomViewTab) {
+    setViewTab(next);
+    const params = new URLSearchParams(searchParams);
+    if (next === "memories") params.set("tab", "memories");
+    else params.delete("tab");
+    setSearchParams(params, { replace: true });
   }
 
-  async function handleSeedFromMastery() {
-    setBootstrapping(true);
-    try {
-      const weak = await api.masteryWeak(2, true);
-      let created = 0;
-      for (const group of weak.groups) {
-        if (!group.subject_id || group.items.length === 0) continue;
-        const pointNames = group.items.map((item) => item.name).join("、");
-        const tag = group.top_error_tags?.[0]?.tag ?? null;
-        await api.createMemory({
-          tier: "subject",
-          subject_id: group.subject_id,
-          title: `${group.subject_name} · 初始薄弱关注`,
-          summary: `当前共有 ${group.total_weak} 个薄弱知识点，重点关注：${pointNames}。`,
-          error_tag: tag,
-          is_baseline: true,
-        });
-        created += 1;
-      }
-      if (created === 0) {
-        toast("当前暂无明显薄弱知识点记录，可先添加学习偏好或开始练习。");
-      } else {
-        toast(`已从现有学情同步生成 ${created} 条学科初始记忆。`, "success");
-        await load();
-      }
-    } catch (error) {
-      toast(error);
-    } finally {
-      setBootstrapping(false);
-    }
+  function handleSubjectChange(nextId: string) {
+    setSubjectId(nextId);
+    setActiveCheck(null);
+    const params = new URLSearchParams(searchParams);
+    if (nextId) params.set("subject_id", nextId);
+    else params.delete("subject_id");
+    setSearchParams(params, { replace: true });
   }
 
-  function openCreate() {
-    setEditing(null);
-    setFormTier("core");
-    setFormSubjectId(subjectFilter || "");
-    setFormTitle("");
-    setFormSummary("");
-    setFormErrorTag("");
-    setCreateOpen(true);
-  }
-
-  function openEdit(item: LearnerMemory) {
-    setEditing(item);
-    setFormTier(item.tier);
-    setFormSubjectId(item.subject_id || "");
-    setFormTitle(item.title);
-    setFormSummary(item.summary);
-    setFormErrorTag(item.error_tag || "");
-    setCreateOpen(true);
-  }
-
-  async function handleSave() {
-    if (!formSummary.trim()) {
-      toast("记忆内容不能为空");
+  async function handleRebuildSpine() {
+    if (!effectiveSubjectId) {
+      toast("请先选择一个学科");
       return;
     }
-    setSaving(true);
+    setRebuilding(true);
     try {
-      if (editing) {
-        await api.updateMemory(editing.id, {
-          title: formTitle.trim() || editing.title,
-          summary: formSummary.trim(),
-          error_tag: formErrorTag.trim() || null,
-        });
-        toast("记忆已更新", "success");
-      } else {
-        await api.createMemory({
-          tier: formTier,
-          event_kind: formTier === "event" ? "questioning" : null,
-          subject_id: formTier === "core" ? null : formSubjectId || null,
-          title: formTitle.trim() || "手动记录",
-          summary: formSummary.trim(),
-          error_tag: formErrorTag.trim() || null,
-        });
-        toast("已写入记忆库", "success");
-      }
-      setCreateOpen(false);
-      await load();
+      const res = await api.rebuildWisdomSpine(effectiveSubjectId);
+      const warnSuffix = res.cycle_warnings.length > 0 ? `（检测到 ${res.cycle_warnings.length} 处循环提示）` : "";
+      toast(`脉络已同步：共 ${res.node_count} 个章节节点${warnSuffix}`, "success");
+      await loadOverview(effectiveSubjectId);
     } catch (error) {
       toast(error);
     } finally {
-      setSaving(false);
+      setRebuilding(false);
     }
   }
 
-  async function toggleStatus(item: LearnerMemory, next: MemoryStatus) {
+  async function ensureSessionId(): Promise<string> {
+    if (checkSessionRef.current) return checkSessionRef.current;
+    const list = await api.sessions();
+    if (list.length > 0) {
+      checkSessionRef.current = list[0].id;
+      return list[0].id;
+    }
+    const created = await api.createSession([], "智慧库微检验");
+    checkSessionRef.current = created.id;
+    return created.id;
+  }
+
+  async function handleIssueMicroCheck(node: WisdomNodeView, subskillId?: string | null) {
+    setIssuingCheck(true);
     try {
-      await api.updateMemory(item.id, { status: next });
-      toast(next === "resolved" ? "已标记为已攻克" : "已恢复为生效中", "success");
-      await load();
+      const sessionId = await ensureSessionId();
+      const check = await api.issueMicroCheck({
+        session_id: sessionId,
+        subject_id: node.subject_id || effectiveSubjectId || null,
+        wisdom_node_id: node.id,
+        sub_skill_id: subskillId ?? null,
+      });
+      setActiveCheck(check);
     } catch (error) {
       toast(error);
+    } finally {
+      setIssuingCheck(false);
     }
   }
 
-  async function handleDelete(item: LearnerMemory) {
-    try {
-      await api.deleteMemory(item.id);
-      toast("已删除", "success");
-      await load();
-    } catch (error) {
-      toast(error);
-    }
+  function handleMicroCheckResult(_result: WisdomMicroCheckSubmitResponse) {
+    void loadOverview(effectiveSubjectId);
   }
-
-  const totalCount = Object.values(byTier).reduce((sum, n) => sum + n, 0);
 
   return (
-    <>
-      <PageHeader
-        title="记忆库"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" busy={consolidating} onClick={() => void handleConsolidate()}>
-              整理巩固
-            </Button>
-            <Button onClick={openCreate}>+ 记录一条</Button>
-          </div>
-        }
-      />
+    <div className="space-y-5">
+      {/* 顶栏克制单行：标题 + 轻量分段切换 + 学科切换器 + 右侧次按钮 */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line/60 pb-3.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-medium tracking-tight text-text">智慧库</h1>
 
-      {/* 飞书/Notion 风格紧凑工具条 */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div role="tablist" aria-label="记忆层级" className="flex flex-wrap items-center gap-1">
-          {TIER_TABS.map((tab) => {
-            const active = tierFilter === tab.key;
-            const count = tab.key === "" ? totalCount : (byTier[tab.key] ?? 0);
-            return (
-              <button
-                key={tab.key || "all"}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTierFilter(tab.key)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-sm transition-colors ${
-                  active ? "bg-surface font-semibold text-text" : "text-muted hover:bg-ground hover:text-text"
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span className="num text-xs text-muted">{count}</span>
-              </button>
-            );
-          })}
+          <div
+            role="tablist"
+            aria-label="智慧库视图"
+            className="inline-flex items-center rounded-control border border-line/70 bg-surface/80 p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewTab === "spine"}
+              onClick={() => switchTab("spine")}
+              className={`h-7 rounded-[6px] px-2.5 text-xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                viewTab === "spine"
+                  ? "bg-ground font-medium text-text shadow-xs"
+                  : "text-muted hover:text-text"
+              }`}
+            >
+              学科脉络
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewTab === "memories"}
+              onClick={() => switchTab("memories")}
+              className={`h-7 rounded-[6px] px-2.5 text-xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                viewTab === "memories"
+                  ? "bg-ground font-medium text-text shadow-xs"
+                  : "text-muted hover:text-text"
+              }`}
+            >
+              全部记忆
+            </button>
+          </div>
+
+          <select
+            aria-label="切换学科"
+            value={subjectId}
+            onChange={(e) => handleSubjectChange(e.target.value)}
+            className="h-8 rounded-control border border-control bg-ground px-2.5 text-xs text-text"
+          >
+            <option value="">{viewTab === "spine" ? "默认学科" : "全部学科"}</option>
+            {subjectOptions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}{typeof s.nodeCount === "number" ? `（${s.nodeCount}）` : ""}
+              </option>
+            ))}
+          </select>
+
+          {viewTab === "spine" && (overview?.urgent_count ?? 0) > 0 && (
+            <span className="num inline-flex items-center gap-1.5 text-xs text-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-negative" aria-hidden="true" />
+              {overview?.urgent_count} 项加急
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="按学科筛选"
-            value={subjectFilter}
-            onChange={(e) => setSubjectFilter(e.target.value)}
-            className="h-8 text-xs"
-          >
-            <option value="">全部学科</option>
-            {subjects.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </select>
-          <select
-            aria-label="按状态筛选"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-8 text-xs"
-          >
-            <option value="">全部状态</option>
-            <option value="active">生效中</option>
-            <option value="resolved">已攻克</option>
-            <option value="superseded">已覆盖</option>
-          </select>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索标题或错因…"
-            className="h-8 w-44 text-xs sm:w-52"
-          />
-        </div>
-      </div>
-
-      {loading ? (
-        <Skeleton rows={3} />
-      ) : (
-        <div className="space-y-6">
-          {/* L1 中枢核心区 */}
-          {(tierFilter === "" || tierFilter === "core") && (
-            <section className="rounded-panel border border-line bg-ground">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-text">中枢核心印象（跨学科通用偏好）</h2>
-                  <p className="text-xs text-muted">AI 在所有课程教学与答疑前都会优先参考这里</p>
-                </div>
-                <Button variant="secondary" busy={bootstrapping} onClick={() => void handleSeedFromMastery()}>
-                  从现有学情生成初始记忆
-                </Button>
-              </div>
-              {coreItems.length === 0 ? (
-                <div className="p-4">
-                  <p className="text-xs text-muted">暂无跨学科核心偏好，点击下方常用模板即可一键启用：</p>
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    {QUICK_PREFERENCES.map((preset) => (
-                      <button
-                        key={preset.title}
-                        type="button"
-                        onClick={() => void handleQuickPreference(preset)}
-                        className="rounded-control border border-line bg-surface px-3 py-1.5 text-xs text-text transition-colors hover:border-accent"
-                      >
-                        + {preset.title}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {coreItems.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-text">{item.title || "核心偏好"}</span>
-                          {item.error_tag && <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-accent">#{item.error_tag}</span>}
-                        </div>
-                        <p className="mt-1 text-xs leading-5 text-muted">{item.summary}</p>
-                      </div>
-                      <div className="flex shrink-0 gap-1.5">
-                        <Button variant="ghost" onClick={() => openEdit(item)}>编辑</Button>
-                        <Button variant="ghost" onClick={() => void handleDelete(item)}>删除</Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
-
-          {/* L2-L4 按学科分组平面流 */}
-          {scopedGroups.length === 0 && tierFilter !== "core" ? (
-            <div className="rounded-panel border border-line bg-ground px-5 py-6 text-sm">
-              <p className="font-medium text-text">暂无学科与章节事件记忆</p>
-              <p className="mt-1 text-xs leading-5 text-muted">
-                你在测验或复习中使用「蒙对校准」、在对话中提问卡点，或点击上方「从现有学情生成初始记忆」后，各科学习轨迹会自动按学科归档于此。
-              </p>
-            </div>
+          {viewTab === "spine" ? (
+            <Button
+              variant="secondary"
+              className="!h-8 !min-h-8 !px-3 text-xs"
+              busy={rebuilding}
+              disabled={!effectiveSubjectId}
+              onClick={() => void handleRebuildSpine()}
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+              同步脉络
+            </Button>
           ) : (
-            scopedGroups.map(([key, group]) => (
-              <section key={key} className="rounded-panel border border-line bg-ground">
-                <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-                  <h2 className="text-sm font-semibold text-text">{group.label}</h2>
-                  <span className="num text-xs text-muted">{group.rows.length} 条记录</span>
-                </div>
-                <ul className="divide-y divide-line">
-                  {group.rows.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="rounded bg-surface px-1.5 py-0.5 font-medium text-text">
-                            {item.event_kind ? (EVENT_KIND_LABELS[item.event_kind] ?? item.event_kind) : item.tier === "subject" ? "学科画像" : "章节水位"}
-                          </span>
-                          {item.is_baseline && <span className="text-muted">· 初学基线</span>}
-                          {item.error_tag && <span className="text-accent">#{item.error_tag}</span>}
-                          {item.status === "resolved" && <span className="text-positive">· 已攻克</span>}
-                        </div>
-                        <p className="mt-1 text-sm font-medium text-text">{item.title || "学习记录"}</p>
-                        <p className="mt-0.5 whitespace-pre-wrap text-xs leading-5 text-muted">{item.summary}</p>
-                        {item.self_note && (
-                          <p className="mt-1.5 rounded-row bg-surface px-2.5 py-1.5 text-xs text-text">
-                            自述：{item.self_note}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button variant="ghost" onClick={() => openEdit(item)}>编辑</Button>
-                        {item.status === "active" ? (
-                          <Button variant="ghost" onClick={() => void toggleStatus(item, "resolved")}>标为已攻克</Button>
-                        ) : (
-                          <Button variant="ghost" onClick={() => void toggleStatus(item, "active")}>恢复</Button>
-                        )}
-                        <Button variant="ghost" onClick={() => void handleDelete(item)}>删除</Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
+            <>
+              <Button
+                variant="secondary"
+                className="!h-8 !min-h-8 !px-3 text-xs"
+                busy={consolidating}
+                onClick={() => setConsolidateNonce((n) => n + 1)}
+              >
+                整理巩固
+              </Button>
+              <Button
+                className="!h-8 !min-h-8 !px-3 text-xs"
+                onClick={() => setCreateMemoryNonce((n) => n + 1)}
+              >
+                + 记录一条
+              </Button>
+            </>
           )}
         </div>
-      )}
+      </header>
 
-      {createOpen && (
-        <Modal title={editing ? "编辑学习记忆" : "新增学习记忆"} onClose={() => setCreateOpen(false)}>
-          <div className="space-y-4">
-            {!editing && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-sm">
-                  <span className="mb-1 block font-medium">记忆层级</span>
-                  <select value={formTier} onChange={(e) => setFormTier(e.target.value as MemoryTier)} className="w-full text-sm">
-                    <option value="core">中枢核心（跨学科习惯/偏好）</option>
-                    <option value="subject">学科画像</option>
-                    <option value="chapter">章节水位</option>
-                    <option value="event">提问与反馈</option>
-                  </select>
-                </label>
-                {formTier !== "core" && (
-                  <label className="block text-sm">
-                    <span className="mb-1 block font-medium">所属学科</span>
-                    <select value={formSubjectId} onChange={(e) => setFormSubjectId(e.target.value)} className="w-full text-sm">
-                      <option value="">不绑定特定学科</option>
-                      {subjects.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-            )}
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">标题</span>
-              <input type="text" value={formTitle} onChange={(e) => setFormTitle(e.target.value)} placeholder="例如：偏好先看直觉类比再看公式推导" className="w-full text-sm" />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">记忆内容摘要</span>
-              <textarea rows={4} value={formSummary} onChange={(e) => setFormSummary(e.target.value)} placeholder="写清你的学习习惯、易错模式或需要 AI 注意的事项…" className="w-full text-sm" />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">错因/标签（可选）</span>
-              <input type="text" value={formErrorTag} onChange={(e) => setFormErrorTag(e.target.value)} placeholder="如：边界条件、指针理解" className="w-full text-sm" />
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={() => setCreateOpen(false)}>取消</Button>
-              <Button busy={saving} onClick={() => void handleSave()}>保存</Button>
+      {viewTab === "spine" ? (
+        loadingOverview ? (
+          <div className="flex flex-col gap-5 lg:flex-row">
+            <div className="w-full shrink-0 lg:w-72">
+              <Skeleton rows={5} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <Skeleton rows={6} />
             </div>
           </div>
-        </Modal>
+        ) : (
+          <div className="flex flex-col items-start gap-5 lg:flex-row">
+            <WisdomSpinePanel
+              nodes={nodes}
+              selectedNodeId={selectedNode?.id ?? null}
+              onSelectNode={(id) => {
+                setSelectedNodeId(id);
+                setActiveCheck(null);
+              }}
+              documentProfiles={overview?.document_profiles ?? []}
+              canRebuild={Boolean(effectiveSubjectId)}
+              rebuilding={rebuilding}
+              onRebuild={() => void handleRebuildSpine()}
+            />
+            <WisdomNodeDetail
+              node={selectedNode}
+              activeCheck={activeCheck}
+              issuingCheck={issuingCheck}
+              onIssueMicroCheck={(node, subskillId) => void handleIssueMicroCheck(node, subskillId)}
+              onMicroCheckResult={handleMicroCheckResult}
+              onDismissMicroCheck={() => setActiveCheck(null)}
+            />
+          </div>
+        )
+      ) : (
+        <AllMemoriesPanel
+          subjects={subjects}
+          subjectFilter={subjectId}
+          createNonce={createMemoryNonce}
+          consolidateNonce={consolidateNonce}
+          onConsolidatingChange={setConsolidating}
+        />
       )}
-    </>
+    </div>
   );
 }

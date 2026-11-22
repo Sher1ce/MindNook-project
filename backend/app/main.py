@@ -56,6 +56,7 @@ from .router_teaching_session import router as teaching_sessions
 from .router_retention import router as retention
 from .router_notes import router as notes
 from .router_memory import router as memories
+from .router_wisdom import router as wisdom
 from .services.websearch import SearchError, SearchNotConfigured
 from .services.limits import ResourceLimitError
 from .services.license_guard import TrialLicense, load_trial_license
@@ -146,7 +147,7 @@ def create_app(dist_dir=None) -> FastAPI:
                    knowledge, mistakes, cram, word_plan, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
-                   data_portability, memories):
+                   data_portability, memories, wisdom):
         application.include_router(router, prefix="/api")
 
     @application.exception_handler(HTTPException)

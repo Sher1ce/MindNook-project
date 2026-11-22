@@ -15,6 +15,12 @@ from .sections import normalize_section
 
 MAX_VECTOR_CANDIDATES = 1024
 MAX_RETRIEVAL_K = 100
+_UNSAFE_CHUNK_RE = re.compile(r"(答案|解答|解析|answer\s*key|solution|rubric)", re.IGNORECASE)
+
+
+def _is_safe_chunk(chunk: Chunk, doc_title: str) -> bool:
+    blob = f"{doc_title or ''} {chunk.heading or ''} {chunk.text or ''}"
+    return not bool(_UNSAFE_CHUNK_RE.search(blob))
 
 
 @dataclass
@@ -35,8 +41,12 @@ class Hit:
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
              k: int = 8, section_filter: str | None = None,
              user_id: str | None = None,
-             subject_id: str | None = None, *, include_answer_keys: bool = False) -> list[Hit]:
+             subject_id: str | None = None, *, include_answer_keys: bool = False,
+             strict_document_scope: bool = False,
+             safe_chunks_only: bool = False) -> list[Hit]:
     """用户/学科范围必须显式传入（AI 工具层/内容搜索），缺省沿用本地用户。"""
+    if strict_document_scope and document_ids is not None and len(document_ids) == 0:
+        return []
     k = max(0, min(k, MAX_RETRIEVAL_K))
     if not k:
         return []
@@ -67,8 +77,9 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
     if not cleaned:
         if query.strip():
             return []
-        rows = session.execute(base.order_by(Document.created_at.desc(), Chunk.ordinal).limit(k))
-        return [Hit(chunk, title) for chunk, title in rows]
+        rows = session.execute(base.order_by(Document.created_at.desc(), Chunk.ordinal).limit(k * 2 if safe_chunks_only else k))
+        hits = [Hit(chunk, title) for chunk, title in rows if not safe_chunks_only or _is_safe_chunk(chunk, title)]
+        return hits[:k]
 
     params = {"user_id": user_id}
     filters = ("NOT EXISTS (SELECT 1 FROM curation_retired_chunks rc WHERE rc.chunk_id=c.id) "
@@ -147,9 +158,11 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
             fused[identifier] = fused.get(identifier, 0.0) + 1 / (60 + rank)
     # Section routing precedes FTS/vector scores, whose decimal tokens are noisy.
     priority = [chunk.id for chunk, _ in section_rows]
-    ordered = list(dict.fromkeys(priority + sorted(fused, key=fused.get, reverse=True)))[:k]
+    fetch_limit = min(MAX_RETRIEVAL_K, k * 3) if safe_chunks_only else k
+    ordered = list(dict.fromkeys(priority + sorted(fused, key=fused.get, reverse=True)))[:fetch_limit]
     if not ordered:
         return []
     rows = {chunk.id: Hit(chunk, title, fused.get(chunk.id, 0.05))
-            for chunk, title in session.execute(base.where(Chunk.id.in_(ordered)))}
-    return [rows[identifier] for identifier in ordered if identifier in rows]
+            for chunk, title in session.execute(base.where(Chunk.id.in_(ordered)))
+            if not safe_chunks_only or _is_safe_chunk(chunk, title)}
+    return [rows[identifier] for identifier in ordered if identifier in rows][:k]

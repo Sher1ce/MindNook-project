@@ -345,6 +345,10 @@ def delete_document(document_id: str, db: Session = Depends(get_db)):
         except OSError as exc:
             raise HTTPException(500, "隔离原始文件失败，请检查目录权限") from exc
     try:
+        from .services.document_profiles import bump_wisdom_revision
+        from .wisdom_models import DocumentProfile
+        bump_wisdom_revision(db, document_id, user_id=document.user_id)
+        db.query(DocumentProfile).filter(DocumentProfile.document_id == document_id).delete(synchronize_session=False)
         service.clear_chunks(db, document_id)
         db.delete(document)
         db.commit()

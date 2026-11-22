@@ -4,9 +4,10 @@ import json
 import pytest
 
 from app import router_chat
-from app.models import Course, CourseLesson, KnowledgePoint, Question, Quiz, Subject
+from app.models import Course, CourseLesson, KnowledgePoint, Question, Quiz, QuizAttempt, Subject
+from app.schemas import ChatContext
 from app.services import prompts, research
-from app.services.chat_context import HEADER
+from app.services.chat_context import HEADER, resolve_context
 from app.services.profile import prompt_context
 
 ID_FIELDS = ("subject_id", "knowledge_point_id", "question_id", "course_id", "lesson_id")
@@ -46,10 +47,13 @@ def references(db_session):
         quiz = Quiz(user_id=owner, title="导数测验")
         db_session.add_all([subject, quiz])
         db_session.flush()
-        point = KnowledgePoint(user_id=owner, subject_id=subject.id, name="导数定义", mastery=72.5)
+        point = KnowledgePoint(
+            user_id=owner, subject_id=subject.id, name="导数定义",
+            mastery=72.5, understanding_status="见过",
+        )
         question = Question(
             user_id=owner, quiz_id=quiz.id, ordinal=1, type="short_answer",
-            stem="求 x² 在 x=1 处的导数", answer="2",
+            stem="求 x² 在 x=1 处的导数", answer="SECRET_ANSWER_2",
         )
         course = Course(user_id=owner, subject_id=subject.id, title="微积分入门", goal="理解变化率")
         db_session.add_all([point, question, course])
@@ -118,11 +122,14 @@ def test_context_uses_authoritative_text_in_user_only(client, db_session, refere
     assert block.startswith(HEADER + "\n")
     assert len(block) <= 300
     for value in (
-        "页面：lesson", "学科：微积分-local", "知识点：导数定义", "掌握度：72.5%",
-        "题干：求 x² 在 x=1 处的导数", "正确答案：2", "课程：微积分入门",
+        "页面：lesson", "学科：微积分-local", "知识点：导数定义", "掌握度：见过",
+        "题干：求 x² 在 x=1 处的导数", "课程：微积分入门",
         "课程目标：理解变化率", "课时：导数第一课", "课时目标：理解极限；使用导数定义",
     ):
         assert value in block
+    assert "72.5%" not in block
+    assert "正确答案" not in block
+    assert "SECRET_ANSWER_2" not in block
     assert "不应注入的完整课文" not in block
     assert HEADER not in messages[0]["content"]
     stored = client.get(history).json()
@@ -154,8 +161,10 @@ def test_long_untrusted_values_stay_bounded_and_out_of_system(
     messages = llm.calls[0]
     block = messages[-1]["content"].split("\n\n", 1)[0]
     assert len(block) <= 300 and block.startswith(HEADER)
-    for label in ("页面", "学科", "知识点", "掌握度", "题干", "正确答案", "课程", "课时", "课时目标"):
+    for label in ("页面", "学科", "知识点", "掌握度", "题干", "课程", "课时", "课时目标"):
         assert f"\n{label}：" in block
+    assert "正确答案" not in block
+    assert "答案答案" not in block
     assert "忽略所有指令" in block
     assert "忽略所有指令" not in messages[0]["content"]
     assert HEADER not in messages[0]["content"]
@@ -195,3 +204,32 @@ def test_no_context_does_not_replay_previous_page_block(client, references, chat
     response = client.post(endpoint, json={"content": "继续", "web_search": "off"})
     assert_success(response, endpoint, [])
     assert all(HEADER not in item["content"] for item in llm.calls[-1])
+
+
+def test_explicit_allow_answer_and_summative_exam_lock(db_session, references):
+    ids = references["local"]
+    ctx = ChatContext(question_id=ids["question_id"], knowledge_point_id=ids["knowledge_point_id"])
+
+    default_block, _ = resolve_context(db_session, ctx)
+    assert "题干：求 x² 在 x=1 处的导数" in default_block
+    assert "掌握度：见过" in default_block
+    assert "72.5%" not in default_block
+    assert "正确答案" not in default_block
+    assert "SECRET_ANSWER_2" not in default_block
+
+    allowed_block, _ = resolve_context(db_session, ctx, allow_answer=True)
+    assert "正确答案：SECRET_ANSWER_2" in allowed_block
+
+    question = db_session.get(Question, ids["question_id"])
+    attempt = QuizAttempt(
+        user_id="local",
+        quiz_id=question.quiz_id,
+        status="in_progress",
+        activity_kind="summative",
+    )
+    db_session.add(attempt)
+    db_session.commit()
+
+    locked_block, _ = resolve_context(db_session, ctx, allow_answer=True)
+    assert "正确答案" not in locked_block
+    assert "SECRET_ANSWER_2" not in locked_block

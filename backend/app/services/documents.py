@@ -337,6 +337,9 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
         document.status = "ready"
         document.error = None
         document.updated_at = now()
+        if previous_status == "ready":
+            from .document_profiles import bump_wisdom_revision
+            bump_wisdom_revision(session, document.id, user_id=document.user_id)
         if commit:
             session.commit()
         else:
@@ -389,9 +392,13 @@ def patch_document(session: Session, user_id: str, document_id: str, body: Docum
             raise HTTPException(409, "请先展开相关资料，再改变学科或答案资料归属")
         if is_answer and not new_answer:
             preserve_answer_role(document)
+        scope_changed = (subject_id != document.subject_id) or (chapter_id != document.chapter_id)
         document.subject_id, document.chapter_id = subject_id, chapter_id
         for key, value in body.model_dump(exclude_none=True, exclude={"subject_id", "chapter_id"}).items():
             setattr(document, key, value)
+        if scope_changed:
+            from .document_profiles import bump_wisdom_revision
+            bump_wisdom_revision(session, document.id, user_id=document.user_id)
     return document
 
 

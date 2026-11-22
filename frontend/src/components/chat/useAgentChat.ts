@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, ApiError, streamMessage, StreamUnsupportedError } from "../../api/client";
-import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, ResearchStage } from "../../api/types";
+import { api, ApiError, normalizeWisdomEvent, streamMessage, StreamUnsupportedError } from "../../api/client";
+import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, WisdomStreamEvent } from "../../api/types";
 import { QUICK_ASK_TITLE } from "../quickAsk/QuickAskContext";
 import { useToast } from "../Toast";
 import {
@@ -16,82 +16,17 @@ import {
   type ChatWebMode,
   type WebUsage,
 } from "../../utils/research";
+import {
+  appendStage,
+  buildVariantPrompt,
+  localId,
+  metaToMessage,
+  normalizeMessage,
+  previousUserContent,
+  type StreamView,
+} from "./agentChatHelpers";
 
-export interface StreamView {
-  sessionId: string;
-  user: ChatMessage;
-  assistant: ChatMessage;
-  activeStage: ResearchStage | null;
-  phase: "connecting" | "streaming" | "fallback";
-}
-
-function localId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeMessage(message: ChatMessage): ChatMessage {
-  return {
-    ...message,
-    content: typeof message.content === "string" ? message.content : "",
-    citations: Array.isArray(message.citations) ? message.citations : [],
-    web_citations: Array.isArray(message.web_citations) ? message.web_citations : [],
-    stages: Array.isArray(message.stages) ? message.stages : [],
-    suggest_ingest: Array.isArray(message.suggest_ingest)
-      ? message.suggest_ingest.filter((item) => item && typeof item.url === "string")
-      : [],
-  };
-}
-
-function appendStage(stages: ResearchStage[], stage: ResearchStage): ResearchStage[] {
-  const stamped = { ...stage, at: stage.at ?? Date.now() };
-  const last = stages[stages.length - 1];
-  if (
-    last && last.stage === stamped.stage && last.detail === stamped.detail
-    && last.current === stamped.current && last.total === stamped.total && last.page === stamped.page
-  ) {
-    return [...stages.slice(0, -1), stamped];
-  }
-  return [...stages, stamped];
-}
-
-function metaToMessage(meta: ResearchMeta): Partial<ChatMessage> {
-  return {
-    ...(meta.web_search_used !== undefined ? { web_search_used: meta.web_search_used } : {}),
-    ...(meta.web_searches !== undefined ? { web_searches: meta.web_searches } : {}),
-    ...(meta.pages_read !== undefined ? { pages_read: meta.pages_read } : {}),
-    ...(meta.coverage !== undefined ? { coverage: meta.coverage } : {}),
-    ...(meta.skip_reason !== undefined ? { web_search_skipped_reason: meta.skip_reason } : {}),
-    ...(meta.usage_today !== undefined ? { usage_today: meta.usage_today } : {}),
-    ...(meta.usage_limit !== undefined ? { usage_limit: meta.usage_limit } : {}),
-    ...(meta.suggest_ingest !== undefined ? { suggest_ingest: meta.suggest_ingest } : {}),
-    ...(meta.mode_used !== undefined ? { mode_used: meta.mode_used } : {}),
-  };
-}
-
-export function previousUserContent(messages: ChatMessage[], index: number): string | undefined {
-  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-    if (messages[cursor].role === "user") return messages[cursor].content;
-  }
-  return undefined;
-}
-
-function tutorAnswerExcerpt(content: string): string {
-  const heading = /^#{1,4}[ \t]*答案[ \t]*\r?\n/m.exec(content);
-  if (!heading) return "";
-  const rest = content.slice(heading.index + heading[0].length);
-  const next = /^#{1,4}[ \t]+\S/m.exec(rest);
-  const section = next ? rest.slice(0, next.index) : rest;
-  return section.replace(/\s+/g, " ").trim().slice(0, 280);
-}
-
-function buildVariantPrompt(question: string, answer: string): string {
-  const answerText = tutorAnswerExcerpt(answer);
-  return [
-    "请基于下面的原题与参考答案，再出 1 道同类型练习题：保留考点，改变数字或情境，并按「考查要点、解题思路、关键点、步骤N、答案、易错点」的结构给出完整解答，步骤标题用「## 步骤N：动作」连续编号，公式用 KaTeX。",
-    `原题：${question.replace(/\s+/g, " ").trim().slice(0, 320)}`,
-    ...(answerText ? [`参考答案：${answerText}`] : []),
-  ].join("\n\n");
-}
+export { previousUserContent, type StreamView };
 
 export function useAgentChat() {
   const toast = useToast();
@@ -112,6 +47,7 @@ export function useAgentChat() {
   const [messageError, setMessageError] = useState(false);
   const [initError, setInitError] = useState(false);
   const [stream, setStream] = useState<StreamView | null>(null);
+  const [activeWisdom, setActiveWisdom] = useState<WisdomStreamEvent | null>(null);
   const [following, setFollowing] = useState(true);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ChatSession | null>(null);
@@ -177,10 +113,23 @@ export function useAgentChat() {
     setDocuments((old) => [doc, ...old.filter((item) => item.id !== doc.id)]);
   };
 
+  const clearActiveWisdom = useCallback(() => {
+    setActiveWisdom(null);
+  }, []);
+
+  const dismissMicroCheck = useCallback(() => {
+    setActiveWisdom((prev) => (prev ? { ...prev, micro_check: null } : null));
+  }, []);
+
+  const dismissWisdomDegraded = useCallback(() => {
+    setActiveWisdom((prev) => (prev ? { ...prev, degraded: false, degraded_reason: null } : null));
+  }, []);
+
   const choose = useCallback(async (session: ChatSession) => {
     abortRef.current?.abort();
     abortRef.current = null;
     commitStream(null);
+    setActiveWisdom(null);
     const sequence = ++switching.current;
     setCurrent(session);
     setSessionsOpen(false);
@@ -393,6 +342,7 @@ export function useAgentChat() {
       created_at: createdAt,
     };
     setSending(true);
+    setActiveWisdom(null);
     if (fromDraft) setDraft("");
     followRef.current = true;
     setFollowing(true);
@@ -444,6 +394,9 @@ export function useAgentChat() {
           const patch = metaToMessage(meta);
           updateStream((currentView) => currentView ? { ...currentView, assistant: { ...currentView.assistant, ...patch } } : currentView);
         },
+        onWisdom(wisdom) {
+          setActiveWisdom(wisdom);
+        },
       }, controller.signal);
 
       const currentView = streamRef.current;
@@ -476,6 +429,9 @@ export function useAgentChat() {
               : result.assistant_message.web_search_skipped_reason,
           });
           setMessages((old) => [...old, normalizeMessage(result.user_message), assistantMessage]);
+          if (result.wisdom && typeof result.wisdom === "object") {
+            setActiveWisdom(normalizeWisdomEvent(result.wisdom as unknown as Record<string, unknown>));
+          }
           setSessions((old) => old.map((session) => (
             session.id === sessionId ? { ...session, message_count: session.message_count + 2 } : session
           )));
@@ -516,7 +472,8 @@ export function useAgentChat() {
     sessions, current, messages, documents, scope, setScope,
     answerMode, changeMode, webMode, changeWebMode, usage, exhausted,
     title, setTitle, draft, setDraft, loading, busy, sending,
-    messageLoading, messageError, initError, stream, following,
+    messageLoading, messageError, initError, stream, activeWisdom, setActiveWisdom,
+    clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, following,
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, textarea,
     initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,

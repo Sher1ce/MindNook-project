@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import re
@@ -18,13 +19,15 @@ from .models import ChatMessage, ChatSession, LearningEvent, now
 from .schemas import (
     ChatOut, MessageIn, MessageOut, OK, SessionIn, SessionOut, StreamMessageIn, TitleIn,
 )
-from .services import prompts, research, websearch
+from .services import prompts, research, websearch, wisdom_router
 from .services.coverage import coverage
 from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
 from .services.retrieval import retrieve
 from .services.profile import prompt_context
 from .services.chat_save import ChatSaveIn, ChatSaveOut, save_message, save_key
+from .services.wisdom_micro_checks import issue_micro_check
+from .services.wisdom_observations import record_urgent_diagnostic_memory
 
 router = APIRouter(prefix="/chat/sessions", tags=["对话"])
 logger = logging.getLogger(__name__)
@@ -120,12 +123,102 @@ def save_chat_message(session_id: str, message_id: str, body: ChatSaveIn,
 def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
     context_block, _ = resolve_context(db, body.context)
-    llm = get_llm()
     # 显式传入空数组表示全库；省略该字段时继承会话范围。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
     mode_used = research.resolve_mode(body.mode, identifiers)
-    hits = retrieve(db, body.content, identifiers)
+    w_route = wisdom_router.route_wisdom(
+        db,
+        session.user_id,
+        body.content,
+        session_id=session_id,
+        explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
+        session_doc_ids=session.document_ids,
+        page_context=context_block,
+    )
+    wisdom_payload = None
+    if w_route.wisdom_active and w_route.scope_kind == "empty":
+        from .services.exam_guard import guard_output
+        guard_output(db)
+        content = w_route.degraded_reply
+        citations = []
+        web_citations = []
+        skipped_reason = "scope_empty" if body.web_search == "fallback" else "off"
+        web_status = dict(
+            web_search_used=False, web_search_query=None,
+            web_search_skipped_reason=skipped_reason,
+            web_search_local_coverage=0.0,
+        )
+        wisdom_payload = {
+            "action": w_route.decision.action,
+            "reason_code": w_route.decision.reason_code,
+            "stage": w_route.stage,
+            "subject_id": w_route.subject_id,
+            "matched_document_ids": w_route.matched_document_ids,
+            "degraded": w_route.degraded,
+            "degraded_reason": w_route.degraded_reason,
+            "micro_check": None,
+        }
+        user = ChatMessage(session_id=session_id, role="user", content=body.content)
+        assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
+                                citations=citations, web_citations=web_citations, **web_status)
+        db.add_all([user, assistant])
+        session.updated_at = now()
+        db.commit()
+        return ChatOut(
+            user_message=MessageOut.model_validate(user),
+            assistant_message=MessageOut.model_validate(assistant),
+            mode_used=mode_used,
+            wisdom=wisdom_payload,
+            **web_status,
+        )
+
+    llm = get_llm()
+    if w_route.wisdom_active:
+        hits = w_route.hits
+        mc_public = None
+        eff_action = w_route.decision.action
+        eff_reason = w_route.decision.reason_code
+        if w_route.decision.action == "DIAGNOSE_STEP":
+            mc_public = issue_micro_check(
+                db,
+                session.user_id,
+                session_id=session_id,
+                subject_id=w_route.subject_id,
+                wisdom_node_id=w_route.target_node_id,
+                sub_skill_id=w_route.target_subskill_id,
+                knowledge_point_id=w_route.target_point_id,
+                prompt_hint=body.content,
+                allow_none=True,
+            )
+            if mc_public is not None:
+                q_hash = hashlib.sha256(body.content.encode("utf-8")).hexdigest()[:16]
+                record_urgent_diagnostic_memory(
+                    db,
+                    session.user_id,
+                    subject_id=w_route.subject_id,
+                    wisdom_node_id=w_route.target_node_id,
+                    sub_skill_id=w_route.target_subskill_id,
+                    knowledge_point_id=w_route.target_point_id,
+                    title=f"诊断急诊：{w_route.target_topic}"[:200],
+                    summary=f"diag_session:{session_id}",
+                    origin_key=f"diag:{session_id}:{q_hash}",
+                )
+            else:
+                eff_action = "DIRECT_EXPLAIN"
+                eff_reason = "no_valid_probe_degraded"
+        wisdom_payload = {
+            "action": eff_action,
+            "reason_code": eff_reason,
+            "stage": w_route.stage,
+            "subject_id": w_route.subject_id,
+            "matched_document_ids": w_route.matched_document_ids,
+            "degraded": w_route.degraded,
+            "degraded_reason": w_route.degraded_reason,
+            "micro_check": mc_public.model_dump(mode="json") if mc_public is not None else None,
+        }
+    else:
+        hits = retrieve(db, body.content, identifiers)
     settings = get_settings()
     local_coverage = coverage(body.content, [hit.chunk.text for hit in hits])
     local_ok = bool(hits) and local_coverage >= settings.chat_web_coverage_threshold
@@ -142,13 +235,25 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
             except websearch.WebSearchError as exc:
                 skipped_reason = "timeout" if exc.timed_out else "error"
     web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
-    history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == session_id
-    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-    messages = [{"role": "system", "content": prompts.chat_system(mode_used, hits) + prompt_context(db)}]
-    if sources:
-        messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
-    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    if w_route.wisdom_active:
+        sys_msg = prompts.wisdom_chat_system(
+            mode_used,
+            hits,
+            w_route.brief.text,
+            f"action={w_route.decision.action} ({w_route.decision.reason_code})",
+        )
+        messages = [{"role": "system", "content": sys_msg}]
+        if sources:
+            messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
+    else:
+        history = db.scalars(select(ChatMessage).where(
+            ChatMessage.session_id == session_id
+        ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
+        sys_msg = prompts.chat_system(mode_used, hits) + prompt_context(db)
+        messages = [{"role": "system", "content": sys_msg}]
+        if sources:
+            messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
+        messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})
@@ -184,6 +289,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),
         mode_used=mode_used,
+        wisdom=wisdom_payload,
         **web_status,
     )
 
@@ -201,6 +307,8 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
         web_search=body.web_search,
         mode=research.resolve_mode(body.mode, identifiers),
         page_context=context_block, context_used=context_used,
+        explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
+        session_doc_ids=session.document_ids,
     )
 
     bind = db.get_bind()
@@ -212,6 +320,9 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
                     from .services.exam_guard import guard_output
                     guard_output(stream_db)
                     yield _sse("stage", stage)
+            if plan.wisdom_event is not None:
+                guard_output(stream_db)
+                yield _sse("wisdom", plan.wisdom_event)
             parts = []
             with closing(research.stream_answer(plan)) as answer:
                 for delta in answer:

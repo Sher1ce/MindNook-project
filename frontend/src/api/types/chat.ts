@@ -1,5 +1,6 @@
 // 共享类型：chat 域。统一由 ../types（barrel）对外导出，勿直接引用本文件。
 import type { Classification, Document } from "./document";
+import type { WisdomStreamEvent } from "./wisdom";
 
 export interface ChatSession {
   id: string;
@@ -129,6 +130,7 @@ export interface SendMessageResponse {
   assistant_message: ChatMessage;
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
+  wisdom?: WisdomStreamEvent | null;
 }
 
 export interface ResearchIngestInput {

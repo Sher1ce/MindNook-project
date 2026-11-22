@@ -112,7 +112,7 @@ def list_memories(
     error_tag: str | None = None, q: str | None = None, limit: int = 50, offset: int = 0,
 ) -> MemoryListOut:
     uid = user_id or get_settings().default_user_id
-    stmt = select(LearnerMemory).where(LearnerMemory.user_id == uid)
+    stmt = select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.memory_kind == "legacy")
     if tier is not None:
         if tier not in MEMORY_TIERS:
             raise HTTPException(422, "未知记忆层级")
@@ -147,7 +147,7 @@ def list_memories(
     tier_counts = {name: 0 for name in MEMORY_TIERS}
     for name, count in db.execute(
         select(LearnerMemory.tier, func.count(LearnerMemory.id))
-        .where(LearnerMemory.user_id == uid, LearnerMemory.status == "active")
+        .where(LearnerMemory.user_id == uid, LearnerMemory.status == "active", LearnerMemory.memory_kind == "legacy")
         .group_by(LearnerMemory.tier)
     ):
         if name in tier_counts:
@@ -190,7 +190,7 @@ def record_practice_outcome(
         knowledge_point_id=batch.knowledge_point_id,
     )
     accuracy = round(batch.correct_count / batch.total_questions, 4)
-    scope = [LearnerMemory.user_id == uid, LearnerMemory.tier == "chapter"]
+    scope = [LearnerMemory.user_id == uid, LearnerMemory.tier == "chapter", LearnerMemory.memory_kind == "legacy"]
     if batch.chapter_id is not None:
         scope.append(LearnerMemory.chapter_id == batch.chapter_id)
     elif batch.knowledge_point_id is not None:
@@ -257,7 +257,7 @@ def record_practice_outcome(
             existing_chapter.error_tag = None
         resolve_filters = [
             LearnerMemory.user_id == uid, LearnerMemory.status == "active",
-            LearnerMemory.id != existing_chapter.id,
+            LearnerMemory.memory_kind == "legacy", LearnerMemory.id != existing_chapter.id,
         ]
         if batch.chapter_id is not None:
             resolve_filters.append(LearnerMemory.chapter_id == batch.chapter_id)
@@ -296,7 +296,7 @@ def consolidate_memories(
         chapter_snapshot = MemoryOut.model_validate(chapter_row)
 
     stmt = select(LearnerMemory).where(
-        LearnerMemory.user_id == uid, LearnerMemory.status == "active",
+        LearnerMemory.user_id == uid, LearnerMemory.status == "active", LearnerMemory.memory_kind == "legacy",
         LearnerMemory.tier.in_(("chapter", "event")), LearnerMemory.error_tag.is_not(None),
     )
     if subject_id is not None:
@@ -320,7 +320,7 @@ def consolidate_memories(
         if (not non_baseline and total_occ < CONSOLIDATION_THRESHOLD) or (total_occ < CONSOLIDATION_THRESHOLD and len(chapters) < 2) or subj_id is None:
             continue
         existing = db.scalar(select(LearnerMemory).where(
-            LearnerMemory.user_id == uid, LearnerMemory.tier == "subject",
+            LearnerMemory.user_id == uid, LearnerMemory.tier == "subject", LearnerMemory.memory_kind == "legacy",
             LearnerMemory.subject_id == subj_id, LearnerMemory.error_tag == tag, LearnerMemory.status == "active",
         ))
         summary = f"学科共性弱项沉淀：错因「{tag}」在本学科跨 {max(1, len(chapters))} 个章节/知识点累计出现 {total_occ} 次，需在后续讲练中重点针对。"
@@ -346,7 +346,7 @@ def consolidate_memories(
         if (not non_baseline and total_occ < CONSOLIDATION_THRESHOLD) or total_occ < CONSOLIDATION_THRESHOLD:
             continue
         existing_core = db.scalar(select(LearnerMemory).where(
-            LearnerMemory.user_id == uid, LearnerMemory.tier == "core",
+            LearnerMemory.user_id == uid, LearnerMemory.tier == "core", LearnerMemory.memory_kind == "legacy",
             LearnerMemory.error_tag == tag, LearnerMemory.status == "active",
         ))
         core_summary = f"全局核心学情习惯：错因/卡点「{tag}」已累计出现 {total_occ} 次（覆盖 {max(1, len(chapters))} 个章节），属于需长期关注的核心薄弱模式。"
@@ -412,7 +412,7 @@ def archive_session_to_memory(db: Session, body: ArchiveSessionIn, user_id: str 
 
     if body.session_id:
         existing = db.scalar(select(LearnerMemory).where(
-            LearnerMemory.user_id == uid, LearnerMemory.tier == "event",
+            LearnerMemory.user_id == uid, LearnerMemory.tier == "event", LearnerMemory.memory_kind == "legacy",
             LearnerMemory.event_kind == "questioning", LearnerMemory.session_id == body.session_id,
         ))
         if existing is not None:
@@ -552,7 +552,7 @@ def diagnose_self_eval(db: Session, body: SelfEvalDiagnoseIn, user_id: str | Non
         memory=memory,
         pseudo_mastery=pseudo_mastery, srs_cap_interval_days=1 if pseudo_mastery else None,
         diagnosis=diagnosis, probing_question=probing_question, variants=variants, degraded=degraded,
-    )
+    ).safe_projection(allow_answer=body.reveal_answers)
 
 def query_learner_memory(db: Session, user_id: str, args: QueryLearnerMemoryArgs) -> ToolOutput:
     """AI 只读工具：按层级（core/subject/chapter/event）与关键词调取学习者会话记忆库。"""
@@ -565,7 +565,7 @@ def query_learner_memory(db: Session, user_id: str, args: QueryLearnerMemoryArgs
         if chapter is None or chapter.user_id != user_id:
             raise ToolError(CODE_FORBIDDEN, "未找到指定章节")
 
-    stmt = select(LearnerMemory).where(LearnerMemory.user_id == user_id)
+    stmt = select(LearnerMemory).where(LearnerMemory.user_id == user_id, LearnerMemory.memory_kind == "legacy")
     if not args.include_resolved:
         stmt = stmt.where(LearnerMemory.status == "active")
     if args.tier is not None:

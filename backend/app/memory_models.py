@@ -14,9 +14,11 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from . import wisdom_models  # noqa: F401 — ensure wisdom_nodes/wisdom_subskills registered in metadata
 from .models import Base, Created, Identity, Owned, now
 from .schemas.common import Output, Timestamp
 
@@ -24,6 +26,8 @@ __all__ = [
     "MEMORY_TIERS",
     "MEMORY_EVENT_KINDS",
     "CONFIDENCE_LEVELS",
+    "MEMORY_KINDS",
+    "MEMORY_URGENCIES",
     "LearnerMemory",
     "MemoryCreateIn",
     "MemoryUpdateIn",
@@ -41,6 +45,8 @@ __all__ = [
 MEMORY_TIERS = ("core", "subject", "chapter", "event")
 MEMORY_EVENT_KINDS = ("questioning", "training", "practice", "self_eval")
 CONFIDENCE_LEVELS = ("solid", "eliminated", "guessed")
+MEMORY_KINDS = ("legacy", "wisdom_chapter", "failure_mode")
+MEMORY_URGENCIES = ("normal", "urgent")
 
 class LearnerMemory(Identity, Owned, Created, Base):
     """分层会话记忆条目：
@@ -56,9 +62,27 @@ class LearnerMemory(Identity, Owned, Created, Base):
         CheckConstraint("event_kind IS NULL OR event_kind IN ('questioning', 'training', 'practice', 'self_eval')"),
         CheckConstraint("status IN ('active', 'resolved', 'superseded')"),
         CheckConstraint("confidence_level IS NULL OR confidence_level IN ('solid', 'eliminated', 'guessed')"),
+        CheckConstraint("memory_kind IN ('legacy', 'wisdom_chapter', 'failure_mode')"),
+        CheckConstraint("urgency IN ('normal', 'urgent')"),
         Index("ix_learner_memories_user_tier_status", "user_id", "tier", "status"),
         Index("ix_learner_memories_user_subject_chapter", "user_id", "subject_id", "chapter_id"),
         Index("ix_learner_memories_user_error_tag", "user_id", "error_tag", "status"),
+        Index("ix_learner_memories_user_kind_status", "user_id", "memory_kind", "status"),
+        Index(
+            "ux_learner_memories_wisdom_scope",
+            "user_id",
+            "wisdom_node_id",
+            "sub_skill_id",
+            unique=True,
+            sqlite_where=text(
+                "wisdom_node_id IS NOT NULL AND sub_skill_id IS NOT NULL "
+                "AND memory_kind IN ('wisdom_chapter','failure_mode')"
+            ),
+            postgresql_where=text(
+                "wisdom_node_id IS NOT NULL AND sub_skill_id IS NOT NULL "
+                "AND memory_kind IN ('wisdom_chapter','failure_mode')"
+            ),
+        ),
     )
 
     tier: Mapped[str] = mapped_column(String(20), index=True)
@@ -70,6 +94,19 @@ class LearnerMemory(Identity, Owned, Created, Base):
     )
     question_id: Mapped[str | None] = mapped_column(ForeignKey("questions.id", ondelete="SET NULL"), index=True)
     session_id: Mapped[str | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="SET NULL"), index=True)
+    wisdom_node_id: Mapped[str | None] = mapped_column(
+        ForeignKey("wisdom_nodes.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    sub_skill_id: Mapped[str | None] = mapped_column(
+        ForeignKey("wisdom_subskills.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    memory_kind: Mapped[str] = mapped_column(
+        String(30), default="legacy", server_default="legacy", nullable=False, index=True
+    )
+    urgency: Mapped[str] = mapped_column(
+        String(20), default="normal", server_default="normal", nullable=False
+    )
+    urgent_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     title: Mapped[str] = mapped_column(String(200), default="")
     summary: Mapped[str] = mapped_column(Text)
     error_tag: Mapped[str | None] = mapped_column(String(40), index=True)
@@ -198,8 +235,15 @@ class SelfEvalVariant(Output):
     type: Literal["single_choice", "short_answer", "true_false"] = "short_answer"
     stem: str
     options: list[dict[str, str]] = Field(default_factory=list)
-    answer: str
-    explanation: str
+    answer: str = ""
+    explanation: str = ""
+    answer_revealed: bool = True
+
+    def safe_projection(self, *, allow_answer: bool = False) -> "SelfEvalVariant":
+        """受保护变式题目揭示投影：默认剥离 answer 与 explanation。"""
+        if allow_answer:
+            return self.model_copy(update={"answer_revealed": True})
+        return self.model_copy(update={"answer": "", "explanation": "", "answer_revealed": False})
 
 class SelfEvalDiagnoseIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -213,6 +257,7 @@ class SelfEvalDiagnoseIn(BaseModel):
     confidence_level: Literal["solid", "eliminated", "guessed"] = "guessed"
     self_note: str = Field(default="", max_length=2000)
     error_tag: str | None = Field(default=None, max_length=40)
+    reveal_answers: bool = True
 
 class SelfEvalDiagnoseOut(Output):
     memory: MemoryOut | None = None
@@ -222,3 +267,8 @@ class SelfEvalDiagnoseOut(Output):
     probing_question: str
     variants: list[SelfEvalVariant] = Field(default_factory=list)
     degraded: bool = False
+
+    def safe_projection(self, *, allow_answer: bool = False) -> "SelfEvalDiagnoseOut":
+        return self.model_copy(
+            update={"variants": [v.safe_projection(allow_answer=allow_answer) for v in self.variants]}
+        )

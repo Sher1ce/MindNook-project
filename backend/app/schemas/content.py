@@ -375,7 +375,10 @@ class WebSearchStatus(Output):
     web_search_used: bool = False
     web_search_local_coverage: float = Field(default=0.0, ge=0, le=1)
     web_search_query: str | None = None
-    web_search_skipped_reason: Literal["off", "no_config", "hit_local", "timeout", "error", "no_results", "fetch_failed", "budget_exceeded"] | None = "off"
+    web_search_skipped_reason: Literal[
+        "off", "no_config", "hit_local", "timeout", "error",
+        "no_results", "fetch_failed", "budget_exceeded", "scope_empty",
+    ] | None = "off"
 
 
 class MessageOut(WebSearchStatus):
@@ -393,6 +396,7 @@ class ChatOut(WebSearchStatus):
     user_message: MessageOut
     assistant_message: MessageOut
     mode_used: Literal["material", "tutor"]
+    wisdom: dict | None = None
 
 
 class SearchIn(BaseModel):

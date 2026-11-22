@@ -51,6 +51,8 @@
 
 ## 三、S1 重大架构规划：「智慧库」（AI 认知中枢 · 与记忆库合二为一）
 
+> **S1-A 已完成交付与独立审查收口**（底座迁移、纯算法引擎、首页微检验与限域检索闭环、一体化「智慧库」前端视图均已落地并通过 Codex 对抗性审查 P0/P1 清零；S1-B 待开启）。
+
 > **设计规格书已联合定稿归档**：详见 [s1-wisdom-hub-algorithm.md](design/s1-wisdom-hub-algorithm.md)  
 > **联合评审方**：Leader（Gemini 4 Neon） × Codex `gpt-6.2-sol`（代码摸底与 SQLite DDL 验证） × Codex `gpt-6.2-astra`（核心算法挑战定稿与边界数值复算）
 >

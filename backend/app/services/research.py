@@ -2,6 +2,7 @@
 
 所有联网步骤都受预算与失败降级约束；任何一步失败都继续用本地资料回答。
 """
+import hashlib
 import json
 import logging
 import re
@@ -16,10 +17,12 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..llm import get_llm
 from ..models import ChatMessage, Document, WebUsage
-from . import prompts, websearch
+from . import prompts, websearch, wisdom_router
 from .coverage import coverage, query_terms
 from .chat_context import prepend_context
 from .retrieval import retrieve
+from .wisdom_micro_checks import issue_micro_check
+from .wisdom_observations import record_urgent_diagnostic_memory
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +63,10 @@ class Plan:
     extra_context: str = ""
     page_context: str = ""
     context_used: list[str] = field(default_factory=list)
+    explicit_doc_ids: list[str] | None = None
+    session_doc_ids: list[str] | None = None
+    wisdom_route: object | None = None
+    wisdom_event: dict | None = None
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -231,18 +238,28 @@ def build_suggestions(db: Session, plan: Plan) -> list[dict]:
 def build_messages(db: Session, plan: Plan) -> list[dict]:
     from .profile import prompt_context
 
-    messages = [{
-        "role": "system",
-        "content": prompts.chat_system(plan.mode, plan.hits) + prompt_context(db),
-    }]
+    w_route = plan.wisdom_route
+    is_wisdom = w_route is not None and getattr(w_route, "wisdom_active", False)
+    if is_wisdom:
+        sys_content = prompts.wisdom_chat_system(
+            plan.mode,
+            plan.hits,
+            w_route.brief.text,
+            f"action={w_route.decision.action} ({w_route.decision.reason_code})",
+        )
+    else:
+        sys_content = prompts.chat_system(plan.mode, plan.hits) + prompt_context(db)
+
+    messages = [{"role": "system", "content": sys_content}]
     if plan.extra_context:
         messages[0]["content"] += "\n" + plan.extra_context
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
-    history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == plan.session_id
-    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    if not is_wisdom:
+        history = db.scalars(select(ChatMessage).where(
+            ChatMessage.session_id == plan.session_id
+        ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
+        messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if plan.sources:
         # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})
@@ -264,11 +281,86 @@ def run(db: Session, plan: Plan):
     plan.usage_limit = settings.web_usage_daily_limit
     used = usage_today(db)
     plan.usage_today = used
+
+    w_route = wisdom_router.route_wisdom(
+        db,
+        settings.default_user_id,
+        plan.question,
+        session_id=plan.session_id,
+        explicit_doc_ids=plan.explicit_doc_ids if plan.explicit_doc_ids is not None else (plan.document_ids or None),
+        session_doc_ids=plan.session_doc_ids,
+        page_context=plan.page_context,
+    )
+    if w_route.wisdom_active and w_route.scope_kind == "empty":
+        plan.wisdom_route = w_route
+        plan.hits = []
+        plan.coverage_score = 0.0
+        plan.skip_reason = "off" if plan.web_search == "off" else "scope_empty"
+        plan.wisdom_event = {
+            "action": w_route.decision.action,
+            "reason_code": w_route.decision.reason_code,
+            "stage": w_route.stage,
+            "subject_id": w_route.subject_id,
+            "matched_document_ids": w_route.matched_document_ids,
+            "degraded": w_route.degraded,
+            "degraded_reason": w_route.degraded_reason,
+            "micro_check": None,
+        }
+        yield {"stage": "local_search", "detail": "正在检索本地资料…"}
+        yield {"stage": "generate", "detail": "正在整理答案…"}
+        return
+
     # 模型不可用时立即走 error 事件，避免白白消耗联网额度。
     plan.llm = get_llm()
 
     yield {"stage": "local_search", "detail": "正在检索本地资料…"}
-    plan.hits = retrieve(db, plan.question, plan.document_ids or None)
+    if w_route.wisdom_active:
+        plan.wisdom_route = w_route
+        plan.hits = w_route.hits
+        mc_public = None
+        eff_action = w_route.decision.action
+        eff_reason = w_route.decision.reason_code
+        if w_route.decision.action == "DIAGNOSE_STEP" and plan.session_id:
+            mc_public = issue_micro_check(
+                db,
+                settings.default_user_id,
+                session_id=plan.session_id,
+                subject_id=w_route.subject_id,
+                wisdom_node_id=w_route.target_node_id,
+                sub_skill_id=w_route.target_subskill_id,
+                knowledge_point_id=w_route.target_point_id,
+                prompt_hint=plan.question,
+                allow_none=True,
+            )
+            if mc_public is not None:
+                q_hash = hashlib.sha256(plan.question.encode("utf-8")).hexdigest()[:16]
+                record_urgent_diagnostic_memory(
+                    db,
+                    settings.default_user_id,
+                    subject_id=w_route.subject_id,
+                    wisdom_node_id=w_route.target_node_id,
+                    sub_skill_id=w_route.target_subskill_id,
+                    knowledge_point_id=w_route.target_point_id,
+                    title=f"诊断急诊：{w_route.target_topic}"[:200],
+                    summary=f"diag_session:{plan.session_id}",
+                    origin_key=f"diag:{plan.session_id}:{q_hash}",
+                )
+                db.commit()
+            else:
+                eff_action = "DIRECT_EXPLAIN"
+                eff_reason = "no_valid_probe_degraded"
+        plan.wisdom_event = {
+            "action": eff_action,
+            "reason_code": eff_reason,
+            "stage": w_route.stage,
+            "subject_id": w_route.subject_id,
+            "matched_document_ids": w_route.matched_document_ids,
+            "degraded": w_route.degraded,
+            "degraded_reason": w_route.degraded_reason,
+            "micro_check": mc_public.model_dump(mode="json") if mc_public is not None else None,
+        }
+    else:
+        plan.hits = retrieve(db, plan.question, plan.document_ids or None)
     plan.coverage_score = coverage(plan.question, [hit.chunk.text for hit in plan.hits])
     local_ok = bool(plan.hits) and plan.coverage_score >= settings.chat_web_coverage_threshold
     key = settings.tavily_api_key.strip()
@@ -276,6 +368,8 @@ def run(db: Session, plan: Plan):
 
     if plan.web_search == "off":
         plan.skip_reason = "off"
+    elif w_route.wisdom_active and w_route.scope_kind == "empty":
+        plan.skip_reason = "scope_empty"
     elif local_ok:
         plan.skip_reason = "hit_local"
     elif not key:
@@ -403,6 +497,11 @@ class CitationFilter:
 
 def stream_answer(plan: Plan):
     """逐段产出已经过引用校验的答案文本。"""
+    w_route = plan.wisdom_route
+    if w_route is not None and getattr(w_route, "wisdom_active", False) and getattr(w_route, "scope_kind", "") == "empty":
+        reply = getattr(w_route, "degraded_reply", "") or "当前指定范围内未找到可用资料，请先调整资料范围或补充阶段备注。"
+        yield reply
+        return
     local = set(range(1, len(plan.hits) + 1))
     web = {source["index"] for source in plan.sources}
     citation_filter = CitationFilter(local, web)

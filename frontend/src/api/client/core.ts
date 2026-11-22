@@ -1,5 +1,16 @@
 // API 客户端：core 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
-import type { Citation, Document, ResearchMeta, ResearchStage, SendMessageInput, SuggestIngest, WebCitation } from "../types";
+import type {
+  Citation,
+  Document,
+  MicroCheckOption,
+  ResearchMeta,
+  ResearchStage,
+  SendMessageInput,
+  SuggestIngest,
+  WebCitation,
+  WisdomMicroCheckPublic,
+  WisdomStreamEvent,
+} from "../types";
 
 export class ApiError extends Error {
   constructor(
@@ -79,6 +90,7 @@ export interface ChatStreamResult {
   citations: Citation[];
   web_citations: WebCitation[];
   meta: ResearchMeta | null;
+  wisdom: WisdomStreamEvent | null;
   message_id: string | null;
   done: boolean;
 }
@@ -88,6 +100,7 @@ export interface ChatStreamHandlers {
   onDelta?: (text: string) => void;
   onCitations?: (data: { citations?: Citation[]; web_citations?: WebCitation[] }) => void;
   onMeta?: (meta: ResearchMeta) => void;
+  onWisdom?: (wisdom: WisdomStreamEvent) => void;
   onDone?: (data: { message_id: string | null }) => void;
   onError?: (detail: string) => void;
 }
@@ -166,6 +179,70 @@ export function normalizeMeta(data: Record<string, unknown>): ResearchMeta {
   };
 }
 
+export function normalizeMicroCheckOptions(value: unknown): MicroCheckOption[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((opt, index) => {
+    const rec = asRecord(opt);
+    let key = "";
+    let text = "";
+    if (rec) {
+      key = typeof rec.key === "string" ? rec.key.trim() : "";
+      text = typeof rec.text === "string" ? rec.text.trim() : "";
+    } else if (typeof opt === "string" && opt.trim()) {
+      const trimmed = opt.trim();
+      const match = /^([A-Za-z0-9]+)[.、:：\s]+(.+)$/.exec(trimmed);
+      if (match) {
+        key = match[1].trim();
+        text = match[2].trim();
+      } else {
+        key = String.fromCharCode(65 + index);
+        text = trimmed;
+      }
+    }
+    if (!key || !text || seen.has(key)) return [];
+    seen.add(key);
+    return [{ key, text } satisfies MicroCheckOption];
+  });
+}
+
+export function normalizeMicroCheckPublic(value: unknown): WisdomMicroCheckPublic | null {
+  const row = asRecord(value);
+  if (!row) return null;
+  const checkId = typeof row.check_id === "string" ? row.check_id.trim() : "";
+  const publicPrompt = typeof row.public_prompt === "string" ? row.public_prompt.trim() : "";
+  if (!checkId || !publicPrompt) return null;
+  const options = normalizeMicroCheckOptions(row.options);
+  return {
+    check_id: checkId,
+    session_id: typeof row.session_id === "string" ? row.session_id : "",
+    knowledge_point_id: typeof row.knowledge_point_id === "string" ? row.knowledge_point_id : null,
+    direct_subskill_id: typeof row.direct_subskill_id === "string" ? row.direct_subskill_id : null,
+    family_id: typeof row.family_id === "string" ? row.family_id : "",
+    prompt_version: typeof row.prompt_version === "string" ? row.prompt_version : "v1",
+    public_prompt: publicPrompt,
+    kind: typeof row.kind === "string" && row.kind ? row.kind : "material_exact",
+    options,
+    status: typeof row.status === "string" && row.status ? row.status : "issued",
+    outcome: typeof row.outcome === "string" ? (row.outcome as WisdomMicroCheckPublic["outcome"]) : null,
+    expires_at: typeof row.expires_at === "string" ? row.expires_at : "",
+    created_at: typeof row.created_at === "string" ? row.created_at : undefined,
+  };
+}
+
+export function normalizeWisdomEvent(data: Record<string, unknown>): WisdomStreamEvent {
+  return {
+    action: typeof data.action === "string" ? data.action : "DIRECT_EXPLAIN",
+    reason_code: typeof data.reason_code === "string" ? data.reason_code : "",
+    stage: typeof data.stage === "string" ? data.stage : "unknown",
+    subject_id: typeof data.subject_id === "string" ? data.subject_id : null,
+    matched_document_ids: stringList(data.matched_document_ids) ?? [],
+    degraded: data.degraded === true,
+    degraded_reason: typeof data.degraded_reason === "string" && data.degraded_reason.trim() ? data.degraded_reason : null,
+    micro_check: normalizeMicroCheckPublic(data.micro_check),
+  };
+}
+
 export function parseJsonObject(raw: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(raw);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -240,6 +317,7 @@ export async function consumeEventStream(
     citations: [],
     web_citations: [],
     meta: null,
+    wisdom: null,
     message_id: null,
     done: false,
   };
@@ -288,6 +366,12 @@ export async function consumeEventStream(
         const meta = normalizeMeta(data);
         result.meta = meta;
         handlers.onMeta?.(meta);
+        break;
+      }
+      case "wisdom": {
+        const wisdom = normalizeWisdomEvent(data);
+        result.wisdom = wisdom;
+        handlers.onWisdom?.(wisdom);
         break;
       }
       case "done": {

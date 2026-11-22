@@ -22,7 +22,7 @@ def guard_request(db, request):
     """辅助内容请求在检索/模型调用前拒绝；题面和随堂作答本身不建立锁。"""
     path = request.url.path
     protected = (
-        path.startswith(("/api/chat/", "/api/research", "/api/ai/tools/"))
+        path.startswith(("/api/chat/", "/api/research", "/api/ai/tools/", "/api/wisdom/"))
         or path == "/api/ai/assistant/ask"
         or (path.startswith("/api/courses/") and "/tutor" in path)
         or (path.startswith("/api/courses/") and path.endswith("/blocks"))

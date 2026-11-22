@@ -13,7 +13,14 @@ from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecompu
     KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch,
     KnowledgePrerequisiteIn, KnowledgePrerequisiteOut, OK, UnderstandingStatus)
 from .services import knowledge_path, knowledge_prerequisites
-from .services.knowledge_evidence import add_evidence, evidence_for_points, recompute_all, recompute_understanding, unique_evidence
+from .services.knowledge_evidence import (
+    add_evidence,
+    evidence_for_points,
+    recompute_all,
+    recompute_understanding,
+    sanitize_evidence_detail,
+    unique_evidence,
+)
 import hashlib
 import json
 from .services.documents import owned, validate_subject
@@ -150,6 +157,7 @@ def get_evidence(point_id: str, db: Session = Depends(get_db)):
         Question.id.in_({r.question_id for r in rows if r.question_id}),
         Question.user_id == get_settings().default_user_id))}
     return [KnowledgeEvidenceOut.model_validate(row).model_copy(update={
+        "detail": sanitize_evidence_detail(row.detail),
         "question_summary": questions.get(row.question_id) or (row.detail or {}).get("question_summary")
     }) for row in rows]
 

@@ -2,9 +2,9 @@ import { useState, type RefObject } from "react";
 import { ArrowUp, Globe, Plus, Sparkles } from "lucide-react";
 import type { Document, ResearchMode } from "../../api/types";
 import type { ChatWebMode, WebUsage } from "../../utils/research";
-import { DocumentSelect } from "../DocumentSelect";
 import { Spinner } from "../Spinner";
 import { stageKey, stageText } from "../ResearchTrace";
+import { ScopeDocumentPicker } from "./ScopeDocumentPicker";
 import type { StreamView } from "./useAgentChat";
 
 interface AgentComposerProps {
@@ -69,7 +69,7 @@ export function AgentComposer({
       {scopeOpen && (
         <div className="animate-popover-up mb-2 rounded-panel border border-line bg-ground p-3 shadow-float">
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-medium text-text">限定参考资料（不选则检索全部资料）</span>
+            <span className="text-xs font-medium text-text">限定参考资料与用途备注（不选则检索全部资料）</span>
             <button
               type="button"
               onClick={() => setScopeOpen(false)}
@@ -78,7 +78,7 @@ export function AgentComposer({
               完成
             </button>
           </div>
-          <DocumentSelect documents={documents} value={scope} onChange={onScopeChange} disabled={disabled} />
+          <ScopeDocumentPicker documents={documents} value={scope} onChange={onScopeChange} disabled={disabled} />
         </div>
       )}
 

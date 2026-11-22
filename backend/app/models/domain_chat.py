@@ -12,6 +12,9 @@ class ChatSession(Identity, Owned, Created, Base):
     __tablename__ = "chat_sessions"
     title: Mapped[str] = mapped_column(Text, default="新对话")
     document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    wisdom_llm_calls: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 

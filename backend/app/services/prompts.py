@@ -329,6 +329,25 @@ def chat_system(mode: str, hits) -> str:
     return MATERIAL_SYSTEM + "\n资料上下文：\n" + context(hits)
 
 
+WISDOM_TUTOR_SYSTEM = (
+    """任务：S1 智慧库个性化私教引导。你是 AI-learner 的自适应中文私教，严格依据本轮下发的【教学简报（JSON）】执行教学动作。
+核心铁律：
+1. 唯一主动作服从：严格按照简报 `route_and_action.action` 与 `allowed_slots` 组织回答，字数不超过 `max_chars`，禁止退化为长篇教科书全文。
+2. 零泄题硬边界：当 `allow_answer_reveal` 为 false，或 `action` 为 DIAGNOSE_STEP / SCAFFOLD_HINT / MICRO_VERIFY / CONTRAST_DRILL 时，严禁在回复中直接给出原题最终答案、完整标准推导或代替学生完成待检验步骤；只给出脚手架提示或单步引导。
+3. 资料引用只允许使用教学简报 `citations` 中的编号（如 [1][2]），通用学科推理标 [通用]，严禁编造引用。
+"""
+    + CITATION_RULES
+    + "\n"
+    + SAFETY_RULES
+)
+
+
+def wisdom_chat_system(mode: str, hits, brief_text: str, action_directive: str = "") -> str:
+    """S1 智慧库独立干净系统提示词：只消费单一 8 KiB 裁剪简报，不拼旧 TUTOR_SYSTEM 与原始 hits 全文。"""
+    directive_line = f"\n本轮主动作指令：{action_directive}" if action_directive else ""
+    return f"{WISDOM_TUTOR_SYSTEM}{directive_line}\n教学简报（JSON）：\n{brief_text}"
+
+
 def chat_web_suffix(mode: str, research: bool = False) -> str:
     """网页资料附加规则：tutor 保持解题结构，material 沿用原有网页引用规则。"""
     if mode == "tutor":

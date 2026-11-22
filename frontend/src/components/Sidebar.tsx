@@ -29,7 +29,7 @@ const navGroups: NavGroup[] = [
     label: "学情与资料",
     items: [
       { to: "/knowledge/heatmap", label: "掌握热力图", Icon: Flame },
-      { to: "/memories", label: "记忆库", Icon: Brain },
+      { to: "/memories", label: "智慧库", Icon: Brain, match: (p) => p === "/memories" || p === "/wisdom" },
       { to: "/notes/archive", label: "学习档案", Icon: Archive },
       { to: "/library", label: "资料库", Icon: FolderOpen },
     ],
@@ -49,6 +49,7 @@ const navGroups: NavGroup[] = [
 const pageTitles: Record<string, string> = {
   "/cards": "学习卡片", "/knowledge": "知识点", "/courses": "课程", "/ocr": "识图",
   "/today": "今日任务", "/quiz": "自测", "/review": "错题本", "/good-questions": "好题库", "/cram": "考试救急",
+  "/wisdom": "智慧库",
 };
 
 type NavigationProps = {

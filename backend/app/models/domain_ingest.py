@@ -3,8 +3,13 @@
 from sqlalchemy import ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, Created, Identity, Owned
+from .domain_assets import Document
 
 __all__ = ['Chapter']
+
+Document.wisdom_source_revision = mapped_column(
+    Integer, default=0, server_default="0", nullable=False
+)
 
 
 class Chapter(Identity, Owned, Created, Base):

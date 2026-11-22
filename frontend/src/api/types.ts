@@ -23,3 +23,4 @@ export type * from "./types/plan";
 export type * from "./types/writing";
 export type * from "./types/data";
 export type * from "./types/memory";
+export type * from "./types/wisdom";

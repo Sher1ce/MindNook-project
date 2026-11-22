@@ -34,14 +34,58 @@ def unique_evidence(evidence):
     return sorted(unique.values(), key=lambda row: (_utc(row.created_at), row.id or ""))
 
 
+def _is_chat_micro(row) -> bool:
+    detail = getattr(row, "detail", None)
+    return (
+        getattr(row, "source", None) == "lesson"
+        and isinstance(detail, dict)
+        and detail.get("subtype") == "chat_micro"
+    )
+
+
+FORBIDDEN_EVIDENCE_DETAIL_KEYS = frozenset({
+    "answer", "expected_answer", "standard_answer", "reference_answer",
+    "private_grading_contract", "private_grading_contract_json",
+    "grading_contract", "grading_contract_json", "grading_anchors",
+    "error_signatures", "error_signatures_json", "private_explanation",
+    "explanation", "correct_option", "expected_expr", "expected_value",
+    "grading", "self_note", "correct_answer", "reference_steps", "your_answer",
+})
+
+SAFE_EVIDENCE_DETAIL_KEYS = frozenset({
+    "subtype", "origin_table", "origin_id", "check_id", "session_id",
+    "direct_subskill_id", "sub_skill_id", "wisdom_node_id", "family_id",
+    "outcome", "matched_signature", "reason_code", "prompt_version",
+    "source_ref", "quiz_id", "question_id", "original_question_id",
+    "knowledge_point_id", "attempt_id", "quiz_attempt_id", "review_history_id",
+    "duration_ms", "difficulty", "assisted", "self_reported_guess",
+    "used_hint", "used_answer", "graded", "source", "verdict",
+    "hint_level_used", "semantic_verification", "confidence_level",
+    "quality", "legacy", "legacy_correct",
+})
+
+
+def sanitize_evidence_detail(detail: dict | None) -> dict:
+    """对证据 detail 进行严格正向白名单标量投影，彻底剥离 grading、self_note、答案与私有判分契约。"""
+    if not isinstance(detail, dict):
+        return {}
+    out: dict = {}
+    for k, v in detail.items():
+        if k in SAFE_EVIDENCE_DETAIL_KEYS and k not in FORBIDDEN_EVIDENCE_DETAIL_KEYS:
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                out[k] = v
+    return out
+
+
 def calculate_understanding(evidence, explained_at=None):
     rows = unique_evidence(evidence)
-    successes = [r for r in rows if r.source in {"quiz", "photo"} and r.correct is True
-                 and getattr(r, "independent", None) is True and not r.used_hint and not r.used_answer]
+    successes = [r for r in rows if r.source in {"quiz", "photo"} and not _is_chat_micro(r)
+                 and r.correct is True and getattr(r, "independent", None) is True
+                 and not r.used_hint and not r.used_answer]
     count = len(successes)
     spaced = count >= 2 and _utc(successes[-1].created_at) - _utc(successes[0].created_at) >= SPACED_INTERVAL
     level = 1 if rows else 0
-    if any(r.correct is True for r in rows if r.source not in {"self", "explain", "review"}):
+    if any(r.correct is True for r in rows if r.source not in {"self", "explain", "review"} and not _is_chat_micro(r)):
         level = 2
     if count:
         level = 3
@@ -157,11 +201,9 @@ def record_question_evidence(db, question, *, source, correct, used_hint=False,
     key = dedupe_key or "answer:" + str(uuid4())
     lucky_guess = correct is True and confidence_level in {"guessed", "eliminated"}
     independent = (not used_hint and not used_answer) and not lucky_guess
-    merged_detail = dict(detail or {})
+    merged_detail = sanitize_evidence_detail(detail)
     if confidence_level is not None:
         merged_detail["confidence_level"] = confidence_level
-    if self_note:
-        merged_detail["self_note"] = self_note
     for point in points_for_question(db, question):
         add_evidence(db, point, source=source, correct=correct,
             independent=independent, used_hint=used_hint,
@@ -169,6 +211,71 @@ def record_question_evidence(db, question, *, source, correct, used_hint=False,
             duration_ms=duration_ms, difficulty=question.difficulty or difficulty,
             created_at=created_at, detail=merged_detail)
         recompute_understanding(db, point, backfill=False)
+
+
+def record_chat_micro_evidence(
+    db,
+    point,
+    *,
+    check_id: str,
+    correct: bool | None,
+    independent: bool = False,
+    used_hint: bool = False,
+    used_answer: bool = False,
+    session_id: str | None = None,
+    direct_subskill_id: str | None = None,
+    family_id: str | None = None,
+    outcome: str | None = None,
+    matched_signature: str | None = None,
+    idempotency_key: str | None = None,
+    created_at=None,
+    duration_ms: int | None = None,
+    difficulty: str | None = None,
+    detail: dict | None = None,
+    refresh: bool = True,
+):
+    """受控写入 S1 对话微检验（chat_micro）证据：仅记录引用 ID，严禁写入私有答案或判分契约。"""
+    point_row = db.get(KnowledgePoint, point) if isinstance(point, str) else point
+    if point_row is None:
+        raise ValueError("知识点不存在")
+    if not check_id or not str(check_id).strip():
+        raise ValueError("check_id 不能为空")
+    clean_check_id = str(check_id).strip()
+    dedupe_key = f"chat_micro:{clean_check_id}"
+    safe_detail = sanitize_evidence_detail(detail)
+    safe_detail.update({
+        "subtype": "chat_micro",
+        "origin_table": "wisdom_micro_checks",
+        "origin_id": clean_check_id,
+        "check_id": clean_check_id,
+    })
+    for key, val in (
+        ("session_id", session_id),
+        ("direct_subskill_id", direct_subskill_id),
+        ("family_id", family_id),
+        ("outcome", outcome),
+        ("matched_signature", matched_signature),
+    ):
+        if val is not None:
+            safe_detail[key] = val
+    is_independent = bool(independent and not used_hint and not used_answer)
+    row = add_evidence(
+        db,
+        point_row,
+        source="lesson",
+        dedupe_key=dedupe_key,
+        correct=correct,
+        independent=is_independent,
+        used_hint=used_hint,
+        used_answer=used_answer,
+        created_at=created_at,
+        duration_ms=duration_ms,
+        difficulty=difficulty,
+        detail=safe_detail,
+    )
+    if refresh:
+        recompute_understanding(db, point_row, backfill=False)
+    return row
 
 
 def _independence(data):

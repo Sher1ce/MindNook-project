@@ -7,6 +7,7 @@ import { Button } from "../Button";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
+import { DocumentProfileEditor } from "./DocumentProfileEditor";
 
 interface DocumentPreviewDrawerProps {
   document: Document | null;
@@ -199,6 +200,9 @@ export function DocumentPreviewDrawer({
             <Trash2 size={13} /> 删除
           </button>
         </div>
+
+        {/* 智慧库资料用途与考试阶段备注 */}
+        <DocumentProfileEditor documentId={document.id} />
 
         {/* 正文预览区 */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">

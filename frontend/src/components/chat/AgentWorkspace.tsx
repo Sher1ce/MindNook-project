@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../../api/client";
 import type { QuoteCategoryFilter, TodayQuote } from "../../api/types";
 import { Button } from "../Button";
@@ -9,6 +9,7 @@ import { Skeleton } from "../Skeleton";
 import { Spinner } from "../Spinner";
 import { useToast } from "../Toast";
 import { AgentComposer } from "./AgentComposer";
+import { MicroCheckCard } from "./MicroCheckCard";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
 
 const STARTER_PROMPTS = [
@@ -244,6 +245,26 @@ export function AgentWorkspace({
             rightOpen && rightSidebar ? "rounded-t-2xl border-r" : "rounded-tl-2xl"
           }`}
         >
+          {/* 智慧库降级范围提示条：极轻、不抢占主画布 */}
+          {chat.activeWisdom?.degraded && (
+            <div
+              role="status"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-line/60 bg-surface/50 px-4 py-1.5 text-xs text-muted"
+            >
+              <span className="min-w-0 truncate">
+                {chat.activeWisdom.degraded_reason || "当前智慧库处于基础资料检索范围，可在「参考资料」中补充用途备注以精准匹配。"}
+              </span>
+              <button
+                type="button"
+                aria-label="关闭范围提示"
+                onClick={chat.dismissWisdomDegraded}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-ground hover:text-text"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          )}
+
           {/* 居中对话流（移除 tabIndex={0}，消除点击空白出的绿色聚焦边框） */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div
@@ -344,6 +365,18 @@ export function AgentWorkspace({
 
           {/* 底部一体化输入区：同一张纯白画布，无横线切割 */}
           <div className="shrink-0 px-4 pb-5 pt-2 sm:px-6">
+            {chat.activeWisdom?.micro_check && (
+              <div className="mx-auto mb-2.5 w-full max-w-3xl">
+                <MicroCheckCard
+                  check={chat.activeWisdom.micro_check}
+                  onDismiss={chat.dismissMicroCheck}
+                  onContinueExplain={() => {
+                    chat.dismissMicroCheck();
+                    void chat.send({ content: "请直接继续讲解这一步的核心思路和常见易错点。" });
+                  }}
+                />
+              </div>
+            )}
             {!chat.messages.length && !chat.stream && !chat.messageLoading && !chat.messageError && (
               <div className="mx-auto mb-2.5 w-full max-w-3xl space-y-0.5">
                 {STARTER_PROMPTS.map(({ prompt, Icon }) => (

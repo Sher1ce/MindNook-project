@@ -14,6 +14,7 @@ from .models import Base, User
 from . import category_models  # noqa: F401 — register the 资 domain metadata before create_all
 from . import curation_models  # noqa: F401 — register immutable curation history
 from . import memory_models  # noqa: F401 — register four-tier learner memory bank
+from . import wisdom_models  # noqa: F401 — register S1-A wisdom hub metadata before create_all
 
 
 def migrate_b1_schema(target_engine):
@@ -126,6 +127,59 @@ def ensure_smart_library_columns(target_engine) -> None:
                 connection.exec_driver_sql(f"ALTER TABLE documents ADD COLUMN {column} {definition}")
         connection.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_documents_superseded_by ON documents (superseded_by)")
+
+
+def ensure_wisdom_schema(target_engine) -> None:
+    """S1-A 幂等迁移：补齐旧表列增量、建部分唯一索引与核心查询索引。"""
+    if target_engine.dialect.name != "sqlite":
+        return
+    with target_engine.begin() as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+        }
+        for table, column, definition in (
+            ("documents", "wisdom_source_revision", "INTEGER NOT NULL DEFAULT 0"),
+            ("chat_sessions", "wisdom_llm_calls", "INTEGER NOT NULL DEFAULT 0"),
+            ("learner_memories", "wisdom_node_id", "VARCHAR(36) REFERENCES wisdom_nodes(id) ON DELETE SET NULL"),
+            ("learner_memories", "sub_skill_id", "VARCHAR(36) REFERENCES wisdom_subskills(id) ON DELETE SET NULL"),
+            ("learner_memories", "memory_kind", "VARCHAR(30) NOT NULL DEFAULT 'legacy'"),
+            ("learner_memories", "urgency", "VARCHAR(20) NOT NULL DEFAULT 'normal'"),
+            ("learner_memories", "urgent_until", "DATETIME"),
+        ):
+            if table not in tables:
+                continue
+            present = {row[1] for row in connection.execute(text(f"PRAGMA table_info({table})"))}
+            if column not in present:
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+        for ddl in (
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_learner_memories_wisdom_scope "
+            "ON learner_memories (user_id, wisdom_node_id, sub_skill_id) "
+            "WHERE wisdom_node_id IS NOT NULL AND sub_skill_id IS NOT NULL "
+            "AND memory_kind IN ('wisdom_chapter','failure_mode')",
+            "CREATE INDEX IF NOT EXISTS ix_learner_memories_wisdom_node_id ON learner_memories (wisdom_node_id)",
+            "CREATE INDEX IF NOT EXISTS ix_learner_memories_sub_skill_id ON learner_memories (sub_skill_id)",
+            "CREATE INDEX IF NOT EXISTS ix_learner_memories_user_kind_status ON learner_memories (user_id, memory_kind, status)",
+            "CREATE INDEX IF NOT EXISTS ix_document_profiles_user_stage_role "
+            "ON document_profiles (user_id, stage, role, profile_status, document_id)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_nodes_user_subject_order "
+            "ON wisdom_nodes (user_id, subject_id, status, spine_order)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_subskills_user_subject_op "
+            "ON wisdom_subskills (user_id, subject_id, operation, status)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_profile_anchors_node_doc "
+            "ON wisdom_profile_anchors (node_id, document_id)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_observations_user_memory "
+            "ON wisdom_observations (user_id, memory_id)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_micro_checks_user_session_status "
+            "ON wisdom_micro_checks (user_id, session_id, status)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_micro_checks_user_subskill_created "
+            "ON wisdom_micro_checks (user_id, direct_subskill_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_policy_logs_user_skill_action "
+            "ON wisdom_policy_logs (user_id, sub_skill_id, action, created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_jobs_status_schedule "
+            "ON wisdom_jobs (status, not_before, lease_until)",
+        ):
+            connection.execute(text(ddl))
 
 
 def _sqlite_mastery(wrong, reviews, correct, activity):
@@ -275,6 +329,13 @@ def init_db() -> None:
         ("user_words", "phonetic_us", "VARCHAR(200) NOT NULL DEFAULT ''"),
         ("user_words", "examples", "JSON NOT NULL DEFAULT '[]'"),
         ("mistake_states", "error_tag", "VARCHAR(20)"),
+        ("documents", "wisdom_source_revision", "INTEGER NOT NULL DEFAULT 0"),
+        ("chat_sessions", "wisdom_llm_calls", "INTEGER NOT NULL DEFAULT 0"),
+        ("learner_memories", "wisdom_node_id", "VARCHAR(36) REFERENCES wisdom_nodes(id) ON DELETE SET NULL"),
+        ("learner_memories", "sub_skill_id", "VARCHAR(36) REFERENCES wisdom_subskills(id) ON DELETE SET NULL"),
+        ("learner_memories", "memory_kind", "VARCHAR(30) NOT NULL DEFAULT 'legacy'"),
+        ("learner_memories", "urgency", "VARCHAR(20) NOT NULL DEFAULT 'normal'"),
+        ("learner_memories", "urgent_until", "DATETIME"),
     ):
         try:
             with engine.begin() as connection:
@@ -387,6 +448,7 @@ def init_db() -> None:
             ))
     except SQLAlchemyError:
         logging.getLogger(__name__).warning("B2 错题/计划迁移失败，请检查数据库", exc_info=True)
+    ensure_wisdom_schema(engine)
     with SessionLocal() as session:
         user_id = get_settings().default_user_id
         if session.get(User, user_id) is None:

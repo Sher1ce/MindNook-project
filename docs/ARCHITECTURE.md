@@ -353,6 +353,16 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/assistant_context.py` | shared | service | Q9 五入口白名单，首页学习推荐、课程和复习先修步骤，归属/作答隔离、8KiB 优先级截断与来源原子保留 |
 | `backend/app/services/assistant_ask.py` | shared | service | Q9 固定只读配方后的受限生成、2次请求/8次工具预算、引用与L1动作校验、日志 |
 | `backend/app/services/assistant_hints.py` | shared | service | Q9 首页三信号按需评估、ai_hint_ledger 条件更新每日最多3次、设置开关 |
+| `backend/app/router_wisdom.py` | 知 | router | S1 智慧库统一入口：学科线性脉络全景、主干拓扑重建、资料用途/阶段画像、单步微检验签发/提交/提示/跳过及路由预览 |
+| `backend/app/services/document_profiles.py` | 资 | service | S1 资料教学画像：角色与考试阶段 0-LLM 推断、用户备注绑定及 wisdom_source_revision 版本失效 |
+| `backend/app/services/wisdom_spine.py` | 知 | service | S1 学科一级线性主干：反向先修拓扑排序、成环告警回退、冷启动种子子技能与全景组装 |
+| `backend/app/services/wisdom_observations.py` | 知 | service | S1 主观学情观察去重流水、诊断急诊记忆直写（跳过 3 次固化阈值）与会话后台任务入队 |
+| `backend/app/services/wisdom_scoring.py` | 知 | service | S1 核心数学引擎：衰减加权 Beta 后验、三队列评分、子技能五态判定、4:1 双队列调度与诊断触发评分 |
+| `backend/app/services/wisdom_subskills_logic.py` | 知 | service | S1 自进化子技能纯逻辑：数学语义保留规范化、char-bigram Top-5 召回、加权 Jaccard、严格非传递合并与晋升校验 |
+| `backend/app/services/wisdom_grader.py` | shared | service | S1 零 LLM 确定性本地微检验裁判：白名单 AST 数学表达式数值等价、数值单位、冻结选择题与材料精确匹配 |
+| `backend/app/services/wisdom_policy.py` | shared | service | S1 确定性教学主动作策略签发、降级教学模板渲染与 8 KiB / 1800 tokens 受控教学简报序列化 |
+| `backend/app/services/wisdom_micro_checks.py` | shared | service | S1 对话内嵌单步微检验生命周期：离线出题冻结、幂等本地判分、chat_micro 证据桥接与防泄题提示/跳过 |
+| `backend/app/services/wisdom_router.py` | shared | service | S1 WisdomRouter 四步确定性路由：三态范围交集、节点/资料联合打分、多查询 RRF 融合与简报装配 |
 <!-- architecture-inventory:end -->
 
 ## 调用链与跨域依赖
