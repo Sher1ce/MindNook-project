@@ -8,7 +8,7 @@ import type { Root, RootContent } from "mdast";
 import type { LearningCheckpoint, LearningStyle } from "../../api/types";
 import { learningOptions } from "../../utils/learning";
 import { MarkdownAnswer } from "../MarkdownAnswer";
-import { mermaidComponents } from "../MarkdownAnswerBody";
+import { mermaidComponents, normalizeDisplayMath } from "../MarkdownAnswerBody";
 import { LearningCheckpointCard } from "./LearningCheckpointCard";
 import type { CheckpointState } from "./LearningCheckpointCard";
 
@@ -107,21 +107,6 @@ export function normalizeCheckpoints(raw: unknown): LearningCheckpoint[] {
   });
 }
 
-// 与原讲义一样兼容模型常见的单行块公式；不改动代码围栏内的内容。
-function normalizeDisplayMath(content: string): string {
-  let fence: string | null = null;
-  return content.split(/\r?\n/).map((line) => {
-    const match = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (match) {
-      if (!fence) fence = match[1][0];
-      else if (match[1][0] === fence) fence = null;
-      return line;
-    }
-    if (fence) return line;
-    const math = /^(\s*)\$\$(.+?)\$\$\s*$/.exec(line);
-    return math ? `${math[1]}$$\n${math[1]}${math[2].trim()}\n${math[1]}$$` : line;
-  }).join("\n");
-}
 
 export function LearningLecture({ content, checkpoints, blockId, hideLeadingHeading = false, checkpointStates, onCheckpointChange, afterLecture }: {
   afterLecture?: ReactNode;

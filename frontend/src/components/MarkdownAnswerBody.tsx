@@ -150,11 +150,12 @@ function citationPlugin() {
 }
 
 /**
- * remark-math 只把独占多行的 $$…$$ 当作块公式；模型常输出单行 $$x$$。
- * 这里把独占一行的单行公式展开成块公式（跳过代码围栏），保证 display 模式渲染。
+ * remark-math 只把独占一行的 $$ 作为块公式分隔符；模型常输出单行 `$$x$$` 或首尾带内容的 `$$\begin{aligned}...\end{aligned}$$`。
+ * 这里统一把块公式的 `$$` 拆到独立行（跳过代码围栏），保证 KaTeX display 模式稳定渲染。
  */
-function normalizeDisplayMath(content: string): string {
+export function normalizeDisplayMath(content: string): string {
   let fence: string | null = null;
+  let inDisplayMath = false;
   return content.split(/\r?\n/).map((line) => {
     const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
     if (fenceMatch) {
@@ -163,9 +164,26 @@ function normalizeDisplayMath(content: string): string {
       return line;
     }
     if (fence) return line;
-    const block = /^(\s*)\$\$(.+?)\$\$\s*$/.exec(line);
-    if (!block) return line;
-    return `${block[1]}$$\n${block[1]}${block[2].trim()}\n${block[1]}$$`;
+    const single = /^(\s*)\$\$(.+?)\$\$\s*$/.exec(line);
+    if (single) return `${single[1]}$$\n${single[1]}${single[2].trim()}\n${single[1]}$$`;
+    if (/^\s*\$\$\s*$/.test(line)) {
+      inDisplayMath = !inDisplayMath;
+      return line;
+    }
+    if (!inDisplayMath) {
+      const open = /^(\s*)\$\$(.+)$/.exec(line);
+      if (open) {
+        inDisplayMath = true;
+        return `${open[1]}$$\n${open[1]}${open[2].trimStart()}`;
+      }
+    } else {
+      const close = /^(.*\S)\s*\$\$\s*$/.exec(line);
+      if (close) {
+        inDisplayMath = false;
+        return `${close[1]}\n$$`;
+      }
+    }
+    return line;
   }).join("\n");
 }
 /** 重实现（react-markdown + KaTeX + Mermaid）只在真正有内容要渲染时才加载，见 MarkdownAnswer.tsx。 */
