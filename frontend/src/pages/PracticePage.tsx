@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { BookmarkCheck, CalendarCheck, RotateCcw, Zap } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { PracticeEntryCards } from "../components/practice/PracticeEntryCards";
 import { Skeleton } from "../components/Skeleton";
@@ -269,21 +269,50 @@ function SuggestionWhenIdle() {
   return <LearningSuggestionCard />;
 }
 
+const EXTRA_PRACTICE_TABS = [
+  { value: "today", label: "今日任务", Icon: CalendarCheck },
+  { value: "good-questions", label: "好题库", Icon: BookmarkCheck },
+  { value: "cram", label: "考试救急", Icon: Zap },
+] as const;
+
 function PracticeNavigation({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
   return (
     <>
-      <PageHeader title="练习"
-        overflowActions={<>
-          <Button variant="ghost" aria-current={tab === "today" ? "page" : undefined} onClick={() => onSelect("today")}>今日任务</Button>
-          <Button variant="ghost" aria-current={tab === "good-questions" ? "page" : undefined} onClick={() => onSelect("good-questions")}>好题库</Button>
-          <Button variant="ghost" aria-current={tab === "cram" ? "page" : undefined} onClick={() => onSelect("cram")}>考试救急</Button>
-        </>} />
-      <div className="mb-4 border-b border-line [&>[role=tablist]]:mb-0 [&>[role=tablist]]:gap-0 sm:[&>[role=tablist]]:flex
-        [&_.entry-card]:flex-row [&_.entry-card]:items-center [&_.entry-card]:rounded-none [&_.entry-card]:!border-x-0 [&_.entry-card]:!border-t-0 [&_.entry-card]:!border-b [&_.entry-card]:!border-transparent [&_.entry-card]:bg-transparent [&_.entry-card]:px-3 [&_.entry-card]:py-2
-        [&_.entry-card:hover]:translate-y-0 [&_.entry-card:hover]:bg-surface [&_.entry-card[aria-selected=true]]:!border-accent [&_.entry-card[aria-selected=true]]:bg-active [&_.entry-card[aria-selected=true]]:shadow-none
-        [&_.entry-card>span:first-child]:justify-start [&_.entry-card>span:first-child>span:first-child]:text-sm
-        [&_.entry-card_span[aria-label]]:rounded-control [&_.entry-card_span[aria-label]]:bg-surface [&_.entry-card_span[aria-label]]:text-muted [&_.entry-card>span+span]:hidden">
-        <PracticeEntryCards tab={tab} onSelect={onSelect} />
+      <PageHeader title="练习" />
+      <div className="mb-4 flex flex-wrap items-center gap-y-1 border-b border-line">
+        <div
+          className="[&>[role=tablist]]:mb-0 [&>[role=tablist]]:gap-0 sm:[&>[role=tablist]]:flex
+            [&_.entry-card]:flex-row [&_.entry-card]:items-center [&_.entry-card]:rounded-none [&_.entry-card]:!border-x-0 [&_.entry-card]:!border-t-0 [&_.entry-card]:!border-b-2 [&_.entry-card]:!border-transparent [&_.entry-card]:bg-transparent [&_.entry-card]:px-3 [&_.entry-card]:py-2
+            [&_.entry-card:hover]:translate-y-0 [&_.entry-card:hover]:bg-surface [&_.entry-card[aria-selected=true]]:!border-accent [&_.entry-card[aria-selected=true]]:bg-active [&_.entry-card[aria-selected=true]]:shadow-none
+            [&_.entry-card>span:first-child]:justify-start [&_.entry-card>span:first-child>span:first-child]:text-sm
+            [&_.entry-card_span[aria-label]]:rounded-control [&_.entry-card_span[aria-label]]:bg-surface [&_.entry-card_span[aria-label]]:text-muted [&_.entry-card>span+span]:hidden"
+        >
+          <PracticeEntryCards tab={tab} onSelect={onSelect} />
+        </div>
+        <span aria-hidden="true" className="mx-1.5 hidden h-4 w-px bg-line sm:inline-block" />
+        <div role="tablist" aria-label="扩展练习分区" className="flex flex-wrap items-center">
+          {EXTRA_PRACTICE_TABS.map(({ value, label, Icon }) => {
+            const active = tab === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls="practice-content"
+                onClick={() => onSelect(value)}
+                className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition-colors ${
+                  active
+                    ? "border-accent bg-active font-medium text-text"
+                    : "border-transparent text-muted hover:bg-surface hover:text-text"
+                }`}
+              >
+                <Icon size={15} aria-hidden="true" className={active ? "text-accent" : "text-muted"} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </>
   );

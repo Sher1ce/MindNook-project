@@ -48,6 +48,8 @@
    - 已将 [AgentWorkspace.tsx](file:///D:/Projects/study-agent/frontend/src/components/chat/AgentWorkspace.tsx) 空对话画布中央的 3 条引导提问移至底部输入卡片正上方，与输入框左边缘严格对齐，改为 3 行带精致小图标的纵向列表；画布正中央仅保留品牌图标、主问候语「今天想学点什么？」与今日名言。
 3. **`Q3` · 学习档案页消除右上角重复生成按钮并归位工具栏** ✅ 已完成
    - 已移除 [NotesArchivePage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/NotesArchivePage.tsx) 顶栏 `PageHeader` 右上角 `生成笔记` 按钮；空态仅保留唯一居中的「生成第一份笔记」，已有笔记时将「生成笔记」与「合成学科大笔记」统一收纳在搜索筛选工具栏同一行并对齐高度。
+4. **`Q4` · 巩固自测页取消右上角隐蔽三点，六个核心分区同排显式呈现** ✅ 已完成
+   - 已移除 [PracticePage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/PracticePage.tsx) 顶栏 `PageHeader` 右上角 `overflowActions`，将「今日任务」「好题库」「考试救急」与「错题」「自测」「复测」以细分隔线同排展示在同一条主标签栏中，采用统一 Antigravity 底部高亮线与状态图标样式。
 
 ---
 
