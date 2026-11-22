@@ -33,7 +33,19 @@ def inspect_page(chars, lines):
         warnings.append(f'解析质量警告：{pua_count} 个未知 PUA 符号已保留可见占位')
     if ratio > 0.3:
         warnings.append(f'解析质量警告：单/双字行占比 {ratio:.1%}，版面可能破碎')
-    return dict(missing_symbols=missing, pua_count=pua_count, single_char_line_ratio=ratio, warnings=warnings)
+    speculative_radical_only = (
+        missing == ['√']
+        and not re.search('根号|平方根|开方', text)
+        and pua_count == 0
+        and bool(nonempty)
+    )
+    return dict(
+        missing_symbols=missing,
+        pua_count=pua_count,
+        single_char_line_ratio=ratio,
+        warnings=warnings,
+        speculative_radical_only=speculative_radical_only,
+    )
 
 
 def merge_ocr_lines(lines, items, scale_x=1, scale_y=1):

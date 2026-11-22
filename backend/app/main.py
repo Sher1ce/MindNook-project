@@ -96,6 +96,8 @@ async def lifespan(app: FastAPI):
     db.init_db()
     from .services import archive as archive_service
     from .services import curation as curation_service, curation_queue
+    from .services import documents as document_service
+    document_service.recover_processing_documents()
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="persistent-jobs") as recovery:
         curation_queue.set_scheduler(recovery.submit)
         for job_id in archive_service.recover_jobs():

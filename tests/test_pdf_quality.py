@@ -246,3 +246,52 @@ def test_new_columns_migration_is_repeatable(client):
     with db.engine.connect() as connection:
         assert {'source', 'section_id'} <= {r[1] for r in connection.execute(text('PRAGMA table_info(chunks)'))}
         assert 'warnings' in {r[1] for r in connection.execute(text('PRAGMA table_info(documents)'))}
+
+
+def test_parse_pdf_skips_speculative_radical_ocr_for_long_textbooks(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from app.services import parsing, pdf_layout
+
+    pdf_file = tmp_path / 'calculus.pdf'
+    pdf_file.write_bytes(b'%PDF-1.4\n%fake\n')
+    fake_pages = [SimpleNamespace(chars=[glyph('l', 0)], edges=[]) for _ in range(18)]
+    ocr_calls = []
+
+    @contextmanager
+    def fake_open(_path):
+        yield SimpleNamespace(pages=fake_pages)
+
+    monkeypatch.setattr(parsing.PDFPage, 'get_pages', lambda _s: iter(range(18)))
+    monkeypatch.setattr(parsing.pdfplumber, 'open', fake_open)
+    monkeypatch.setattr(pdf_layout, 'rebuild_lines', lambda chars, edges: [dict(
+        text='lim x=0; ' * 8, top=0, bottom=10, bbox=[0, 0, 100, 10], columns=[[0, 100]], flags=[],
+    )])
+    monkeypatch.setattr(pdf_quality, 'recover_page', lambda *a, **kw: ocr_calls.append(1) or ([], [], 'ocr_fallback'))
+    pages = parsing.parse_pdf(pdf_file)
+    assert len(pages) == 18
+    assert ocr_calls == []
+    assert all(p.source == 'pdf_layout' for p in pages)
+
+
+def test_background_upload_returns_processing_then_indexes_to_ready(client):
+    import time
+
+    resp = client.post(
+        '/api/documents/upload',
+        data={'tags': '高数', 'background': 'true'},
+        files={'file': ('chapter1.md', '# 第一章\n函数的极限与连续性基础讲义。\n'.encode('utf-8') * 8, 'text/markdown')},
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload['status'] == 'processing'
+    doc_id = payload['id']
+    final = payload
+    for _ in range(60):
+        res = client.get(f'/api/documents/{doc_id}')
+        assert res.status_code == 200
+        final = res.json()
+        if final['status'] != 'processing':
+            break
+        time.sleep(0.05)
+    assert final['status'] == 'ready'
+    assert final['chunk_count'] >= 1

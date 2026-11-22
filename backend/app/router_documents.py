@@ -56,6 +56,7 @@ def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
 def upload_document(file: UploadFile = File(...), tags: str = Form(""),
                     subject_id: str | None = Form(None),
                     chapter_id: str | None = Form(None), auto_classify: bool = Form(False),
+                    background: bool = Form(False),
                     db: Session = Depends(get_db)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(filename).suffix.lower()
@@ -79,6 +80,11 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
         tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
         subject_id=subject_id, chapter_id=chapter_id,
     )
+    if background:
+        saved = service.save_for_background_index(db, document, content, suffix)
+        if saved.status == "processing":
+            service.enqueue_background_index(saved.id, auto_classify=auto_classify)
+        return service.document_out(db, saved)
     return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
 
 

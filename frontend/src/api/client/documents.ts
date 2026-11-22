@@ -80,11 +80,12 @@ export const documentsApi = {
   listDocuments,
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
-  upload: (file: File, tags = "", subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => {
+  upload: (file: File, tags = "", subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean; background?: boolean } = {}) => {
     const body = new FormData();
     body.append("file", file);
     body.append("tags", tags);
     if (options.auto_classify !== undefined) body.append("auto_classify", String(options.auto_classify));
+    if (options.background !== undefined) body.append("background", String(options.background));
     if (options.chapter_id) body.append("chapter_id", options.chapter_id);
     if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
     return request<Document>("/documents/upload", { method: "POST", body }).then(checkDocumentImport);

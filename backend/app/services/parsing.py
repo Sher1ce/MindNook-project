@@ -1,4 +1,5 @@
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -94,7 +95,13 @@ def parse_html(html: str) -> list[ParsedPage]:
     return [ParsedPage(text, "正文")] if text else []
 
 
+TEXTBOOK_SPECULATIVE_SKIP_PAGES = 15
+MAX_PDF_OCR_PAGES = 20
+MAX_PDF_OCR_SECONDS = 30.0
+
+
 def parse_pdf(path: Path) -> list[ParsedPage]:
+    from ..config import get_settings
     from .pdf_layout import rebuild_lines
     from .pdf_quality import inspect_page, recover_page
     pages: list[ParsedPage] = []
@@ -105,10 +112,35 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
                 if index > limits.MAX_PDF_PAGES:
                     raise ParseError("PDF 页数超过处理上限，请拆分后重试")
         with pdfplumber.open(str(path)) as pdf:
+            total_pages = len(pdf.pages)
+            ocr_pages_used = 0
+            ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
+            budget_warned = False
+            ocr_enabled = bool(get_settings().pdf_ocr_fallback)
             for index, page in enumerate(pdf.pages, 1):
                 lines = rebuild_lines(page.chars, page.edges)
                 quality = inspect_page(page.chars, lines)
-                lines, warnings, source = recover_page(page, lines, quality)
+                speculative_skip = (
+                    total_pages > TEXTBOOK_SPECULATIVE_SKIP_PAGES
+                    and bool(quality.get("speculative_radical_only"))
+                    and bool(lines)
+                )
+                needs_ocr = bool(quality["missing_symbols"] or quality["pua_count"] or not lines)
+                if speculative_skip or not needs_ocr:
+                    warnings = list(quality["warnings"])
+                    source = "pdf_layout"
+                elif ocr_enabled and (ocr_pages_used >= MAX_PDF_OCR_PAGES or time.monotonic() > ocr_deadline):
+                    warnings = list(quality["warnings"])
+                    if not budget_warned:
+                        warnings.append(
+                            "PDF 页数较多，本地 OCR 兜底已达单次预算上限，其余页面已采用快速文字提取；如为纯扫描教材建议按章节拆分上传"
+                        )
+                        budget_warned = True
+                    source = "pdf_layout"
+                else:
+                    lines, warnings, source = recover_page(page, lines, quality)
+                    if ocr_enabled:
+                        ocr_pages_used += 1
                 text = clean_text('\n'.join(line['text'] for line in lines))
                 if text:
                     pages.append(ParsedPage(text, f"p.{index}",

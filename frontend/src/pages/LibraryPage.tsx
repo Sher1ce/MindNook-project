@@ -116,7 +116,7 @@ export function LibraryPage() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [uploadState, setUploadState] = useState<{ pct: number; label: string } | null>(null);
   const [uploadFailures, setUploadFailures] = useState<{ file: File; error: string }[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
   // 上传 / 删除 / 移动资料都会改变分类聚合计数，刷新列表时一并刷新分类树。
@@ -178,11 +178,11 @@ export function LibraryPage() {
     if (document.classification || document.needs_confirmation) setClassifiedDocuments((old) => [document, ...old.filter((d) => d.id !== document.id)]);
   }
   const reloadAll = useCallback(async () => { reloadCategories(); await loadSubjects(); }, [reloadCategories, loadSubjects]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     // 分类筛选依赖分类树与学科归属，两者就绪前不发起半截请求。
     if (categoryId && (!categoriesLoaded || !subjectsLoaded)) return;
     const current = ++generation.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const docs = categoryId
         ? await documentsForSubjects(categoryScopeKey, q, tag)
@@ -192,12 +192,9 @@ export function LibraryPage() {
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
       setFailed(false);
     } catch (error) {
-      if (current === generation.current) {
-        toast(error);
-        setFailed(true);
-      }
+      if (current === generation.current && !silent) { toast(error); setFailed(true); }
     } finally {
-      if (current === generation.current) setLoading(false);
+      if (current === generation.current && !silent) setLoading(false);
     }
   }, [q, tag, subjectId, categoryId, categoryScopeKey, categoriesLoaded, subjectsLoaded, toast]);
   useEffect(() => {
@@ -207,11 +204,15 @@ export function LibraryPage() {
       generation.current++;
     };
   }, [load, refreshVersion]);
+  const hasProcessing = documents.some((d) => d.status === "processing");
+  const wasProcessing = useRef(false);
   useEffect(() => {
-    if (!documents.some((d) => d.status === "processing")) return;
-    const timer = setInterval(() => void load(), 5000);
+    if (wasProcessing.current && !hasProcessing) { reloadCategories(); void loadSubjects(); }
+    wasProcessing.current = hasProcessing;
+    if (!hasProcessing) return;
+    const timer = setInterval(() => void load(true), 2500);
     return () => clearInterval(timer);
-  }, [documents, load]);
+  }, [hasProcessing, load, reloadCategories, loadSubjects]);
   // 分类被删除或深链接失效时回到「全部资料」，避免主区一直空着。
   useEffect(() => {
     if (!categoryId || !categoriesLoaded) return;
@@ -272,24 +273,29 @@ export function LibraryPage() {
       if (error) { toast(`${file.name}：${error}`); return; }
     }
     setBusy(true);
-    setProgress(0);
     setUploadFailures((old) => old.filter((failure) => !list.includes(failure.file)));
+    let queued = 0;
     try {
       for (let i = 0; i < list.length; i++) {
+        setUploadState({ pct: Math.round((i / list.length) * 100), label: `正在上传第 ${i + 1}/${list.length} 份：${list[i].name}` });
         try {
-          received(await api.upload(list[i], "", uploadSubjectId, { auto_classify: true, ...(chapterId ? { chapter_id: chapterId } : {}) }));
+          const uploaded = await api.upload(list[i], "", uploadSubjectId, {
+            auto_classify: true, background: true, ...(chapterId ? { chapter_id: chapterId } : {}),
+          });
+          received(uploaded);
+          if (uploaded.status === "processing") queued += 1;
         } catch (error) {
           const message = error instanceof Error ? error.message : "上传失败，请重试。";
           setUploadFailures((old) => [...old, { file: list[i], error: message }]);
           toast(`${list[i].name}：${message}`);
         }
-        setProgress(Math.round(((i + 1) / list.length) * 100));
+        setUploadState({ pct: Math.round(((i + 1) / list.length) * 100), label: `已提交 ${i + 1}/${list.length} 份` });
       }
+      if (queued > 0) toast(`已将 ${queued} 份资料加入后台解析队列，完成后将自动刷新`, "success");
       refresh();
       await loadSubjects();
     } finally {
-      setBusy(false);
-      setProgress(null);
+      setBusy(false); setUploadState(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
@@ -438,9 +444,9 @@ export function LibraryPage() {
           <p className="mt-2 text-sm font-medium text-text">松开即可上传到「{scopeLabel}」</p>
         </div>
       )}
-      {progress !== null && (
-        <div role="status" className="mb-3 rounded-row border border-line bg-ground px-3.5 py-2 text-xs text-muted">
-          正在上传资料… {progress}%
+      {uploadState !== null && (
+        <div role="status" className="mb-3 truncate rounded-row border border-line bg-ground px-3.5 py-2 text-xs text-muted">
+          {uploadState.label}（{uploadState.pct}%）
         </div>
       )}
       {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
@@ -552,7 +558,7 @@ export function LibraryPage() {
           onDelete={setDeleting}
         />
       )}
-      {busy && progress === null && (
+      {busy && uploadState === null && (
         <p role="status" className="my-3 text-sm text-muted">
           <Spinner /> 操作中…
         </p>

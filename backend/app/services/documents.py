@@ -1,6 +1,7 @@
 import logging
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -419,8 +420,10 @@ def new_document(session: Session, *, title: str, source_type: str,
     return document
 
 
-def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
-                   *, commit: bool = True, prepared=None) -> Document:
+_INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="doc-ingest")
+
+
+def _persist_upload_file(session: Session, document: Document, content: bytes, suffix: str, *, commit: bool) -> bool:
     check_bytes(len(content))
     relative = Path("data") / "uploads" / f"{document.id}{suffix}"
     try:
@@ -428,12 +431,12 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         document.file_path = relative.as_posix()
-        # 原始文件保存成功后再写入文档记录。
         session.add(document)
         if commit:
             session.commit()
         else:
             session.flush()
+        return True
     except OSError as exc:
         logger.warning("document_save_failed document_id=%s error=%s", document.id, type(exc).__name__)
         if not commit:
@@ -442,29 +445,99 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         document.error = "文件保存失败，请检查磁盘空间与目录权限"
         session.add(document)
         session.commit()
+        return False
+
+
+def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
+                   *, commit: bool = True, prepared=None) -> Document:
+    if not _persist_upload_file(session, document, content, suffix, commit=commit):
         return document
     return index_document(session, document, commit=commit, prepared=prepared)
 
 
+def save_for_background_index(session: Session, document: Document, content: bytes, suffix: str) -> Document:
+    """落盘文件并将文档标记为 processing，立即返回供后台串行线程池解析。"""
+    document.status = "processing"
+    document.error = None
+    _persist_upload_file(session, document, content, suffix, commit=True)
+    return document
+
+
+def _apply_auto_classification(session: Session, document: Document) -> tuple[dict, bool]:
+    from .classify import classify
+
+    text_content = "\n".join(session.scalars(select(Chunk.text).where(
+        Chunk.document_id == document.id, active_chunk()).order_by(Chunk.ordinal).limit(8)))
+    result = classify(session, document.user_id, document.title + "\n" + text_content, "document")
+    auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
+    auto = auto and document.subject_id in (None, result.get("subject_id"))
+    auto = auto and document.chapter_id in (None, result.get("chapter_id"))
+    if auto:
+        document.subject_id = result["subject_id"]
+        document.chapter_id = result.get("chapter_id")
+        from ..models import KnowledgePoint
+        from .knowledge import link_document
+        for identifier in result.get("knowledge_point_ids", []):
+            point = session.get(KnowledgePoint, identifier)
+            if point and point.user_id == document.user_id and point.subject_id == document.subject_id:
+                link_document(point, document.id)
+        session.commit()
+    return result, auto
+
+
+def _run_background_index(document_id: str, auto_classify: bool) -> None:
+    from .. import db as app_db
+
+    with app_db.SessionLocal() as session:
+        document = session.get(Document, document_id)
+        if document is None or document.status != "processing":
+            return
+        try:
+            indexed = index_document(session, document, commit=True)
+            if auto_classify and indexed.status == "ready":
+                _apply_auto_classification(session, indexed)
+        except Exception as exc:
+            logger.warning("background_index_failed document_id=%s error=%s", document_id, type(exc).__name__)
+            session.rollback()
+            doc = session.get(Document, document_id)
+            if doc is not None and doc.status == "processing":
+                doc.status = "failed"
+                doc.error = str(exc) if isinstance(exc, ParseError) else "后台文档索引失败，请重试"
+                doc.updated_at = now()
+                session.commit()
+
+
+def enqueue_background_index(document_id: str, *, auto_classify: bool = False) -> None:
+    _INGEST_EXECUTOR.submit(_run_background_index, document_id, auto_classify)
+
+
+def recover_processing_documents() -> int:
+    """应用启动时恢复上次中断的 processing 文档：有原件重新入队，无原件标失败。"""
+    from .. import db as app_db
+
+    recovered = 0
+    with app_db.SessionLocal() as session:
+        pending = list(session.scalars(select(Document).where(Document.status == "processing")))
+        changed = False
+        for doc in pending:
+            if doc.file_path and (STORAGE_ROOT / doc.file_path).is_file():
+                enqueue_background_index(doc.id, auto_classify=False)
+                recovered += 1
+            else:
+                doc.status = "failed"
+                doc.error = "原文件缺失，请重新上传"
+                doc.updated_at = now()
+                changed = True
+        if changed:
+            session.commit()
+    return recovered
+
+
 def ingestion_out(session, document, auto_classify=False):
-    from .classify import classify, classification_out
+    from .classify import classification_out
+
     result = None
     if auto_classify and document.status == "ready":
-        text_content = "\n".join(session.scalars(select(Chunk.text).where(
-            Chunk.document_id == document.id, active_chunk()).order_by(Chunk.ordinal).limit(8)))
-        result = classify(session, document.user_id, document.title + "\n" + text_content, "document")
-        auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
-        auto = auto and document.subject_id in (None, result.get("subject_id"))
-        auto = auto and document.chapter_id in (None, result.get("chapter_id"))
-        if auto:
-            document.subject_id = result["subject_id"]
-            document.chapter_id = result.get("chapter_id")
-            from ..models import KnowledgePoint
-            from .knowledge import link_document
-            for identifier in result.get("knowledge_point_ids", []):
-                point = session.get(KnowledgePoint, identifier)
-                if point and point.user_id == document.user_id and point.subject_id == document.subject_id:
-                    link_document(point, document.id)
-            session.commit()
-        result = classification_out(result, auto)
+        raw_result, auto = _apply_auto_classification(session, document)
+        result = classification_out(raw_result, auto)
     return document_out(session, document).model_copy(update={"classification": result})
