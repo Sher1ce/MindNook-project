@@ -1,4 +1,12 @@
-import type { ChatMessage, ResearchMeta, ResearchStage } from "../../api/types";
+import type {
+  ChatMessage,
+  ResearchMeta,
+  ResearchStage,
+  WisdomDiagnosisOut,
+  WisdomDiagnosisSummary,
+  WisdomMicroCheckSubmitResponse,
+  WisdomStreamEvent,
+} from "../../api/types";
 
 export interface StreamView {
   sessionId: string;
@@ -74,4 +82,48 @@ export function buildVariantPrompt(question: string, answer: string): string {
     `原题：${question.replace(/\s+/g, " ").trim().slice(0, 320)}`,
     ...(answerText ? [`参考答案：${answerText}`] : []),
   ].join("\n\n");
+}
+
+export function toActiveDiagnosisSummary(diag: WisdomDiagnosisOut | null): WisdomDiagnosisSummary | null {
+  if (!diag || diag.phase === "closure") return null;
+  return {
+    id: diag.id,
+    phase: diag.phase,
+    version: diag.version,
+    probe_count: diag.probe_count,
+    drill_count: diag.drill_count,
+    active_check_id: diag.active_check_id,
+    locked_root_cause: diag.locked_root_cause,
+    closure_status: diag.closure_status,
+  };
+}
+
+export function toRestoredDiagnosisWisdom(
+  diag: WisdomDiagnosisOut | null,
+  summary: WisdomDiagnosisSummary | null,
+): WisdomStreamEvent | null {
+  if (!diag || !summary || !diag.active_check) return null;
+  return {
+    action: "DIAGNOSE_STEP",
+    reason_code: "DIAGNOSIS_RESUMED",
+    stage: "general",
+    subject_id: diag.subject_id ?? null,
+    matched_document_ids: [],
+    degraded: false,
+    degraded_reason: null,
+    micro_check: diag.active_check,
+    diagnosis: summary,
+  };
+}
+
+export function patchDiagnosisFromCheck(
+  prev: WisdomDiagnosisSummary | null,
+  res: WisdomMicroCheckSubmitResponse,
+): WisdomDiagnosisSummary | null {
+  if (!prev || (!res.diagnosis_phase && res.locked_root_cause === undefined)) return prev;
+  return {
+    ...prev,
+    ...(res.diagnosis_phase ? { phase: res.diagnosis_phase } : {}),
+    ...(res.locked_root_cause !== undefined ? { locked_root_cause: res.locked_root_cause } : {}),
+  };
 }

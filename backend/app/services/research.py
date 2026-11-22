@@ -305,6 +305,7 @@ def run(db: Session, plan: Plan):
             "degraded": w_route.degraded,
             "degraded_reason": w_route.degraded_reason,
             "micro_check": None,
+            "diagnosis": w_route.diagnosis,
         }
         yield {"stage": "local_search", "detail": "正在检索本地资料…"}
         yield {"stage": "generate", "detail": "正在整理答案…"}
@@ -358,6 +359,7 @@ def run(db: Session, plan: Plan):
             "degraded": w_route.degraded,
             "degraded_reason": w_route.degraded_reason,
             "micro_check": mc_public.model_dump(mode="json") if mc_public is not None else None,
+            "diagnosis": w_route.diagnosis,
         }
     else:
         plan.hits = retrieve(db, plan.question, plan.document_ids or None)

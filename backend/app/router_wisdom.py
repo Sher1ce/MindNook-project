@@ -10,6 +10,9 @@ from .db import get_db
 from .services import (
     document_profiles,
     exam_guard,
+    wisdom_clustering,
+    wisdom_diagnosis,
+    wisdom_links,
     wisdom_micro_checks,
     wisdom_router,
     wisdom_spine,
@@ -20,11 +23,19 @@ from .wisdom_schemas import (
     DocumentStage,
     IntentSource,
     StrictModel,
+    WisdomClusterRunOut,
+    WisdomDiagnosisExitOut,
+    WisdomDiagnosisOut,
+    WisdomDiagnosisStartIn,
+    WisdomLinkOut,
+    WisdomLinksRecomputeOut,
+    WisdomLinkStatus,
     WisdomMicroCheckHintOut,
     WisdomMicroCheckPublicOut,
     WisdomMicroCheckResultOut,
     WisdomMicroCheckSkipOut,
     WisdomRoutePreviewOut,
+    WisdomSubskillMergeRevertOut,
 )
 
 router = APIRouter(prefix="/wisdom", tags=["智慧库"])
@@ -220,3 +231,87 @@ def preview_route(
         brief_bytes=res.brief.byte_size,
         brief_tokens=res.brief.estimated_tokens,
     )
+
+
+@router.get("/links", response_model=list[WisdomLinkOut])
+def get_links(
+    subject_id: str | None = None,
+    node_id: str | None = None,
+    status: WisdomLinkStatus | None = None,
+    db: Session = Depends(get_db),
+) -> list[WisdomLinkOut]:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    return wisdom_links.list_wisdom_links(db, uid, subject_id=subject_id, node_id=node_id, status=status)
+
+
+@router.post("/subjects/{subject_id}/recompute-links", response_model=WisdomLinksRecomputeOut)
+def recompute_links(
+    subject_id: str,
+    db: Session = Depends(get_db),
+) -> WisdomLinksRecomputeOut:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    out = wisdom_links.recompute_subject_links(db, uid, subject_id)
+    db.commit()
+    return out
+
+
+@router.get("/diagnoses/active", response_model=WisdomDiagnosisOut | None)
+def get_active_diagnosis(
+    session_id: str,
+    db: Session = Depends(get_db),
+) -> WisdomDiagnosisOut | None:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    out = wisdom_diagnosis.get_active_diagnosis(db, uid, session_id)
+    db.commit()
+    return out
+
+
+@router.post("/diagnoses/start", response_model=WisdomDiagnosisOut)
+def start_diagnosis(
+    body: WisdomDiagnosisStartIn,
+    db: Session = Depends(get_db),
+) -> WisdomDiagnosisOut:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    out = wisdom_diagnosis.start_or_resume_diagnosis(db, uid, body)
+    db.commit()
+    return out
+
+
+@router.post("/diagnoses/{diagnosis_id}/exit", response_model=WisdomDiagnosisExitOut)
+def exit_diagnosis(
+    diagnosis_id: str,
+    db: Session = Depends(get_db),
+) -> WisdomDiagnosisExitOut:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    out = wisdom_diagnosis.exit_diagnosis(db, uid, diagnosis_id)
+    db.commit()
+    return out
+
+
+@router.post("/subjects/{subject_id}/cluster-subskills", response_model=WisdomClusterRunOut)
+def cluster_subskills(
+    subject_id: str,
+    db: Session = Depends(get_db),
+) -> WisdomClusterRunOut:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    out = wisdom_clustering.run_subskill_clustering_batch(db, uid, subject_id)
+    db.commit()
+    return out
+
+
+@router.post("/subskill-merges/{merge_id}/revert", response_model=WisdomSubskillMergeRevertOut)
+def revert_subskill_merge(
+    merge_id: str,
+    db: Session = Depends(get_db),
+) -> WisdomSubskillMergeRevertOut:
+    exam_guard.guard(db)
+    uid = get_settings().default_user_id
+    out = wisdom_clustering.revert_subskill_merge(db, uid, merge_id)
+    db.commit()
+    return out

@@ -21,6 +21,18 @@ export type PedagogicalAction =
   | "CONTRAST_DRILL"
   | "DIAGNOSE_STEP";
 
+export type WisdomLinkKind = "prerequisite" | "shared_weakness" | "contrast" | "exam_combo";
+export type WisdomLinkStatus = "candidate" | "active" | "archived";
+export type DiagnosisPhase = "probe" | "verify" | "root_cause_lock" | "micro_drill" | "closure";
+export type DiagnosisClosureStatus =
+  | "pending_verify"
+  | "passed_on_spot"
+  | "delayed_retest_scheduled"
+  | "open_hypothesis"
+  | "skipped";
+export type SubskillMergeMethod = "lexical" | "structural" | "manual" | string;
+export type SubskillMergeStatus = "merged" | "reverted" | string;
+
 export interface WisdomSubjectSummary {
   id: string;
   name: string;
@@ -97,12 +109,118 @@ export interface DocumentProfileUpdateInput {
 }
 export type DocumentProfileUpdateRequest = DocumentProfileUpdateInput;
 
+export interface WisdomLinkOut {
+  id: string;
+  user_id: string;
+  subject_id: string;
+  from_node_id: string;
+  to_node_id: string;
+  kind: WisdomLinkKind;
+  sub_skill_id: string | null;
+  confidence: number;
+  sample_stats_json: Record<string, unknown>;
+  provenance_json: Record<string, unknown>;
+  status: WisdomLinkStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WisdomLinksRecomputeOut {
+  subject_id: string;
+  evaluated_pairs: number;
+  created_count: number;
+  updated_count: number;
+  active_count: number;
+  candidate_count: number;
+  archived_count: number;
+  links: WisdomLinkOut[];
+}
+
+export interface WisdomDiagnosisSummary {
+  id: string;
+  phase: DiagnosisPhase;
+  version: number;
+  probe_count: number;
+  drill_count: number;
+  active_check_id: string | null;
+  locked_root_cause: string | null;
+  closure_status: DiagnosisClosureStatus | null;
+}
+
+export interface WisdomDiagnosisStartIn {
+  session_id: string;
+  subject_id?: string | null;
+  node_id?: string | null;
+  sub_skill_id?: string | null;
+  question?: string;
+  reopen_if_closed?: boolean;
+}
+
+export interface WisdomDiagnosisOut extends WisdomDiagnosisSummary {
+  user_id: string;
+  session_id: string;
+  subject_id: string | null;
+  node_id: string | null;
+  sub_skill_id: string | null;
+  active_check?: WisdomMicroCheckPublic | null;
+  hypotheses_json: Record<string, unknown>[];
+  evidence_trail_json: Record<string, unknown>[];
+  started_at: string;
+  expires_at: string | null;
+  updated_at: string;
+}
+
+export interface WisdomDiagnosisExitOut {
+  id: string;
+  session_id: string;
+  phase: "closure";
+  version: number;
+  closure_status: DiagnosisClosureStatus;
+  next_action: PedagogicalAction | string;
+  updated_at: string;
+}
+
+export interface WisdomSubskillMergeOut {
+  id: string;
+  user_id: string;
+  subject_id: string;
+  source_skill_id: string;
+  target_skill_id: string;
+  similarity: number;
+  contract_fingerprint: string;
+  method: SubskillMergeMethod;
+  snapshot_json: Record<string, unknown>;
+  status: SubskillMergeStatus;
+  created_at: string;
+  reverted_at: string | null;
+}
+
+export interface WisdomClusterRunOut {
+  subject_id: string;
+  scanned_skills: number;
+  auto_merged_count: number;
+  alias_candidate_count: number;
+  merges: WisdomSubskillMergeOut[];
+  alias_candidates: Record<string, unknown>[];
+}
+
+export interface WisdomSubskillMergeRevertOut {
+  merge_id: string;
+  source_skill_id: string;
+  target_skill_id: string;
+  status: "reverted" | string;
+  restored_node_links: number;
+  restored_question_links: number;
+  reverted_at: string;
+}
+
 export interface WisdomOverviewResponse {
   subject_id: string | null;
   subjects: WisdomSubjectSummary[];
   nodes: WisdomNodeView[];
   document_profiles: DocumentProfileView[];
   urgent_count: number;
+  links?: WisdomLinkOut[];
 }
 
 export interface WisdomRebuildSpineResponse {
@@ -162,6 +280,8 @@ export interface WisdomMicroCheckSubmitResponse {
   subskill_status: SubskillMasteryStatus | string | null;
   next_action: string;
   idempotent_replay: boolean;
+  diagnosis_phase?: DiagnosisPhase | null;
+  locked_root_cause?: string | null;
 }
 export type MicroCheckSubmitResult = WisdomMicroCheckSubmitResponse;
 
@@ -186,4 +306,5 @@ export interface WisdomStreamEvent {
   degraded: boolean;
   degraded_reason: string | null;
   micro_check: WisdomMicroCheckPublic | null;
+  diagnosis?: WisdomDiagnosisSummary | null;
 }

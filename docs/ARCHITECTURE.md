@@ -362,7 +362,11 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/wisdom_grader.py` | shared | service | S1 零 LLM 确定性本地微检验裁判：白名单 AST 数学表达式数值等价、数值单位、冻结选择题与材料精确匹配 |
 | `backend/app/services/wisdom_policy.py` | shared | service | S1 确定性教学主动作策略签发、降级教学模板渲染与 8 KiB / 1800 tokens 受控教学简报序列化 |
 | `backend/app/services/wisdom_micro_checks.py` | shared | service | S1 对话内嵌单步微检验生命周期：离线出题冻结、幂等本地判分、chat_micro 证据桥接与防泄题提示/跳过 |
-| `backend/app/services/wisdom_router.py` | shared | service | S1 WisdomRouter 四步确定性路由：三态范围交集、节点/资料联合打分、多查询 RRF 融合与简报装配 |
+| `backend/app/services/wisdom_router.py` | shared | service | S1 WisdomRouter 四步确定性路由：三态范围交集、1-hop 图传播、节点/资料联合打分、多查询 RRF 融合与简报装配 |
+| `backend/app/services/wisdom_graph_algo.py` | 知 | service | S1-B 纯算法引擎：shared_weakness 方向性对照估计、1-hop 有界图传播、5 态诊断转移、教法后测排序与非传递完全连接聚类 |
+| `backend/app/services/wisdom_links.py` | 知 | service | S1-B 跨专题有向关联边（prerequisite/exam_combo/shared_weakness）重算、90 天样本统计与图边查询 |
+| `backend/app/services/wisdom_diagnosis.py` | 知 | service | S1-B 5 态多轮诊断状态机持久化服务：version CAS 乐观锁、跨重启恢复、防提示推进与反证重开 |
+| `backend/app/services/wisdom_clustering.py` | 知 | service | S1-B 近似子技能完全连接聚类批处理与基于 snapshot_json 的完整可逆撤销回放 |
 <!-- architecture-inventory:end -->
 
 ## 调用链与跨域依赖

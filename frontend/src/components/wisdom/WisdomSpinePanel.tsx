@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { FileText } from "lucide-react";
+import { FileText, Link2 } from "lucide-react";
 import type { DocumentProfileView, WisdomNodeView } from "../../api/types";
 import { Button } from "../Button";
 import { formatProfileMeta, getNodeDotClass, hasUrgentMemory } from "./wisdomLabels";
@@ -9,6 +9,7 @@ interface WisdomSpinePanelProps {
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
   documentProfiles: DocumentProfileView[];
+  activeLinkCounts?: Record<string, number>;
   canRebuild: boolean;
   rebuilding: boolean;
   onRebuild: () => void;
@@ -20,6 +21,7 @@ export function WisdomSpinePanel({
   selectedNodeId,
   onSelectNode,
   documentProfiles,
+  activeLinkCounts,
   canRebuild,
   rebuilding,
   onRebuild,
@@ -81,6 +83,15 @@ export function WisdomSpinePanel({
                     <span className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-medium text-text" : ""}`}>
                       {node.title}
                     </span>
+                    {(activeLinkCounts?.[node.id] ?? 0) > 0 && (
+                      <span
+                        title={`关联 ${activeLinkCounts?.[node.id]} 条活跃记忆链`}
+                        className="num inline-flex shrink-0 items-center gap-0.5 text-[11px] text-muted/80"
+                      >
+                        <Link2 size={10} aria-hidden="true" />
+                        {activeLinkCounts?.[node.id]}
+                      </span>
+                    )}
                     {urgent && (
                       <span
                         title="包含加急薄弱记录"

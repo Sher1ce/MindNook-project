@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { Link2, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import type {
   Subject,
@@ -33,6 +33,7 @@ export function MemoriesPage() {
   const [overview, setOverview] = useState<WisdomOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
+  const [recomputingLinks, setRecomputingLinks] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const [activeCheck, setActiveCheck] = useState<WisdomMicroCheckPublic | null>(null);
@@ -95,6 +96,16 @@ export function MemoriesPage() {
 
   const effectiveSubjectId = subjectId || overview?.subject_id || subjectOptions[0]?.id || "";
   const nodes = useMemo(() => overview?.nodes ?? [], [overview?.nodes]);
+  const links = useMemo(() => overview?.links ?? [], [overview?.links]);
+  const activeLinkCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const link of links) {
+      if (link.status !== "active") continue;
+      counts[link.from_node_id] = (counts[link.from_node_id] ?? 0) + 1;
+      counts[link.to_node_id] = (counts[link.to_node_id] ?? 0) + 1;
+    }
+    return counts;
+  }, [links]);
   const selectedNode = useMemo(
     () => nodes.find((n) => n.id === selectedNodeId) ?? nodes[0] ?? null,
     [nodes, selectedNodeId],
@@ -132,6 +143,23 @@ export function MemoriesPage() {
       toast(error);
     } finally {
       setRebuilding(false);
+    }
+  }
+
+  async function handleRecomputeLinks() {
+    if (!effectiveSubjectId) {
+      toast("请先选择一个学科");
+      return;
+    }
+    setRecomputingLinks(true);
+    try {
+      const res = await api.recomputeWisdomLinks(effectiveSubjectId);
+      setOverview((prev) => (prev ? { ...prev, links: res.links } : prev));
+      toast(`记忆链已更新：已激活 ${res.active_count} 条，观察中 ${res.candidate_count} 条`, "success");
+    } catch (error) {
+      toast(error);
+    } finally {
+      setRecomputingLinks(false);
     }
   }
 
@@ -233,16 +261,28 @@ export function MemoriesPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {viewTab === "spine" ? (
-            <Button
-              variant="secondary"
-              className="!h-8 !min-h-8 !px-3 text-xs"
-              busy={rebuilding}
-              disabled={!effectiveSubjectId}
-              onClick={() => void handleRebuildSpine()}
-            >
-              <RefreshCw size={12} aria-hidden="true" />
-              同步脉络
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                className="!h-8 !min-h-8 !px-3 text-xs"
+                busy={recomputingLinks}
+                disabled={!effectiveSubjectId || rebuilding}
+                onClick={() => void handleRecomputeLinks()}
+              >
+                <Link2 size={12} aria-hidden="true" />
+                更新记忆链
+              </Button>
+              <Button
+                variant="secondary"
+                className="!h-8 !min-h-8 !px-3 text-xs"
+                busy={rebuilding}
+                disabled={!effectiveSubjectId || recomputingLinks}
+                onClick={() => void handleRebuildSpine()}
+              >
+                <RefreshCw size={12} aria-hidden="true" />
+                同步脉络
+              </Button>
+            </>
           ) : (
             <>
               <Button
@@ -284,12 +324,19 @@ export function MemoriesPage() {
                 setActiveCheck(null);
               }}
               documentProfiles={overview?.document_profiles ?? []}
+              activeLinkCounts={activeLinkCounts}
               canRebuild={Boolean(effectiveSubjectId)}
               rebuilding={rebuilding}
               onRebuild={() => void handleRebuildSpine()}
             />
             <WisdomNodeDetail
               node={selectedNode}
+              nodes={nodes}
+              links={links}
+              onSelectNode={(id) => {
+                setSelectedNodeId(id);
+                setActiveCheck(null);
+              }}
               activeCheck={activeCheck}
               issuingCheck={issuingCheck}
               onIssueMicroCheck={(node, subskillId) => void handleIssueMicroCheck(node, subskillId)}

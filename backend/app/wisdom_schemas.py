@@ -18,6 +18,10 @@ __all__ = [
     "WisdomMicroCheckSubmitIn", "WisdomMicroCheckResultOut", "WisdomMicroCheckHintOut",
     "WisdomMicroCheckSkipOut", "WisdomRoutePreviewOut", "WisdomPolicyLogIn", "WisdomPolicyLogOut",
     "WisdomJobIn", "WisdomJobOut", "to_public_micro_check",
+    "WisdomLinkKind", "WisdomLinkStatus", "DiagnosisPhase", "DiagnosisClosureStatus",
+    "SubskillMergeMethod", "SubskillMergeStatus", "WisdomLinkOut", "WisdomLinksRecomputeOut",
+    "WisdomDiagnosisStartIn", "WisdomDiagnosisOut", "WisdomDiagnosisExitOut",
+    "WisdomClusterRunOut", "WisdomSubskillMergeOut", "WisdomSubskillMergeRevertOut",
 ]
 
 DocumentRole = Literal["midterm_exam", "final_exam", "lecture", "exercise", "summary", "unknown"]
@@ -40,6 +44,12 @@ MicroCheckOutcome = Literal["pass", "signature_error", "other_wrong", "abstain"]
 PedagogicalAction = Literal["DIRECT_EXPLAIN", "EXAM_SPRINT_PLAN", "SCAFFOLD_HINT", "MICRO_VERIFY", "CONTRAST_DRILL", "DIAGNOSE_STEP"]
 WisdomJobKind = Literal["document_profile", "candidate_extract", "spine_rebuild", "subskill_merge"]
 WisdomJobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled", "stale"]
+WisdomLinkKind = Literal["prerequisite", "shared_weakness", "contrast", "exam_combo"]
+WisdomLinkStatus = Literal["candidate", "active", "archived"]
+DiagnosisPhase = Literal["probe", "verify", "root_cause_lock", "micro_drill", "closure"]
+DiagnosisClosureStatus = Literal["pending_verify", "passed_on_spot", "delayed_retest_scheduled", "open_hypothesis", "skipped"]
+SubskillMergeMethod = Literal["auto_batch", "manual"]
+SubskillMergeStatus = Literal["applied", "reverted"]
 
 
 class StrictModel(BaseModel):
@@ -286,6 +296,8 @@ class WisdomMicroCheckResultOut(StrictOutput):
     next_action: PedagogicalAction = "DIRECT_EXPLAIN"
     idempotent_replay: bool = False
     evidence_id: str | None = None
+    diagnosis_phase: DiagnosisPhase | None = None
+    locked_root_cause: str | None = None
 
 
 class WisdomMicroCheckHintOut(StrictOutput):
@@ -366,3 +378,105 @@ def to_public_micro_check(row: Any) -> WisdomMicroCheckPublicOut:
         [MicroCheckOption(key=str(o.get("key", "")), text=str(o.get("text", ""))) for o in ro if isinstance(o, dict)] if isinstance(ro, list) else []
     )
     return WisdomMicroCheckPublicOut.model_validate(row).model_copy(update={"kind": kind, "options": opts})
+
+
+class WisdomLinkOut(StrictOutput):
+    id: str
+    user_id: str
+    subject_id: str
+    from_node_id: str
+    to_node_id: str
+    kind: WisdomLinkKind
+    sub_skill_id: str | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    sample_stats_json: dict[str, Any] = Field(default_factory=dict)
+    provenance_json: dict[str, Any] = Field(default_factory=dict)
+    status: WisdomLinkStatus
+    created_at: Timestamp
+    updated_at: Timestamp
+
+
+class WisdomLinksRecomputeOut(StrictOutput):
+    subject_id: str
+    evaluated_pairs: int = Field(default=0, ge=0)
+    created_count: int = Field(default=0, ge=0)
+    updated_count: int = Field(default=0, ge=0)
+    active_count: int = Field(default=0, ge=0)
+    candidate_count: int = Field(default=0, ge=0)
+    archived_count: int = Field(default=0, ge=0)
+    links: list[WisdomLinkOut] = Field(default_factory=list)
+
+
+class WisdomDiagnosisStartIn(StrictModel):
+    session_id: str = Field(min_length=1, max_length=36)
+    subject_id: str | None = Field(default=None, min_length=1, max_length=36)
+    node_id: str | None = Field(default=None, min_length=1, max_length=36)
+    sub_skill_id: str | None = Field(default=None, min_length=1, max_length=36)
+    question: str = Field(default="", max_length=2000)
+    reopen_if_closed: bool = False
+
+
+class WisdomDiagnosisOut(StrictOutput):
+    id: str
+    user_id: str
+    session_id: str
+    subject_id: str | None = None
+    node_id: str | None = None
+    sub_skill_id: str | None = None
+    phase: DiagnosisPhase
+    version: int = Field(ge=1)
+    probe_count: int = Field(default=0, ge=0)
+    drill_count: int = Field(default=0, ge=0)
+    active_check_id: str | None = None
+    active_check: WisdomMicroCheckPublicOut | None = None
+    locked_root_cause: str | None = None
+    closure_status: DiagnosisClosureStatus | None = None
+    hypotheses_json: list[dict[str, Any]] = Field(default_factory=list)
+    evidence_trail_json: list[dict[str, Any]] = Field(default_factory=list)
+    started_at: Timestamp
+    expires_at: Timestamp | None = None
+    updated_at: Timestamp
+
+
+class WisdomDiagnosisExitOut(StrictOutput):
+    id: str
+    session_id: str
+    phase: Literal["closure"] = "closure"
+    version: int = Field(ge=1)
+    closure_status: DiagnosisClosureStatus = "skipped"
+    next_action: PedagogicalAction = "DIRECT_EXPLAIN"
+    updated_at: Timestamp
+
+
+class WisdomSubskillMergeOut(StrictOutput):
+    id: str
+    user_id: str
+    subject_id: str
+    source_skill_id: str
+    target_skill_id: str
+    similarity: float = Field(ge=0.0, le=1.0)
+    contract_fingerprint: str = ""
+    method: SubskillMergeMethod
+    snapshot_json: dict[str, Any] = Field(default_factory=dict)
+    status: SubskillMergeStatus
+    created_at: Timestamp
+    reverted_at: Timestamp | None = None
+
+
+class WisdomClusterRunOut(StrictOutput):
+    subject_id: str
+    scanned_skills: int = Field(default=0, ge=0)
+    auto_merged_count: int = Field(default=0, ge=0)
+    alias_candidate_count: int = Field(default=0, ge=0)
+    merges: list[WisdomSubskillMergeOut] = Field(default_factory=list)
+    alias_candidates: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class WisdomSubskillMergeRevertOut(StrictOutput):
+    merge_id: str
+    source_skill_id: str
+    target_skill_id: str
+    status: Literal["reverted"] = "reverted"
+    restored_node_links: int = Field(default=0, ge=0)
+    restored_question_links: int = Field(default=0, ge=0)
+    reverted_at: Timestamp

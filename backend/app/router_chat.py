@@ -158,6 +158,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
             "degraded": w_route.degraded,
             "degraded_reason": w_route.degraded_reason,
             "micro_check": None,
+            "diagnosis": w_route.diagnosis,
         }
         user = ChatMessage(session_id=session_id, role="user", content=body.content)
         assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
@@ -216,6 +217,7 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
             "degraded": w_route.degraded,
             "degraded_reason": w_route.degraded_reason,
             "micro_check": mc_public.model_dump(mode="json") if mc_public is not None else None,
+            "diagnosis": w_route.diagnosis,
         }
     else:
         hits = retrieve(db, body.content, identifiers)

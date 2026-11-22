@@ -9,6 +9,7 @@ import { Skeleton } from "../Skeleton";
 import { Spinner } from "../Spinner";
 import { useToast } from "../Toast";
 import { AgentComposer } from "./AgentComposer";
+import { DiagnosisProgressRail } from "./DiagnosisProgressRail";
 import { MicroCheckCard } from "./MicroCheckCard";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
 
@@ -365,10 +366,14 @@ export function AgentWorkspace({
 
           {/* 底部一体化输入区：同一张纯白画布，无横线切割 */}
           <div className="shrink-0 px-4 pb-5 pt-2 sm:px-6">
-            {chat.activeWisdom?.micro_check && (
+            {chat.activeWisdom?.micro_check ? (
               <div className="mx-auto mb-2.5 w-full max-w-3xl">
                 <MicroCheckCard
                   check={chat.activeWisdom.micro_check}
+                  diagnosis={chat.activeDiagnosis}
+                  exitingDiagnosis={chat.exitingDiagnosis}
+                  onExitDiagnosis={() => void chat.exitDiagnosis()}
+                  onResult={chat.syncDiagnosisFromCheck}
                   onDismiss={chat.dismissMicroCheck}
                   onContinueExplain={() => {
                     chat.dismissMicroCheck();
@@ -376,7 +381,20 @@ export function AgentWorkspace({
                   }}
                 />
               </div>
-            )}
+            ) : chat.activeDiagnosis ? (
+              <div className="mx-auto mb-2.5 w-full max-w-3xl">
+                <DiagnosisProgressRail
+                  diagnosis={chat.activeDiagnosis}
+                  exiting={chat.exitingDiagnosis}
+                  onExitDiagnosis={() => void chat.exitDiagnosis()}
+                  onDirectExplain={() => {
+                    chat.dismissDiagnosis();
+                    void chat.send({ content: "请直接继续讲解这一步的核心思路和常见易错点。" });
+                  }}
+                  onDismiss={chat.dismissDiagnosis}
+                />
+              </div>
+            ) : null}
             {!chat.messages.length && !chat.stream && !chat.messageLoading && !chat.messageError && (
               <div className="mx-auto mb-2.5 w-full max-w-3xl space-y-0.5">
                 {STARTER_PROMPTS.map(({ prompt, Icon }) => (

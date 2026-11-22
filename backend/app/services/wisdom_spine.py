@@ -343,4 +343,21 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
 
     doc_profiles = list_document_profiles(db, uid, subject_id=resolved_subject_id)
     urgent_count = int(db.scalar(select(func.count(LearnerMemory.id)).where(LearnerMemory.user_id == uid, LearnerMemory.status == "active", LearnerMemory.urgency == "urgent")) or 0)
-    return {"subject_id": resolved_subject_id, "subjects": subjects_out, "nodes": nodes_out, "document_profiles": doc_profiles, "urgent_count": urgent_count}
+    links_out: list[dict[str, Any]] = []
+    if resolved_subject_id:
+        from ..wisdom_models import WisdomLink
+        from ..wisdom_schemas import WisdomLinkOut
+
+        link_rows = list(
+            db.scalars(
+                select(WisdomLink)
+                .where(WisdomLink.user_id == uid, WisdomLink.subject_id == resolved_subject_id)
+                .order_by(WisdomLink.confidence.desc(), WisdomLink.updated_at.desc())
+            )
+        )
+        link_rows.sort(key=lambda r: (0 if r.status == "active" else (1 if r.status == "candidate" else 2), -float(r.confidence), r.id))
+        links_out = [WisdomLinkOut.model_validate(r).model_dump(mode="json") for r in link_rows]
+    return {
+        "subject_id": resolved_subject_id, "subjects": subjects_out, "nodes": nodes_out,
+        "document_profiles": doc_profiles, "urgent_count": urgent_count, "links": links_out,
+    }

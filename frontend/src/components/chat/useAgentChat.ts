@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError, normalizeWisdomEvent, streamMessage, StreamUnsupportedError } from "../../api/client";
-import type { ChatMessage, ChatSession, Document, ResearchMeta, ResearchMode, WisdomStreamEvent } from "../../api/types";
+import type {
+  ChatMessage,
+  ChatSession,
+  Document,
+  ResearchMeta,
+  ResearchMode,
+  WisdomDiagnosisSummary,
+  WisdomMicroCheckSubmitResponse,
+  WisdomStreamEvent,
+} from "../../api/types";
 import { QUICK_ASK_TITLE } from "../quickAsk/QuickAskContext";
 import { useToast } from "../Toast";
 import {
@@ -22,7 +31,10 @@ import {
   localId,
   metaToMessage,
   normalizeMessage,
+  patchDiagnosisFromCheck,
   previousUserContent,
+  toActiveDiagnosisSummary,
+  toRestoredDiagnosisWisdom,
   type StreamView,
 } from "./agentChatHelpers";
 
@@ -48,6 +60,8 @@ export function useAgentChat() {
   const [initError, setInitError] = useState(false);
   const [stream, setStream] = useState<StreamView | null>(null);
   const [activeWisdom, setActiveWisdom] = useState<WisdomStreamEvent | null>(null);
+  const [activeDiagnosis, setActiveDiagnosis] = useState<WisdomDiagnosisSummary | null>(null);
+  const [exitingDiagnosis, setExitingDiagnosis] = useState(false);
   const [following, setFollowing] = useState(true);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ChatSession | null>(null);
@@ -125,11 +139,33 @@ export function useAgentChat() {
     setActiveWisdom((prev) => (prev ? { ...prev, degraded: false, degraded_reason: null } : null));
   }, []);
 
+  const syncDiagnosisFromCheck = useCallback((res: WisdomMicroCheckSubmitResponse) => {
+    setActiveDiagnosis((prev) => patchDiagnosisFromCheck(prev, res));
+  }, []);
+
+  const exitDiagnosis = useCallback(async () => {
+    if (!activeDiagnosis || activeDiagnosis.phase === "closure" || exitingDiagnosis) return;
+    setExitingDiagnosis(true);
+    try {
+      const res = await api.exitWisdomDiagnosis(activeDiagnosis.id);
+      setActiveDiagnosis((prev) => (prev ? { ...prev, phase: "closure", version: res.version, closure_status: res.closure_status } : null));
+      setActiveWisdom((prev) => (prev ? { ...prev, micro_check: null } : null));
+      toast("已退出诊断，已切换为直接讲解模式", "success");
+    } catch (error) {
+      toast(error);
+    } finally {
+      setExitingDiagnosis(false);
+    }
+  }, [activeDiagnosis, exitingDiagnosis, toast]);
+
+  const dismissDiagnosis = useCallback(() => { setActiveDiagnosis(null); }, []);
+
   const choose = useCallback(async (session: ChatSession) => {
     abortRef.current?.abort();
     abortRef.current = null;
     commitStream(null);
     setActiveWisdom(null);
+    setActiveDiagnosis(null);
     const sequence = ++switching.current;
     setCurrent(session);
     setSessionsOpen(false);
@@ -141,8 +177,17 @@ export function useAgentChat() {
     followRef.current = true;
     setFollowing(true);
     try {
-      const data = await api.messages(session.id);
-      if (sequence === switching.current) setMessages(data.filter(Boolean).map(normalizeMessage));
+      const [data, diag] = await Promise.all([
+        api.messages(session.id),
+        api.activeWisdomDiagnosis(session.id).catch(() => null),
+      ]);
+      if (sequence === switching.current) {
+        setMessages(data.filter(Boolean).map(normalizeMessage));
+        const summary = toActiveDiagnosisSummary(diag);
+        setActiveDiagnosis(summary);
+        const restored = toRestoredDiagnosisWisdom(diag, summary);
+        if (restored) setActiveWisdom(restored);
+      }
     } catch (error) {
       if (sequence === switching.current) { toast(error); setMessageError(true); }
     } finally {
@@ -396,6 +441,7 @@ export function useAgentChat() {
         },
         onWisdom(wisdom) {
           setActiveWisdom(wisdom);
+          if (wisdom.diagnosis) setActiveDiagnosis(wisdom.diagnosis);
         },
       }, controller.signal);
 
@@ -430,7 +476,9 @@ export function useAgentChat() {
           });
           setMessages((old) => [...old, normalizeMessage(result.user_message), assistantMessage]);
           if (result.wisdom && typeof result.wisdom === "object") {
-            setActiveWisdom(normalizeWisdomEvent(result.wisdom as unknown as Record<string, unknown>));
+            const normalized = normalizeWisdomEvent(result.wisdom as unknown as Record<string, unknown>);
+            setActiveWisdom(normalized);
+            if (normalized.diagnosis) setActiveDiagnosis(normalized.diagnosis);
           }
           setSessions((old) => old.map((session) => (
             session.id === sessionId ? { ...session, message_count: session.message_count + 2 } : session
@@ -473,6 +521,7 @@ export function useAgentChat() {
     answerMode, changeMode, webMode, changeWebMode, usage, exhausted,
     title, setTitle, draft, setDraft, loading, busy, sending,
     messageLoading, messageError, initError, stream, activeWisdom, setActiveWisdom,
+    activeDiagnosis, exitingDiagnosis, syncDiagnosisFromCheck, exitDiagnosis, dismissDiagnosis,
     clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, following,
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, textarea,

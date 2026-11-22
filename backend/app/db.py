@@ -130,7 +130,7 @@ def ensure_smart_library_columns(target_engine) -> None:
 
 
 def ensure_wisdom_schema(target_engine) -> None:
-    """S1-A 幂等迁移：补齐旧表列增量、建部分唯一索引与核心查询索引。"""
+    """S1-A/B 幂等迁移：补齐旧表列增量、建表达/部分唯一索引与核心查询索引。"""
     if target_engine.dialect.name != "sqlite":
         return
     with target_engine.begin() as connection:
@@ -178,6 +178,18 @@ def ensure_wisdom_schema(target_engine) -> None:
             "ON wisdom_policy_logs (user_id, sub_skill_id, action, created_at)",
             "CREATE INDEX IF NOT EXISTS ix_wisdom_jobs_status_schedule "
             "ON wisdom_jobs (status, not_before, lease_until)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_wisdom_links_unique "
+            "ON wisdom_links (user_id, from_node_id, to_node_id, kind, COALESCE(sub_skill_id, ''))",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_links_user_from_status "
+            "ON wisdom_links (user_id, from_node_id, status)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_links_user_to_status "
+            "ON wisdom_links (user_id, to_node_id, status)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_wisdom_diagnoses_active_session "
+            "ON wisdom_diagnoses (user_id, session_id) WHERE phase <> 'closure'",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_diagnoses_user_session_updated "
+            "ON wisdom_diagnoses (user_id, session_id, updated_at)",
+            "CREATE INDEX IF NOT EXISTS ix_wisdom_subskill_merges_user_subject_status "
+            "ON wisdom_subskill_merges (user_id, subject_id, status, created_at)",
         ):
             connection.execute(text(ddl))
 

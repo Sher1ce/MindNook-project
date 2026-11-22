@@ -1,4 +1,4 @@
-"""S1-A 智慧库（Wisdom Hub）SQLAlchemy 数据模型：客观知识脉络、子技能、微检验、策略日志与后台租约任务。"""
+"""S1-A/B 智慧库（Wisdom Hub）SQLAlchemy 数据模型：客观知识脉络、子技能、微检验、图边、5 态诊断与聚类合并。"""
 from datetime import datetime
 
 from sqlalchemy import (
@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +32,12 @@ __all__ = [
     "MICRO_CHECK_OUTCOMES",
     "PEDAGOGICAL_ACTIONS",
     "WISDOM_JOB_STATUSES",
+    "WISDOM_LINK_KINDS",
+    "WISDOM_LINK_STATUSES",
+    "DIAGNOSIS_PHASES",
+    "DIAGNOSIS_CLOSURE_STATUSES",
+    "SUBSKILL_MERGE_METHODS",
+    "SUBSKILL_MERGE_STATUSES",
     "DocumentProfile",
     "WisdomNode",
     "WisdomNodeChapter",
@@ -43,6 +50,9 @@ __all__ = [
     "WisdomMicroCheck",
     "WisdomPolicyLog",
     "WisdomJob",
+    "WisdomLink",
+    "WisdomDiagnosis",
+    "WisdomSubskillMerge",
 ]
 
 DOCUMENT_ROLES = ("midterm_exam", "final_exam", "lecture", "exercise", "summary", "unknown")
@@ -64,6 +74,18 @@ PEDAGOGICAL_ACTIONS = (
     "DIAGNOSE_STEP",
 )
 WISDOM_JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "stale")
+WISDOM_LINK_KINDS = ("prerequisite", "shared_weakness", "contrast", "exam_combo")
+WISDOM_LINK_STATUSES = ("candidate", "active", "archived")
+DIAGNOSIS_PHASES = ("probe", "verify", "root_cause_lock", "micro_drill", "closure")
+DIAGNOSIS_CLOSURE_STATUSES = (
+    "pending_verify",
+    "passed_on_spot",
+    "delayed_retest_scheduled",
+    "open_hypothesis",
+    "skipped",
+)
+SUBSKILL_MERGE_METHODS = ("auto_batch", "manual")
+SUBSKILL_MERGE_STATUSES = ("applied", "reverted")
 
 
 class DocumentProfile(Owned, Created, Base):
@@ -370,3 +392,123 @@ class WisdomJob(Identity, Owned, Created, Base):
     payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class WisdomLink(Identity, Owned, Created, Base):
+    """S1-B 跨专题有向关联边（禁自环、COALESCE 防 NULL 重复、候选/生效状态受审流转）。"""
+
+    __tablename__ = "wisdom_links"
+    __table_args__ = (
+        CheckConstraint("from_node_id <> to_node_id", name="ck_wisdom_links_no_self_loop"),
+        CheckConstraint("kind IN ('prerequisite', 'shared_weakness', 'contrast', 'exam_combo')"),
+        CheckConstraint("confidence >= 0.0 AND confidence <= 1.0"),
+        CheckConstraint("status IN ('candidate', 'active', 'archived')"),
+        Index(
+            "ux_wisdom_links_unique",
+            "user_id",
+            "from_node_id",
+            "to_node_id",
+            "kind",
+            text("COALESCE(sub_skill_id, '')"),
+            unique=True,
+        ),
+        Index("ix_wisdom_links_user_from_status", "user_id", "from_node_id", "status"),
+        Index("ix_wisdom_links_user_to_status", "user_id", "to_node_id", "status"),
+    )
+
+    subject_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    from_node_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("wisdom_nodes.id", ondelete="CASCADE"), index=True
+    )
+    to_node_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("wisdom_nodes.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(30))
+    sub_skill_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("wisdom_subskills.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0", nullable=False)
+    sample_stats_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    provenance_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="candidate", server_default="candidate", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class WisdomDiagnosis(Identity, Owned, Base):
+    """S1-B 5 态多轮诊断状态机持久化记录（每会话至多 1 条活跃诊断，version CAS 防并发冲突）。"""
+
+    __tablename__ = "wisdom_diagnoses"
+    __table_args__ = (
+        CheckConstraint("phase IN ('probe', 'verify', 'root_cause_lock', 'micro_drill', 'closure')"),
+        CheckConstraint(
+            "closure_status IS NULL OR closure_status IN ("
+            "'pending_verify', 'passed_on_spot', 'delayed_retest_scheduled', 'open_hypothesis', 'skipped')"
+        ),
+        CheckConstraint("version >= 1"),
+        Index(
+            "ux_wisdom_diagnoses_active_session",
+            "user_id",
+            "session_id",
+            unique=True,
+            sqlite_where=text("phase <> 'closure'"),
+        ),
+        Index("ix_wisdom_diagnoses_user_session_updated", "user_id", "session_id", "updated_at"),
+    )
+
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
+    )
+    subject_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("subjects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    node_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("wisdom_nodes.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    sub_skill_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("wisdom_subskills.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    phase: Mapped[str] = mapped_column(String(30), default="probe", server_default="probe", nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    probe_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    drill_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    active_check_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("wisdom_micro_checks.check_id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    locked_root_cause: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    closure_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    hypotheses_json: Mapped[list] = mapped_column(JSON, default=list)
+    evidence_trail_json: Mapped[list] = mapped_column(JSON, default=list)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class WisdomSubskillMerge(Identity, Owned, Created, Base):
+    """S1-B 近似子技能聚类合并审计与快照表（支持完整撤销回放）。"""
+
+    __tablename__ = "wisdom_subskill_merges"
+    __table_args__ = (
+        CheckConstraint("source_skill_id <> target_skill_id", name="ck_wisdom_subskill_merges_no_self"),
+        CheckConstraint("similarity >= 0.0 AND similarity <= 1.0"),
+        CheckConstraint("method IN ('auto_batch', 'manual')"),
+        CheckConstraint("status IN ('applied', 'reverted')"),
+        Index("ix_wisdom_subskill_merges_user_subject_status", "user_id", "subject_id", "status", "created_at"),
+    )
+
+    subject_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    source_skill_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("wisdom_subskills.id", ondelete="CASCADE"), index=True
+    )
+    target_skill_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("wisdom_subskills.id", ondelete="CASCADE"), index=True
+    )
+    similarity: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0", nullable=False)
+    contract_fingerprint: Mapped[str] = mapped_column(String(160), default="", server_default="", nullable=False)
+    method: Mapped[str] = mapped_column(String(20), default="auto_batch", server_default="auto_batch", nullable=False)
+    snapshot_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="applied", server_default="applied", nullable=False)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -292,14 +292,45 @@ def submit_micro_check(
         verification="verified" if grade_res.outcome in ("pass", "signature_error") else "unverified",
         detail_json={"outcome": grade_res.outcome, "matched_signature": grade_res.matched_signature},
     )
+    if row.direct_subskill_id and not was_assisted and not self_reported_guess and grade_res.outcome != "abstain":
+        prior_log = db.scalar(
+            select(WisdomPolicyLog)
+            .where(
+                WisdomPolicyLog.user_id == uid,
+                WisdomPolicyLog.sub_skill_id == row.direct_subskill_id,
+                WisdomPolicyLog.family_id != (row.family_id or ""),
+                WisdomPolicyLog.followup_outcome.is_(None),
+            )
+            .order_by(WisdomPolicyLog.created_at.desc())
+            .limit(1)
+        )
+        if prior_log is not None:
+            prior_log.followup_outcome = grade_res.outcome
+            prior_log.next_unprompted_new_family_pass = grade_res.outcome == "pass"
+
     db.add(WisdomPolicyLog(
         user_id=uid, session_id=row.session_id, sub_skill_id=row.direct_subskill_id,
         action="MICRO_VERIFY", difficulty="medium", family_id=row.family_id,
-        assisted=was_assisted, followup_outcome=grade_res.outcome,
-        next_unprompted_new_family_pass=(grade_res.outcome == "pass" and not was_assisted and not self_reported_guess),
+        assisted=was_assisted, followup_outcome=None,
+        next_unprompted_new_family_pass=None,
         created_at=stamp,
     ))
     db.flush()
+
+    from .wisdom_diagnosis import advance_diagnosis_on_check_submit
+
+    diag_out = advance_diagnosis_on_check_submit(
+        db,
+        uid,
+        session_id=row.session_id,
+        check_id=row.check_id,
+        family_id=row.family_id,
+        outcome=grade_res.outcome,
+        matched_signature=grade_res.matched_signature,
+        used_hint=was_assisted,
+        used_answer=False,
+        is_guess=bool(self_reported_guess),
+    )
 
     if row.direct_subskill_id:
         evs = collect_subskill_evidences(db, uid, row.direct_subskill_id)
@@ -313,6 +344,8 @@ def submit_micro_check(
         "matched_signature": grade_res.matched_signature, "reason_code": grade_res.reason_code,
         "feedback": grade_res.detail_safe, "subskill_status": subskill_status,
         "next_action": next_action, "idempotent_replay": False, "evidence_id": evidence_id,
+        "diagnosis_phase": diag_out.phase if diag_out is not None else None,
+        "locked_root_cause": diag_out.locked_root_cause if diag_out is not None else None,
     }
 
 
@@ -361,5 +394,26 @@ def skip_micro_check(db: Session, user_id: str | None, check_id: str) -> dict[st
         )
         .values(status="skipped", outcome="abstain")
     )
+    from ..wisdom_models import WisdomDiagnosis
+
+    active_diag = db.scalar(
+        select(WisdomDiagnosis).where(
+            WisdomDiagnosis.user_id == uid,
+            WisdomDiagnosis.session_id == row.session_id,
+            WisdomDiagnosis.phase != "closure",
+            WisdomDiagnosis.active_check_id == row.check_id,
+        )
+    )
+    if active_diag is not None:
+        db.execute(
+            update(WisdomDiagnosis)
+            .where(
+                WisdomDiagnosis.id == active_diag.id,
+                WisdomDiagnosis.user_id == uid,
+                WisdomDiagnosis.version == active_diag.version,
+                WisdomDiagnosis.active_check_id == row.check_id,
+            )
+            .values(active_check_id=None, version=WisdomDiagnosis.version + 1, updated_at=stamp)
+        )
     db.flush()
     return {"check_id": row.check_id, "status": "skipped", "next_action": "DIRECT_EXPLAIN"}

@@ -1,16 +1,21 @@
 import { Link } from "react-router-dom";
 import { BookOpen, Sparkles } from "lucide-react";
 import type {
+  WisdomLinkOut,
   WisdomMicroCheckPublic,
   WisdomMicroCheckSubmitResponse,
   WisdomNodeView,
 } from "../../api/types";
 import { Button } from "../Button";
 import { MicroCheckCard } from "../chat/MicroCheckCard";
+import { WisdomMemoryChain } from "./WisdomMemoryChain";
 import { ANCHOR_KIND_LABEL, formatProfileMeta, getSubskillStatusMeta } from "./wisdomLabels";
 
 interface WisdomNodeDetailProps {
   node: WisdomNodeView | null;
+  nodes: WisdomNodeView[];
+  links: WisdomLinkOut[];
+  onSelectNode: (nodeId: string) => void;
   activeCheck: WisdomMicroCheckPublic | null;
   issuingCheck: boolean;
   onIssueMicroCheck: (node: WisdomNodeView, subskillId?: string | null) => void;
@@ -18,9 +23,12 @@ interface WisdomNodeDetailProps {
   onDismissMicroCheck: () => void;
 }
 
-/** 智慧库右栏主阅读卡：AI 知识脉络与真题锚点、细粒度子技能状态、叠加个人薄弱记忆与内联单步微检验。 */
+/** 智慧库右栏主阅读卡：AI 知识脉络与真题锚点、细粒度子技能状态、关联记忆链、叠加个人薄弱记忆与内联单步微检验。 */
 export function WisdomNodeDetail({
   node,
+  nodes,
+  links,
+  onSelectNode,
   activeCheck,
   issuingCheck,
   onIssueMicroCheck,
@@ -198,7 +206,15 @@ export function WisdomNodeDetail({
         )}
       </section>
 
-      {/* 区块 3：叠加个人薄弱记忆与加急记录 */}
+      {/* 区块 3：从线性主干延伸出的 1-hop 关联记忆链 */}
+      <WisdomMemoryChain
+        nodeId={node.id}
+        nodes={nodes}
+        links={links}
+        onSelectNode={onSelectNode}
+      />
+
+      {/* 区块 4：叠加个人薄弱记忆与加急记录 */}
       <section aria-label="个人薄弱记忆与加急记录" className="space-y-3 border-t border-line/60 pt-5">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-medium text-muted">叠加个人薄弱记忆与加急记录</h3>

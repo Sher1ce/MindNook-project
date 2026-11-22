@@ -1,6 +1,8 @@
 // API 客户端：core 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import type {
   Citation,
+  DiagnosisClosureStatus,
+  DiagnosisPhase,
   Document,
   MicroCheckOption,
   ResearchMeta,
@@ -8,6 +10,7 @@ import type {
   SendMessageInput,
   SuggestIngest,
   WebCitation,
+  WisdomDiagnosisSummary,
   WisdomMicroCheckPublic,
   WisdomStreamEvent,
 } from "../types";
@@ -23,7 +26,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function fetchJson(path: string, init: RequestInit = {}): Promise<{ data: unknown; status: number }> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, init);
@@ -55,8 +58,23 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
     throw new ApiError(detail, response.status);
   }
+  return { data, status: response.status };
+}
+
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { data, status } = await fetchJson(path, init);
   if (data === null || typeof data !== "object") {
-    throw new ApiError("服务响应异常：返回的数据格式不正确，请稍后重试。", response.status);
+    throw new ApiError("服务响应异常：返回的数据格式不正确，请稍后重试。", status);
+  }
+  return data as T;
+}
+
+/** 允许服务端返回 JSON null 的请求封装（如查询当前会话活跃诊断）。 */
+export async function requestNullable<T>(path: string, init: RequestInit = {}): Promise<T | null> {
+  const { data, status } = await fetchJson(path, init);
+  if (data === null) return null;
+  if (typeof data !== "object") {
+    throw new ApiError("服务响应异常：返回的数据格式不正确，请稍后重试。", status);
   }
   return data as T;
 }
@@ -230,6 +248,32 @@ export function normalizeMicroCheckPublic(value: unknown): WisdomMicroCheckPubli
   };
 }
 
+const DIAGNOSIS_PHASES = new Set<DiagnosisPhase>(["probe", "verify", "root_cause_lock", "micro_drill", "closure"]);
+const DIAGNOSIS_CLOSURES = new Set<DiagnosisClosureStatus>([
+  "pending_verify", "passed_on_spot", "delayed_retest_scheduled", "open_hypothesis", "skipped",
+]);
+
+export function normalizeDiagnosisSummary(value: unknown): WisdomDiagnosisSummary | null {
+  const row = asRecord(value);
+  if (!row) return null;
+  const diagId = typeof row.id === "string" ? row.id.trim() : "";
+  const rawPhase = typeof row.phase === "string" ? row.phase : "";
+  if (!diagId || !DIAGNOSIS_PHASES.has(rawPhase as DiagnosisPhase)) return null;
+  const rawClosure = typeof row.closure_status === "string" ? row.closure_status : "";
+  return {
+    id: diagId,
+    phase: rawPhase as DiagnosisPhase,
+    version: numberOrUndefined(row.version) ?? 1,
+    probe_count: numberOrUndefined(row.probe_count) ?? 0,
+    drill_count: numberOrUndefined(row.drill_count) ?? 0,
+    active_check_id: typeof row.active_check_id === "string" && row.active_check_id.trim() ? row.active_check_id : null,
+    locked_root_cause: typeof row.locked_root_cause === "string" && row.locked_root_cause.trim() ? row.locked_root_cause : null,
+    closure_status: DIAGNOSIS_CLOSURES.has(rawClosure as DiagnosisClosureStatus)
+      ? (rawClosure as DiagnosisClosureStatus)
+      : null,
+  };
+}
+
 export function normalizeWisdomEvent(data: Record<string, unknown>): WisdomStreamEvent {
   return {
     action: typeof data.action === "string" ? data.action : "DIRECT_EXPLAIN",
@@ -240,6 +284,7 @@ export function normalizeWisdomEvent(data: Record<string, unknown>): WisdomStrea
     degraded: data.degraded === true,
     degraded_reason: typeof data.degraded_reason === "string" && data.degraded_reason.trim() ? data.degraded_reason : null,
     micro_check: normalizeMicroCheckPublic(data.micro_check),
+    diagnosis: normalizeDiagnosisSummary(data.diagnosis),
   };
 }
 

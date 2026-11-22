@@ -3,6 +3,7 @@ import { ArrowRight, Lightbulb, Send, SkipForward, X } from "lucide-react";
 import { api } from "../../api/client";
 import type {
   MicroCheckOutcome,
+  WisdomDiagnosisSummary,
   WisdomMicroCheckPublic,
   WisdomMicroCheckSkipResponse,
   WisdomMicroCheckSubmitResponse,
@@ -11,9 +12,13 @@ import { Button } from "../Button";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { useToast } from "../Toast";
 import { getSubskillStatusMeta } from "../wisdom/wisdomLabels";
+import { DiagnosisProgressRail } from "./DiagnosisProgressRail";
 
 interface MicroCheckCardProps {
   check: WisdomMicroCheckPublic;
+  diagnosis?: WisdomDiagnosisSummary | null;
+  exitingDiagnosis?: boolean;
+  onExitDiagnosis?: () => void;
   onResult?: (result: WisdomMicroCheckSubmitResponse) => void;
   onSkipped?: (result: WisdomMicroCheckSkipResponse) => void;
   onContinueExplain?: () => void;
@@ -35,6 +40,9 @@ function makeIdempotencyKey(checkId: string): string {
 /** 极简单步诊断微检验卡片：MCQ 按 key 展示与提交，支持靠猜自报与后续讲解闭环，永不假定或渲染答案。 */
 export function MicroCheckCard({
   check,
+  diagnosis,
+  exitingDiagnosis = false,
+  onExitDiagnosis,
   onResult,
   onSkipped,
   onContinueExplain,
@@ -121,6 +129,15 @@ export function MicroCheckCard({
       aria-label="单步诊断微检验"
       className={`rounded-panel border border-line bg-surface/60 transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${compact ? "p-3.5" : "p-4"}`}
     >
+      {diagnosis && (
+        <DiagnosisProgressRail
+          diagnosis={diagnosis}
+          exiting={exitingDiagnosis}
+          onExitDiagnosis={onExitDiagnosis}
+          onDirectExplain={onContinueExplain}
+          embedded
+        />
+      )}
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-medium text-muted">
           <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
