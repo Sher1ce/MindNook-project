@@ -23,7 +23,10 @@ MAX_BRIEF_BYTES = 8192
 MAX_DIAGNOSIS_ROUNDS = 2
 
 ACTION_SPECS: dict[PedagogicalAction, tuple[tuple[str, ...], int]] = {
-    "DIRECT_EXPLAIN": (("key_step_breakdown", "isomorphic_example", "citations"), 520),
+    "DIRECT_EXPLAIN": (
+        ("core_intuition_and_conditions", "question_type_taxonomy", "worked_example_aligned", "pitfall_counterexample", "citations"),
+        1800,
+    ),
     "EXAM_SPRINT_PLAN": (("plan_steps_max_3", "first_action", "citations"), 480),
     "SCAFFOLD_HINT": (("single_scaffold_hint", "next_step_prompt", "citations"), 320),
     "MICRO_VERIFY": (("local_grade_feedback", "next_transfer_prompt", "citations"), 360),
