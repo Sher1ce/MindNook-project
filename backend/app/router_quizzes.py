@@ -389,7 +389,22 @@ def _submit_quiz(quiz_id, body, db):
             occurred_at=attempt.submitted_at, source=source,
             reference_answer=references.get(question.id),
         )
+    from .services.wisdom_observations import emit_domain_signal
+    for question, result in zip(questions, results):
+        if result.grading_status != "graded":
+            continue
+        emit_domain_signal(
+            db,
+            user_id,
+            origin_kind="quiz",
+            origin_key=f"quiz:{attempt.id}:{question.id}",
+            focus_key=f"q:{question.id}",
+            correct=result.correct,
+            urgent_title=f"测验错题：{question.stem[:40]}",
+            urgent_summary=f"quiz:{quiz_id}; source={source}",
+        )
     attempt.results = saved_results
+    db.commit()
     refs = [{"kind": "quiz_attempt", "id": attempt.id, "question_key": question.id} for question in questions]
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results, attempt_id=attempt.id,

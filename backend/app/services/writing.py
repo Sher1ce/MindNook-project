@@ -158,6 +158,20 @@ def grade_submission(db, user_id, payload, *, commit=True):
         score=report["score"], band=report["band"], report=report,
     )
     db.add(submission)
+    db.flush()
+    from .wisdom_observations import emit_domain_signal
+    emit_domain_signal(
+        db,
+        user_id,
+        origin_kind="writing",
+        origin_key=f"writing:{submission.id}",
+        focus_key=f"{context['type']}:{context['level']}",
+        subject_name="英语",
+        correct=submission.score >= 9.0,
+        urgent_title=f"英语写作薄弱（{submission.score}分）：{report.get('overall', '')[:36]}",
+        urgent_summary=f"band={report.get('band', '')}; words={submission.word_count}",
+        detail_json={"score": submission.score, "band": submission.band},
+    )
     if commit:
         db.commit()
     else:

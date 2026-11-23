@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..memory_models import LearnerMemory
-from ..models import ChatMessage, ChatSession, now
+from ..models import ChatMessage, ChatSession, KnowledgePoint, Subject, now
 from ..wisdom_models import WisdomJob, WisdomObservation
 
 __all__ = [
@@ -17,6 +17,7 @@ __all__ = [
     "URGENT_TTL_DAYS",
     "record_observation",
     "record_urgent_diagnostic_memory",
+    "emit_domain_signal",
     "enqueue_post_chat_extraction",
 ]
 
@@ -238,3 +239,62 @@ def enqueue_post_chat_extraction(
     db.add(job)
     db.flush()
     return job
+
+
+def emit_domain_signal(
+    db: Session,
+    user_id: str | None,
+    *,
+    origin_kind: str,
+    origin_key: str,
+    focus_key: str,
+    subject_id: str | None = None,
+    subject_name: str | None = None,
+    point_ids: list[str] | None = None,
+    correct: bool | None = None,
+    evidence_id: str | None = None,
+    urgent_title: str | None = None,
+    urgent_summary: str | None = None,
+    detail_json: dict[str, Any] | None = None,
+) -> WisdomObservation:
+    """全站角落统一向 S1 智慧库回流观察流水；答错或薄弱时同步写入急诊记忆。"""
+    uid = user_id or get_settings().default_user_id
+    resolved_subject_id = subject_id
+    first_point_id = point_ids[0] if point_ids else None
+    if not resolved_subject_id and first_point_id:
+        resolved_subject_id = db.scalar(
+            select(KnowledgePoint.subject_id).where(
+                KnowledgePoint.id == first_point_id, KnowledgePoint.user_id == uid,
+            ),
+        )
+    if not resolved_subject_id and subject_name:
+        resolved_subject_id = db.scalar(
+            select(Subject.id).where(Subject.user_id == uid, Subject.name == subject_name),
+        )
+
+    verification = "verified" if correct is not None else "unverified"
+    obs = record_observation(
+        db,
+        uid,
+        origin_key=origin_key,
+        focus_key=focus_key,
+        origin_kind=origin_kind,
+        evidence_id=evidence_id,
+        verification=verification,
+        detail_json={
+            **(detail_json or {}),
+            **({"correct": correct} if correct is not None else {}),
+            **({"subject_id": resolved_subject_id} if resolved_subject_id else {}),
+        },
+    )
+    if correct is False and urgent_title:
+        record_urgent_diagnostic_memory(
+            db,
+            uid,
+            subject_id=resolved_subject_id,
+            knowledge_point_id=first_point_id,
+            title=urgent_title[:200],
+            summary=(urgent_summary or origin_key)[:400],
+            origin_key=origin_key,
+        )
+    return obs

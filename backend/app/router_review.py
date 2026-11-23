@@ -141,6 +141,18 @@ def _attempt_review(db, item_id, body):
             occurred_at=history.created_at, source="review",
             reference_answer=question.answer, explanation=question.explanation,
         )
+    from .services.wisdom_observations import emit_domain_signal
+    emit_domain_signal(
+        db,
+        item.user_id,
+        origin_kind="review",
+        origin_key=f"review:{history.id}",
+        focus_key=f"q:{question.id}",
+        correct=grade.correct,
+        urgent_title=f"复习答错：{question.stem[:40]}",
+        urgent_summary=f"review_item:{item.id}",
+    )
+    db.commit()
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,
                       interval_days=item.interval_days, ease=item.ease, status=item.status,

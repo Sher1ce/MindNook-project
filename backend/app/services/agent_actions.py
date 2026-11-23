@@ -22,6 +22,7 @@ from ..schemas.agent_actions import (
 from ..wisdom_models import WisdomNode
 from . import exam_guard, exam_mode
 from .ai_contract import CODE_FORBIDDEN, CODE_INVALID_ARGS, ToolError, ToolOutput
+from .wisdom_observations import emit_domain_signal
 
 _DRILL_TTL_MINUTES = 120
 _SPACE = re.compile(r"\s+")
@@ -227,6 +228,18 @@ def submit_drill_grade(db: Session, user_id: str, drill_id: str, args: GradeDril
     )
     drill.submission_fingerprint = sub_fp
     drill.result_json = grade.model_dump(mode="json")
+    emit_domain_signal(
+        db,
+        user_id,
+        origin_kind="chat_drill",
+        origin_key=f"drill:{drill.id}",
+        focus_key=point_ids[0] if point_ids else f"q:{question.id}",
+        point_ids=point_ids,
+        correct=correct,
+        evidence_id=evidence_ids[0] if evidence_ids else None,
+        urgent_title=f"对话重测卡点：{question.stem[:40]}",
+        urgent_summary=f"question:{question.id}; independent={independent}",
+    )
     db.commit()
     return grade
 

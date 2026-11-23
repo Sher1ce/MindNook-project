@@ -124,6 +124,20 @@ def ask(db, user_id, body):
             except Exception as exc:  # 配置、供应商、权限/快照变更均安全降级；不记录原始文本
                 logger.info("assistant_degraded error_type=%s", type(exc).__name__)
         cited = bool(result["citations"])
+        if not degraded:
+            from .wisdom_observations import emit_domain_signal
+            anchors = body.anchors or {}
+            emit_domain_signal(
+                db,
+                user_id,
+                origin_kind="assistant",
+                origin_key=f"assistant:{body.surface}:{hash(body.question) & 0xffffffff}",
+                focus_key=str(anchors.get("knowledge_point_id") or anchors.get("subject_id") or body.surface),
+                subject_id=anchors.get("subject_id"),
+                point_ids=[anchors["knowledge_point_id"]] if anchors.get("knowledge_point_id") else None,
+                detail_json={"surface": body.surface, "cited": cited},
+            )
+            db.commit()
         return AskOut(**result, used_tools=tools, degraded=degraded)
     finally:
         tool_calls = budget.uses
