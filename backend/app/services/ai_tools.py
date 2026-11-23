@@ -24,7 +24,6 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ..curation_models import DocumentVersion
 from ..models import (
     Course,
     CourseLesson,
@@ -44,7 +43,7 @@ from ..schemas.ai_assistant import (
     QueryLearnerMemoryArgs,
     SearchChunksArgs,
     SearchKnowledgePointsArgs,
-    ToolArgs,
+    StrictArgs,
 )
 from .ai_contract import (
     CODE_FORBIDDEN,
@@ -72,6 +71,8 @@ from .ai_contract import (
     utc_now_iso,
     validation_message,
 )
+from . import ai_tool_docs, ai_tool_math, ai_tool_subjects
+from .ai_tool_docs import ChunkScope, document_versions
 from .ai_tool_paths import get_learning_path
 from .due_service import due_reviews
 from .knowledge import points_document_ids
@@ -148,24 +149,6 @@ def _course_links(db: Session, user_id: str,
     return links
 
 
-def _document_versions(db: Session, user_id: str, document_ids: set[str]) -> dict[str, str]:
-    """已治理资料取最近快照版本；未产生版本的资料用 document:<id> 兜底。"""
-    versions = {document_id: f"document:{document_id}" for document_id in document_ids}
-    if not document_ids:
-        return versions
-    rows = db.execute(
-        select(DocumentVersion.document_id, DocumentVersion.id)
-        .where(DocumentVersion.user_id == user_id,
-               DocumentVersion.document_id.in_(document_ids))
-        .order_by(DocumentVersion.document_id, DocumentVersion.created_at.desc(),
-                  DocumentVersion.id.desc())
-    )
-    for document_id, version_id in rows:
-        if versions[document_id].startswith("document:"):
-            versions[document_id] = version_id
-    return versions
-
-
 def _answer_key_document(document: Document) -> bool:
     """P0 防剧透：答案/解答类资料不进入 AI 引用，即使被显式范围命中。"""
     haystack = " ".join([document.title or "", document.filename or "",
@@ -233,14 +216,6 @@ def search_knowledge_points(db: Session, user_id: str,
                       truncated=truncated)
 
 
-@dataclass(frozen=True)
-class ChunkScope:
-    """Server-owned retrieval scope. Agent chunk reads always use the S1 safe projection."""
-
-    document_ids: tuple[str, ...] | None = None
-    subject_id: str | None = None
-
-
 def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
                   *, scope: ChunkScope | None = None) -> ToolOutput:
     empty = {"items": [], "total_returned": 0}
@@ -288,7 +263,7 @@ def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
     hits = [hit for hit in hits if hit.chunk.document_id in documents
             and not _answer_key_document(documents[hit.chunk.document_id])]
     hits = hits[: args.limit]
-    versions = _document_versions(db, user_id, {hit.chunk.document_id for hit in hits})
+    versions = document_versions(db, user_id, {hit.chunk.document_id for hit in hits})
     items = []
     truncated = False
     for hit in hits:
@@ -441,7 +416,7 @@ def get_review_due(db: Session, user_id: str, args: GetReviewDueArgs) -> ToolOut
 class Tool:
     name: str
     description: str
-    args_model: type[ToolArgs]
+    args_model: type[StrictArgs]
     handler: Callable[..., ToolOutput]
 
 
@@ -467,8 +442,13 @@ TOOLS: dict[str, Tool] = {
     "query_learner_memory": Tool(
         "query_learner_memory", "按层级（core/subject/chapter/event）与关键词检索学习者分层会话记忆库",
         QueryLearnerMemoryArgs, query_learner_memory),
+    **{definition[0]: Tool(*definition) for definition in (
+        *ai_tool_docs.TOOL_DEFINITIONS, ai_tool_math.TOOL_DEFINITION, *ai_tool_subjects.TOOL_DEFINITIONS,
+    )},
 }
 
+_SCOPED_TOOLS = {"search_chunks", "get_wisdom_status", "get_paper_summary",
+                 *(definition[0] for definition in ai_tool_docs.TOOL_DEFINITIONS)}
 
 def specs() -> list[dict]:
     """工具清单：名称、说明与参数 JSON Schema（供运行时/调试对齐）。"""
@@ -503,12 +483,14 @@ def reset_budgets() -> None:
         _BUDGETS.clear()
 
 
-def _execute(tool: Tool, args: ToolArgs, user_id: str,
-             session_factory=None, chunk_scope: ChunkScope | None = None) -> ToolOutput:
+def _execute(tool: Tool, args: StrictArgs, user_id: str, session_factory=None,
+             chunk_scope: ChunkScope | None = None, deadline: float | None = None) -> ToolOutput:
     factory = session_factory or _session_factory()
     with factory() as session:
         try:
-            if tool.name == "search_chunks" and chunk_scope is not None:
+            if tool.name == "verify_math":
+                return tool.handler(session, user_id, args, deadline=deadline)
+            if tool.name in _SCOPED_TOOLS and chunk_scope is not None:
                 return tool.handler(session, user_id, args, scope=chunk_scope)
             return tool.handler(session, user_id, args)
         except ToolError:
@@ -574,7 +556,8 @@ def call(name: str, arguments: Any, *, user_id: str,
         return _failure(name, started, as_of, CODE_INVALID_ARGS,
                         args_hash, user_id, budget)
     effective_timeout = normalize_timeout(timeout)
-    future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope)
+    future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
+                              time.monotonic() + effective_timeout)
     try:
         output = future.result(timeout=effective_timeout)
     except FuturesTimeout:

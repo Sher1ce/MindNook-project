@@ -13,3 +13,4 @@ trafilatura==2.0.0
 pytest==8.3.4
 numpy==2.2.1
 rapidocr_onnxruntime==1.4.4
+sympy==1.14.0
