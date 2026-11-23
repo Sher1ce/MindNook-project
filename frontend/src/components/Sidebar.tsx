@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
   FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
-  PanelLeftClose, PanelLeftOpen, Search, Settings, Trash2, Wrench, X,
+  PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Trash2, Wrench, X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatSession, Health } from "../api/types";
@@ -68,7 +68,8 @@ function Navigation({
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ learn: true, insights: true, tools: true, recent: true });
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.6.1" : health.version;
+  const [creatingSession, setCreatingSession] = useState(false);
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.6.2" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
@@ -88,6 +89,23 @@ function Navigation({
   }, [loadRecentSessions]);
 
   const toggleGroup = (key: string) => setOpenGroups((old) => ({ ...old, [key]: !old[key] }));
+
+  async function handleCreateSession() {
+    if (creatingSession) return;
+    setCreatingSession(true);
+    try {
+      const created = await api.createSession();
+      setRecentSessions((old) => [created, ...old.filter((s) => s.id !== created.id)].slice(0, 6));
+      setOpenGroups((old) => ({ ...old, recent: true }));
+      window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "sidebar" } }));
+      onNavigate?.();
+      navigate(`/?session=${encodeURIComponent(created.id)}`);
+    } catch (cause) {
+      toast(cause);
+    } finally {
+      setCreatingSession(false);
+    }
+  }
 
   async function confirmDeleteSession() {
     if (!deletingSession) return;
@@ -135,6 +153,82 @@ function Navigation({
             <span className={labelClass}>首页</span>
           </NavLink>
         </div>
+
+        {/* Q2：最近对话置于顶部功能分组之上，支持随时一键新建与切换 */}
+        {!slim && (
+          <div>
+            <div className="mb-0.5 flex h-9 items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90">
+              <button
+                type="button"
+                aria-expanded={openGroups.recent !== false}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => toggleGroup("recent")}
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left transition-colors hover:text-text focus:outline-none"
+              >
+                <span>最近对话</span>
+                <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
+              </button>
+              <button
+                type="button"
+                aria-label="新建对话"
+                title="新建对话"
+                disabled={creatingSession}
+                onClick={() => void handleCreateSession()}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-ground/80 hover:text-text disabled:opacity-50"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+            <div
+              className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+                openGroups.recent !== false ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
+              }`}
+            >
+              <div className="min-h-0 max-h-48 space-y-0.5 overflow-y-auto overscroll-contain pl-2">
+                {recentSessions.length === 0 ? (
+                  <button
+                    type="button"
+                    disabled={creatingSession}
+                    onClick={() => void handleCreateSession()}
+                    className="flex h-8 w-full items-center gap-2 rounded-row px-2.5 text-left text-[13px] text-muted transition-colors hover:bg-ground/60 hover:text-text"
+                  >
+                    <Plus size={14} className="shrink-0 opacity-75" aria-hidden="true" />
+                    <span>开始一段新对话</span>
+                  </button>
+                ) : recentSessions.map((session) => {
+                  const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
+                  return (
+                    <div
+                      key={session.id}
+                      className={`group/session flex items-center rounded-row pr-1 transition-colors ${active ? "bg-ground/90 text-text font-medium" : "hover:bg-ground/60"}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigate?.();
+                          navigate(`/?session=${encodeURIComponent(session.id)}`);
+                        }}
+                        title={session.title}
+                        className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-muted hover:text-text"
+                      >
+                        <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
+                        <span className="truncate">{session.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`删除会话 ${session.title}`}
+                        onClick={() => setDeletingSession(session)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover/session:opacity-100 focus-visible:opacity-100"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 三组可折叠分类 + grid-rows 顺滑上补动画 */}
         {navGroups.map((group) => {
@@ -190,59 +284,7 @@ function Navigation({
           );
         })}
 
-        {/* 同一根左侧栏下半段的「最近对话」：零额外占用横向宽度 */}
-        {!slim && recentSessions.length > 0 && (
-          <div className="pt-1">
-            <button
-              type="button"
-              aria-expanded={openGroups.recent !== false}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => toggleGroup("recent")}
-              className="mb-0.5 flex h-9 w-full items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-ground/60 hover:text-text focus:outline-none"
-            >
-              <span>最近对话</span>
-              <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
-            </button>
-            <div
-              className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-                openGroups.recent !== false ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
-              }`}
-            >
-              <div className="min-h-0 space-y-0.5 overflow-hidden pl-2">
-                {recentSessions.map((session) => {
-                  const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
-                  return (
-                    <div
-                      key={session.id}
-                      className={`group/session flex items-center rounded-row pr-1 transition-colors ${active ? "bg-ground/90 text-text font-medium" : "hover:bg-ground/60"}`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onNavigate?.();
-                          navigate(`/?session=${encodeURIComponent(session.id)}`);
-                        }}
-                        title={session.title}
-                        className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-muted hover:text-text"
-                      >
-                        <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
-                        <span className="truncate">{session.title}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`删除会话 ${session.title}`}
-                        onClick={() => setDeletingSession(session)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover/session:opacity-100 focus-visible:opacity-100"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
+        {/* 三组可折叠分类 + grid-rows 顺滑上补动画 */}
       </nav>
 
       {/* 左下角：只保留设置与版本号 */}
