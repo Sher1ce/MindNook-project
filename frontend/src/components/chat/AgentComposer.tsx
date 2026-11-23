@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type RefObject } from "react";
-import { ArrowUp, Globe, ImagePlus, Plus, Sparkles, X } from "lucide-react";
+import { ArrowUp, Globe, ImagePlus, Plus, Quote, Sparkles, X } from "lucide-react";
 import type { Document, ResearchMode } from "../../api/types";
 import { imageAccept } from "../../utils/imageFiles";
 import type { ChatWebMode, WebUsage } from "../../utils/research";
@@ -14,7 +14,9 @@ interface AgentComposerProps {
   textareaRef: RefObject<HTMLTextAreaElement>;
   draft: string;
   onDraftChange: (value: string) => void;
-  onSend: (images?: string[]) => void;
+  onSend: (payload?: { images?: string[]; quote?: string }) => void;
+  quotedText?: string;
+  onClearQuote?: () => void;
   sending: boolean;
   disabled: boolean;
   stream: StreamView | null;
@@ -35,6 +37,8 @@ export function AgentComposer({
   draft,
   onDraftChange,
   onSend,
+  quotedText = "",
+  onClearQuote,
   sending,
   disabled,
   stream,
@@ -63,7 +67,7 @@ export function AgentComposer({
     buildImageDataUrls,
   } = usePastedImages();
 
-  const canSend = !disabled && !sending && !hasReading && (draft.trim().length > 0 || hasReadyImages);
+  const canSend = !disabled && !sending && !hasReading && (draft.trim().length > 0 || hasReadyImages || quotedText.trim().length > 0);
 
   function triggerSend() {
     if (disabled || sending) return;
@@ -72,9 +76,14 @@ export function AgentComposer({
       return;
     }
     const imageUrls = buildImageDataUrls();
-    if (!draft.trim() && imageUrls.length === 0) return;
-    onSend(imageUrls.length > 0 ? imageUrls : undefined);
+    const quote = quotedText.trim();
+    if (!draft.trim() && imageUrls.length === 0 && !quote) return;
+    onSend({
+      ...(imageUrls.length > 0 ? { images: imageUrls } : {}),
+      ...(quote ? { quote } : {}),
+    });
     clearImages();
+    onClearQuote?.();
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -187,6 +196,25 @@ export function AgentComposer({
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {quotedText.trim() && (
+            <div className="mx-3 mt-2.5 flex items-start justify-between gap-2 rounded-control border-l-2 border-accent bg-surface/80 px-3 py-2 text-xs text-muted">
+              <div className="flex min-w-0 items-start gap-1.5">
+                <Quote size={13} className="mt-0.5 shrink-0 text-accent" />
+                <p className="line-clamp-2 break-words text-text/85">{quotedText.trim()}</p>
+              </div>
+              {onClearQuote && (
+                <button
+                  type="button"
+                  aria-label="取消引用"
+                  onClick={onClearQuote}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted hover:bg-ground hover:text-text"
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
           )}
 

@@ -362,10 +362,14 @@ export function useAgentChat() {
     }
   }
 
-  async function send(options: { content?: string; mode?: ResearchMode; images?: string[] } = {}) {
+  async function send(options: { content?: string; mode?: ResearchMode; images?: string[]; quote?: string } = {}) {
     const rawContent = (options.content ?? draft).trim();
     const images = (options.images ?? []).filter(Boolean);
-    const content = rawContent || (images.length > 0 ? `请帮我讲解附带的 ${images.length} 张图片内容` : "");
+    const quote = (options.quote ?? "").trim();
+    const bodyText = rawContent || (quote ? "请针对上面引用的内容进一步讲解" : images.length > 0 ? `请帮我讲解附带的 ${images.length} 张图片内容` : "");
+    const content = quote && bodyText
+      ? `> ${quote.replace(/\r?\n+/g, "\n> ")}\n\n${bodyText}`
+      : bodyText;
     if (!current || !content || sending || busy || messageLoading || messageError) return;
     if (abortRef.current) return;
     const sessionId = current.id;

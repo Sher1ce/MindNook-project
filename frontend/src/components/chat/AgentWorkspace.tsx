@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, Quote, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../../api/client";
 import type { QuoteCategoryFilter, TodayQuote } from "../../api/types";
 import { Button } from "../Button";
@@ -44,6 +44,32 @@ export function AgentWorkspace({
   const [quoteCategory, setQuoteCategory] = useState<QuoteCategoryFilter | undefined>(undefined);
   const [todayQuote, setTodayQuote] = useState<TodayQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quotedText, setQuotedText] = useState("");
+  const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
+
+  function updateSelectionQuote() {
+    const sel = window.getSelection();
+    const container = chat.scrollRef.current;
+    if (!sel || sel.isCollapsed || !container) {
+      setSelectionQuote(null);
+      return;
+    }
+    const text = sel.toString().trim();
+    if (text.length < 2 || !sel.anchorNode || !container.contains(sel.anchorNode)) {
+      setSelectionQuote(null);
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect.width && !rect.height) {
+      setSelectionQuote(null);
+      return;
+    }
+    setSelectionQuote({
+      text: text.slice(0, 400),
+      top: Math.max(12, rect.top - 38),
+      left: Math.min(window.innerWidth - 116, Math.max(12, rect.left + rect.width / 2 - 48)),
+    });
+  }
 
   useEffect(() => {
     let active = true;
@@ -289,7 +315,11 @@ export function AgentWorkspace({
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div
               ref={chat.scrollRef}
-              onScroll={chat.handleScroll}
+              onScroll={() => {
+                chat.handleScroll();
+                if (selectionQuote) setSelectionQuote(null);
+              }}
+              onMouseUp={updateSelectionQuote}
               aria-label="对话消息"
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6"
             >
@@ -436,7 +466,9 @@ export function AgentWorkspace({
               textareaRef={chat.textarea}
               draft={chat.draft}
               onDraftChange={chat.setDraft}
-              onSend={(images) => void chat.send({ images })}
+              onSend={(payload) => void chat.send(payload)}
+              quotedText={quotedText}
+              onClearQuote={() => setQuotedText("")}
               sending={chat.sending}
               disabled={chat.locked || chat.messageLoading || chat.messageError}
               stream={chat.stream}
@@ -472,6 +504,24 @@ export function AgentWorkspace({
           </aside>
         )}
       </div>
+
+      {selectionQuote && (
+        <button
+          type="button"
+          style={{ top: `${selectionQuote.top}px`, left: `${selectionQuote.left}px` }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setQuotedText(selectionQuote.text);
+            setSelectionQuote(null);
+            window.getSelection()?.removeAllRanges();
+            chat.textarea.current?.focus();
+          }}
+          className="fixed z-40 inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs font-medium text-text shadow-md transition-colors hover:border-accent hover:text-accent"
+        >
+          <Quote size={12} className="text-accent" />
+          引用提问
+        </button>
+      )}
 
       {chat.pendingDelete && (
         <ConfirmActionDialog
