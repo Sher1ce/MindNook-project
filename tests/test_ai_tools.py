@@ -35,7 +35,8 @@ from app.services.ai_contract import SAFE_ERRORS, ToolBudget
 TOOL_NAMES = {"search_knowledge_points", "search_chunks", "get_mastery",
               "get_mistakes", "get_review_due", "get_learning_path", "query_learner_memory",
               "list_documents", "list_courses", "get_document_outline", "read_document_section",
-              "verify_math", "get_wisdom_status", "grade_english_essay", "lookup_vocab", "get_paper_summary"}
+              "verify_math", "get_wisdom_status", "grade_english_essay", "lookup_vocab", "get_paper_summary",
+              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions"}
 ENVELOPE_KEYS = {"status", "data", "as_of_utc", "source_versions", "truncated"}
 
 

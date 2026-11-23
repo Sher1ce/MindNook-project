@@ -8,7 +8,6 @@ import {
 import { api } from "../api/client";
 import type { ChatSession, Health } from "../api/types";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
-import { QUICK_ASK_TITLE } from "./quickAsk/QuickAskContext";
 import { useToast } from "./Toast";
 
 type NavItem = { to: string; label: string; Icon: typeof Home; match?: (pathname: string, search: string) => boolean };
@@ -69,7 +68,7 @@ function Navigation({
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ learn: true, insights: true, tools: true, recent: true });
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
-  const version = !health?.version || health.version.startsWith("Beta") ? "v1.0" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.5" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
@@ -77,7 +76,7 @@ function Navigation({
 
   const loadRecentSessions = useCallback(() => {
     void api.sessions()
-      .then((list) => setRecentSessions(list.filter((s) => s.title !== QUICK_ASK_TITLE).slice(0, 6)))
+      .then((list) => setRecentSessions(list.slice(0, 6)))
       .catch(() => undefined);
   }, []);
 

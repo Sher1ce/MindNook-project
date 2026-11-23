@@ -29,10 +29,17 @@ _PRIVATE_KEYS = FORBIDDEN_PRIVATE_KEYS | {"kp_analysis", "rubric", "grading_anch
 _NO_REVEAL_ACTIONS = {"DIAGNOSE_STEP", "SCAFFOLD_HINT", "MICRO_VERIFY", "CONTRAST_DRILL"}
 _SAFE_TOOLS = {
     "search_chunks": "检索资料片段", "search_knowledge_points": "查找知识点", "get_mastery": "查看掌握度",
+    "list_documents": "查看资料目录", "get_document_outline": "查看资料大纲", "read_document_section": "精读资料段落",
+    "verify_math": "数学符号验算",
 }
 _TOOL_LABELS = {
     **_SAFE_TOOLS, "get_learning_path": "查找学习路径", "get_mistakes": "查看错题题干",
-    "get_review_due": "查看到期复习",
+    "get_review_due": "查看到期复习", "query_learner_memory": "检索学习记忆",
+    "list_courses": "查找课程讲次", "get_wisdom_status": "读取智慧库状态",
+    "grade_english_essay": "诊断英语作文", "lookup_vocab": "查询英语词库",
+    "get_paper_summary": "读取论文摘要",
+    "pull_mistake_drill": "拉取错题重测", "grade_and_record": "判分并记录证据",
+    "save_note_or_card_draft": "保存笔记或复习卡草稿", "suggest_workspace_actions": "生成工作台建议",
 }
 _MODEL_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="agent-model")
 _TOOL_WORKERS = ThreadPoolExecutor(max_workers=12, thread_name_prefix="agent-dispatch")
@@ -48,6 +55,8 @@ class AgentResult:
     chunks: tuple[str, ...] = ()
     citations: dict[int, dict] = field(default_factory=dict)
     degraded_reason: str | None = None
+    drills: tuple[dict, ...] = ()
+    actions: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -319,8 +328,9 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     factory = sessionmaker(bind=db.get_bind())
     scope = ai_tools.ChunkScope(tuple(document_ids) if document_ids is not None else None, subject_id)
     labels = _SAFE_TOOLS if restrict_reveal(decision) else _TOOL_LABELS
-    if document_ids is not None or subject_id is not None:
-        labels = {"search_chunks": _SAFE_TOOLS["search_chunks"]}
+    if document_ids is not None and not restrict_reveal(decision):
+        # 限域模式下仍保留资料精读、数学验算与受控对话动作，仅限制资料检索范围。
+        labels = {k: v for k, v in _TOOL_LABELS.items() if k != "get_paper_summary"}
     tools = [{"type": "function", "function": {"name": spec["name"], "description": spec["description"],
                                                "parameters": spec["arguments"]}}
              for spec in ai_tools.specs() if spec["name"] in labels]
@@ -336,6 +346,8 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     next_index = initial_count + 1
     seen, seen_ids = set(), set()
     has_results = False
+    emitted_drills: list[dict] = []
+    emitted_actions: list[dict] = []
     reason = "step_limit"
 
     for step in range(1, settings.agent_max_steps + 1):
@@ -381,6 +393,14 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         for request, result in zip(requests, results, strict=True):
             if request.call.name == "search_chunks" and result.get("status") == STATUS_OK:
                 next_index = _bind_citations(result, indices, next_index)
+            elif request.call.name == "pull_mistake_drill" and result.get("status") == STATUS_OK:
+                for item in (result.get("data") or {}).get("items") or []:
+                    if isinstance(item, dict) and len(emitted_drills) < 3:
+                        emitted_drills.append(item)
+            elif request.call.name == "suggest_workspace_actions" and result.get("status") == STATUS_OK:
+                item = (result.get("data") or {}).get("item")
+                if isinstance(item, dict) and len(emitted_actions) < 3:
+                    emitted_actions.append(item)
         has_results |= any(result.get("status") == STATUS_OK for result in results)
         exchanges.append((requests, results))
         transcript = _fit_trace(base, exchanges)
@@ -409,7 +429,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     else:
         exam_guard.guard_output(db)
         if reply.chunks and not reply.calls:
-            return AgentResult(reply.chunks, citations, reason)
+            return AgentResult(reply.chunks, citations, reason, tuple(emitted_drills), tuple(emitted_actions))
 
     exam_guard.guard_output(db)
     if citations and not restrict_reveal(decision):
@@ -419,7 +439,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         )
     else:
         text = "本次未能完成回答。可以缩小问题范围，或先告诉我你卡在哪一步。"
-    return AgentResult((text,), citations, reason)
+    return AgentResult((text,), citations, reason, tuple(emitted_drills), tuple(emitted_actions))
 
 
 def suppress_web_for_wisdom(route) -> bool:

@@ -5,7 +5,7 @@ from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, Created, Identity, Owned, now
 
-__all__ = ['ChatSession', 'ChatMessage', 'WebUsage']
+__all__ = ['ChatSession', 'ChatMessage', 'ChatDrill', 'ChatCardDraft', 'WebUsage']
 
 
 class ChatSession(Identity, Owned, Created, Base):
@@ -31,6 +31,27 @@ class ChatMessage(Identity, Owned, Created, Base):
     web_search_local_coverage: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     web_search_query: Mapped[str | None] = mapped_column(Text)
     web_search_skipped_reason: Mapped[str | None] = mapped_column(String(30).evaluates_none(), default="off", server_default="off")
+    agent_actions_json: Mapped[dict | None] = mapped_column(JSON)
+    agent_drills_json: Mapped[list | None] = mapped_column(JSON)
+    page_context_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
+class ChatDrill(Identity, Owned, Created, Base):
+    __tablename__ = "chat_drills"
+    message_id: Mapped[str | None] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    question_fingerprint: Mapped[str] = mapped_column(String(64))
+    submission_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    result_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
+class ChatCardDraft(Identity, Owned, Created, Base):
+    __tablename__ = "chat_card_drafts"
+    message_id: Mapped[str | None] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    front: Mapped[str] = mapped_column(Text)
+    back: Mapped[str] = mapped_column(Text)
 
 
 class WebUsage(Identity, Owned, Base):

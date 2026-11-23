@@ -1,6 +1,6 @@
 // API 客户端：chat 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, remove, request } from "./core";
-import type { ArxivResult, ChatContext, ChatMessage, ChatSession, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, SendMessageResponse, WebResult } from "../types";
+import type { ArxivResult, ChatContext, ChatMessage, ChatSession, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, SendMessageResponse, WebResult } from "../types";
 
 export const chatApi = {
   sessions: () => request<ChatSession[]>("/chat/sessions"),
@@ -12,6 +12,14 @@ export const chatApi = {
     target: "note" | "knowledge_point"; subject_id?: string; name?: string; knowledge_point_id?: string;
   }) => request<{ event_id: string; knowledge_point_id: string | null }>(
     `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}/save`, json("POST", body),
+  ),
+  submitChatDrill: (drillId: string, body: { answer: string; used_hint?: boolean; used_answer?: boolean }) =>
+    request<DrillGrade>(`/chat/sessions/drills/${id(drillId)}/submit`, json("POST", body)),
+  saveChatDraft: (body: {
+    kind: "note" | "card"; message_id: string; title: string; content: string;
+    back?: string; lesson_id?: string; point_ids?: string[];
+  }) => request<{ draft_id: string; kind: "note" | "card"; status: "draft" }>(
+    "/chat/sessions/drafts/save", json("POST", body),
   ),
   send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext, signal?: AbortSignal) =>
     request<SendMessageResponse>(

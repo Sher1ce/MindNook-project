@@ -16,10 +16,11 @@ from .config import get_settings
 from .db import get_db
 from .llm import LLMError, get_llm
 from .models import ChatMessage, ChatSession, LearningEvent, now
-from .schemas import (
-    ChatOut, MessageIn, MessageOut, OK, SessionIn, SessionOut, StreamMessageIn, TitleIn,
+from .schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
+from .schemas.agent_actions import (
+    ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
 )
-from .services import prompts, research, websearch, wisdom_router
+from .services import agent_actions, prompts, research, websearch, wisdom_router
 from .services.coverage import coverage
 from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
@@ -121,9 +122,10 @@ def save_chat_message(session_id: str, message_id: str, body: ChatSaveIn,
 
 
 @router.post("/{session_id}/messages", response_model=ChatOut)
-def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)):
+def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
-    context_block, _ = resolve_context(db, body.context)
+    active_ctx = body.context or body.page_context
+    context_block, _ = resolve_context(db, active_ctx)
     # 显式传入空数组表示全库；省略该字段时继承会话范围。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
@@ -277,7 +279,12 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
         available_web = {source["index"] for source in sources}
         content = re.sub(r"\[W(\d+)\]", lambda match: match.group() if int(match[1]) in available_web else "", content)
     citations = research.cited_local(available, content)
-    user = ChatMessage(session_id=session_id, role="user", content=body.content)
+    user = ChatMessage(
+        session_id=session_id,
+        role="user",
+        content=body.content,
+        page_context_json=active_ctx.model_dump(mode="json") if active_ctx else None,
+    )
     web_status = dict(
         web_search_used=bool(sources), web_search_query=web_query,
         web_search_skipped_reason=skipped_reason,
@@ -287,6 +294,11 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
                             citations=citations, web_citations=web_citations, **web_status)
     research.guard_chat_persist(db)
     db.add_all([user, assistant])
+    db.flush()
+    if agent and (agent.drills or agent.actions):
+        agent_actions.bind_message_artifacts(
+            db, session.user_id, assistant, list(agent.drills), list(agent.actions),
+        )
     session.updated_at = now()
     db.commit()
     return ChatOut(
@@ -299,10 +311,11 @@ def send_message(session_id: str, body: MessageIn, db: Session = Depends(get_db)
 
 
 @router.post("/{session_id}/messages/stream")
-def stream_message(session_id: str, body: StreamMessageIn, request: Request, db: Session = Depends(get_db)):
-    """研究助理流式回答：stage/delta/citations/meta/done/error 事件。"""
+def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db: Session = Depends(get_db)):
+    """研究助理流式回答：stage/delta/citations/drills/actions/meta/done/error 事件。"""
     session = owned(db, ChatSession, session_id)
-    context_block, context_used = resolve_context(db, body.context)
+    active_ctx = body.context or body.page_context
+    context_block, context_used = resolve_context(db, active_ctx)
     # 显式传入空数组表示全库；省略该字段时继承会话范围（与非流式接口一致）。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
@@ -348,7 +361,12 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
             metadata = research.meta(plan)
             guard_output(stream_db)
             yield _sse("meta", metadata)
-            user = ChatMessage(session_id=session_id, role="user", content=body.content)
+            user = ChatMessage(
+                session_id=session_id,
+                role="user",
+                content=body.content,
+                page_context_json=active_ctx.model_dump(mode="json") if active_ctx else None,
+            )
             assistant = ChatMessage(
                 session_id=session_id, role="assistant", content=content,
                 citations=citations, web_citations=web_citations,
@@ -359,8 +377,18 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
             session = owned(stream_db, ChatSession, session_id)
             research.guard_chat_persist(stream_db)
             stream_db.add_all([user, assistant])
+            stream_db.flush()
+            if plan.agent and (plan.agent.drills or plan.agent.actions):
+                agent_actions.bind_message_artifacts(
+                    stream_db, session.user_id, assistant,
+                    list(plan.agent.drills), list(plan.agent.actions),
+                )
             session.updated_at = now()
             stream_db.commit()
+            if plan.agent and plan.agent.drills:
+                yield _sse("drills", {"message_id": assistant.id, "items": list(plan.agent.drills)})
+            if plan.agent and plan.agent.actions:
+                yield _sse("actions", {"message_id": assistant.id, "items": list(plan.agent.actions)})
             yield _sse("done", {"message_id": assistant.id})
         except Exception as exc:
             stream_db.rollback()
@@ -394,6 +422,27 @@ def stream_message(session_id: str, body: StreamMessageIn, request: Request, db:
         connected_events(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/drills/{drill_id}/submit", response_model=DrillGrade)
+def submit_in_chat_drill(drill_id: str, body: DrillSubmit, db: Session = Depends(get_db)):
+    return agent_actions.submit_drill_grade(
+        db,
+        get_settings().default_user_id,
+        drill_id,
+        body.model_dump(),
+    )
+
+
+@router.post("/drafts/save", response_model=DraftOut)
+def save_in_chat_draft(body: SaveDraft, db: Session = Depends(get_db)):
+    out = agent_actions.save_note_or_card_draft(
+        db,
+        get_settings().default_user_id,
+        body,
+        message_id=body.message_id,
+    )
+    return DraftOut.model_validate(out.data)
 
 
 @router.patch("/{session_id}", response_model=SessionOut)

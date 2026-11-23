@@ -389,6 +389,8 @@ class MessageOut(WebSearchStatus):
     content: str
     citations: list[Citation]
     web_citations: list[WebCitation] = Field(default_factory=list)
+    agent_actions_json: dict | None = None
+    agent_drills_json: list | None = None
     created_at: Timestamp
 
 

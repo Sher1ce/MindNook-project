@@ -11,6 +11,7 @@ import { useToast } from "../Toast";
 import { AgentComposer } from "./AgentComposer";
 import { DiagnosisProgressRail } from "./DiagnosisProgressRail";
 import { MicroCheckCard } from "./MicroCheckCard";
+import { SessionActionBar } from "./SessionActionBar";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
 
 const STARTER_PROMPTS = [
@@ -265,6 +266,9 @@ export function AgentWorkspace({
               </button>
             </div>
           )}
+
+          {/* S2-C 会话上方 Codex 风格工作台建议条（仅作视觉便利入口） */}
+          <SessionActionBar items={chat.topActions} onDismiss={chat.dismissActions} />
 
           {/* 居中对话流（移除 tabIndex={0}，消除点击空白出的绿色聚焦边框） */}
           <div className="relative flex min-h-0 flex-1 flex-col">

@@ -71,7 +71,7 @@ from .ai_contract import (
     utc_now_iso,
     validation_message,
 )
-from . import ai_tool_docs, ai_tool_math, ai_tool_subjects
+from . import agent_actions, ai_tool_docs, ai_tool_math, ai_tool_subjects
 from .ai_tool_docs import ChunkScope, document_versions
 from .ai_tool_paths import get_learning_path
 from .due_service import due_reviews
@@ -443,7 +443,10 @@ TOOLS: dict[str, Tool] = {
         "query_learner_memory", "按层级（core/subject/chapter/event）与关键词检索学习者分层会话记忆库",
         QueryLearnerMemoryArgs, query_learner_memory),
     **{definition[0]: Tool(*definition) for definition in (
-        *ai_tool_docs.TOOL_DEFINITIONS, ai_tool_math.TOOL_DEFINITION, *ai_tool_subjects.TOOL_DEFINITIONS,
+        *ai_tool_docs.TOOL_DEFINITIONS,
+        ai_tool_math.TOOL_DEFINITION,
+        *ai_tool_subjects.TOOL_DEFINITIONS,
+        *agent_actions.TOOL_DEFINITIONS,
     )},
 }
 

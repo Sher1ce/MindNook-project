@@ -167,6 +167,10 @@ export function QuickAskPanel() {
     dialogRef.current?.close();
   }, []);
 
+  const sessionTitle = context.label?.trim()
+    ? `问 AI · ${context.label.trim().slice(0, 24)}`
+    : QUICK_ASK_TITLE;
+
   const initialize = useCallback(async () => {
     if (initializingRef.current) return;
     initializingRef.current = true;
@@ -174,8 +178,11 @@ export function QuickAskPanel() {
     setInitError("");
     try {
       const sessions = await api.sessions();
-      const quickSession = sessions.find((item) => item.title === QUICK_ASK_TITLE)
-        ?? await api.createSession([], QUICK_ASK_TITLE);
+      const existing = sessions.find((item) => item.title === sessionTitle);
+      const quickSession = existing ?? await api.createSession([], sessionTitle);
+      if (!existing) {
+        window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "quick-ask" } }));
+      }
       const history = await api.messages(quickSession.id);
       setMessages(history.filter(Boolean).map(normalizeMessage));
       setSession(quickSession);
@@ -187,7 +194,7 @@ export function QuickAskPanel() {
       initializingRef.current = false;
       setLoadingSession(false);
     }
-  }, [toast]);
+  }, [sessionTitle, toast]);
 
   useEffect(() => {
     if (!open || session || loadingSession || initError) return;
@@ -241,6 +248,7 @@ export function QuickAskPanel() {
       ? { ...active.assistant, stream_error: note }
       : active.assistant;
     setMessages((old) => [...old, active.user, assistant]);
+    window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "quick-ask" } }));
     streamRef.current = null;
     setStreaming(null);
     if (frameRef.current !== null) {
@@ -437,14 +445,25 @@ export function QuickAskPanel() {
               </h2>
               <p className="mt-0.5 text-[13px] text-muted">基于当前页面快速提问</p>
             </div>
-            <button
-              type="button"
-              aria-label="关闭问 AI 面板"
-              onClick={close}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:text-text"
-            >
-              <X size={20} aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-1">
+              {session && (
+                <a
+                  href={`/?session=${encodeURIComponent(session.id)}`}
+                  onClick={close}
+                  className="inline-flex h-8 items-center rounded-row px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
+                >
+                  在首页继续
+                </a>
+              )}
+              <button
+                type="button"
+                aria-label="关闭问 AI 面板"
+                onClick={close}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:text-text"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
           </header>
 
           {contextVisible && (

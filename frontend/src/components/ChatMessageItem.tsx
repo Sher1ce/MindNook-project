@@ -6,6 +6,7 @@ import { Spinner } from "./Spinner";
 import { TutorActions, isTutorAnswer } from "./TutorActions";
 import { WebSources, webSearchStatus } from "./WebSources";
 import { ChatSaveActions } from "./ChatSaveActions";
+import { InChatDrillCard } from "./chat/InChatDrillCard";
 
 export function ChatMessageItem({
   message,
@@ -51,6 +52,9 @@ export function ChatMessageItem({
         ) : message.content ? (
           <MarkdownAnswer content={message.content} citations={message.citations} variant={tutor ? "tutor" : "default"} />
         ) : null}
+        {!streaming && (message.agent_drills_json ?? []).map((drill) => (
+          <InChatDrillCard key={drill.drill_id} drill={drill} />
+        ))}
         {!streaming && tutor && onAskVariant && (
           <TutorActions
             content={message.content}

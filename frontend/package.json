@@ -1,6 +1,6 @@
 {
   "name": "ai-learner-frontend",
-  "version": "1.23.0-beta",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "scripts": {

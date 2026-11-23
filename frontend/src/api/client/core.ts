@@ -119,6 +119,8 @@ export interface ChatStreamHandlers {
   onCitations?: (data: { citations?: Citation[]; web_citations?: WebCitation[] }) => void;
   onMeta?: (meta: ResearchMeta) => void;
   onWisdom?: (wisdom: WisdomStreamEvent) => void;
+  onDrills?: (data: { message_id: string; items: unknown[] }) => void;
+  onActions?: (data: { message_id: string; items: unknown[] }) => void;
   onDone?: (data: { message_id: string | null }) => void;
   onError?: (detail: string) => void;
 }
@@ -417,6 +419,18 @@ export async function consumeEventStream(
         const wisdom = normalizeWisdomEvent(data);
         result.wisdom = wisdom;
         handlers.onWisdom?.(wisdom);
+        break;
+      }
+      case "drills": {
+        const items = Array.isArray(data.items) ? data.items : [];
+        const messageId = typeof data.message_id === "string" ? data.message_id : "";
+        handlers.onDrills?.({ message_id: messageId, items });
+        break;
+      }
+      case "actions": {
+        const items = Array.isArray(data.items) ? data.items : [];
+        const messageId = typeof data.message_id === "string" ? data.message_id : "";
+        handlers.onActions?.({ message_id: messageId, items });
         break;
       }
       case "done": {

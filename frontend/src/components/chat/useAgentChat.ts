@@ -5,11 +5,13 @@ import type {
   ChatMessage,
   ChatSession,
   Document,
+  InChatDrill,
   ResearchMeta,
   ResearchMode,
   WisdomDiagnosisSummary,
   WisdomMicroCheckSubmitResponse,
   WisdomStreamEvent,
+  WorkspaceAction,
 } from "../../api/types";
 import { QUICK_ASK_TITLE } from "../quickAsk/QuickAskContext";
 import { useToast } from "../Toast";
@@ -61,6 +63,7 @@ export function useAgentChat() {
   const [stream, setStream] = useState<StreamView | null>(null);
   const [activeWisdom, setActiveWisdom] = useState<WisdomStreamEvent | null>(null);
   const [activeDiagnosis, setActiveDiagnosis] = useState<WisdomDiagnosisSummary | null>(null);
+  const [topActions, setTopActions] = useState<WorkspaceAction[]>([]);
   const [exitingDiagnosis, setExitingDiagnosis] = useState(false);
   const [following, setFollowing] = useState(true);
   const [sessionsOpen, setSessionsOpen] = useState(false);
@@ -137,6 +140,10 @@ export function useAgentChat() {
 
   const dismissWisdomDegraded = useCallback(() => {
     setActiveWisdom((prev) => (prev ? { ...prev, degraded: false, degraded_reason: null } : null));
+  }, []);
+
+  const dismissActions = useCallback(() => {
+    setTopActions([]);
   }, []);
 
   const syncDiagnosisFromCheck = useCallback((res: WisdomMicroCheckSubmitResponse) => {
@@ -394,6 +401,7 @@ export function useAgentChat() {
     };
     setSending(true);
     setActiveWisdom(null);
+    setTopActions([]);
     if (fromDraft) setDraft("");
     followRef.current = true;
     setFollowing(true);
@@ -448,6 +456,17 @@ export function useAgentChat() {
         onWisdom(wisdom) {
           setActiveWisdom(wisdom);
           if (wisdom.diagnosis) setActiveDiagnosis(wisdom.diagnosis);
+        },
+        onDrills(data) {
+          const items = data.items as InChatDrill[];
+          updateStream((currentView) => currentView ? {
+            ...currentView,
+            assistant: { ...currentView.assistant, agent_drills_json: items },
+          } : currentView);
+        },
+        onActions(data) {
+          const items = data.items as WorkspaceAction[];
+          if (items.length > 0) setTopActions(items);
         },
       }, controller.signal);
 
@@ -528,7 +547,7 @@ export function useAgentChat() {
     title, setTitle, draft, setDraft, loading, busy, sending,
     messageLoading, messageError, initError, stream, activeWisdom, setActiveWisdom,
     activeDiagnosis, exitingDiagnosis, syncDiagnosisFromCheck, exitDiagnosis, dismissDiagnosis,
-    clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, following,
+    clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, topActions, dismissActions, following,
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, textarea,
     initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,

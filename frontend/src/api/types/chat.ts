@@ -101,6 +101,32 @@ export interface WebCitation {
   fetched_at: string;
 }
 
+export interface WorkspaceAction {
+  kind: string;
+  target_id?: string | null;
+  route: string;
+  label: string;
+  reason_code: string;
+}
+
+export interface InChatDrill {
+  drill_id: string;
+  question_id: string;
+  stem: string;
+  options: { key: string; text: string }[];
+  expires_at: string;
+}
+
+export interface DrillGrade {
+  drill_id: string;
+  question_id: string;
+  correct: boolean;
+  score: number;
+  independent: boolean;
+  evidence_ids: string[];
+  redo_verified: boolean;
+}
+
 export interface ChatMessage {
   saved_targets?: ("note" | "knowledge_point")[];
   id: string;
@@ -109,6 +135,8 @@ export interface ChatMessage {
   content: string;
   citations?: Citation[];
   web_citations?: WebCitation[];
+  agent_actions_json?: { message_id: string; items: WorkspaceAction[] } | null;
+  agent_drills_json?: InChatDrill[] | null;
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
   /** 研究过程与额度由流式事件补充，历史消息可能没有这些字段。 */

@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -103,16 +104,70 @@ function MermaidDiagram({ source }: { source: string }) {
   );
 }
 
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (node && typeof node === "object" && "props" in node) {
+    return extractText((node as { props?: { children?: ReactNode } }).props?.children);
+  }
+  return "";
+}
+
+function CodeBlock({ language, raw, children, preProps }: {
+  language: string;
+  raw: string;
+  children: ReactNode;
+  preProps: Record<string, unknown>;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(raw);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="group/code my-3 overflow-hidden rounded-row border border-line/70 bg-text text-ground">
+      <div className="flex items-center justify-between border-b border-ground/15 px-3 py-1.5 text-[11px] text-ground/75">
+        <span className="font-mono uppercase tracking-wider">{language || "code"}</span>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          aria-label="复制代码"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ground/80 transition-colors hover:bg-ground/15 hover:text-ground"
+        >
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copied ? "已复制" : "复制"}</span>
+        </button>
+      </div>
+      <pre {...preProps} className="!my-0 !rounded-none !border-0 !bg-transparent p-3.5 text-[13px] leading-relaxed overflow-x-auto">
+        {children}
+      </pre>
+    </div>
+  );
+}
+
 // Override the pre wrapper so a diagram never becomes a div nested inside a pre.
 export const mermaidComponents: Components = {
   pre: ({ node, children, ...props }) => {
     const code = node?.children[0];
     const classes = code?.type === "element" ? code.properties.className : undefined;
-    if (code?.type === "element" && code.tagName === "code" && Array.isArray(classes) && classes.includes("language-mermaid")) {
+    const classList = Array.isArray(classes) ? classes.map(String) : [];
+    if (code?.type === "element" && code.tagName === "code" && classList.includes("language-mermaid")) {
       const source = code.children.map((child) => child.type === "text" ? child.value : "").join("");
       return <MermaidDiagram source={source} />;
     }
-    return <pre {...props}>{children}</pre>;
+    const langClass = classList.find((item) => item.startsWith("language-"));
+    const language = langClass ? langClass.slice("language-".length) : "";
+    const raw = code?.type === "element"
+      ? code.children.map((child) => (child.type === "text" ? child.value : "")).join("")
+      : extractText(children);
+    return <CodeBlock language={language} raw={raw} preProps={props}>{children}</CodeBlock>;
   },
 };
 interface MarkdownNode {
