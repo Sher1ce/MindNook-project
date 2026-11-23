@@ -362,14 +362,10 @@ export function useAgentChat() {
     }
   }
 
-  async function send(options: { content?: string; mode?: ResearchMode; imageContext?: string } = {}) {
+  async function send(options: { content?: string; mode?: ResearchMode; images?: string[] } = {}) {
     const rawContent = (options.content ?? draft).trim();
-    const imageContext = (options.imageContext ?? "").trim();
-    const content = imageContext
-      ? rawContent
-        ? `${rawContent}\n\n[图片识图内容]\n${imageContext}`
-        : `请帮我讲解图片里的内容：\n\n[图片识图内容]\n${imageContext}`
-      : rawContent;
+    const images = (options.images ?? []).filter(Boolean);
+    const content = rawContent || (images.length > 0 ? `请帮我讲解附带的 ${images.length} 张图片内容` : "");
     if (!current || !content || sending || busy || messageLoading || messageError) return;
     if (abortRef.current) return;
     const sessionId = current.id;
@@ -415,6 +411,7 @@ export function useAgentChat() {
         document_ids: documentIds,
         web_search: webSearch,
         mode: selectedMode,
+        ...(images.length > 0 ? { images } : {}),
       }, {
         onStage(stage) {
           updateStream((currentView) => currentView ? {

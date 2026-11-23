@@ -273,7 +273,7 @@ def serialize_tutor_brief(
             p for p in (_project_dict(it, ("role", "summary"), stripped) for it in history) if p
         ],
         "page_projection": _project_dict(
-            page_projection, ("page_type", "focus_title", "active_check_id", "public_prompt", "is_exam_mode"), stripped
+            page_projection, ("page_type", "focus_title", "active_check_id", "public_prompt", "is_exam_mode", "related_links"), stripped
         ),
     }
 

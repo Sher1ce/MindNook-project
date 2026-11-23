@@ -436,7 +436,7 @@ export function AgentWorkspace({
               textareaRef={chat.textarea}
               draft={chat.draft}
               onDraftChange={chat.setDraft}
-              onSend={(imageContext) => void chat.send({ imageContext })}
+              onSend={(images) => void chat.send({ images })}
               sending={chat.sending}
               disabled={chat.locked || chat.messageLoading || chat.messageError}
               stream={chat.stream}

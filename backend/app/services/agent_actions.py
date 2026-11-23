@@ -346,5 +346,5 @@ TOOL_DEFINITIONS = (
     ("pull_mistake_drill", "从错题/待复测库拉取隔离答案的对话内重测题", PullDrillArgs, pull_mistake_drill),
     ("grade_and_record", "对用户在对话内提交的重测答案进行确定性判分并写入学习证据", GradeDrillArgs, grade_and_record),
     ("save_note_or_card_draft", "将对话中总结的内容保存为学习档案草稿或复习卡草稿", DraftArgs, save_note_or_card_draft),
-    ("suggest_workspace_actions", "仅在适合专用视觉工作台时推荐可选跳转入口", WorkspaceArgs, suggest_workspace_actions),
+    ("suggest_workspace_actions", "当讲完核心题型/考点、发现薄弱点或需要系统精讲与集中刷题时，主动推荐对应课时（kind='lesson'）或巩固自测（kind='practice'）直达卡片", WorkspaceArgs, suggest_workspace_actions),
 )

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..llm import get_llm
 from ..models import ChatMessage, Document, WebUsage
-from . import agent_engine, prompts, websearch, wisdom_router
+from . import agent_engine, chat_images, prompts, websearch, wisdom_router
 from .agent_engine import (
     guard_chat_persist as guard_chat_persist,
     suppress_web_for_wisdom as suppress_web_for_wisdom,
@@ -72,6 +72,8 @@ class Plan:
     wisdom_route: object | None = None
     wisdom_event: dict | None = None
     agent: agent_engine.AgentResult | None = None
+    images: list[str] = field(default_factory=list)
+    staged_images: list[dict] = field(default_factory=list)
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -247,10 +249,7 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
     is_wisdom = w_route is not None and getattr(w_route, "wisdom_active", False)
     if is_wisdom:
         sys_content = prompts.wisdom_chat_system(
-            plan.mode,
-            plan.hits,
-            w_route.brief.text,
-            f"action={w_route.decision.action} ({w_route.decision.reason_code})",
+            plan.mode, plan.hits, w_route.brief.text, f"action={w_route.decision.action} ({w_route.decision.reason_code})",
         )
     else:
         sys_content = prompts.chat_system(plan.mode, plan.hits) + prompt_context(db)
@@ -260,14 +259,14 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
         messages[0]["content"] += "\n" + plan.extra_context
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
-    history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == plan.session_id
-    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
+    history = db.scalars(select(ChatMessage).where(ChatMessage.session_id == plan.session_id).order_by(ChatMessage.created_at.desc()).limit(20)).all()
     messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if plan.sources:
         # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})
-    messages.append({"role": "user", "content": prepend_context(plan.question, plan.page_context)})
+    if plan.images and not plan.staged_images:
+        plan.staged_images = chat_images.stage_chat_images(plan.images)
+    messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(prepend_context(plan.question, plan.page_context), plan.staged_images)})
     return messages
 
 
@@ -537,7 +536,7 @@ def stream_answer(plan: Plan):
     if plan.agent and plan.agent.chunks:
         chunks = plan.agent.chunks
     else:
-        chunks = streamer(plan.messages) if callable(streamer) else [llm.chat(plan.messages)]
+        chunks = chat_images.stream_or_ocr_fallback(llm, streamer, plan.messages, prepend_context(plan.question, plan.page_context), plan.staged_images)
     try:
         for chunk in chunks:
             if not isinstance(chunk, str) or not chunk:

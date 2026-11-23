@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from "react";
-import { ocrCapabilities, ocrPreview } from "../../api/client";
 import { imageFileError } from "../../utils/imageFiles";
 import { useToast } from "../Toast";
 
@@ -7,8 +6,8 @@ export interface PastedImageItem {
   id: string;
   file: File;
   previewUrl: string;
-  status: "recognizing" | "ready" | "error";
-  text: string;
+  status: "reading" | "ready" | "error";
+  dataUrl: string;
   error?: string;
 }
 
@@ -20,17 +19,13 @@ const EXT_BY_MIME: Record<string, string> = {
   "image/bmp": ".bmp",
 };
 
-let cachedVisionAvailable: boolean | null = null;
-
-async function detectVisionAvailable(): Promise<boolean> {
-  if (cachedVisionAvailable !== null) return cachedVisionAvailable;
-  try {
-    const caps = await ocrCapabilities();
-    cachedVisionAvailable = Boolean(caps.vision_available);
-  } catch {
-    cachedVisionAvailable = false;
-  }
-  return cachedVisionAvailable;
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.readAsDataURL(file);
+  });
 }
 
 function normalizeImageFile(file: File): File {
@@ -70,29 +65,18 @@ export function usePastedImages() {
     };
   }, []);
 
-  const recognizeOne = useCallback(async (id: string, file: File) => {
+  const encodeOne = useCallback(async (id: string, file: File) => {
     try {
-      const useVision = await detectVisionAvailable();
-      let result;
-      if (useVision) {
-        try {
-          result = await ocrPreview(file, "vision");
-        } catch {
-          result = await ocrPreview(file, "fast");
-        }
-      } else {
-        result = await ocrPreview(file, "fast");
-      }
-      const text = (result.text || "").trim();
+      const dataUrl = await readFileAsDataUrl(file);
       setImages((prev) =>
         prev.map((item) =>
           item.id === id
-            ? { ...item, status: text ? "ready" : "error", text, error: text ? undefined : "未识别到文字" }
+            ? { ...item, status: dataUrl ? "ready" : "error", dataUrl, error: dataUrl ? undefined : "读取图片失败" }
             : item,
         ),
       );
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "识图失败";
+      const msg = error instanceof Error ? error.message : "读取图片失败";
       setImages((prev) =>
         prev.map((item) => (item.id === id ? { ...item, status: "error", error: msg } : item)),
       );
@@ -128,17 +112,17 @@ export function usePastedImages() {
           id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           file,
           previewUrl,
-          status: "recognizing",
-          text: "",
+          status: "reading",
+          dataUrl: "",
         };
       });
 
       setImages((prev) => [...prev, ...created].slice(0, MAX_PASTED_IMAGES));
       for (const item of created) {
-        void recognizeOne(item.id, item.file);
+        void encodeOne(item.id, item.file);
       }
     },
-    [recognizeOne, toast],
+    [encodeOne, toast],
   );
 
   const handlePaste = useCallback(
@@ -172,14 +156,11 @@ export function usePastedImages() {
     });
   }, []);
 
-  const hasRecognizing = images.some((item) => item.status === "recognizing");
-  const hasReadyImages = images.some((item) => item.status === "ready" && item.text.trim().length > 0);
+  const hasReading = images.some((item) => item.status === "reading");
+  const hasReadyImages = images.some((item) => item.status === "ready" && item.dataUrl.length > 0);
 
-  const buildImageContext = useCallback(() => {
-    const ready = images.filter((item) => item.status === "ready" && item.text.trim().length > 0);
-    if (!ready.length) return "";
-    if (ready.length === 1) return ready[0].text.trim();
-    return ready.map((item, idx) => `【图片 ${idx + 1}】\n${item.text.trim()}`).join("\n\n");
+  const buildImageDataUrls = useCallback(() => {
+    return images.filter((item) => item.status === "ready" && item.dataUrl.length > 0).map((item) => item.dataUrl);
   }, [images]);
 
   return {
@@ -188,8 +169,8 @@ export function usePastedImages() {
     handlePaste,
     removeImage,
     clearImages,
-    hasRecognizing,
+    hasReading,
     hasReadyImages,
-    buildImageContext,
+    buildImageDataUrls,
   };
 }

@@ -83,6 +83,7 @@ export interface SendMessageInput {
   web_search?: WebSearchMode;
   mode?: ResearchMode;
   context?: ChatContext;
+  images?: string[];
 }
 
 export interface LegacySendMessageInput {

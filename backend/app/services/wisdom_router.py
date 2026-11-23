@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..memory_models import LearnerMemory
-from ..models import ChatMessage, Document, KnowledgePoint, Subject
+from ..models import ChatMessage, Course, CourseLesson, Document, KnowledgePoint, Question, Subject
 from ..wisdom_models import (
     DocumentProfile, WisdomMicroCheck, WisdomNode, WisdomNodePoint,
     WisdomNodeSkill, WisdomPolicyLog, WisdomProfileAnchor, WisdomSubskill,
@@ -193,6 +193,27 @@ def _apply_policy_tiebreak(
             mark_assisted=(decision.mark_assisted or top.action == "SCAFFOLD_HINT"),
         )
     return decision
+
+
+def _related_workspace_links(db: Session, uid: str, subject_id: str | None, topic: str) -> str:
+    """为智慧库简报装配站内关联课时与自测线索，供模型主动推荐联动入口。"""
+    parts: list[str] = []
+    lesson_stmt = (
+        select(CourseLesson.id, CourseLesson.title, Course.title)
+        .join(Course, Course.id == CourseLesson.course_id)
+        .where(Course.user_id == uid, CourseLesson.user_id == uid)
+    )
+    if subject_id:
+        lesson_stmt = lesson_stmt.where(Course.subject_id == subject_id)
+    lessons = db.execute(lesson_stmt.order_by(CourseLesson.order_index.asc()).limit(12)).all()
+    if lessons:
+        tokens = [t for t in re.split(r"[\s,，。、：:]+", topic or "") if len(t) >= 2]
+        matched = [row for row in lessons if any(t in (row[1] or "") for t in tokens)] or lessons[:2]
+        parts.append("关联课时: " + "; ".join(f"《{row[1]}》(lesson_id={row[0]})" for row in matched[:2]))
+    q_count = int(db.scalar(select(func.count()).select_from(Question).where(Question.user_id == uid)) or 0)
+    if q_count > 0:
+        parts.append(f"站内巩固自测题库共{q_count}题(kind=practice, tab=quiz/review)")
+    return " | ".join(parts)
 
 
 def route_wisdom(
@@ -495,6 +516,8 @@ def route_wisdom(
     )
     history_items = [{"role": msg.role, "summary": f"turn_{idx}_chars_{len(msg.content or '')}"} for idx, msg in enumerate(history_rows, start=1)]
 
+    topic_label = target_node.title if target_node else (subject_title or "当前知识点")
+    related_links = _related_workspace_links(db, uid, resolved_subject_id, topic_label)
     brief = serialize_tutor_brief(
         route_and_action={
             "action": decision.action, "reason_code": decision.reason_code,
@@ -509,10 +532,9 @@ def route_wisdom(
             "active_check_id": active_check.check_id if active_check else (active_diag.active_check_id if active_diag else None),
             "public_prompt": (active_check.public_prompt[:240] if active_check else ""),
             "is_exam_mode": is_assessment_locked,
+            "related_links": related_links,
         },
     )
-
-    topic_label = target_node.title if target_node else (subject_title or "当前知识点")
     base_degraded_reply = render_degraded_reply(
         decision, topic=topic_label, feedback=degraded_reason or "",
         citations=[c["handle"] for c in citation_items[:3]],

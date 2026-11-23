@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
-  FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
+  FolderLock, FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Trash2, Wrench, X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -30,6 +30,7 @@ const navGroups: NavGroup[] = [
       { to: "/knowledge/heatmap", label: "掌握热力图", Icon: Flame },
       { to: "/memories", label: "智慧库", Icon: Brain, match: (p) => p === "/memories" || p === "/wisdom" },
       { to: "/notes/archive", label: "学习档案", Icon: Archive },
+      { to: "/workspace", label: "学习工作区", Icon: FolderLock },
       { to: "/library", label: "资料库", Icon: FolderOpen },
     ],
   },
@@ -69,7 +70,7 @@ function Navigation({
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.6.2" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.7" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";

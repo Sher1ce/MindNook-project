@@ -20,7 +20,7 @@ from .schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
 from .schemas.agent_actions import (
     ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
 )
-from .services import agent_actions, prompts, research, websearch, wisdom_router
+from .services import agent_actions, chat_images, prompts, research, websearch, wisdom_router
 from .services.coverage import coverage
 from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
@@ -258,9 +258,12 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})
-    messages.append({"role": "user", "content": prepend_context(body.content, context_block)})
+    staged_images = chat_images.stage_chat_images(list(body.images or []))
+    user_text = prepend_context(body.content or "请帮我分析图片里的内容", context_block)
+    messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(user_text, staged_images)})
     plan = research.Plan(session_id=session_id, question=body.content, document_ids=identifiers,
-                         hits=hits, llm=llm, messages=messages, wisdom_route=w_route)
+                         hits=hits, llm=llm, messages=messages, wisdom_route=w_route,
+                         images=list(body.images or []), staged_images=staged_images)
     for _ in research.prepare_agent(db, plan, user_id=session.user_id, stream=False):
         pass
     agent = plan.agent
@@ -317,12 +320,13 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
     plan = research.Plan(
-        session_id=session_id, question=body.content, document_ids=identifiers,
+        session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
         web_search=body.web_search,
         mode=research.resolve_mode(body.mode, identifiers),
         page_context=context_block, context_used=context_used,
         explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
         session_doc_ids=session.document_ids,
+        images=list(body.images or []),
     )
 
     bind = db.get_bind()

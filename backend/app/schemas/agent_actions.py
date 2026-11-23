@@ -112,10 +112,12 @@ class WorkspaceActions(BaseModel):
 
 class ChatMessageCreate(MessageIn):
     page_context: ChatContext | None = None
+    images: list[str] = Field(default_factory=list, max_length=3)
 
 
 class ChatStreamCreate(StreamMessageIn):
     page_context: ChatContext | None = None
+    images: list[str] = Field(default_factory=list, max_length=3)
 
 
 class AgentMessageOut(MessageOut):

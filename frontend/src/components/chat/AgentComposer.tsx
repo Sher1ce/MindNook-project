@@ -14,7 +14,7 @@ interface AgentComposerProps {
   textareaRef: RefObject<HTMLTextAreaElement>;
   draft: string;
   onDraftChange: (value: string) => void;
-  onSend: (imageContext?: string) => void;
+  onSend: (images?: string[]) => void;
   sending: boolean;
   disabled: boolean;
   stream: StreamView | null;
@@ -58,22 +58,22 @@ export function AgentComposer({
     handlePaste,
     removeImage,
     clearImages,
-    hasRecognizing,
+    hasReading,
     hasReadyImages,
-    buildImageContext,
+    buildImageDataUrls,
   } = usePastedImages();
 
-  const canSend = !disabled && !sending && !hasRecognizing && (draft.trim().length > 0 || hasReadyImages);
+  const canSend = !disabled && !sending && !hasReading && (draft.trim().length > 0 || hasReadyImages);
 
   function triggerSend() {
     if (disabled || sending) return;
-    if (hasRecognizing) {
-      toast("图片正在识别中，请稍候");
+    if (hasReading) {
+      toast("图片正在读取中，请稍候");
       return;
     }
-    const imageContext = buildImageContext();
-    if (!draft.trim() && !imageContext) return;
-    onSend(imageContext || undefined);
+    const imageUrls = buildImageDataUrls();
+    if (!draft.trim() && imageUrls.length === 0) return;
+    onSend(imageUrls.length > 0 ? imageUrls : undefined);
     clearImages();
   }
 
@@ -163,16 +163,16 @@ export function AgentComposer({
                   <div className="min-w-0 max-w-[140px]">
                     <div className="truncate text-[11px] font-medium text-text">{item.file.name}</div>
                     <div className="flex items-center gap-1 text-[11px] text-muted">
-                      {item.status === "recognizing" && (
+                      {item.status === "reading" && (
                         <>
                           <Spinner />
-                          <span>正在识图…</span>
+                          <span>正在读取…</span>
                         </>
                       )}
-                      {item.status === "ready" && <span className="text-accent">已识图</span>}
+                      {item.status === "ready" && <span className="text-accent">已附原图</span>}
                       {item.status === "error" && (
                         <span className="truncate text-warning" title={item.error}>
-                          {item.error || "识图失败"}
+                          {item.error || "读取失败"}
                         </span>
                       )}
                     </div>
@@ -281,7 +281,7 @@ export function AgentComposer({
 
             <button
               type="button"
-              aria-label={sending ? "正在思考" : hasRecognizing ? "正在识图" : "发送"}
+              aria-label={sending ? "正在思考" : hasReading ? "正在读取图片" : "发送"}
               disabled={!canSend}
               onClick={triggerSend}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"

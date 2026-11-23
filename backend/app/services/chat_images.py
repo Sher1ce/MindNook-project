@@ -1,0 +1,125 @@
+"""聊：对话图片附件暂存、多模态消息装配与本地 RapidOCR 工具化。"""
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+import re
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ..config import ROOT_DIR
+from . import ocr, ocr_layout
+from .ai_contract import CODE_INVALID_ARGS, ToolError, ToolOutput
+
+_DATA_URL_RE = re.compile(r"^data:(image/(?:png|jpeg|jpg|webp|bmp));base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+_IMAGE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+
+class OcrImageArgs(BaseModel):
+    image_id: str = Field(min_length=8, max_length=64, description="对话中附带的图片 ID")
+
+
+def _chat_image_dir() -> Path:
+    path = (ROOT_DIR / "data" / "uploads" / "chat_images").resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def stage_chat_images(data_urls: list[str]) -> list[dict[str, str]]:
+    """校验并暂存本轮上传的图片，返回可供原图直传和 OCR 工具按需读取的元信息。"""
+    staged: list[dict[str, str]] = []
+    image_dir = _chat_image_dir()
+    for raw_url in data_urls[:3]:
+        text = (raw_url or "").strip()
+        match = _DATA_URL_RE.match(text)
+        if not match:
+            continue
+        mime = match.group(1).lower()
+        try:
+            raw_bytes = base64.b64decode(match.group(2), validate=True)
+        except Exception:
+            continue
+        if not raw_bytes or len(raw_bytes) > _MAX_IMAGE_BYTES:
+            continue
+        image_id = uuid4().hex
+        ext = ".jpg" if "jpeg" in mime or "jpg" in mime else ".png"
+        target = image_dir / f"{image_id}{ext}"
+        target.write_bytes(raw_bytes)
+        staged.append({"image_id": image_id, "mime": mime, "data_url": text, "path": str(target)})
+    return staged
+
+
+def _find_staged_image(image_id: str) -> Path:
+    clean = (image_id or "").strip().lower()
+    if not _IMAGE_ID_RE.fullmatch(clean):
+        raise ToolError(CODE_INVALID_ARGS, "无效的图片 ID")
+    image_dir = _chat_image_dir()
+    for candidate in image_dir.glob(f"{clean}.*"):
+        if candidate.is_file():
+            return candidate
+    raise ToolError(CODE_INVALID_ARGS, "未找到对应的图片附件")
+
+
+def extract_text_for_image(image_id: str) -> dict[str, object]:
+    path = _find_staged_image(image_id)
+    try:
+        with ocr.preprocess_image(path) as processed:
+            items = ocr.extract_items(processed)
+            size = ocr.image_size(processed)
+        layout = ocr_layout.build_layout(items, *size)
+        text = "\n".join(layout.get("lines") or [])
+    except ocr.OcrError as exc:
+        raise ToolError(CODE_INVALID_ARGS, str(exc)) from exc
+    return {"image_id": image_id, "text": text, "line_count": len(layout.get("lines") or [])}
+
+
+def ocr_extract_image(db: Session, user_id: str, args: OcrImageArgs) -> ToolOutput:
+    """Agent 工具：当图片包含密集小字、长篇选项或需精确入库文本时，调用本地 RapidOCR 提取文字。"""
+    del db, user_id
+    return ToolOutput(extract_text_for_image(args.image_id))
+
+
+def build_multimodal_user_content(text: str, staged: list[dict[str, str]]) -> str | list[dict[str, object]]:
+    """当存在图片附件时构造 OpenAI 兼容多模态消息，并在文本中附上 image_id 供 OCR 工具按需调用。"""
+    if not staged:
+        return text
+    ids = ", ".join(item["image_id"] for item in staged)
+    prompt_text = f"{text}\n\n[附带原图 ID: {ids}；你已可直接看图，若遇密集小字/公式核对或需精确转录入库，可调用 ocr_extract_image]"
+    parts: list[dict[str, object]] = [{"type": "text", "text": prompt_text}]
+    for item in staged:
+        parts.append({"type": "image_url", "image_url": {"url": item["data_url"]}})
+    return parts
+
+
+def fallback_images_as_text(text: str, staged: list[dict[str, str]]) -> str:
+    """当所选模型不支持原生视觉输入时，自动使用本地 OCR 转录后回退为纯文本。"""
+    if not staged:
+        return text
+    blocks: list[str] = []
+    for idx, item in enumerate(staged, start=1):
+        try:
+            res = extract_text_for_image(item["image_id"])
+            extracted = str(res.get("text") or "").strip() or "（图片中未识别出清晰文字）"
+        except ToolError:
+            extracted = "（图片识别失败）"
+        blocks.append(f"[图片 {idx} 识图内容]\n{extracted}")
+    return f"{text}\n\n" + "\n\n".join(blocks)
+
+
+def stream_or_ocr_fallback(llm, streamer, messages: list[dict], user_text: str, staged: list[dict[str, str]]):
+    """优先使用原生多模态请求；若纯文本模型拒绝 image_url，自动回退到本地 OCR 后重试一次。"""
+    try:
+        return list(streamer(messages)) if callable(streamer) else [llm.chat(messages)]
+    except Exception:
+        if not staged or not messages:
+            raise
+        fallback_msgs = list(messages[:-1]) + [{"role": "user", "content": fallback_images_as_text(user_text, staged)}]
+        return streamer(fallback_msgs) if callable(streamer) else [llm.chat(fallback_msgs)]
+
+
+TOOL_DEFINITIONS = (
+    ("ocr_extract_image", "使用本地 RapidOCR 提取对话附带图片中的精确文字与行序（看图时遇密集小字/试卷选项/需精确抄录时调用）", OcrImageArgs, ocr_extract_image),
+)
