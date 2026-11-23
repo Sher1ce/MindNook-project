@@ -473,6 +473,13 @@ export function useAgentChat() {
       if (result.done) {
         if (!result.content.trim()) throw new ApiError("回答生成失败：服务未返回内容，请重试。", 200);
         finalizeStream(currentView, { messageId: result.message_id });
+        if (current.title === "新对话") {
+          void api.session(sessionId).then((fresh) => {
+            setCurrent((old) => (old?.id === fresh.id ? fresh : old));
+            setSessions((old) => old.map((s) => (s.id === fresh.id ? fresh : s)));
+            window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
+          }).catch(() => undefined);
+        }
       } else if (currentView.assistant.content.trim()) {
         toast("流式连接中断，回答可能不完整。");
         finalizeStream(currentView, { messageId: result.message_id, error: "流式连接中断，回答可能不完整。" });

@@ -132,6 +132,21 @@ def save_chat_message(session_id: str, message_id: str, body: ChatSaveIn,
     return save_message(db, session_id, message_id, body)
 
 
+def _auto_session_title(text: str) -> str:
+    """根据首轮提问生成简洁会话标题，零额外模型延迟。"""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    cleaned = re.sub(
+        r"^(?:你好[呀啊吗嘛]?|您好|请问|我现在(?:在|学习到了|学到了|正在学)?|请?帮我(?:讲解|分析|看看|解答)?)[，,：:\s]*",
+        "",
+        cleaned,
+    ).strip()
+    if not cleaned:
+        return "图片提问"
+    if len(cleaned) <= 20:
+        return cleaned.rstrip("，,。？?！!：:") or cleaned
+    return cleaned[:20].rstrip("，,。？?！!：:") + "…"
+
+
 @router.post("/sessions/{session_id}/messages", response_model=ChatOut)
 def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
@@ -313,6 +328,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         agent_actions.bind_message_artifacts(
             db, session.user_id, assistant, list(agent.drills), list(agent.actions),
         )
+    if session.title == "新对话" and body.content.strip():
+        session.title = _auto_session_title(body.content)
     session.updated_at = now()
     db.commit()
     return ChatOut(
@@ -401,6 +418,8 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
                     stream_db, session.user_id, assistant,
                     list(plan.agent.drills), list(plan.agent.actions),
                 )
+            if session.title == "新对话" and body.content.strip():
+                session.title = _auto_session_title(body.content)
             session.updated_at = now()
             stream_db.commit()
             if plan.agent and plan.agent.drills:

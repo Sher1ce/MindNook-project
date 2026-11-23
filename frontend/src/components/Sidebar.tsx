@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
   FolderLock, FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
-  PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Trash2, Wrench, X,
+  PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, Trash2, Wrench, X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatSession, Health } from "../api/types";
@@ -89,7 +89,9 @@ function Navigation({
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.8" : health.version;
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.8.1" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
@@ -97,7 +99,7 @@ function Navigation({
 
   const loadRecentSessions = useCallback(() => {
     void api.sessions()
-      .then((list) => setRecentSessions(list.slice(0, 6)))
+      .then((list) => setRecentSessions(list.filter((s) => s.title !== "快捷提问").slice(0, 6)))
       .catch(() => undefined);
   }, []);
 
@@ -124,6 +126,19 @@ function Navigation({
       toast(cause);
     } finally {
       setCreatingSession(false);
+    }
+  }
+
+  async function commitRenameSession(session: ChatSession) {
+    const next = editingTitle.trim();
+    setEditingSessionId(null);
+    if (!next || next === session.title) return;
+    try {
+      const updated = await api.renameSession(session.id, next);
+      setRecentSessions((old) => old.map((s) => (s.id === session.id ? updated : s)));
+      window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "sidebar" } }));
+    } catch (cause) {
+      toast(cause);
     }
   }
 
@@ -217,31 +232,63 @@ function Navigation({
                   </button>
                 ) : recentSessions.map((session) => {
                   const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
+                  const isEditing = editingSessionId === session.id;
                   return (
                     <div
                       key={session.id}
                       className={`group/session flex items-center rounded-row pr-1 transition-colors ${active ? "bg-ground/90 text-text font-medium" : "hover:bg-ground/60"}`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onNavigate?.();
-                          navigate(`/?session=${encodeURIComponent(session.id)}`);
-                        }}
-                        title={session.title}
-                        className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-muted hover:text-text"
-                      >
-                        <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
-                        <span className="truncate">{session.title}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`删除会话 ${session.title}`}
-                        onClick={() => setDeletingSession(session)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover/session:opacity-100 focus-visible:opacity-100"
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={editingTitle}
+                          autoFocus
+                          maxLength={60}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onBlur={() => void commitRenameSession(session)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void commitRenameSession(session);
+                            else if (e.key === "Escape") setEditingSessionId(null);
+                          }}
+                          className="mx-1.5 my-0.5 h-7 min-w-0 flex-1 rounded border border-accent bg-surface px-2 text-[13px] text-text focus:outline-none"
+                        />
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onNavigate?.();
+                              navigate(`/?session=${encodeURIComponent(session.id)}`);
+                            }}
+                            title={session.title}
+                            className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-muted hover:text-text"
+                          >
+                            <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
+                            <span className="truncate">{session.title}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`重命名会话 ${session.title}`}
+                            title="重命名会话"
+                            onClick={() => {
+                              setEditingSessionId(session.id);
+                              setEditingTitle(session.title);
+                            }}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-text group-hover/session:opacity-100 focus-visible:opacity-100"
+                          >
+                            <Pencil size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`删除会话 ${session.title}`}
+                            title="删除会话"
+                            onClick={() => setDeletingSession(session)}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover/session:opacity-100 focus-visible:opacity-100"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   );
                 })}
