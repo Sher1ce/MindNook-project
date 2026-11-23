@@ -239,6 +239,9 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             except websearch.WebSearchError as exc:
                 skipped_reason = "timeout" if exc.timed_out else "error"
     web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
+    history = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == session_id
+    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
     if w_route.wisdom_active:
         sys_msg = prompts.wisdom_chat_system(
             mode_used,
@@ -246,18 +249,12 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             w_route.brief.text,
             f"action={w_route.decision.action} ({w_route.decision.reason_code})",
         )
-        messages = [{"role": "system", "content": sys_msg}]
-        if sources:
-            messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
     else:
-        history = db.scalars(select(ChatMessage).where(
-            ChatMessage.session_id == session_id
-        ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
         sys_msg = prompts.chat_system(mode_used, hits) + prompt_context(db)
-        messages = [{"role": "system", "content": sys_msg}]
-        if sources:
-            messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
-        messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    messages = [{"role": "system", "content": sys_msg}]
+    if sources:
+        messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
+    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})

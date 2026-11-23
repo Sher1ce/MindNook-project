@@ -11,7 +11,7 @@ from app.wisdom_models import WisdomObservation
 def test_emit_domain_signal_idempotent_and_health_v26(client, db_session):
     health = client.get("/api/health")
     assert health.status_code == 200
-    assert health.json()["version"] == "v2.6"
+    assert health.json()["version"] == "v2.6.1"
 
     subj = Subject(user_id="local", name="高等数学")
     db_session.add(subj)
@@ -117,3 +117,30 @@ def test_writing_grade_emits_to_s1_wisdom(db_session):
         user_id="local", origin_kind="writing", origin_key=f"writing:{sub.id}",
     ).one()
     assert obs.verification == "verified"
+
+
+def test_wisdom_build_messages_preserves_chat_history(db_session):
+    from types import SimpleNamespace
+    from backend.app.models import ChatMessage, ChatSession
+    from backend.app.services import research
+
+    sess = ChatSession(user_id="local", title="泰勒展开讨论")
+    db_session.add(sess)
+    db_session.flush()
+    db_session.add_all([
+        ChatMessage(session_id=sess.id, user_id="local", role="user", content="我学到泰勒展开了"),
+        ChatMessage(session_id=sess.id, user_id="local", role="assistant", content="你是卡在拉格朗日余项还是皮亚诺余项？"),
+    ])
+    db_session.commit()
+
+    fake_route = SimpleNamespace(
+        wisdom_active=True,
+        brief=SimpleNamespace(text='{"route_and_action":{"action":"DIRECT_EXPLAIN"}}'),
+        decision=SimpleNamespace(action="DIRECT_EXPLAIN", reason_code="explain_concept"),
+    )
+    plan = research.Plan(session_id=sess.id, question="你说这两点都戳到我盲区了", wisdom_route=fake_route)
+    msgs = research.build_messages(db_session, plan)
+    roles_contents = [(m["role"], m["content"]) for m in msgs]
+    assert ("user", "我学到泰勒展开了") in roles_contents
+    assert ("assistant", "你是卡在拉格朗日余项还是皮亚诺余项？") in roles_contents
+    assert roles_contents[-1] == ("user", "你说这两点都戳到我盲区了")

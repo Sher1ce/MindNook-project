@@ -68,7 +68,7 @@ function Navigation({
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ learn: true, insights: true, tools: true, recent: true });
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.6" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.6.1" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";

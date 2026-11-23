@@ -100,6 +100,30 @@ def main(argv: list[str] | None = None) -> int:
             webview = None
 
         if webview is not None:
+            class _DesktopApi:
+                """桌面端 JS 桥接能力：绕过 WebView2 对 blob 下载的拦截，提供原生另存为对话框。"""
+
+                def save_markdown(self, filename: str, content: str) -> dict[str, object]:
+                    win = webview.active_window()
+                    if win is None:
+                        return {"saved": False, "error": "窗口未就绪"}
+                    safe_name = "".join(
+                        "_" if ch in '\\/:*?"<>|' else ch for ch in (filename or "对话记录.md")
+                    ).strip() or "对话记录.md"
+                    if not safe_name.lower().endswith(".md"):
+                        safe_name += ".md"
+                    save_dialog = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+                    selected = win.create_file_dialog(
+                        save_dialog,
+                        save_filename=safe_name,
+                        file_types=("Markdown (*.md)", "All files (*.*)"),
+                    )
+                    if not selected:
+                        return {"saved": False, "cancelled": True}
+                    target = selected[0] if isinstance(selected, (list, tuple)) else selected
+                    Path(target).write_text(content or "", encoding="utf-8")
+                    return {"saved": True, "path": str(target)}
+
             icon_path = BUNDLE_DIR / "backend" / "app" / "assets" / "icon.ico"
             webview.create_window(
                 "AI-learner · 智能学习助手",
@@ -107,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
                 width=1360,
                 height=860,
                 min_size=(960, 640),
+                js_api=_DesktopApi(),
             )
             webview.start(icon=str(icon_path) if icon_path.exists() else None)
         else:

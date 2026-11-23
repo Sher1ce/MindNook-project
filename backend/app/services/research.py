@@ -260,11 +260,10 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
         messages[0]["content"] += "\n" + plan.extra_context
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
-    if not is_wisdom:
-        history = db.scalars(select(ChatMessage).where(
-            ChatMessage.session_id == plan.session_id
-        ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-        messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    history = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == plan.session_id
+    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
+    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if plan.sources:
         # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})

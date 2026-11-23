@@ -130,12 +130,27 @@ export function AgentWorkspace({
               onClick={() => {
                 if (!chat.current) return;
                 const md = chat.messages.map((m) => `## ${m.role === "user" ? "我" : "AI"}\n\n${m.content}`).join("\n\n");
+                const safeTitle = (chat.current.title || "对话记录").replace(/[\\/:*?"<>|]/g, "_").trim() || "对话记录";
+                const filename = `${safeTitle}.md`;
+                const pyApi = (window as Window & {
+                  pywebview?: { api?: { save_markdown?: (name: string, content: string) => Promise<{ saved?: boolean; cancelled?: boolean; path?: string; error?: string }> } };
+                }).pywebview?.api;
+                if (pyApi?.save_markdown) {
+                  void pyApi.save_markdown(filename, md).then((res) => {
+                    if (res?.saved) toast("已导出 Markdown 对话记录。", "success");
+                    else if (res && !res.cancelled) toast(res.error || "导出 Markdown 失败。");
+                  }).catch(() => toast("导出 Markdown 失败。"));
+                  return;
+                }
                 const url = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
                 const link = document.createElement("a");
                 link.href = url;
-                link.download = `${chat.current.title}.md`;
+                link.download = filename;
+                document.body.appendChild(link);
                 link.click();
-                URL.revokeObjectURL(url);
+                link.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                toast("已开始导出 Markdown 对话记录。", "success");
               }}
               className="hidden h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-ground/80 hover:text-text sm:inline-flex"
             >
