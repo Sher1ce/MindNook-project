@@ -382,6 +382,7 @@ export function useAgentChat() {
       content,
       citations: [],
       web_citations: [],
+      ...(images.length > 0 ? { images } : {}),
       created_at: createdAt,
     };
     const assistant: ChatMessage = {

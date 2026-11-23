@@ -10,6 +10,18 @@ import type { ChatSession, Health } from "../api/types";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { useToast } from "./Toast";
 
+const GROUPS_KEY = "ai_learner_sidebar_groups_v1";
+const DEFAULT_GROUPS: Record<string, boolean> = { learn: true, insights: true, tools: false, recent: true };
+function loadOpenGroups(): Record<string, boolean> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "null");
+    if (raw && typeof raw === "object") return { ...DEFAULT_GROUPS, ...raw };
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_GROUPS;
+}
+
 type NavItem = { to: string; label: string; Icon: typeof Home; match?: (pathname: string, search: string) => boolean };
 type NavGroup = { key: string; label: string; items: NavItem[] };
 
@@ -66,11 +78,18 @@ function Navigation({
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ learn: true, insights: true, tools: true, recent: true });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(loadOpenGroups);
+  useEffect(() => {
+    try {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify(openGroups));
+    } catch {
+      /* ignore */
+    }
+  }, [openGroups]);
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.7" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.8" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";

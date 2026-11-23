@@ -7,8 +7,8 @@ from datetime import timezone
 from urllib.parse import urlparse
 
 import anyio
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ from .services.chat_save import ChatSaveIn, ChatSaveOut, save_message, save_key
 from .services.wisdom_micro_checks import issue_micro_check
 from .services.wisdom_observations import record_urgent_diagnostic_memory
 
-router = APIRouter(prefix="/chat/sessions", tags=["对话"])
+router = APIRouter(prefix="/chat", tags=["对话"])
 logger = logging.getLogger(__name__)
 
 
@@ -73,7 +73,18 @@ def session_out(db: Session, session: ChatSession):
     )
 
 
-@router.post("", response_model=SessionOut)
+@router.get("/images/{image_id}", response_class=FileResponse, dependencies=[Depends(get_db)])
+def get_chat_image(image_id: str):
+    try:
+        path = chat_images.resolve_image_file(image_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return FileResponse(path, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/sessions", response_model=SessionOut)
 def create_session(body: SessionIn, db: Session = Depends(get_db)):
     validate_documents(db, body.document_ids)
     session = ChatSession(title=body.title or "新对话", document_ids=body.document_ids)
@@ -82,7 +93,7 @@ def create_session(body: SessionIn, db: Session = Depends(get_db)):
     return session_out(db, session)
 
 
-@router.get("", response_model=list[SessionOut])
+@router.get("/sessions", response_model=list[SessionOut])
 def list_sessions(db: Session = Depends(get_db)):
     sessions = db.scalars(select(ChatSession).where(
         ChatSession.user_id == get_settings().default_user_id
@@ -90,12 +101,12 @@ def list_sessions(db: Session = Depends(get_db)):
     return [session_out(db, session) for session in sessions]
 
 
-@router.get("/{session_id}", response_model=SessionOut)
+@router.get("/sessions/{session_id}", response_model=SessionOut)
 def get_session(session_id: str, db: Session = Depends(get_db)):
     return session_out(db, owned(db, ChatSession, session_id))
 
 
-@router.get("/{session_id}/messages", response_model=list[MessageOut])
+@router.get("/sessions/{session_id}/messages", response_model=list[MessageOut])
 def list_messages(session_id: str, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
     messages = db.scalars(select(ChatMessage).where(
@@ -115,13 +126,13 @@ def list_messages(session_id: str, db: Session = Depends(get_db)):
     }) for message in messages]
 
 
-@router.post("/{session_id}/messages/{message_id}/save", response_model=ChatSaveOut)
+@router.post("/sessions/{session_id}/messages/{message_id}/save", response_model=ChatSaveOut)
 def save_chat_message(session_id: str, message_id: str, body: ChatSaveIn,
                       db: Session = Depends(get_db)):
     return save_message(db, session_id, message_id, body)
 
 
-@router.post("/{session_id}/messages", response_model=ChatOut)
+@router.post("/sessions/{session_id}/messages", response_model=ChatOut)
 def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
     active_ctx = body.context or body.page_context
@@ -162,7 +173,9 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             "micro_check": None,
             "diagnosis": w_route.diagnosis,
         }
-        user = ChatMessage(session_id=session_id, role="user", content=body.content)
+        staged_images = chat_images.stage_chat_images(body.images)
+        user = ChatMessage(session_id=session_id, role="user", content=body.content,
+                           images_json=chat_images.image_urls(staged_images))
         assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
                                 citations=citations, web_citations=web_citations, **web_status)
         db.add_all([user, assistant])
@@ -283,6 +296,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         session_id=session_id,
         role="user",
         content=body.content,
+        images_json=chat_images.image_urls(staged_images),
         page_context_json=active_ctx.model_dump(mode="json") if active_ctx else None,
     )
     web_status = dict(
@@ -310,7 +324,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     )
 
 
-@router.post("/{session_id}/messages/stream")
+@router.post("/sessions/{session_id}/messages/stream")
 def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db: Session = Depends(get_db)):
     """研究助理流式回答：stage/delta/citations/drills/actions/meta/done/error 事件。"""
     session = owned(db, ChatSession, session_id)
@@ -362,10 +376,15 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
             metadata = research.meta(plan)
             guard_output(stream_db)
             yield _sse("meta", metadata)
+            session = owned(stream_db, ChatSession, session_id)
+            research.guard_chat_persist(stream_db)
+            if plan.images and plan.wisdom_route and plan.wisdom_route.scope_kind == "empty":
+                plan.staged_images = chat_images.stage_chat_images(plan.images)
             user = ChatMessage(
                 session_id=session_id,
                 role="user",
                 content=body.content,
+                images_json=chat_images.image_urls(plan.staged_images),
                 page_context_json=active_ctx.model_dump(mode="json") if active_ctx else None,
             )
             assistant = ChatMessage(
@@ -375,8 +394,6 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
                 web_search_local_coverage=round(plan.coverage_score, 4),
                 web_search_skipped_reason=plan.skip_reason,
             )
-            session = owned(stream_db, ChatSession, session_id)
-            research.guard_chat_persist(stream_db)
             stream_db.add_all([user, assistant])
             stream_db.flush()
             if plan.agent and (plan.agent.drills or plan.agent.actions):
@@ -425,7 +442,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     )
 
 
-@router.post("/drills/{drill_id}/submit", response_model=DrillGrade)
+@router.post("/sessions/drills/{drill_id}/submit", response_model=DrillGrade)
 def submit_in_chat_drill(drill_id: str, body: DrillSubmit, db: Session = Depends(get_db)):
     return agent_actions.submit_drill_grade(
         db,
@@ -435,7 +452,7 @@ def submit_in_chat_drill(drill_id: str, body: DrillSubmit, db: Session = Depends
     )
 
 
-@router.post("/drafts/save", response_model=DraftOut)
+@router.post("/sessions/drafts/save", response_model=DraftOut)
 def save_in_chat_draft(body: SaveDraft, db: Session = Depends(get_db)):
     out = agent_actions.save_note_or_card_draft(
         db,
@@ -446,7 +463,7 @@ def save_in_chat_draft(body: SaveDraft, db: Session = Depends(get_db)):
     return DraftOut.model_validate(out.data)
 
 
-@router.patch("/{session_id}", response_model=SessionOut)
+@router.patch("/sessions/{session_id}", response_model=SessionOut)
 def patch_session(session_id: str, body: TitleIn, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
     session.title = body.title
@@ -455,7 +472,7 @@ def patch_session(session_id: str, body: TitleIn, db: Session = Depends(get_db))
     return session_out(db, session)
 
 
-@router.delete("/{session_id}", response_model=OK)
+@router.delete("/sessions/{session_id}", response_model=OK)
 def delete_session(session_id: str, db: Session = Depends(get_db)):
     db.delete(owned(db, ChatSession, session_id))
     db.commit()

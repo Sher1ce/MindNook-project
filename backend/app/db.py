@@ -332,6 +332,7 @@ def init_db() -> None:
         ("chat_messages", "agent_actions_json", "JSON"),
         ("chat_messages", "agent_drills_json", "JSON"),
         ("chat_messages", "page_context_json", "JSON"),
+        ("chat_messages", "images_json", "JSON"),
         ("courses", "request_id", "VARCHAR(200)"),
         ("courses", "stable_version", "INTEGER NOT NULL DEFAULT 1"),
         ("courses", "grounding_mode", "VARCHAR(30) NOT NULL DEFAULT 'grounded'"),

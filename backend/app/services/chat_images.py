@@ -14,7 +14,11 @@ from . import ocr, ocr_layout
 from .ai_contract import CODE_INVALID_ARGS, ToolError, ToolOutput
 
 _DATA_URL_RE = re.compile(r"^data:(image/(?:png|jpeg|jpg|webp|bmp));base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
-_IMAGE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+_IMAGE_ID_RE = re.compile(r"[A-Fa-f0-9]{32}")
+_IMAGE_SUFFIXES = {
+    "image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg",
+    "image/webp": ".webp", "image/bmp": ".bmp",
+}
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
@@ -23,14 +27,14 @@ class OcrImageArgs(BaseModel):
 
 
 def _chat_image_dir() -> Path:
-    path = (ROOT_DIR / "data" / "uploads" / "chat_images").resolve()
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return (ROOT_DIR / "data" / "uploads" / "chat_images").resolve()
 
 
 def stage_chat_images(data_urls: list[str]) -> list[dict[str, str]]:
     """校验并暂存本轮上传的图片，返回可供原图直传和 OCR 工具按需读取的元信息。"""
     staged: list[dict[str, str]] = []
+    if not data_urls:
+        return staged
     image_dir = _chat_image_dir()
     for raw_url in data_urls[:3]:
         text = (raw_url or "").strip()
@@ -45,26 +49,35 @@ def stage_chat_images(data_urls: list[str]) -> list[dict[str, str]]:
         if not raw_bytes or len(raw_bytes) > _MAX_IMAGE_BYTES:
             continue
         image_id = uuid4().hex
-        ext = ".jpg" if "jpeg" in mime or "jpg" in mime else ".png"
-        target = image_dir / f"{image_id}{ext}"
+        target = image_dir / f"{image_id}{_IMAGE_SUFFIXES[mime]}"
+        image_dir.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw_bytes)
         staged.append({"image_id": image_id, "mime": mime, "data_url": text, "path": str(target)})
     return staged
 
 
-def _find_staged_image(image_id: str) -> Path:
-    clean = (image_id or "").strip().lower()
-    if not _IMAGE_ID_RE.fullmatch(clean):
-        raise ToolError(CODE_INVALID_ARGS, "无效的图片 ID")
+def resolve_image_file(image_id: str) -> Path:
+    """只读取图片目录内由暂存逻辑命名的文件。"""
+    if not _IMAGE_ID_RE.fullmatch(image_id):
+        raise ValueError("无效的图片 ID")
     image_dir = _chat_image_dir()
-    for candidate in image_dir.glob(f"{clean}.*"):
-        if candidate.is_file():
+    image_id = image_id.lower()
+    for suffix in sorted(set(_IMAGE_SUFFIXES.values())):
+        candidate = image_dir / f"{image_id}{suffix}"
+        if candidate.is_file() and candidate.resolve() == candidate:
             return candidate
-    raise ToolError(CODE_INVALID_ARGS, "未找到对应的图片附件")
+    raise FileNotFoundError("未找到对应的图片附件")
+
+
+def image_urls(staged: list[dict[str, str]]) -> list[str]:
+    return [f"/api/chat/images/{item['image_id']}" for item in staged]
 
 
 def extract_text_for_image(image_id: str) -> dict[str, object]:
-    path = _find_staged_image(image_id)
+    try:
+        path = resolve_image_file(image_id.strip())
+    except (ValueError, FileNotFoundError) as exc:
+        raise ToolError(CODE_INVALID_ARGS, str(exc)) from exc
     try:
         with ocr.preprocess_image(path) as processed:
             items = ocr.extract_items(processed)
@@ -111,10 +124,12 @@ def fallback_images_as_text(text: str, staged: list[dict[str, str]]) -> str:
 
 def stream_or_ocr_fallback(llm, streamer, messages: list[dict], user_text: str, staged: list[dict[str, str]]):
     """优先使用原生多模态请求；若纯文本模型拒绝 image_url，自动回退到本地 OCR 后重试一次。"""
+    if not staged:
+        return streamer(messages) if callable(streamer) else [llm.chat(messages)]
     try:
         return list(streamer(messages)) if callable(streamer) else [llm.chat(messages)]
     except Exception:
-        if not staged or not messages:
+        if not messages:
             raise
         fallback_msgs = list(messages[:-1]) + [{"role": "user", "content": fallback_images_as_text(user_text, staged)}]
         return streamer(fallback_msgs) if callable(streamer) else [llm.chat(fallback_msgs)]

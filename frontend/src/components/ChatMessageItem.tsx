@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ChatMessage, Document, ResearchStage } from "../api/types";
 import { IngestSuggestions } from "./IngestSuggestions";
 import { MarkdownAnswer } from "./MarkdownAnswer";
@@ -27,13 +28,28 @@ export function ChatMessageItem({
   onAskVariant?: (question: string, answer: string) => void;
   defaultSubjectId?: string;
 }) {
+  const [preview, setPreview] = useState<string | null>(null);
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
         <div className="max-w-[95%] rounded-panel bg-canvas px-4 py-3">
           <p className="mb-2 text-[13px] text-muted">你</p>
+          {message.images && message.images.length > 0 && (
+            <div className="mb-2 flex flex-wrap justify-end gap-2">
+              {message.images.map((src, i) => (
+                <img
+                  key={i}
+                  src={src}
+                  alt={`附图 ${i + 1}`}
+                  className="h-20 w-20 cursor-zoom-in rounded-lg border border-line object-cover"
+                  onClick={() => setPreview(src)}
+                />
+              ))}
+            </div>
+          )}
           <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
         </div>
+        {preview && <ImageLightbox src={preview} onClose={() => setPreview(null)} />}
       </div>
     );
   }
@@ -76,6 +92,21 @@ export function ChatMessageItem({
           <ChatSaveActions message={message} defaultSubjectId={defaultSubjectId} disabled={actionsDisabled} />
         )}
       </div>
+    </div>
+  );
+}
+
+
+function ImageLightbox({ src, onClose }: { src: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div role="dialog" aria-modal="true" aria-label="图片预览" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
+      <button type="button" aria-label="关闭预览" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1 text-sm" onClick={onClose}>关闭</button>
+      <img src={src} alt="大图预览" className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
     </div>
   );
 }

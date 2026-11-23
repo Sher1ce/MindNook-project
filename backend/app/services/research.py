@@ -39,6 +39,7 @@ PARAGRAPHS_PER_PAGE = 4
 MAX_QUERY_LENGTH = 120
 SEARCH_TIMEOUT = 8.0
 FETCH_TIMEOUT = 8.0
+_TOOL_INTENT = re.compile(r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词")
 
 
 @dataclass
@@ -73,7 +74,7 @@ class Plan:
     wisdom_event: dict | None = None
     agent: agent_engine.AgentResult | None = None
     images: list[str] = field(default_factory=list)
-    staged_images: list[dict] = field(default_factory=list)
+    staged_images: list[dict[str, str]] = field(default_factory=list)
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -282,8 +283,7 @@ def run(db: Session, plan: Plan):
     # 路由层已解析；直接构造 Plan 时也在编排入口兜底解析。
     plan.mode = resolve_mode(plan.mode, plan.document_ids)
     plan.usage_limit = settings.web_usage_daily_limit
-    used = usage_today(db)
-    plan.usage_today = used
+    plan.usage_today = usage_today(db)
 
     w_route = wisdom_router.route_wisdom(
         db,
@@ -379,7 +379,7 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "hit_local"
     elif not key:
         plan.skip_reason = "no_config"
-    elif used >= plan.usage_limit:
+    elif plan.usage_today >= plan.usage_limit:
         plan.skip_reason = "budget_exceeded"
     else:
         yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
@@ -474,10 +474,13 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool):
     if route is not None and route.wisdom_active:
         if route.scope_kind == "empty":
             return
-        if route.scope_kind == "restricted":
-            identifiers = route.matched_document_ids
-        decision = route.decision
-        subject_id = route.subject_id
+        identifiers = route.matched_document_ids if route.scope_kind == "restricted" else identifiers
+        decision, subject_id = route.decision, route.subject_id
+    if (stream and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
+            and 0 < len(plan.question.strip()) <= 40 and not _TOOL_INTENT.search(plan.question)
+            and (route is None or route.scope_kind == "unrestricted")
+            and (decision is None or (decision.action == "DIRECT_EXPLAIN" and decision.allow_answer_reveal))):
+        return
     plan.agent = yield from agent_engine.run_agent(
         db, plan.llm, plan.messages, user_id=user_id, stream=stream,
         decision=decision, document_ids=identifiers, subject_id=subject_id,

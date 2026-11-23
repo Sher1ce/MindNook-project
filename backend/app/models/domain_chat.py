@@ -25,6 +25,7 @@ class ChatMessage(Identity, Owned, Created, Base):
     )
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
+    images_json: Mapped[list | None] = mapped_column(JSON)
     citations: Mapped[list] = mapped_column(JSON, default=list)
     web_citations: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     web_search_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")

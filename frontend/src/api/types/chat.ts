@@ -133,6 +133,7 @@ export interface ChatMessage {
   id: string;
   session_id: string;
   role: "user" | "assistant";
+  images?: string[];
   content: string;
   citations?: Citation[];
   web_citations?: WebCitation[];

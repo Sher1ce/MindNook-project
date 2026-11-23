@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .common import Nonempty, Output, Timestamp
 from .knowledge import KnowledgePointOut
@@ -387,11 +387,17 @@ class MessageOut(WebSearchStatus):
     session_id: str
     role: Literal["user", "assistant", "system"]
     content: str
+    images: list[str] = Field(default_factory=list, validation_alias=AliasChoices("images", "images_json"))
     citations: list[Citation]
     web_citations: list[WebCitation] = Field(default_factory=list)
     agent_actions_json: dict | None = None
     agent_drills_json: list | None = None
     created_at: Timestamp
+
+    @field_validator("images", mode="before")
+    @classmethod
+    def empty_images(cls, value):
+        return [] if value is None else value
 
 
 class ChatOut(WebSearchStatus):
