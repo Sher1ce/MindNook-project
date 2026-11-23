@@ -131,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
                 width=1360,
                 height=860,
                 min_size=(960, 640),
+                text_select=True,
                 js_api=_DesktopApi(),
             )
             webview.start(icon=str(icon_path) if icon_path.exists() else None)
