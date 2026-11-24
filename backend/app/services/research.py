@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..llm import get_llm
 from ..models import ChatMessage, Document, WebUsage
-from . import agent_engine, chat_images, prompts, websearch, wisdom_router
+from . import agent_engine, chat_images, llm as chat_llm, prompts, websearch, wisdom_router
 from .agent_engine import (
     guard_chat_persist as guard_chat_persist,
     suppress_web_for_wisdom as suppress_web_for_wisdom,
@@ -122,10 +122,10 @@ def reserve_usage(db: Session, limit: int) -> bool:
 def rewrite_queries(question: str, llm=None) -> list[str]:
     """LLM 改写 1-2 个检索词；任何失败都退回原问题。"""
     try:
-        raw = (llm if llm is not None else get_llm()).chat([
+        raw = chat_llm.call_with_temperature((llm if llm is not None else get_llm()).chat, [
             {"role": "system", "content": prompts.RESEARCH_QUERY},
             {"role": "user", "content": json.dumps({"question": question}, ensure_ascii=False)},
-        ], json_mode=True)
+        ], json_mode=True, temperature=chat_llm.resolve_chat_temperature(json_mode=True))
         payload = json.loads(raw)
     except Exception:
         # 改写只是优化项；模型失败、超时或返回非法 JSON 都用原问题继续。
@@ -467,7 +467,7 @@ def run(db: Session, plan: Plan):
     yield {"stage": "generate", "detail": "正在整理答案…"}
 
 
-def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool):
+def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct_short_questions: bool = False):
     route = plan.wisdom_route
     identifiers = plan.document_ids or None
     decision = subject_id = None
@@ -476,15 +476,15 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool):
             return
         identifiers = route.matched_document_ids if route.scope_kind == "restricted" else identifiers
         decision, subject_id = route.decision, route.subject_id
-    if (stream and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
+    if ((stream or direct_short_questions) and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
             and 0 < len(plan.question.strip()) <= 40 and not _TOOL_INTENT.search(plan.question)
-            and (route is None or route.scope_kind == "unrestricted")
+            and (route is None or not route.wisdom_active or route.scope_kind == "unrestricted")
             and (decision is None or (decision.action == "DIRECT_EXPLAIN" and decision.allow_answer_reveal))):
         return
     plan.agent = yield from agent_engine.run_agent(
         db, plan.llm, plan.messages, user_id=user_id, stream=stream,
         decision=decision, document_ids=identifiers, subject_id=subject_id,
-        initial_citations=local_citation_map(plan),
+        initial_citations=local_citation_map(plan), final_temperature=chat_llm.resolve_plan_temperature(plan),
     )
     if plan.agent.degraded_reason:
         yield {"stage": "agent_degraded", "detail": "工具流程已结束，继续整理回答…",
@@ -535,11 +535,11 @@ def stream_answer(plan: Plan):
     web = {source["index"] for source in plan.sources}
     citation_filter = CitationFilter(local, web)
     llm = plan.llm if plan.llm is not None else get_llm()
-    streamer = getattr(llm, "chat_stream", None)
     if plan.agent and plan.agent.chunks:
         chunks = plan.agent.chunks
     else:
-        chunks = chat_images.stream_or_ocr_fallback(llm, streamer, plan.messages, prepend_context(plan.question, plan.page_context), plan.staged_images)
+        chunks = chat_images.stream_or_ocr_fallback(llm, plan.messages, prepend_context(plan.question, plan.page_context),
+                                                    plan.staged_images, temperature=chat_llm.resolve_plan_temperature(plan))
     try:
         for chunk in chunks:
             if not isinstance(chunk, str) or not chunk:

@@ -11,7 +11,7 @@ from app.wisdom_models import WisdomObservation
 def test_emit_domain_signal_idempotent_and_health_v26(client, db_session):
     health = client.get("/api/health")
     assert health.status_code == 200
-    assert health.json()["version"] == "v2.9.1"
+    assert health.json()["version"] == "v2.9.2"
 
     subj = Subject(user_id="local", name="高等数学")
     db_session.add(subj)

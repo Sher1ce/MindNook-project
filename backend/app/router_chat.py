@@ -25,6 +25,7 @@ from .services.coverage import coverage
 from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
 from .services.exam_guard import guard_output
+from .services.llm import resolve_plan_temperature
 from .services.retrieval import retrieve
 from .services.profile import prompt_context
 from .services.chat_save import ChatSaveIn, ChatSaveOut, save_message, save_key
@@ -289,16 +290,22 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     staged_images = chat_images.stage_chat_images(list(body.images or []))
     user_text = prepend_context(body.content or "请帮我分析图片里的内容", context_block)
     messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(user_text, staged_images)})
-    plan = research.Plan(session_id=session_id, question=body.content, document_ids=identifiers,
-                         hits=hits, llm=llm, messages=messages, wisdom_route=w_route,
-                         images=list(body.images or []), staged_images=staged_images)
-    for _ in research.prepare_agent(db, plan, user_id=session.user_id, stream=False):
+    plan = research.Plan(
+        session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
+        mode=mode_used, web_search=body.web_search, hits=hits, sources=sources, llm=llm, messages=messages,
+        wisdom_route=w_route, explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
+        images=list(body.images or []), staged_images=staged_images,
+    )
+    for _ in research.prepare_agent(db, plan, user_id=session.user_id, stream=False, direct_short_questions=True):
         pass
     agent = plan.agent
     if wisdom_payload is not None and agent and agent.degraded_reason:
         wisdom_payload.update(degraded=True, agent_degraded_reason=agent.degraded_reason)
     guard_output(db)
-    content = "".join(agent.chunks) if agent and agent.chunks else llm.chat(messages)
+    chunks = agent.chunks if agent and agent.chunks else chat_images.stream_or_ocr_fallback(
+        llm, messages, user_text, staged_images, temperature=resolve_plan_temperature(plan), stream=False,
+    )
+    content = "".join(chunks)
     guard_output(db)
     available = research.local_citation_map(plan)
     # 同时移除无效正文编号，使正文引用与返回的引用列表一致。

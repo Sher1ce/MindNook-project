@@ -22,14 +22,22 @@ const TUTOR_HEADINGS = ["考查要点", "解题思路", "关键点", "答案", "
 const LEGACY_TUTOR_HEADINGS = ["审题", "思路", "分步解答", "涉及知识点"];
 const TUTOR_STEP_HEADING = /^#{1,4}[ \t]*步骤\s*\d+[ \t]*[：:]/m;
 
+const STUDY_CONTENT_SIGNAL = /[$\\]|```|\bdef\b|\bfunction\b|定理|公式|证明|推导|例题|错因|易错点|知识点|步骤\s*\d|解[：:]|解法/;
+const GREETING_OPEN = /^(?:你好|您好|哈喽|早安|晚安|没关系|别急|别哭|哈哈|当然可以|我是\s*(?:AI-learner|MindNook))/;
+
 export function isTutorAnswer(content: string, modeUsed?: ResearchMode): boolean {
-  if (modeUsed === "tutor") return true;
-  if (!content) return false;
+  if (!content || !content.trim()) return false;
+  const trimmed = content.trim();
   const headings = Array.from(new Set([...TUTOR_HEADINGS, ...LEGACY_TUTOR_HEADINGS]));
   const hits = headings.filter((heading) =>
-    new RegExp(`^#{1,4}[ \\t]*${heading}[ \\t]*$`, "m").test(content),
+    new RegExp(`^#{1,4}[ \\t]*${heading}[ \\t]*$`, "m").test(trimmed),
   ).length;
-  return hits >= 3 || (hits >= 2 && TUTOR_STEP_HEADING.test(content));
+  if (hits >= 3 || (hits >= 2 && TUTOR_STEP_HEADING.test(trimmed))) return true;
+  if (modeUsed !== "tutor") return false;
+  const hasStudySignal = STUDY_CONTENT_SIGNAL.test(trimmed);
+  if (trimmed.length < 140 && !hasStudySignal) return false;
+  if (GREETING_OPEN.test(trimmed) && !hasStudySignal && trimmed.length < 360) return false;
+  return true;
 }
 
 function clean(value: string): string {

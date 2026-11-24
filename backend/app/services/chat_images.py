@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..config import ROOT_DIR
 from . import ocr, ocr_layout
 from .ai_contract import CODE_INVALID_ARGS, ToolError, ToolOutput
+from .llm import call_chat, stream_chat
 
 _DATA_URL_RE = re.compile(r"^data:(image/(?:png|jpeg|jpg|webp|bmp));base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
 _IMAGE_ID_RE = re.compile(r"[A-Fa-f0-9]{32}")
@@ -122,17 +123,25 @@ def fallback_images_as_text(text: str, staged: list[dict[str, str]]) -> str:
     return f"{text}\n\n" + "\n\n".join(blocks)
 
 
-def stream_or_ocr_fallback(llm, streamer, messages: list[dict], user_text: str, staged: list[dict[str, str]]):
-    """优先使用原生多模态请求；若纯文本模型拒绝 image_url，自动回退到本地 OCR 后重试一次。"""
-    if not staged:
-        return streamer(messages) if callable(streamer) else [llm.chat(messages)]
+def stream_or_ocr_fallback(llm, messages: list[dict], user_text: str, staged: list[dict[str, str]], *,
+                           temperature: float, stream: bool = True):
+    """优先原图直传，未收到内容时可用本地 OCR 回退。"""
+    def request(batch):
+        if stream:
+            return stream_chat(llm, batch, temperature=temperature)
+        return (call_chat(llm, batch, temperature=temperature),)
+
+    if not staged or not messages:
+        return request(messages)
+    chunks = []
     try:
-        return list(streamer(messages)) if callable(streamer) else [llm.chat(messages)]
-    except Exception:
-        if not messages:
+        chunks.extend(request(messages))
+    except Exception as exc:
+        if any(chunks) or isinstance(exc, TypeError) or isinstance(exc.__cause__, TypeError):
             raise
-        fallback_msgs = list(messages[:-1]) + [{"role": "user", "content": fallback_images_as_text(user_text, staged)}]
-        return streamer(fallback_msgs) if callable(streamer) else [llm.chat(fallback_msgs)]
+        fallback = {"role": "user", "content": fallback_images_as_text(user_text, staged)}
+        return request([*messages[:-1], fallback])
+    return chunks
 
 
 TOOL_DEFINITIONS = (
