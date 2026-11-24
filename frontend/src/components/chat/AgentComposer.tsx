@@ -292,7 +292,7 @@ export function AgentComposer({
                   className="agent-composer-field cursor-pointer py-0 pl-0 pr-4 text-xs font-medium text-inherit"
                 >
                   <option value="material">仅用资料</option>
-                  <option value="supplement">联网补充</option>
+                  <option value="web">联网补充</option>
                   <option value="auto">自动联网</option>
                 </select>
               </label>
@@ -300,9 +300,9 @@ export function AgentComposer({
               {webMode !== "material" && (
                 <span
                   className={`num px-1.5 text-[11px] ${exhausted ? "text-warning" : "text-muted/80"}`}
-                  title="今日联网研究次数"
+                  title={`今日联网研究次数：${usage.used}/${usage.limit}（建议每天最多 ${usage.limit} 次）`}
                 >
-                  联网 {usage.used}/{usage.limit}
+                  联网 {usage.used}/{usage.limit}（建议每天最多{usage.limit}次）
                 </span>
               )}
             </div>

@@ -93,9 +93,12 @@ def test_parallel_steps_return_tool_ids_and_trim_private_context(db_session, mon
     assert callbacks == stages
     assert [stage["stage"] for stage in stages] == ["agent_plan", "agent_tools", "agent_plan", "agent_tools", "agent_plan"]
     for transcript, _ in llm.requests:
-        assert len(json.dumps(transcript, ensure_ascii=False, separators=(",", ":")).encode()) <= 8192
+        assert len(json.dumps(transcript, ensure_ascii=False, separators=(",", ":")).encode()) <= agent_engine.MAX_CONTEXT_BYTES
         assert "SECRET" not in str(transcript)
     transcript = llm.requests[-1][0]
+    assert transcript[1]["role"] == "assistant"
+    assert transcript[1]["content"].startswith("长历史") and transcript[1]["content"].endswith("…")
+    assert agent_engine._size(transcript[:3]) <= agent_engine._BASE_BYTES
     assert [message["tool_call_id"] for message in transcript if message["role"] == "tool"] == ["one", "two", "three"]
     assert [message["tool_calls"][0]["id"] for message in transcript if message.get("tool_calls")] == ["one", "three"]
     assert result.citations[1]["locator"] == "第 1 页"

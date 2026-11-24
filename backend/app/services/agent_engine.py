@@ -22,8 +22,8 @@ from .ai_contract import (
 from .llm import ToolCall, call_with_temperature, latest_assistant_preview, resolve_chat_temperature, tool_chat_for
 from .wisdom_policy import FORBIDDEN_PRIVATE_KEYS, PolicyDecision
 
-MAX_CONTEXT_BYTES = 8 * 1024
-_BASE_BYTES = MAX_CONTEXT_BYTES - 3072
+MAX_CONTEXT_BYTES = 24 * 1024
+_BASE_BYTES = MAX_CONTEXT_BYTES - 6144
 _SUMMARY_RESERVE_BYTES = 320
 _PRIVATE_KEYS = FORBIDDEN_PRIVATE_KEYS | {"kp_analysis", "rubric", "grading_anchors", "scoring_anchors"}
 _NO_REVEAL_ACTIONS = {"DIAGNOSE_STEP", "SCAFFOLD_HINT", "MICRO_VERIFY", "CONTRAST_DRILL"}
@@ -146,13 +146,22 @@ def _base_messages(messages: list[dict], decision: PolicyDecision | None) -> lis
         return None  # 交给原图直传，避免截断图片数据。
     user["content"] = _clip(content, user_budget)
     fit_system = _fit_system if decision is not None else _clip
-    system["content"] = fit_system(system_text, room - _size(user["content"]))
+    system["content"] = fit_system(system_text, min(room - _size(user["content"]), 10 * 1024))
     history = []
+    remaining = _BASE_BYTES - _size([system, user])
     for message in reversed(messages[1:-1]):
-        item = {"role": message["role"], "content": message["content"]}
-        if _size([system, item, *history, user]) > _BASE_BYTES:
+        content = message["content"]
+        item = {"role": message["role"], "content": content}
+        item_bytes = 1 + _size(item)  # 包含 JSON 列表的逗号。
+        if item_bytes > remaining:
+            if isinstance(content, str):
+                content_budget = remaining - (item_bytes - _size(content))
+                if content_budget >= 400:
+                    item["content"] = _clip(content, content_budget)
+                    history.insert(0, item)
             break
         history.insert(0, item)
+        remaining -= item_bytes
     return [system, *history, user]
 
 

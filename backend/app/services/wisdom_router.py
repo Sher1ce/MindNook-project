@@ -142,18 +142,7 @@ def _resolve_subject_id(
         )
         if stage_subj:
             return stage_subj, False
-    prof_subj = db.scalar(
-        select(Document.subject_id).join(DocumentProfile, DocumentProfile.document_id == Document.id)
-        .where(DocumentProfile.user_id == uid, Document.subject_id.is_not(None))
-        .order_by(DocumentProfile.updated_at.desc()).limit(1)
-    )
-    if prof_subj:
-        return prof_subj, False
-    node_subj = db.scalar(
-        select(WisdomNode.subject_id).where(WisdomNode.user_id == uid, WisdomNode.status == "active")
-        .order_by(WisdomNode.updated_at.desc()).limit(1)
-    )
-    return node_subj, False
+    return None, False
 
 
 def _apply_policy_tiebreak(
@@ -365,6 +354,8 @@ def route_wisdom(
     for node in nodes:
         pt_names = (node.outline_json or {}).get("point_names") or []
         t_match = _topic_similarity(question, node.title, pt_names)
+        if resolved_subject_id is None and t_match <= 0.5:
+            continue
         q_cnt = len(node_q_keys.get(node.id, set()))
         exam_str = min(1.0, math.log(1.0 + q_cnt) / math.log(6.0))
         skill = db.scalar(select(WisdomSubskill).join(WisdomNodeSkill, WisdomNodeSkill.sub_skill_id == WisdomSubskill.id).where(WisdomNodeSkill.node_id == node.id).limit(1))
@@ -401,7 +392,7 @@ def route_wisdom(
             propagation_boosts = {nid: round(b, 4) for nid, b in prop.boosts.items()}
 
     scored_nodes = sorted(
-        [(final_node_scores.get(n.id, base_scores[n.id]), *node_meta[n.id][:4]) for n in nodes],
+        [(final_node_scores[nid], *meta[:4]) for nid, meta in node_meta.items()],
         key=lambda item: (-item[0], item[1].spine_order),
     )
     top_nodes = scored_nodes[:4] if scope_kind != "empty" else []
@@ -535,7 +526,7 @@ def route_wisdom(
     )
     history_items = [{"role": msg.role, "summary": f"turn_{idx}_chars_{len(msg.content or '')}"} for idx, msg in enumerate(history_rows, start=1)]
 
-    topic_label = target_node.title if target_node else (subject_title or "当前知识点")
+    topic_label = target_node.title if target_node else subject_title
     related_links = _related_workspace_links(db, uid, resolved_subject_id, topic_label)
     brief = serialize_tutor_brief(
         route_and_action={
@@ -547,7 +538,7 @@ def route_wisdom(
         learner_summary=learner_summary, learner_preferences=learner_preferences, citations=citation_items, history=history_items,
         page_projection={
             "page_type": "chat",
-            "focus_title": (target_node.title if target_node else (subject_title or "当前专题")),
+            "focus_title": topic_label,
             "active_check_id": active_check.check_id if active_check else (active_diag.active_check_id if active_diag else None),
             "public_prompt": (active_check.public_prompt[:240] if active_check else ""),
             "is_exam_mode": is_assessment_locked,

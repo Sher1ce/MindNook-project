@@ -13,14 +13,73 @@ from sqlalchemy import select
 
 from app import router_chat
 from app.models import (
-    AiNote, ChatDrill, ChatMessage, ChatSession, Course, CourseLesson, LearningEvent,
+    AiNote, ChatDrill, ChatMessage, ChatSession, Course, CourseLesson, Document, LearningEvent,
     Question, Quiz, QuizAttempt, Subject, now,
 )
 from app.memory_models import LearnerMemory
 from app.schemas.agent_actions import DraftArgs, RememberMemoryArgs, WorkspaceArgs
-from app.services import agent_actions, chat_images, research, viz_templates, wisdom_router, workspace
+from app.services import agent_actions, agent_engine, chat_images, prompts, research, viz_templates, wisdom_router, workspace
 from app.services.ai_contract import ToolError
-from app.wisdom_models import WisdomObservation
+from app.services.llm import ToolReply
+from app.services.wisdom_policy import select_pedagogical_action, serialize_tutor_brief
+from app.wisdom_models import DocumentProfile, WisdomNode, WisdomObservation
+
+
+def test_docker_followup_keeps_previous_turn_in_model_messages(db_session):
+    question = "可以多讲一点吗"
+    decision = select_pedagogical_action(reveal_allowed=True)
+    brief = serialize_tutor_brief(
+        route_and_action={"action": decision.action, "allow_answer_reveal": True},
+        citations=[
+            {"handle": f"[{index}]", "doc_title": "Docker 数据库笔记", "locator": f"第 {index} 节",
+             "snippet": "Docker volumes persist PostgreSQL data across container restarts. " * 5}
+            for index in range(1, 7)
+        ],
+    )
+    previous_turn = [
+        {"role": "user", "content": "你可以给我讲解一下docker数据库的有关知识吗"},
+        {"role": "assistant", "content": "Docker 中可以运行 PostgreSQL。\n" + "用命名卷保存数据，让容器重建后仍能读到数据库。\n" * 80},
+    ]
+    followup = {"role": "user", "content": question}
+    system = {"role": "system", "content": prompts.wisdom_chat_system("tutor", [], brief.text)}
+    requests = []
+
+    class RecordingLLM:
+        def chat_with_tools(self, messages, **kwargs):
+            requests.append(messages)
+            return ToolReply(chunks=("我们展开讲 Docker 命名卷。",))
+
+    list(agent_engine.run_agent(
+        db_session, RecordingLLM(), [system, *previous_turn, followup], user_id="local", decision=decision,
+    ))
+
+    (messages,) = requests
+    assert prompts.WISDOM_TUTOR_SYSTEM in messages[0]["content"]
+    assert agent_engine._size(messages[0]["content"]) <= 10 * 1024
+    assert messages[1:] == [*previous_turn, followup]
+
+
+def test_docker_question_does_not_select_unrelated_calculus_subject_or_node(db_session):
+    subject = Subject(user_id="local", name="高等数学")
+    db_session.add(subject)
+    db_session.flush()
+    node = WisdomNode(user_id="local", subject_id=subject.id, node_key="chapter-1", title="第一章")
+    document = Document(user_id="local", subject_id=subject.id, title="高等数学第一章", source_type="text", status="ready")
+    db_session.add_all([node, document])
+    db_session.flush()
+    db_session.add(DocumentProfile(user_id="local", document_id=document.id, profile_status="ready"))
+    db_session.commit()
+
+    route = wisdom_router.route_wisdom(db_session, "local", "你可以给我讲解一下docker数据库的有关知识吗")
+    assert route.subject_id is None
+    assert route.selected_node_ids == []
+    assert route.target_node_id is None and route.target_subskill_id is None
+    assert route.brief.payload["route_and_action"]["subject_title"] == ""
+    assert route.brief.payload["page_projection"]["focus_title"] == ""
+
+    chapter = wisdom_router.route_wisdom(db_session, "local", "第一章讲什么")
+    assert chapter.subject_id is None
+    assert chapter.target_node_id == node.id
 
 
 def test_q3_stage_chat_images_rotates_exif_orientation(tmp_path, monkeypatch):

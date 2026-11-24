@@ -3,7 +3,7 @@ import type { ResearchMode, WebSearchMode } from "../api/types";
 export const DEFAULT_WEB_USAGE_LIMIT = 50;
 const STORAGE_KEY = "research_web_usage";
 const CHAT_MODE_KEY = "chat_answer_mode";
-const CHAT_WEB_MODE_KEY = "chat_web_mode";
+const CHAT_WEB_MODE_KEY = "chat_web_mode_v2";
 
 export interface WebUsage {
   date: string;
@@ -103,7 +103,7 @@ export const CHAT_WEB_MODES: { value: ChatWebMode; label: string; hint: string }
   { value: "auto", label: "自动", hint: "由系统按资料覆盖度自动判断是否联网" },
 ];
 
-/** 资料答疑是默认档：不带联网，避免默认消耗检索额度。 */
+/** 自动联网是默认档：按本地资料覆盖度自动决定是否联网搜索。 */
 export function readChatWebMode(): ChatWebMode {
   try {
     const raw = localStorage.getItem(CHAT_WEB_MODE_KEY);
@@ -111,7 +111,7 @@ export function readChatWebMode(): ChatWebMode {
   } catch {
     // Storage may be unavailable; keep the default.
   }
-  return "material";
+  return "auto";
 }
 
 export function saveChatWebMode(mode: ChatWebMode): void {
