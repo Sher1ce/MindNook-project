@@ -63,7 +63,7 @@ def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
             model=llm.model, messages=messages, tools=tools,
             tool_choice="auto" if allow_tools else "none",
             extra_body={"thinking": {"type": "disabled"}},
-            max_tokens=2000, temperature=0.3, timeout=timeout, stream=stream,
+            max_tokens=4096, temperature=0.3, timeout=timeout, stream=stream,
         )
         if stream:
             return _stream_reply(response, deadline)

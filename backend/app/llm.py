@@ -27,7 +27,7 @@ class LLMClient:
         )
 
     def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
-                        max_tokens=2000, timeout=60):
+                        max_tokens=4096, timeout=60):
         """One orchestrated request, with provider usage and no hidden retries."""
         kwargs = dict(model=self.model, messages=messages, temperature=temperature,
                       max_tokens=max_tokens, timeout=timeout)
@@ -42,7 +42,7 @@ class LLMClient:
             "total_tokens": usage.total_tokens,
         } if usage else None}
 
-    def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
+    def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=4096):
         kwargs = dict(
             model=self.model, messages=messages, temperature=temperature, max_tokens=max_tokens
         )
@@ -78,7 +78,7 @@ class LLMClient:
             raise LLMError("模型返回了空内容")
         return content
 
-    def chat_stream(self, messages, temperature=0.3, max_tokens=2000):
+    def chat_stream(self, messages, temperature=0.3, max_tokens=4096):
         """逐段产出模型增量；已经开始输出后不再重试，避免重复正文。"""
         stream = None
         try:
@@ -109,7 +109,7 @@ class LLMClient:
 
 class FakeLLM:
     def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
-                        max_tokens=2000, timeout=60):
+                        max_tokens=4096, timeout=60):
         # 供应商边界由 chat_once 计数；usage 在测试模式下无意义。
         return {"content": self.chat(messages, json_mode=json_mode, temperature=temperature,
                                      max_tokens=max_tokens), "usage": None}
@@ -120,7 +120,7 @@ class FakeLLM:
         return self.chat(messages, json_mode=json_mode, temperature=temperature,
                          max_tokens=max_tokens)
 
-    def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=2000):
+    def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=4096):
         task = messages[0]["content"]
         if "ORCHESTRATOR_REVIEW" in task:
             return json.dumps({"conclusion": "approve", "basis": "测试模式结构化审核",
@@ -491,7 +491,7 @@ class FakeLLM:
         context = task.split("资料上下文：\n", 1)[-1]
         return "（测试模式）根据资料…[1]" if context.startswith("[1] ") else "资料中未找到"
 
-    def chat_stream(self, messages, temperature=0.3, max_tokens=2000):
+    def chat_stream(self, messages, temperature=0.3, max_tokens=4096):
         # 固定切成小段，测试覆盖增量到达与跨段引用编号。
         text = self.chat(messages)
         for index in range(0, len(text), 7):
