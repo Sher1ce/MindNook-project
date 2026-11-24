@@ -150,7 +150,7 @@ function CodeBlock({ language, raw, children, preProps }: {
         </button>
       </div>
       <pre {...preProps} className="!my-0 !rounded-none !border-0 !bg-transparent px-4 py-3 font-mono text-[13px] leading-6 text-text overflow-x-auto">
-        {highlighted ? <code>{highlighted}</code> : children}
+        {highlighted ? <code className="!bg-transparent !p-0 !text-text">{highlighted}</code> : children}
       </pre>
     </div>
   );

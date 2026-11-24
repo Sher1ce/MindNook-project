@@ -28,7 +28,9 @@ from .services.exam_guard import guard_output
 from .services.llm import resolve_plan_temperature
 from .services.retrieval import retrieve
 from .services.profile import prompt_context
-from .services.chat_save import ChatSaveIn, ChatSaveOut, save_message, save_key
+from .services.chat_save import (
+    ChatSaveIn, ChatSaveOut, ChatSavePreviewIn, ChatSavePreviewOut, preview_save, save_key, save_message,
+)
 from .services.wisdom_micro_checks import issue_micro_check
 from .services.wisdom_observations import record_urgent_diagnostic_memory
 
@@ -131,6 +133,14 @@ def list_messages(session_id: str, db: Session = Depends(get_db)):
 def save_chat_message(session_id: str, message_id: str, body: ChatSaveIn,
                       db: Session = Depends(get_db)):
     return save_message(db, session_id, message_id, body)
+
+
+@router.post("/sessions/{session_id}/messages/{message_id}/save/preview", response_model=ChatSavePreviewOut)
+def preview_chat_save(session_id: str, message_id: str, body: ChatSavePreviewIn,
+                      db: Session = Depends(get_db)):
+    preview = preview_save(db, session_id, message_id, body)
+    guard_output(db)
+    return preview
 
 
 def _auto_session_title(text: str) -> str:

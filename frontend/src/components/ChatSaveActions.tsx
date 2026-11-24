@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookPlus, Check, NotebookPen } from "lucide-react";
+import { BookPlus, Check, NotebookPen, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatMessage, Subject } from "../api/types";
 import { Button } from "./Button";
@@ -26,43 +26,84 @@ export function ChatSaveActions({ message, defaultSubjectId, disabled }: {
   const toast = useToast();
   const lock = useRef(false);
   const [saved, setSaved] = useState<ChatSaveTarget[]>(message.saved_targets ?? []);
-  const [pending, setPending] = useState<ChatSaveTarget | null>(null);
-  const [open, setOpen] = useState(false);
+  const [modalTarget, setModalTarget] = useState<ChatSaveTarget | null>(null);
+  const [pending, setPending] = useState(false);
+  const [synthesizing, setSynthesizing] = useState(false);
+  const [synthesized, setSynthesized] = useState(false);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadingSubjects, setLoadingSubjects] = useState(false);
   const [error, setError] = useState("");
   const [subjectId, setSubjectId] = useState(defaultSubjectId ?? "");
   const [name, setName] = useState(() => suggestedName(message.content));
+  const [summary, setSummary] = useState("");
+  const [content, setContent] = useState(message.content);
+  const [saveToWorkspace, setSaveToWorkspace] = useState(true);
 
   useEffect(() => {
-    if (!open) return;
+    if (!modalTarget) return;
     let active = true;
-    setLoading(true);
     setError("");
-    api.listSubjects().then((rows) => { if (active) setSubjects(rows); })
-      .catch(() => { if (active) setError("学科加载失败，请关闭后重试。"); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [open]);
+    setSynthesizing(true);
+    setSynthesized(false);
+    const fallbackTitle = suggestedName(message.content);
+    setName(fallbackTitle);
+    setSummary("");
+    setContent(message.content);
+    setSaveToWorkspace(modalTarget === "note");
 
-  async function save(target: ChatSaveTarget) {
-    if (lock.current || saved.includes(target)) return;
+    void api.previewChatSave(message.session_id, message.id, {
+      target: modalTarget,
+      ...(defaultSubjectId ? { subject_id: defaultSubjectId } : {}),
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res.title) setName(modalTarget === "knowledge_point" ? res.title.slice(0, 20) : res.title.slice(0, 80));
+        if (res.summary) setSummary(res.summary.slice(0, 200));
+        if (res.content) setContent(res.content);
+        setSynthesized(Boolean(res.synthesized));
+      })
+      .catch(() => undefined)
+      .finally(() => { if (active) setSynthesizing(false); });
+
+    if (modalTarget === "knowledge_point") {
+      setLoadingSubjects(true);
+      void api.listSubjects()
+        .then((rows) => { if (active) setSubjects(rows); })
+        .catch(() => { if (active) setError("学科加载失败，请关闭后重试。"); })
+        .finally(() => { if (active) setLoadingSubjects(false); });
+    }
+    return () => { active = false; };
+  }, [modalTarget, message.id, message.session_id, message.content, defaultSubjectId]);
+
+  async function confirmSave() {
+    if (!modalTarget || lock.current || saved.includes(modalTarget)) return;
     lock.current = true;
-    setPending(target);
+    setPending(true);
     setError("");
+    const target = modalTarget;
     try {
+      const cleanTitle = name.trim();
       await api.saveChatMessage(message.session_id, message.id, {
-        target, ...(target === "knowledge_point" ? { subject_id: subjectId, name: name.trim() } : {}),
+        target,
+        ...(target === "knowledge_point" ? { subject_id: subjectId, name: cleanTitle.slice(0, 20) } : {}),
+        ...(cleanTitle ? { title: cleanTitle } : {}),
+        ...(summary.trim() ? { summary: summary.trim() } : {}),
+        ...(content.trim() ? { content: content.trim() } : {}),
+        save_to_workspace: saveToWorkspace,
       });
       setSaved((old) => [...old, target]);
-      setOpen(false);
-      toast("已存入学习档案", "success");
+      setModalTarget(null);
+      toast(
+        target === "note"
+          ? (saveToWorkspace ? "已整理存入学习档案、智慧库与学习工作区。" : "已整理存入学习档案与智慧库。")
+          : "已提炼存入知识点与 S1 智慧库。",
+        "success",
+      );
     } catch (cause) {
-      if (open) setError(cause instanceof Error ? cause.message : "保存失败，请重试。");
-      else toast(cause);
+      setError(cause instanceof Error ? cause.message : "保存失败，请重试。");
     } finally {
       lock.current = false;
-      setPending(null);
+      setPending(false);
     }
   }
 
@@ -71,46 +112,96 @@ export function ChatSaveActions({ message, defaultSubjectId, disabled }: {
       {(["note", "knowledge_point"] as const).map((target) => {
         const isSaved = saved.includes(target);
         const Icon = isSaved ? Check : target === "note" ? NotebookPen : BookPlus;
-        const label = target === "note" ? "存为笔记" : "存入知识点";
+        const label = target === "note" ? "整理存笔记" : "提炼知识点";
         return <Button key={target} variant="ghost" className="!gap-1.5 !px-2 !text-[13px]"
           aria-label={isSaved ? `${label}：已保存` : label}
-          disabled={disabled || pending !== null || isSaved}
+          disabled={disabled || pending || isSaved}
           onClick={() => {
-            if (target === "note") void save(target);
-            else {
-              setSubjectId(defaultSubjectId ?? "");
-              setName(suggestedName(message.content));
-              setOpen(true);
-            }
+            setSubjectId(defaultSubjectId ?? "");
+            setModalTarget(target);
           }}>
           <Icon size={15} aria-hidden="true" />
-          {isSaved ? "已保存" : pending === target ? "保存中…" : label}
+          {isSaved ? "已保存" : label}
         </Button>;
       })}
     </div>
-    {open && <Modal compact title="存入知识点" onClose={() => { if (!lock.current) setOpen(false); }}>
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void save("knowledge_point"); }}>
-        <label className="block text-sm">学科
-          <select aria-label="学科" className="mt-2 w-full" value={subjectId} required disabled={loading || pending !== null}
-            onChange={(event) => setSubjectId(event.target.value)}>
-            <option value="">{loading ? "正在加载学科…" : "请选择学科"}</option>
-            {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-          </select>
-        </label>
-        <label className="block text-sm">名称
-          <input className="mt-2 w-full" value={name} maxLength={20} required disabled={pending !== null}
-            onChange={(event) => setName(event.target.value)} aria-describedby={`name-limit-${message.id}`} />
-        </label>
-        <p id={`name-limit-${message.id}`} className="text-[13px] text-muted">{name.length}/20 字，保留原回答和引用来源。</p>
-        {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-        {!loading && !error && subjects.length === 0 && <p className="text-sm text-muted">请先在学科档案中创建学科，再保存知识点。</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" type="button" disabled={pending !== null} onClick={() => setOpen(false)}>取消</Button>
-          <Button type="submit" disabled={loading || pending !== null || !subjectId || !name.trim()}>
-            {pending ? "保存中…" : "确认保存"}
-          </Button>
-        </div>
-      </form>
-    </Modal>}
+
+    {modalTarget && (
+      <Modal
+        title={modalTarget === "note" ? "AI 上下文整理存笔记" : "AI 上下文提炼知识点"}
+        onClose={() => { if (!lock.current) setModalTarget(null); }}
+      >
+        <form className="space-y-3.5" onSubmit={(event) => { event.preventDefault(); void confirmSave(); }}>
+          <div className="flex items-center gap-2 rounded-row bg-surface px-3 py-2 text-xs text-muted">
+            <Sparkles size={13} className={`shrink-0 ${synthesizing ? "animate-pulse text-accent" : "text-accent"}`} />
+            <span>
+              {synthesizing
+                ? "正在结合近期上下文剔除闲聊、整理核心内容…"
+                : synthesized
+                  ? "已由 AI 结合对话上下文整理提炼，可微调后保存（同步记入智慧库）"
+                  : "已准备就绪，可微调后保存（同步记入智慧库）"}
+            </span>
+          </div>
+
+          {modalTarget === "knowledge_point" && (
+            <label className="block text-sm">学科
+              <select aria-label="学科" className="mt-1.5 w-full" value={subjectId} required disabled={loadingSubjects || pending}
+                onChange={(event) => setSubjectId(event.target.value)}>
+                <option value="">{loadingSubjects ? "正在加载学科…" : "请选择学科"}</option>
+                {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+              </select>
+            </label>
+          )}
+
+          <label className="block text-sm">{modalTarget === "note" ? "笔记标题" : "知识点名称"}
+            <input
+              className="mt-1.5 w-full"
+              value={name}
+              maxLength={modalTarget === "knowledge_point" ? 20 : 80}
+              required
+              disabled={pending}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+
+          <label className="block text-sm">整理正文（支持 Markdown）
+            <textarea
+              rows={9}
+              className="mt-1.5 w-full resize-y rounded-control border border-line bg-surface p-2.5 font-mono text-xs leading-6 text-text focus:border-accent focus:outline-none"
+              value={content}
+              required
+              disabled={pending || synthesizing}
+              onChange={(event) => setContent(event.target.value)}
+            />
+          </label>
+
+          <label className="flex items-center gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={saveToWorkspace}
+              disabled={pending}
+              onChange={(event) => setSaveToWorkspace(event.target.checked)}
+              className="accent-accent"
+            />
+            <span>同步写入学习工作区（`对话笔记/`，方便后续微调与 A4 打印）</span>
+          </label>
+
+          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+          {modalTarget === "knowledge_point" && !loadingSubjects && !error && subjects.length === 0 && (
+            <p className="text-sm text-muted">请先在学科档案中创建学科，再保存知识点。</p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="ghost" type="button" disabled={pending} onClick={() => setModalTarget(null)}>取消</Button>
+            <Button
+              type="submit"
+              disabled={pending || synthesizing || !name.trim() || !content.trim() || (modalTarget === "knowledge_point" && (loadingSubjects || !subjectId))}
+            >
+              {pending ? "保存中…" : "确认保存"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    )}
   </>;
 }

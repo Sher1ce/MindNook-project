@@ -8,8 +8,13 @@ export const chatApi = {
     request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
+  previewChatSave: (sessionId: string, messageId: string, body: { target: "note" | "knowledge_point"; subject_id?: string }) =>
+    request<{ title: string; summary: string; content: string; synthesized: boolean }>(
+      `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}/save/preview`, json("POST", body),
+    ),
   saveChatMessage: (sessionId: string, messageId: string, body: {
     target: "note" | "knowledge_point"; subject_id?: string; name?: string; knowledge_point_id?: string;
+    title?: string; summary?: string; content?: string; save_to_workspace?: boolean;
   }) => request<{ event_id: string; knowledge_point_id: string | null }>(
     `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}/save`, json("POST", body),
   ),
