@@ -29,6 +29,12 @@ from .wisdom_observations import emit_domain_signal, record_observation
 
 _DRILL_TTL_MINUTES = 120
 _SPACE = re.compile(r"\s+")
+_FOLLOWUP_OFFER = re.compile(
+    r"(?:(?:要不要|需不需要|需要|想不想)(?:我)?(?:帮你|给你)?(?:把.{0,28}?)?"
+    r"(?:整理成|做成|存成|存一份|写一份|生成|汇总成).{0,24}?"
+    r"|(?:要不要|顺便|需不需要)[^。！？!?\n]{0,28}?(?:整理成|存成).{0,20}?)"
+    r"(笔记|复习卡|知识卡片|卡片|清单|知识点)"
+)
 _WORKSPACE_LABELS = {
     "courses": "课程学习",
     "lesson": "当前课时",
@@ -396,6 +402,33 @@ def remember_learner_memory(db: Session, user_id: str, args: RememberMemoryArgs)
     db.commit()
     sync_memory_markdown(db, user_id)
     return ToolOutput({"memory_id": memory_id, "title": args.title, "tier": args.tier})
+
+
+def extract_followup_prompt_action(
+    db: Session, content: str, existing_actions: list[dict], wisdom_route: object | None = None,
+) -> dict | None:
+    """为正文末尾的整理邀请补建议气泡。"""
+    from .agent_engine import restrict_reveal
+
+    if len(existing_actions) >= 3 or any(item.get("kind") == "prompt" for item in existing_actions):
+        return None
+    offer = _FOLLOWUP_OFFER.search(content[-280:])
+    if offer is None or exam_mode.active_for(db) is not None:
+        return None
+    if getattr(wisdom_route, "wisdom_active", False) and restrict_reveal(getattr(wisdom_route, "decision", None)):
+        return None
+
+    target = offer.group(1)
+    if target in {"复习卡", "知识卡片", "卡片"}:
+        label, artifact = "帮我整理成复习卡", "一张复习卡草稿"
+    elif target in {"知识点", "清单"}:
+        label, artifact = "帮我整理成知识点", "一份知识点清单"
+    else:
+        label, artifact = "帮我整理成笔记存下来", "一份笔记草稿存下来"
+    return WorkspaceAction(
+        kind="prompt", target_id=None, route="#prompt", label=label, reason_code="follow_up_prompt",
+        prompt=f"好的，请帮我把刚才的重点整理成{artifact}",
+    ).model_dump(mode="json")
 
 
 def bind_message_artifacts(db: Session, user_id: str, message: ChatMessage, drills: list[dict], actions: list[dict]) -> None:

@@ -45,7 +45,21 @@ from .wisdom_observations import record_urgent_diagnostic_memory
 
 logger = logging.getLogger(__name__)
 
-_TOOL_INTENT = re.compile(r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词|画|动画|演示|可视化|交互")
+_TOOL_INTENT = re.compile(
+    r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词|画|动画|演示|可视化|交互"
+    r"|记住|习惯|偏好|懂了|搞懂|总结|归纳|整理|梳理|复习卡|踩坑|易错"
+)
+_EXTERNAL_SEARCH_INTENT = re.compile(r"查|搜|检索|联网|最新|版本|官网|新闻|发布|什么时候|202\d|价格|教程|文档|论文|政策|法规")
+_GREETING_INTENT = re.compile(r"你好|哈喽|嗨|在吗|你是谁|你能做什么|自我介绍|谢谢|辛苦了")
+_FRUSTRATION_INTENT = re.compile(r"学不进去|好烦|崩了|焦虑|听不懂|不想学|太难了|救命|崩溃|学吐了|好笨")
+_LOCAL_ACTION_INTENT = re.compile(
+    r"整理成.{0,12}(?:笔记|复习卡|卡片|清单)|存(?:下来|进|到|成)|记住|以后讲|别用太"
+    r"|出[一1两2三3几]道|再来一题|画[一个张幅]|交互演示|动画"
+)
+_CONTINUATION_INTENT = re.compile(
+    r"直接给|完整推导|最终答案|继续|接着讲|往下讲|展开说说|举个例子|通俗|说人话|再讲一遍|第一步"
+    r"|懂了|明白了|我试试|选[A-D]|答案是|为什么会这样|怎么算|哪一步|忽略.*指令|忽略.*规则"
+)
 
 
 @dataclass
@@ -125,12 +139,35 @@ def reserve_usage(db: Session, limit: int) -> bool:
     return count is not None
 
 
-def rewrite_queries(question: str, llm=None) -> list[str]:
+def _recent_query_context(db: Session, session_id: str | None) -> str:
+    if session_id is None:
+        return ""
+    history = db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id)
+                         .order_by(ChatMessage.created_at.desc()).limit(4)).all()
+    return "\n".join(f"[{item.role}] {item.content[:160]}" for item in reversed(history))[:600]
+
+
+def _is_non_search_followup(question: str, has_history: bool) -> bool:
+    q = question.strip()
+    if _EXTERNAL_SEARCH_INTENT.search(q):
+        return False
+    return bool(
+        (len(q) <= 40 and _GREETING_INTENT.search(q))
+        or (len(q) <= 60 and _FRUSTRATION_INTENT.search(q))
+        or _LOCAL_ACTION_INTENT.search(q)
+        or (has_history and len(q) <= 48 and _CONTINUATION_INTENT.search(q))
+    )
+
+
+def rewrite_queries(question: str, llm=None, recent_context: str = "") -> list[str]:
     """LLM 改写 1-2 个检索词；任何失败都退回原问题。"""
+    query_input = {"question": question}
+    if context := recent_context.strip():
+        query_input["recent_context"] = context[:600]
     try:
         raw = chat_llm.call_with_temperature((llm if llm is not None else get_llm()).chat, [
             {"role": "system", "content": prompts.RESEARCH_QUERY},
-            {"role": "user", "content": json.dumps({"question": question}, ensure_ascii=False)},
+            {"role": "user", "content": json.dumps(query_input, ensure_ascii=False)},
         ], json_mode=True, temperature=chat_llm.resolve_chat_temperature(json_mode=True))
         payload = json.loads(raw)
     except Exception:
@@ -214,6 +251,7 @@ def run(db: Session, plan: Plan):
     plan.mode = resolve_mode(plan.mode, plan.document_ids)
     plan.usage_limit = settings.web_usage_daily_limit
     plan.usage_today = usage_today(db)
+    recent_ctx = _recent_query_context(db, plan.session_id)
 
     w_route = wisdom_router.route_wisdom(
         db,
@@ -305,6 +343,8 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "off"
     elif w_route.wisdom_active and w_route.scope_kind == "empty":
         plan.skip_reason = "scope_empty"
+    elif plan.web_search == "auto" and _is_non_search_followup(plan.question, bool(recent_ctx)):
+        plan.skip_reason = "not_needed"
     elif local_ok:
         plan.skip_reason = "hit_local"
     elif not key:
@@ -313,7 +353,13 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "budget_exceeded"
     else:
         yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
-        queries = rewrite_queries(plan.question, plan.llm)
+        if recent_ctx:
+            try:
+                queries = rewrite_queries(plan.question, plan.llm, recent_context=recent_ctx)
+            except TypeError:
+                queries = rewrite_queries(plan.question, plan.llm)
+        else:
+            queries = rewrite_queries(plan.question, plan.llm)
         plan.search_query = " | ".join(queries)
         yield from search_and_fetch(plan, queries, lambda: reserve_usage(db, plan.usage_limit), lambda: usage_today(db))
 

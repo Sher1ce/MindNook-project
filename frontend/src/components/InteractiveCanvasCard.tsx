@@ -41,16 +41,56 @@ document.addEventListener("DOMContentLoaded",function(){send();setTimeout(send,8
 window.addEventListener("load",send);
 })();</script>`;
 
+const LATEX_MAP: Record<string, string> = {
+  pi: "π", omega: "ω", varphi: "φ", phi: "φ", theta: "θ", alpha: "α", beta: "β", gamma: "γ",
+  Delta: "Δ", delta: "δ", lambda: "λ", mu: "μ", sigma: "σ", infty: "∞", times: "×", cdot: "·",
+  pm: "±", approx: "≈", neq: "≠", ne: "≠", leq: "≤", le: "≤", geq: "≥", ge: "≥",
+  rightarrow: "→", to: "→", circ: "°", sqrt: "√", cos: "cos", sin: "sin", tan: "tan",
+  ln: "ln", log: "log", lim: "lim", left: "", right: "", text: "", mathrm: "", mathbf: "",
+};
+const SUB_DIGITS = "₀₁₂₃₄₅₆₇₈₉";
+const SUP_MAP: Record<string, string> = {
+  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+  "+": "⁺", "-": "⁻",
+};
+
+function latexToUnicode(expr: string): string {
+  let s = expr.trim();
+  for (let i = 0; i < 2; i += 1) {
+    s = s.replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, "($1)/($2)");
+  }
+  s = s.replace(/\^\s*(?:\{\s*)?\\circ(?:\s*\})?/g, "°");
+  s = s.replace(/\\([a-zA-Z]+)/g, (_, cmd: string) => (cmd in LATEX_MAP ? LATEX_MAP[cmd] : cmd));
+  s = s.replace(/_\{([0-9]+)\}|_([0-9])/g, (_, g1: string, g2: string) =>
+    (g1 ?? g2).replace(/[0-9]/g, (d) => SUB_DIGITS[Number(d)] ?? d));
+  s = s.replace(/\^\{([0-9+-]+)\}|\^([0-9])/g, (_, g1: string, g2: string) =>
+    (g1 ?? g2).replace(/[0-9+-]/g, (c) => SUP_MAP[c] ?? c));
+  return s.replace(/[{}]/g, "").replace(/\s{2,}/g, " ").trim();
+}
+
+export function sanitizeCanvasHtml(source: string): string {
+  const parts = source.split(/(<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>)/gi);
+  for (let i = 0; i < parts.length; i += 2) {
+    parts[i] = parts[i]
+      .replace(/\$\$([^$<>]{1,160})\$\$/g, (_, inner: string) => latexToUnicode(inner))
+      .replace(/\$([^$\n<>]{1,120})\$/g, (match, inner: string) =>
+        /[\\_^=+\-*/]|^[a-zA-Z]$/.test(inner.trim()) ? latexToUnicode(inner) : match);
+  }
+  return parts.join("");
+}
+
 export function wrapHtml(source: string, id: string, includeBridge = true): string {
+  const clean = sanitizeCanvasHtml(source);
   const bridge = includeBridge ? SCRIPT(id) : "";
   const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${SKIN}</style>${bridge}`;
-  if (/<head[^>]*>/i.test(source)) return source.replace(/<head[^>]*>/i, (m) => `${m}${head}`);
-  if (/<html[^>]*>/i.test(source)) return source.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
-  return `<!doctype html><html><head>${head}</head><body>${source}</body></html>`;
+  if (/<head[^>]*>/i.test(clean)) return clean.replace(/<head[^>]*>/i, (m) => `${m}${head}`);
+  if (/<html[^>]*>/i.test(clean)) return clean.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
+  return `<!doctype html><html><head>${head}</head><body>${clean}</body></html>`;
 }
 
 function extractTitle(source: string): string {
-  const m = source.match(/<!--\s*title:\s*(.*?)\s*-->/i) ?? source.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const clean = sanitizeCanvasHtml(source);
+  const m = clean.match(/<!--\s*title:\s*(.*?)\s*-->/i) ?? clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   return m?.[1]?.trim().slice(0, 60) || "交互演示";
 }
 
@@ -81,13 +121,13 @@ export function InteractiveCanvasCard({ source }: { source: string }) {
   const incomplete = isHtmlIncomplete(source);
 
   useEffect(() => {
-    if (incomplete) return;
+    if (incomplete || source === stable) return;
     const timer = setTimeout(() => {
       setStable(source);
       setError("");
     }, 240);
     return () => clearTimeout(timer);
-  }, [source, incomplete]);
+  }, [source, incomplete, stable]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {

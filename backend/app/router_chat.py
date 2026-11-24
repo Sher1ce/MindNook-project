@@ -42,6 +42,19 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _bind_assistant_artifacts(
+    db: Session, user_id: str, assistant: ChatMessage, plan: research.Plan,
+) -> tuple[list[dict], list[dict]]:
+    drills = list(plan.agent.drills) if plan.agent else []
+    actions = list(plan.agent.actions) if plan.agent else []
+    followup = agent_actions.extract_followup_prompt_action(db, assistant.content, actions, plan.wisdom_route)
+    if followup is not None:
+        actions.append(followup)
+    if drills or actions:
+        agent_actions.bind_message_artifacts(db, user_id, assistant, drills, actions)
+    return drills, actions
+
+
 def web_sources(results: list[dict]) -> list[dict]:
     sources = []
     fetched_at = now().replace(tzinfo=timezone.utc).isoformat()
@@ -380,10 +393,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     research.guard_chat_persist(db)
     db.add_all([user, assistant])
     db.flush()
-    if agent and (agent.drills or agent.actions):
-        agent_actions.bind_message_artifacts(
-            db, session.user_id, assistant, list(agent.drills), list(agent.actions),
-        )
+    _bind_assistant_artifacts(db, session.user_id, assistant, plan)
     session.updated_at = now()
     db.commit()
     return ChatOut(
@@ -464,21 +474,18 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
                 citations=citations, web_citations=web_citations,
                 web_search_used=bool(plan.sources), web_search_query=plan.search_query,
                 web_search_local_coverage=round(plan.coverage_score, 4),
-                web_search_skipped_reason=plan.skip_reason,
+                # SSE meta 提供细分原因，消息历史使用既有响应枚举。
+                web_search_skipped_reason="off" if plan.skip_reason == "not_needed" else plan.skip_reason,
             )
             stream_db.add_all([user, assistant])
             stream_db.flush()
-            if plan.agent and (plan.agent.drills or plan.agent.actions):
-                agent_actions.bind_message_artifacts(
-                    stream_db, session.user_id, assistant,
-                    list(plan.agent.drills), list(plan.agent.actions),
-                )
+            drills, actions = _bind_assistant_artifacts(stream_db, session.user_id, assistant, plan)
             session.updated_at = now()
             stream_db.commit()
-            if plan.agent and plan.agent.drills:
-                yield _sse("drills", {"message_id": assistant.id, "items": list(plan.agent.drills)})
-            if plan.agent and plan.agent.actions:
-                yield _sse("actions", {"message_id": assistant.id, "items": list(plan.agent.actions)})
+            if drills:
+                yield _sse("drills", {"message_id": assistant.id, "items": drills})
+            if actions:
+                yield _sse("actions", {"message_id": assistant.id, "items": actions})
             yield _sse("done", {"message_id": assistant.id, "user_message_id": user.id, "session_title": session.title})
         except Exception as exc:
             stream_db.rollback()

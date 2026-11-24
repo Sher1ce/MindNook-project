@@ -6,19 +6,21 @@ from datetime import timedelta
 from io import BytesIO
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from PIL import Image
 import pytest
 from sqlalchemy import select
 
 from app import router_chat
+from app.config import get_settings
 from app.models import (
     AiNote, ChatDrill, ChatMessage, ChatSession, Course, CourseLesson, Document, LearningEvent,
     Question, Quiz, QuizAttempt, Subject, now,
 )
 from app.memory_models import LearnerMemory
 from app.schemas.agent_actions import DraftArgs, RememberMemoryArgs, WorkspaceArgs
-from app.services import agent_actions, agent_engine, chat_images, prompts, research, viz_templates, wisdom_router, workspace
+from app.services import agent_actions, agent_engine, chat_images, chat_save, prompts, research, viz_templates, wisdom_router, workspace
 from app.services.ai_contract import ToolError
 from app.services.llm import ToolReply
 from app.services.wisdom_policy import select_pedagogical_action, serialize_tutor_brief
@@ -372,3 +374,162 @@ def test_q9_delete_chat_message_truncates_and_respects_exam_lock(client, db_sess
     db_session.commit()
     locked = client.delete(f"/api/chat/sessions/{sess.id}/messages/{kept.id}")
     assert locked.status_code == 409
+
+
+@pytest.mark.parametrize("question,has_history,skips", [
+    ("你好", False, True), ("我学不进去", False, True),
+    ("整理成一份笔记", False, True), ("请记住我的偏好", False, True),
+    ("为什么会这样？", True, True), ("继续", False, False),
+    ("继续讲，最新版本是什么？", True, False), ("帮我整理成官网文档清单", True, False),
+])
+def test_research_classifies_non_search_followups(question, has_history, skips):
+    assert research._is_non_search_followup(question, has_history) is skips
+    assert not research._TOOL_INTENT.search("为什么会这样？")
+    assert research._TOOL_INTENT.search("搞懂这个易错点")
+
+
+def test_research_recent_query_context_and_rewrite_payload(db_session):
+    session = ChatSession(user_id="local", title="Docker")
+    db_session.add(session)
+    db_session.flush()
+    stamp = now()
+    for index in range(5):
+        db_session.add(ChatMessage(
+            session_id=session.id, role="user" if index % 2 else "assistant",
+            content=f"第{index}条" + "卷" * 200, created_at=stamp + timedelta(seconds=index),
+        ))
+    db_session.flush()
+
+    context = research._recent_query_context(db_session, session.id)
+    assert research._recent_query_context(db_session, None) == ""
+    assert len(context) == 600
+    lines = context.splitlines()
+    assert [line.partition("卷")[0] for line in lines] == [
+        "[user] 第1条", "[assistant] 第2条", "[user] 第3条", "[assistant] 第4条",
+    ]
+    assert len(lines[0].removeprefix("[user] ")) == 160
+
+    payloads = []
+
+    class RewriteLLM:
+        def chat(self, messages, **kwargs):
+            payloads.append(json.loads(messages[-1]["content"]))
+            return '{"queries":["Docker 卷行为"]}'
+
+    question = "它是怎么工作的？"
+    assert research.rewrite_queries(question, RewriteLLM(), f"  {context}超长  ") == ["Docker 卷行为"]
+    assert research.rewrite_queries(question, RewriteLLM(), "  ") == ["Docker 卷行为"]
+    assert payloads == [{"question": question, "recent_context": context}, {"question": question}]
+
+
+def test_research_run_skips_only_auto_followups_and_accepts_legacy_rewrite(db_session, monkeypatch):
+    session = ChatSession(user_id="local", title="Docker")
+    db_session.add(session)
+    db_session.flush()
+    db_session.add(ChatMessage(session_id=session.id, role="user", content="讲讲 Docker 卷"))
+    db_session.commit()
+    monkeypatch.setattr(get_settings(), "tavily_api_key", "test-key")
+    model = object()
+    monkeypatch.setattr(research, "get_llm", lambda: model)
+    searches = []
+
+    def fetch(plan, queries, *_):
+        searches.append((plan.question, queries))
+        yield {"stage": "web_search"}
+
+    monkeypatch.setattr(research, "search_and_fetch", fetch)
+    rewrites = []
+
+    def rewrite(question, llm, recent_context):
+        rewrites.append((question, llm, recent_context))
+        return ["Docker 最新版本"]
+
+    monkeypatch.setattr(research, "rewrite_queries", rewrite)
+    for question in ("继续", "请整理成笔记", "请记住我的偏好"):
+        plan = research.Plan(session.id, question)
+        list(research.run(db_session, plan))
+        assert plan.skip_reason == "not_needed"
+    assert not searches and not rewrites
+
+    question = "继续讲 Docker 的最新版本"
+    list(research.run(db_session, research.Plan(session.id, question)))
+    assert rewrites == [(question, model, "[user] 讲讲 Docker 卷")]
+    assert searches == [(question, ["Docker 最新版本"])]
+
+    monkeypatch.setattr(research, "rewrite_queries", lambda question, llm: ["旧版检索词"])
+    for mode in ("fallback", "always"):
+        plan = research.Plan(session.id, "继续", web_search=mode)
+        list(research.run(db_session, plan))
+        assert plan.search_query == "旧版检索词"
+        assert plan.skip_reason is None
+    assert searches[1:] == [("继续", ["旧版检索词"])] * 2
+
+
+def test_followup_action_synthesis_and_guards(db_session, monkeypatch):
+    extract = agent_actions.extract_followup_prompt_action
+    offer = "这是关键一步。要不要我帮你把刚才的重点整理成一份笔记？"
+    action = extract(db_session, offer, [])
+    assert action == {
+        "kind": "prompt", "target_id": None, "route": "#prompt", "reason_code": "follow_up_prompt",
+        "label": "帮我整理成笔记存下来", "prompt": "好的，请帮我把刚才的重点整理成一份笔记草稿存下来",
+    }
+    assert extract(db_session, "顺便把这两个区别整理成复习卡？", [])["label"] == "帮我整理成复习卡"
+    assert extract(db_session, "想不想我给你汇总成知识点清单？", [])["label"] == "帮我整理成知识点"
+    assert extract(db_session, offer + "正文" * 145, []) is None
+    assert extract(db_session, offer, [action]) is None
+    assert extract(db_session, offer, [{"kind": "courses"}] * 3) is None
+    for allow, name in (
+        (False, "DIRECT_EXPLAIN"), (True, "DIAGNOSE_STEP"), (True, "SCAFFOLD_HINT"),
+        (True, "MICRO_VERIFY"), (True, "CONTRAST_DRILL"),
+    ):
+        route = SimpleNamespace(wisdom_active=True, decision=SimpleNamespace(allow_answer_reveal=allow, action=name))
+        assert extract(db_session, offer, [], route) is None
+    monkeypatch.setattr(agent_actions.exam_mode, "active_for", lambda _: object())
+    assert extract(db_session, offer, []) is None
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_followup_actions_reach_chat_clients_without_agent(client, monkeypatch, stream):
+    answer = "因为命名卷独立于容器。要不要我帮你整理成笔记？"
+
+    class TextLLM:
+        def chat(self, messages, **kwargs):
+            return answer
+
+        def chat_stream(self, messages, **kwargs):
+            yield answer
+
+    monkeypatch.setattr(router_chat, "get_llm", TextLLM)
+    monkeypatch.setattr(research, "get_llm", TextLLM)
+    monkeypatch.setattr(agent_engine, "run_agent", pytest.fail)
+    session = client.post("/api/chat/sessions", json={}).json()
+    path = f"/api/chat/sessions/{session['id']}/messages"
+    seed = client.post(path, json={"content": "什么是命名卷？"})
+    assert seed.status_code == 200, seed.text
+    response = client.post(path + ("/stream" if stream else ""), json={"content": "为什么会这样？"})
+    assert response.status_code == 200, response.text
+    history = client.get(path)
+    assert history.status_code == 200, history.text
+    stored = history.json()[-1]
+    action = stored["agent_actions_json"]
+    assert action["message_id"] == stored["id"] and action["items"][0]["kind"] == "prompt"
+    if stream:
+        events = {
+            event.removeprefix("event: "): json.loads(data.removeprefix("data: "))
+            for event, data in (block.splitlines() for block in response.text.strip().split("\n\n"))
+        }
+        assert events["meta"]["skip_reason"] == "not_needed"
+        assert events["actions"] == action and events["done"]["message_id"] == stored["id"]
+        assert stored["web_search_skipped_reason"] == "off"
+    else:
+        assert response.json()["assistant_message"]["agent_actions_json"] == action
+
+
+def test_chat_save_workspace_cleans_latex_filename(tmp_path, monkeypatch):
+    monkeypatch.setattr(workspace, "ROOT_DIR", tmp_path)
+    safe = "极限：sin_2x-2x比x3_型解法"
+    chat_save._sync_workspace(r"极限：$\frac{\sin 2x-2x}{x^3}$ 型解法", "保留正文公式 $x^3$。")
+    assert workspace.list_files() == [f"对话笔记/{safe}.md"]
+    assert workspace.read_file(f"对话笔记/{safe}.md") == f"# {safe}\n\n保留正文公式 $x^3$。"
+    assert chat_save._clean_filename_title(r"$\frac{\frac{a}{b}}{\mathbf{c}}$") == "a比b比c"
+    assert chat_save._clean_filename_title(". __ $$") == "对话笔记"

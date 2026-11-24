@@ -151,9 +151,20 @@ def preview_save(
         return fallback
 
 
+def _clean_filename_title(title: str) -> str:
+    group = r"\{((?:[^{}]|\{[^{}]*\})*)\}"
+    for _ in range(2):
+        title = re.sub(rf"\\frac\s*{group}\s*{group}", r"\1比\2", title)
+    title = re.sub(r"\\(?:left|right|text|mathrm|mathbf)\b", "", title)
+    title = re.sub(r"\\([a-zA-Z]+)", r"\1", title)
+    title = re.sub(r"[$^{}]", "", title)
+    title = re.sub(r'[<>:"/\\|?*\x00-\x1f\s]+', "_", title)
+    return re.sub(r"_+", "_", title).strip(" ._") or "对话笔记"
+
+
 def _sync_workspace(title: str, content: str) -> None:
-    safe_title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", title).strip(" .") or "对话笔记"
-    safe_title = safe_title.encode("utf-8")[:240].decode("utf-8", errors="ignore").rstrip(" .")
+    safe_title = _clean_filename_title(title)
+    safe_title = safe_title.encode("utf-8")[:240].decode("utf-8", errors="ignore").rstrip(" ._")
     if PureWindowsPath(f"{safe_title}.md").is_reserved():
         safe_title = f"_{safe_title}"
     try:
