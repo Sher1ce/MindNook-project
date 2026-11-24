@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Code2, Copy } from "lucide-react";
+import { formatLanguageLabel, highlightCode } from "../utils/syntaxHighlight";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -121,6 +122,8 @@ function CodeBlock({ language, raw, children, preProps }: {
   preProps: Record<string, unknown>;
 }) {
   const [copied, setCopied] = useState(false);
+  const label = formatLanguageLabel(language);
+  const highlighted = language ? highlightCode(raw, language) : null;
 
   async function handleCopy() {
     try {
@@ -133,21 +136,21 @@ function CodeBlock({ language, raw, children, preProps }: {
   }
 
   return (
-    <div className="group/code my-3 overflow-hidden rounded-row border border-line/70 bg-text text-ground">
-      <div className="flex items-center justify-between border-b border-ground/15 px-3 py-1.5 text-[11px] text-ground/75">
-        <span className="font-mono uppercase tracking-wider">{language || "code"}</span>
+    <div className="group/code my-3 overflow-hidden rounded-xl border border-line/70 bg-ground/75 text-text">
+      <div className="flex items-center justify-between border-b border-line/50 bg-surface/60 px-3.5 py-1.5 text-xs text-muted">
+        <span className="inline-flex items-center gap-1.5 font-medium"><Code2 size={13} className="opacity-75" aria-hidden="true" /><span>{label}</span></span>
         <button
           type="button"
           onClick={() => void handleCopy()}
           aria-label="复制代码"
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ground/80 transition-colors hover:bg-ground/15 hover:text-ground"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted transition-colors hover:bg-ground hover:text-text"
         >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? <Check size={12} className="text-accent" /> : <Copy size={12} />}
           <span>{copied ? "已复制" : "复制"}</span>
         </button>
       </div>
-      <pre {...preProps} className="!my-0 !rounded-none !border-0 !bg-transparent p-3.5 text-[13px] leading-relaxed overflow-x-auto">
-        {children}
+      <pre {...preProps} className="!my-0 !rounded-none !border-0 !bg-transparent px-4 py-3 font-mono text-[13px] leading-6 text-text overflow-x-auto">
+        {highlighted ? <code>{highlighted}</code> : children}
       </pre>
     </div>
   );
