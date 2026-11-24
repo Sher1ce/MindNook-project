@@ -91,7 +91,7 @@ function Navigation({
   const [creatingSession, setCreatingSession] = useState(false);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.8.3" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.9" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";

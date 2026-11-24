@@ -9,6 +9,7 @@ import type { Root } from "mdast";
 import type { Citation } from "../api/types";
 import { CitationList } from "./CitationList";
 import { Modal } from "./Modal";
+import { InteractiveCanvasCard } from "./InteractiveCanvasCard";
 
 // Import the engine and the two supported diagrams only when a Mermaid fence is mounted.
 function loadMermaid() {
@@ -161,6 +162,9 @@ export const mermaidComponents: Components = {
     if (code?.type === "element" && code.tagName === "code" && classList.includes("language-mermaid")) {
       const source = code.children.map((child) => child.type === "text" ? child.value : "").join("");
       return <MermaidDiagram source={source} />;
+    }
+    if (code?.type === "element" && code.tagName === "code" && (classList.includes("language-interactive-html") || classList.includes("language-viz-html"))) {
+      return <InteractiveCanvasCard source={code.children.map((child) => (child.type === "text" ? child.value : "")).join("")} />;
     }
     const langClass = classList.find((item) => item.startsWith("language-"));
     const language = langClass ? langClass.slice("language-".length) : "";

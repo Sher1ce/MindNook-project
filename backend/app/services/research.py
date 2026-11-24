@@ -39,7 +39,7 @@ PARAGRAPHS_PER_PAGE = 4
 MAX_QUERY_LENGTH = 120
 SEARCH_TIMEOUT = 8.0
 FETCH_TIMEOUT = 8.0
-_TOOL_INTENT = re.compile(r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词")
+_TOOL_INTENT = re.compile(r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词|画|动画|演示|可视化|交互")
 
 
 @dataclass

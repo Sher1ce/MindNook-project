@@ -30,7 +30,7 @@ _NO_REVEAL_ACTIONS = {"DIAGNOSE_STEP", "SCAFFOLD_HINT", "MICRO_VERIFY", "CONTRAS
 _SAFE_TOOLS = {
     "search_chunks": "检索资料片段", "search_knowledge_points": "查找知识点", "get_mastery": "查看掌握度",
     "list_documents": "查看资料目录", "get_document_outline": "查看资料大纲", "read_document_section": "精读资料段落",
-    "verify_math": "数学符号验算",
+    "verify_math": "数学符号验算", "ocr_extract_image": "高精度识别图片文字", "get_viz_template": "参考交互画板原型",
 }
 _TOOL_LABELS = {
     **_SAFE_TOOLS, "get_learning_path": "查找学习路径", "get_mistakes": "查看错题题干",
@@ -40,6 +40,8 @@ _TOOL_LABELS = {
     "get_paper_summary": "读取论文摘要",
     "pull_mistake_drill": "拉取错题重测", "grade_and_record": "判分并记录证据",
     "save_note_or_card_draft": "保存笔记或复习卡草稿", "suggest_workspace_actions": "生成工作台建议",
+    "workspace_list": "查看学习工作区目录", "workspace_read": "读取工作区笔记",
+    "workspace_write": "写入工作区可打印笔记",
 }
 _MODEL_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="agent-model")
 _TOOL_WORKERS = ThreadPoolExecutor(max_workers=12, thread_name_prefix="agent-dispatch")
