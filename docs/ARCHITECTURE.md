@@ -334,6 +334,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/exam_guard.py` | 教 | service | 持久考试问答/可视化锁及辅助答案入口守卫 |
 | `backend/app/services/quotes.py` | 资 | service | 北京时间日确定性名言、偏好/收藏和种子导入 |
 | `backend/app/services/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答 |
+| `backend/app/services/research_web.py` | 聊 | service | 网页检索、抓取校验与限额选段 |
 | `backend/app/services/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
 | `backend/app/services/agent_actions.py` | 聊 | service | S2-C 对话内错题重测拉题/判分/证据写入、草稿沉淀与白名单工作台建议 |
 | `backend/app/services/chat_images.py` | 聊 | service | 对话图片附件暂存、原图多模态支持与本地OCR工具化 |
@@ -367,6 +368,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/document_profiles.py` | 资 | service | S1 资料教学画像：角色与考试阶段 0-LLM 推断、用户备注绑定及 wisdom_source_revision 版本失效 |
 | `backend/app/services/wisdom_spine.py` | 知 | service | S1 学科一级线性主干：反向先修拓扑排序、成环告警回退、冷启动种子子技能与全景组装 |
 | `backend/app/services/wisdom_observations.py` | 知 | service | S1 主观学情观察去重流水、诊断急诊记忆直写（跳过 3 次固化阈值）与会话后台任务入队 |
+| `backend/app/services/wisdom_memory_md.py` | 知 | service | 长期学习记忆的本地工作区 Markdown 镜像 |
 | `backend/app/services/wisdom_scoring.py` | 知 | service | S1 核心数学引擎：衰减加权 Beta 后验、三队列评分、子技能五态判定、4:1 双队列调度与诊断触发评分 |
 | `backend/app/services/wisdom_subskills_logic.py` | 知 | service | S1 自进化子技能纯逻辑：数学语义保留规范化、char-bigram Top-5 召回、加权 Jaccard、严格非传递合并与晋升校验 |
 | `backend/app/services/wisdom_grader.py` | shared | service | S1 零 LLM 确定性本地微检验裁判：白名单 AST 数学表达式数值等价、数值单位、冻结选择题与材料精确匹配 |

@@ -212,13 +212,136 @@ function citationPlugin() {
 }
 
 /**
+ * 跳过代码围栏、行内反引号与既有 $ / $$ 公式区域，将 LaTeX `\(...\)` 与 `\[...\]`
+ * 安全规范化为 `$...$` / `$$...$$`，避免反斜杠分隔符在聊天或笔记中裸露。
+ */
+function convertLatexBrackets(content: string): string {
+  let out = "";
+  let i = 0;
+  const n = content.length;
+  let lineStart = true;
+
+  while (i < n) {
+    if (lineStart) {
+      const rest = content.slice(i);
+      const fenceMatch = /^[ \t]*(`{3,}|~{3,})/.exec(rest);
+      if (fenceMatch) {
+        const ch = fenceMatch[1][0];
+        const minLen = fenceMatch[1].length;
+        const firstNl = content.indexOf("\n", i);
+        if (firstNl === -1) {
+          out += content.slice(i);
+          break;
+        }
+        out += content.slice(i, firstNl + 1);
+        i = firstNl + 1;
+        const closeRe = new RegExp(`^[ \\t]*${ch}{${minLen},}[ \\t]*$`);
+        while (i < n) {
+          const nextNl = content.indexOf("\n", i);
+          const end = nextNl === -1 ? n : nextNl + 1;
+          const line = content.slice(i, end);
+          out += line;
+          i = end;
+          if (closeRe.test(line.replace(/\r?\n$/, ""))) break;
+        }
+        lineStart = true;
+        continue;
+      }
+    }
+
+    const ch = content[i];
+    if (ch === "`") {
+      let ticks = 1;
+      while (i + ticks < n && content[i + ticks] === "`") ticks++;
+      const closeTick = content.indexOf("`".repeat(ticks), i + ticks);
+      if (closeTick !== -1) {
+        const segment = content.slice(i, closeTick + ticks);
+        out += segment;
+        lineStart = segment.endsWith("\n");
+        i = closeTick + ticks;
+        continue;
+      }
+    }
+
+    if (ch === "$" && (i === 0 || content[i - 1] !== "\\")) {
+      if (content[i + 1] === "$") {
+        let j = i + 2;
+        while (j < n) {
+          if (content[j] === "$" && content[j + 1] === "$" && content[j - 1] !== "\\") {
+            j += 2;
+            break;
+          }
+          j++;
+        }
+        const segment = content.slice(i, j);
+        out += segment;
+        lineStart = segment.endsWith("\n");
+        i = j;
+        continue;
+      }
+      let j = i + 1;
+      while (j < n && content[j] !== "\n") {
+        if (content[j] === "$" && content[j - 1] !== "\\") {
+          j++;
+          break;
+        }
+        j++;
+      }
+      const segment = content.slice(i, j);
+      out += segment;
+      lineStart = segment.endsWith("\n");
+      i = j;
+      continue;
+    }
+
+    if (ch === "\\" && (i === 0 || content[i - 1] !== "\\") && (content[i + 1] === "(" || content[i + 1] === "[")) {
+      const open = content[i + 1];
+      const close = open === "(" ? "\\)" : "\\]";
+      let j = i + 2;
+      let found = -1;
+      while (j < n) {
+        if (open === "(" && content[j] === "\n") break;
+        if (content.startsWith(close, j) && content[j - 1] !== "\\") {
+          found = j;
+          break;
+        }
+        j++;
+      }
+      if (found !== -1) {
+        const inner = content.slice(i + 2, found).trim();
+        if (inner) {
+          if (open === "[") {
+            const prefix = out.length === 0 || out.endsWith("\n") ? "" : "\n";
+            const suffix = content[found + 2] === "\n" || found + 2 >= n ? "" : "\n";
+            const block = `${prefix}$$\n${inner}\n$$${suffix}`;
+            out += block;
+            lineStart = block.endsWith("\n");
+          } else {
+            out += `$${inner}$`;
+            lineStart = false;
+          }
+          i = found + 2;
+          continue;
+        }
+      }
+    }
+
+    out += ch;
+    lineStart = ch === "\n";
+    i++;
+  }
+  return out;
+}
+
+/**
  * remark-math 只把独占一行的 $$ 作为块公式分隔符；模型常输出单行 `$$x$$` 或首尾带内容的 `$$\begin{aligned}...\end{aligned}$$`。
  * 这里统一把块公式的 `$$` 拆到独立行（跳过代码围栏），保证 KaTeX display 模式稳定渲染。
  */
 export function normalizeDisplayMath(content: string): string {
+  const prepared = convertLatexBrackets(content);
   let fence: string | null = null;
   let inDisplayMath = false;
-  return content.split(/\r?\n/).map((line) => {
+  return prepared.split(/\r?\n/).map((line) => {
     const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
     if (fenceMatch) {
       if (!fence) fence = fenceMatch[1][0];

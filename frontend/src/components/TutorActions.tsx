@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { BookX, NotebookPen, Shuffle } from "lucide-react";
-import type { Document, ResearchMode } from "../api/types";
+import { BookX, Shuffle } from "lucide-react";
+import type { ResearchMode } from "../api/types";
 import { api } from "../api/client";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
@@ -114,33 +114,27 @@ export function parseTutorKnowledgePoints(content: string): TutorKnowledgePoint[
   return points;
 }
 
-function defaultNoteTitle(question?: string): string {
-  const line = clean(question ?? "").replace(/\$[^$]*\$/g, "").replace(/\s+/g, " ").trim();
-  return line ? `解题笔记：${line.slice(0, 36)}` : "对话解题笔记";
-}
-
 export function TutorActions({
   content,
   question,
   disabled = false,
-  onImported,
   onAskVariant,
 }: {
   content: string;
   question?: string;
   disabled?: boolean;
-  onImported: (document: Document) => void;
   onAskVariant: (question: string, answer: string) => void;
 }) {
   const points = useMemo(() => parseTutorKnowledgePoints(content), [content]);
   const [activePoint, setActivePoint] = useState<TutorKnowledgePoint | null>(null);
   const [kpId, setKpId] = useState<string | null>(null);
   const [kpLoading, setKpLoading] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(false);
   const [mistakeOpen, setMistakeOpen] = useState(false);
   const [variantOpen, setVariantOpen] = useState(false);
   const pointRequest = useRef(0);
   const hasQuestion = !!question?.trim();
+
+  if (!points.length && !hasQuestion) return null;
 
   async function openPoint(point: TutorKnowledgePoint) {
     const sequence = ++pointRequest.current;
@@ -166,57 +160,46 @@ export function TutorActions({
   }
 
   return (
-    <section aria-label="回答操作" className="mt-4 rounded-row border border-line bg-canvas p-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-[13px] font-medium text-text">涉及知识点</span>
-        {points.length ? (
-          <div className="flex min-w-0 flex-wrap gap-2">
+    <section aria-label="回答操作" className="mt-3 space-y-2">
+      {points.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <span className="text-[12px] font-medium text-muted">涉及知识点</span>
+          <div className="flex min-w-0 flex-wrap gap-1.5">
             {points.map((point) => (
               <button
                 key={point.name}
                 type="button"
                 onClick={() => void openPoint(point)}
-                className="inline-flex max-w-full items-center rounded-control border border-control bg-ground px-3 py-1 text-left text-[13px] text-accent transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-accent active:scale-[0.98]"
+                className="inline-flex max-w-full items-center rounded-control border border-line bg-surface px-2.5 py-0.5 text-left text-xs text-accent transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-accent active:scale-[0.98]"
               >
                 <span title={point.name} className="truncate">{point.name}</span>
               </button>
             ))}
           </div>
-        ) : (
-          <span className="text-[13px] text-muted">本题未标注知识点</span>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
-        <Button
-          variant="secondary"
-          className="!h-8 !px-3 text-[13px]"
-          disabled={disabled}
-          onClick={() => setNoteOpen(true)}
-        >
-          <NotebookPen size={14} aria-hidden="true" />
-          存入笔记
-        </Button>
-        <Button
-          variant="secondary"
-          className="!h-8 !px-3 text-[13px]"
-          disabled={disabled || !hasQuestion}
-          title={hasQuestion ? undefined : "未找到对应的题干，无法加入错题"}
-          onClick={() => setMistakeOpen(true)}
-        >
-          <BookX size={14} aria-hidden="true" />
-          加入错题
-        </Button>
-        <Button
-          variant="secondary"
-          className="!h-8 !px-3 text-[13px]"
-          disabled={disabled || !hasQuestion}
-          title={hasQuestion ? undefined : "未找到对应的题干，无法再练一题"}
-          onClick={() => setVariantOpen(true)}
-        >
-          <Shuffle size={14} aria-hidden="true" />
-          再练一题
-        </Button>
-      </div>
+        </div>
+      )}
+      {hasQuestion && (
+        <div className="flex flex-wrap items-center gap-1">
+          <Button
+            variant="ghost"
+            className="!h-7 !min-h-7 !gap-1.5 !px-2 !text-[13px]"
+            disabled={disabled}
+            onClick={() => setMistakeOpen(true)}
+          >
+            <BookX size={14} aria-hidden="true" />
+            加入错题
+          </Button>
+          <Button
+            variant="ghost"
+            className="!h-7 !min-h-7 !gap-1.5 !px-2 !text-[13px]"
+            disabled={disabled}
+            onClick={() => setVariantOpen(true)}
+          >
+            <Shuffle size={14} aria-hidden="true" />
+            再练一题
+          </Button>
+        </div>
+      )}
 
       {activePoint && (kpId ? (
         <KnowledgeDetails id={kpId} onClose={closePoint} />
@@ -240,14 +223,6 @@ export function TutorActions({
         </Modal>
       ))}
 
-      {noteOpen && (
-        <NoteDialog
-          content={content}
-          question={question}
-          onClose={() => setNoteOpen(false)}
-          onImported={onImported}
-        />
-      )}
       {mistakeOpen && hasQuestion && (
         <MistakeDialog question={question!.trim()} answer={content} onClose={() => setMistakeOpen(false)} />
       )}
@@ -262,73 +237,6 @@ export function TutorActions({
         />
       )}
     </section>
-  );
-}
-
-function NoteDialog({
-  content,
-  question,
-  onClose,
-  onImported,
-}: {
-  content: string;
-  question?: string;
-  onClose: () => void;
-  onImported: (document: Document) => void;
-}) {
-  const toast = useToast();
-  const [title, setTitle] = useState(() => defaultNoteTitle(question));
-  const [busy, setBusy] = useState(false);
-
-  async function save() {
-    const trimmed = title.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    try {
-      const document = await api.text(trimmed, content, ["对话笔记"]);
-      toast("已存入笔记，可在资料库中检索", "success", (
-        <Link className="text-accent underline underline-offset-2" to="/library">去资料库查看</Link>
-      ));
-      onImported(document);
-      onClose();
-    } catch (error) {
-      toast(error);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title="存入笔记" onClose={() => { if (!busy) onClose(); }}>
-      <div className="space-y-4">
-        <p className="text-[13px] text-muted">把这道题的完整解答保存为资料库中的文本笔记，之后可检索、生成自测或加入复习。</p>
-        <label className="block text-sm">
-          笔记标题
-          <input
-            className="mt-2 w-full"
-            value={title}
-            maxLength={120}
-            disabled={busy}
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void save();
-            }}
-          />
-        </label>
-        <div>
-          <p className="mb-2 text-[13px] text-muted">内容预览</p>
-          <div className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-row bg-canvas p-3 text-[13px] leading-6 text-muted">
-            {content.slice(0, 600)}{content.length > 600 ? "…" : ""}
-          </div>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button>
-          <Button busy={busy} disabled={!title.trim()} onClick={() => void save()}>
-            {busy ? "正在存入…" : "确认存入"}
-          </Button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

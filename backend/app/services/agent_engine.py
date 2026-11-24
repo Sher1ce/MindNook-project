@@ -40,6 +40,7 @@ _TOOL_LABELS = {
     "get_paper_summary": "读取论文摘要",
     "pull_mistake_drill": "拉取错题重测", "grade_and_record": "判分并记录证据",
     "save_note_or_card_draft": "保存笔记或复习卡草稿", "suggest_workspace_actions": "生成工作台建议",
+    "remember_learner_memory": "写入长期学习记忆",
     "workspace_list": "查看学习工作区目录", "workspace_read": "读取工作区笔记",
     "workspace_write": "写入工作区可打印笔记",
 }
@@ -117,7 +118,7 @@ def _fit_system(text: str, budget: int) -> str:
     brief, end = json.JSONDecoder().raw_decode(payload)
     brief = _strip_private(brief)
     suffix = payload[end:]
-    for section in ("history", "citations", "learner_summary"):
+    for section in ("history", "citations", "learner_summary", "learner_preferences"):
         items = brief.get(section, [])
         while items and _size(header + marker + _json(brief) + suffix) > budget:
             items.pop(0 if section == "history" else -1)

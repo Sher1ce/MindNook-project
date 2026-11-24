@@ -1,80 +1,27 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Send, Sparkles, Square, X } from "lucide-react";
 import { api, ApiError, streamMessage, StreamUnsupportedError } from "../../api/client";
 import type { ChatMessage, ChatSession } from "../../api/types";
-import { MarkdownAnswer } from "../MarkdownAnswer";
+import { localId, normalizeMessage } from "../chat/agentChatHelpers";
 import { Button } from "../Button";
 import { Spinner } from "../Spinner";
 import { useToast, useToastHost } from "../Toast";
 import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
-import { AssistantAskPanel } from "../assistant/AssistantAskPanel";
-import { isHomeSurface } from "../../utils/assistantView";
 import {
   contextDisplayText,
   contextPayload,
-  QUICK_ASK_TITLE,
   useQuickAsk,
 } from "./QuickAskContext";
-
-interface StreamView {
-  user: ChatMessage;
-  assistant: ChatMessage;
-  phase: "connecting" | "streaming" | "fallback";
-}
-
-function localId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeMessage(message: ChatMessage): ChatMessage {
-  return {
-    ...message,
-    content: typeof message.content === "string" ? message.content : "",
-    citations: Array.isArray(message.citations) ? message.citations : [],
-    web_citations: Array.isArray(message.web_citations) ? message.web_citations : [],
-  };
-}
-
-function reducedMotion(): boolean {
-  return typeof window !== "undefined"
-    && typeof window.matchMedia === "function"
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function errorText(error: unknown, fallback: string): string {
-  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /[\u3400-\u9fff]/.test(detail) ? detail : fallback;
-}
-
-function MessageBubble({ message, streaming = false }: { message: ChatMessage; streaming?: boolean }) {
-  if (message.role === "user") {
-    return (
-      <div className="flex justify-end">
-        <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-panel bg-accent px-3.5 py-2.5 text-sm leading-6 text-accent-ink">
-          {message.content}
-        </p>
-      </div>
-    );
-  }
-  return (
-    <div className="min-w-0">
-      <p className="mb-1 flex items-center gap-1.5 text-[12px] text-muted">
-        <Sparkles size={13} aria-hidden="true" className="text-accent" />
-        AI
-      </p>
-      <MarkdownAnswer content={message.content || (streaming ? "…" : "")} citations={message.citations ?? []} />
-      {streaming && (
-        <p role="status" className="mt-1 flex items-center gap-2 text-[13px] text-muted">
-          <Spinner />
-          {message.content ? "正在回答…" : "正在思考…"}
-        </p>
-      )}
-      {message.stream_error && <p className="mt-1 text-[13px] text-warning">{message.stream_error}</p>}
-    </div>
-  );
-}
+import {
+  errorText,
+  MessageBubble,
+  reducedMotion,
+  type QuickAskStreamView,
+} from "./QuickAskMessageBubble";
 
 export function QuickAskPanel() {
+  const navigate = useNavigate();
   const { open, setOpen, context } = useQuickAsk();
   const { locked } = useExamMode();
   const toast = useToast();
@@ -84,9 +31,11 @@ export function QuickAskPanel() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const streamRef = useRef<StreamView | null>(null);
+  const streamRef = useRef<QuickAskStreamView | null>(null);
   const frameRef = useRef<number | null>(null);
   const initializingRef = useRef(false);
+  const boundScopeRef = useRef<string>("");
+  const quickSessionIdRef = useRef<string | null>(null);
   const followingRef = useRef(true);
   const presetPromptRef = useRef("");
   const [visible, setVisible] = useState(false);
@@ -96,7 +45,7 @@ export function QuickAskPanel() {
   const [initError, setInitError] = useState("");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  const [streaming, setStreaming] = useState<StreamView | null>(null);
+  const [streaming, setStreaming] = useState<QuickAskStreamView | null>(null);
   const [sendError, setSendError] = useState("");
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
@@ -167,19 +116,26 @@ export function QuickAskPanel() {
     dialogRef.current?.close();
   }, []);
 
-  const sessionTitle = context.label?.trim()
-    ? `问 AI · ${context.label.trim().slice(0, 24)}`
-    : QUICK_ASK_TITLE;
+  const cleanLabel = context.label?.trim() || "";
+  const sessionTitle = cleanLabel
+    ? `问 AI · ${cleanLabel.slice(0, 24)}`
+    : "新对话";
+  const scopeKey = cleanLabel ? sessionTitle : "__general__";
 
   const initialize = useCallback(async () => {
     if (initializingRef.current) return;
     initializingRef.current = true;
+    boundScopeRef.current = scopeKey;
     setLoadingSession(true);
     setInitError("");
     try {
-      const sessions = await api.sessions();
-      const existing = sessions.find((item) => item.title === sessionTitle);
+      const sessions = (await api.sessions()).filter((item) => item.title !== "快捷提问");
+      const existing = cleanLabel
+        ? sessions.find((item) => item.title === sessionTitle)
+        : (quickSessionIdRef.current ? sessions.find((item) => item.id === quickSessionIdRef.current) : undefined)
+          ?? sessions.find((item) => item.title === "新对话");
       const quickSession = existing ?? await api.createSession([], sessionTitle);
+      quickSessionIdRef.current = quickSession.id;
       if (!existing) {
         window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "quick-ask" } }));
       }
@@ -194,12 +150,19 @@ export function QuickAskPanel() {
       initializingRef.current = false;
       setLoadingSession(false);
     }
-  }, [sessionTitle, toast]);
+  }, [cleanLabel, scopeKey, sessionTitle, toast]);
 
   useEffect(() => {
-    if (!open || session || loadingSession || initError) return;
-    void initialize();
-  }, [open, session, loadingSession, initError, initialize]);
+    if (!open || loadingSession || initError) return;
+    if (!session || boundScopeRef.current !== scopeKey) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      streamRef.current = null;
+      setStreaming(null);
+      setSendError("");
+      void initialize();
+    }
+  }, [open, session, loadingSession, initError, scopeKey, initialize]);
 
   useEffect(() => {
     if (!open) return;
@@ -230,7 +193,7 @@ export function QuickAskPanel() {
     element.style.height = `${Math.min(element.scrollHeight, 128)}px`;
   }, [draft, open]);
 
-  const updateStream = useCallback((update: (view: StreamView) => StreamView) => {
+  const updateStream = useCallback((update: (view: QuickAskStreamView) => QuickAskStreamView) => {
     const active = streamRef.current;
     if (!active) return;
     streamRef.current = update(active);
@@ -299,7 +262,7 @@ export function QuickAskPanel() {
     setSending(true);
     const controller = new AbortController();
     abortRef.current = controller;
-    const view: StreamView = { user, assistant, phase: "connecting" };
+    const view: QuickAskStreamView = { user, assistant, activeStage: null, phase: "connecting" };
     streamRef.current = view;
     setStreaming(view);
     try {
@@ -310,10 +273,17 @@ export function QuickAskPanel() {
         mode: "auto",
         ...(outgoing ? { context: outgoing } : {}),
       }, {
+        onStage(stage) {
+          updateStream((current) => ({
+            ...current,
+            activeStage: stage,
+          }));
+        },
         onDelta(chunk) {
           updateStream((current) => ({
             ...current,
             phase: "streaming",
+            activeStage: { stage: "generate", detail: "正在整理答案…" },
             assistant: { ...current.assistant, content: current.assistant.content + chunk },
           }));
         },
@@ -346,7 +316,14 @@ export function QuickAskPanel() {
         return;
       }
       if (result.message_id && streamRef.current) {
-        streamRef.current = { ...streamRef.current, assistant: { ...streamRef.current.assistant, id: result.message_id } };
+        streamRef.current = {
+          ...streamRef.current,
+          user: { ...streamRef.current.user, id: result.user_message_id || streamRef.current.user.id },
+          assistant: { ...streamRef.current.assistant, id: result.message_id },
+        };
+      }
+      if (result.session_title) {
+        setSession((old) => (old ? { ...old, title: result.session_title! } : old));
       }
       finishStream();
     } catch (error) {
@@ -412,9 +389,6 @@ export function QuickAskPanel() {
     setOpen(false);
   }
 
-  // 首页无具体上下文：走 Q9 全局助手（surface="home"）；课程内问答保持原有 quickAsk 行为。
-  if (open && isHomeSurface(context)) return <AssistantAskPanel onClose={() => setOpen(false)} />;
-
   return (
     <dialog
       ref={dialogRef}
@@ -443,17 +417,20 @@ export function QuickAskPanel() {
                 问 AI
                 <span className="hidden text-[12px] font-normal text-muted md:inline">Ctrl K</span>
               </h2>
-              <p className="mt-0.5 text-[13px] text-muted">基于当前页面快速提问</p>
+              <p className="mt-0.5 text-[13px] text-muted">基于当前页面快速提问（已接入智慧库）</p>
             </div>
             <div className="flex items-center gap-1">
               {session && (
-                <a
-                  href={`/?session=${encodeURIComponent(session.id)}`}
-                  onClick={close}
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    navigate(`/?session=${encodeURIComponent(session.id)}`);
+                  }}
                   className="inline-flex h-8 items-center rounded-row px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
                 >
                   在首页继续
-                </a>
+                </button>
               )}
               <button
                 type="button"
@@ -523,7 +500,7 @@ export function QuickAskPanel() {
                 {streaming && (
                   <>
                     <MessageBubble message={streaming.user} />
-                    <MessageBubble message={streaming.assistant} streaming />
+                    <MessageBubble message={streaming.assistant} streaming activeStage={streaming.activeStage} />
                   </>
                 )}
               </div>

@@ -377,6 +377,9 @@ export function AgentWorkspace({
                       actionsDisabled={chat.locked}
                       onImported={chat.documentImported}
                       onAskVariant={chat.askVariant}
+                      onSendPrompt={(prompt) => void chat.send({ content: prompt })}
+                      onRecallMessage={(m) => void chat.recallMessage(m)}
+                      onEditMessage={(m, next) => void chat.editMessage(m, next)}
                     />
                   ))
                 )}

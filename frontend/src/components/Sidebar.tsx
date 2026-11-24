@@ -22,6 +22,21 @@ function loadOpenGroups(): Record<string, boolean> {
   return DEFAULT_GROUPS;
 }
 
+function formatRelativeTime(iso?: string): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "刚刚";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d`;
+  return `${Math.floor(diffDay / 30)}mo`;
+}
+
 type NavItem = { to: string; label: string; Icon: typeof Home; match?: (pathname: string, search: string) => boolean };
 type NavGroup = { key: string; label: string; items: NavItem[] };
 
@@ -91,7 +106,7 @@ function Navigation({
   const [creatingSession, setCreatingSession] = useState(false);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
-  const version = !health?.version || health.version.startsWith("Beta") ? "v2.9.4" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v2.9.5" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
@@ -192,7 +207,7 @@ function Navigation({
         {/* Q2：最近对话置于顶部功能分组之上，支持随时一键新建与切换 */}
         {!slim && (
           <div>
-            <div className="mb-0.5 flex h-9 items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90">
+            <div className="mb-0.5 flex h-9 items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-active/65">
               <button
                 type="button"
                 aria-expanded={openGroups.recent !== false}
@@ -225,7 +240,7 @@ function Navigation({
                     type="button"
                     disabled={creatingSession}
                     onClick={() => void handleCreateSession()}
-                    className="flex h-8 w-full items-center gap-2 rounded-row px-2.5 text-left text-[13px] text-muted transition-colors hover:bg-ground/60 hover:text-text"
+                    className="flex h-8 w-full items-center gap-2 rounded-row px-2.5 text-left text-[13px] text-muted transition-colors hover:bg-active/75 hover:text-text"
                   >
                     <Plus size={14} className="shrink-0 opacity-75" aria-hidden="true" />
                     <span>开始一段新对话</span>
@@ -233,10 +248,15 @@ function Navigation({
                 ) : recentSessions.map((session) => {
                   const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
                   const isEditing = editingSessionId === session.id;
+                  const relTime = formatRelativeTime(session.updated_at || session.created_at);
                   return (
                     <div
                       key={session.id}
-                      className={`group/session flex items-center rounded-row pr-1 transition-colors ${active ? "bg-ground/90 text-text font-medium" : "hover:bg-ground/60"}`}
+                      className={`group/session flex items-center rounded-row border pr-1 transition-colors duration-150 ${
+                        active
+                          ? "border-line/80 bg-active font-medium text-text shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                          : "border-transparent text-muted hover:bg-active/75 hover:text-text"
+                      }`}
                     >
                       {isEditing ? (
                         <input
@@ -261,32 +281,39 @@ function Navigation({
                               navigate(`/?session=${encodeURIComponent(session.id)}`);
                             }}
                             title={session.title}
-                            className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-muted hover:text-text"
+                            className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-inherit"
                           >
                             <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
                             <span className="truncate">{session.title}</span>
                           </button>
-                          <button
-                            type="button"
-                            aria-label={`重命名会话 ${session.title}`}
-                            title="重命名会话"
-                            onClick={() => {
-                              setEditingSessionId(session.id);
-                              setEditingTitle(session.title);
-                            }}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-text group-hover/session:opacity-100 focus-visible:opacity-100"
-                          >
-                            <Pencil size={11} />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`删除会话 ${session.title}`}
-                            title="删除会话"
-                            onClick={() => setDeletingSession(session)}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover/session:opacity-100 focus-visible:opacity-100"
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                          {relTime && (
+                            <span className="num shrink-0 px-1.5 text-[11px] text-muted/75 group-hover/session:hidden group-focus-within/session:hidden">
+                              {relTime}
+                            </span>
+                          )}
+                          <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
+                            <button
+                              type="button"
+                              aria-label={`重命名会话 ${session.title}`}
+                              title="重命名会话"
+                              onClick={() => {
+                                setEditingSessionId(session.id);
+                                setEditingTitle(session.title);
+                              }}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`删除会话 ${session.title}`}
+                              title="删除会话"
+                              onClick={() => setDeletingSession(session)}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-negative"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
                         </>
                       )}
                     </div>
@@ -308,7 +335,7 @@ function Navigation({
                   aria-expanded={isOpen}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleGroup(group.key)}
-                  className="mb-0.5 flex h-9 w-full items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-ground/60 hover:text-text focus:outline-none"
+                  className="mb-0.5 flex h-9 w-full items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-active/65 hover:text-text focus:outline-none"
                 >
                   <span>{group.label}</span>
                   <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${isOpen ? "" : "-rotate-90"}`} />

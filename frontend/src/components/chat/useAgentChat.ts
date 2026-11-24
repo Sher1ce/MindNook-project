@@ -29,9 +29,12 @@ import {
 } from "../../utils/research";
 import {
   appendStage,
+  buildPendingTurn,
   buildVariantPrompt,
-  localId,
+  formatOutgoingChatContent,
+  isPendingAutoTitle,
   metaToMessage,
+  normalizeFallbackAssistant,
   normalizeMessage,
   patchDiagnosisFromCheck,
   previousUserContent,
@@ -75,6 +78,7 @@ export function useAgentChat() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const switching = useRef(0);
+  const messageEditLock = useRef(false);
 
   const commitStream = useCallback((next: StreamView | null) => {
     if (frameRef.current !== null) {
@@ -101,14 +105,18 @@ export function useAgentChat() {
     if (element) element.scrollTo({ top: element.scrollHeight, behavior });
   }, []);
 
-  const finalizeStream = useCallback((currentView: StreamView, options: { messageId?: string | null; error?: string } = {}) => {
+  const finalizeStream = useCallback((currentView: StreamView, options: { messageId?: string | null; userMessageId?: string | null; error?: string } = {}) => {
+    const user: ChatMessage = {
+      ...currentView.user,
+      id: options.userMessageId || currentView.user.id,
+    };
     const assistant: ChatMessage = {
       ...currentView.assistant,
       id: options.messageId || currentView.assistant.id,
       stages: currentView.assistant.stages ?? [],
       ...(options.error ? { stream_error: options.error } : {}),
     };
-    setMessages((old) => [...old, currentView.user, assistant]);
+    setMessages((old) => [...old, user, assistant]);
     commitStream(null);
     if (!options.error) {
       setSessions((old) => old.map((session) => (
@@ -363,13 +371,8 @@ export function useAgentChat() {
   }
 
   async function send(options: { content?: string; mode?: ResearchMode; images?: string[]; quote?: string } = {}) {
-    const rawContent = (options.content ?? draft).trim();
     const images = (options.images ?? []).filter(Boolean);
-    const quote = (options.quote ?? "").trim();
-    const bodyText = rawContent || (quote ? "请针对上面引用的内容进一步讲解" : images.length > 0 ? `请帮我讲解附带的 ${images.length} 张图片内容` : "");
-    const content = quote && bodyText
-      ? `> ${quote.replace(/\r?\n+/g, "\n> ")}\n\n${bodyText}`
-      : bodyText;
+    const content = formatOutgoingChatContent((options.content ?? draft).trim(), (options.quote ?? "").trim(), images.length);
     if (!current || !content || sending || busy || messageLoading || messageError) return;
     if (abortRef.current) return;
     const sessionId = current.id;
@@ -378,28 +381,7 @@ export function useAgentChat() {
     const selectedMode = options.mode ?? answerMode;
     const usedMode = effectiveChatMode(selectedMode, documentIds.length);
     const fromDraft = options.content === undefined;
-    const createdAt = new Date().toISOString();
-    const user: ChatMessage = {
-      id: localId("user"),
-      session_id: sessionId,
-      role: "user",
-      content,
-      citations: [],
-      web_citations: [],
-      ...(images.length > 0 ? { images } : {}),
-      created_at: createdAt,
-    };
-    const assistant: ChatMessage = {
-      id: localId("assistant"),
-      session_id: sessionId,
-      role: "assistant",
-      content: "",
-      citations: [],
-      web_citations: [],
-      stages: [],
-      mode_used: usedMode,
-      created_at: createdAt,
-    };
+    const { user, assistant } = buildPendingTurn(sessionId, content, usedMode, images);
     setSending(true);
     setActiveWisdom(null);
     setTopActions([]);
@@ -468,7 +450,15 @@ export function useAgentChat() {
         },
         onActions(data) {
           const items = data.items as WorkspaceAction[];
-          if (items.length > 0) setTopActions(items);
+          const navItems = items.filter((item) => item.kind !== "prompt");
+          if (navItems.length > 0) setTopActions(navItems);
+          updateStream((currentView) => currentView ? {
+            ...currentView,
+            assistant: {
+              ...currentView.assistant,
+              agent_actions_json: { message_id: data.message_id || currentView.assistant.id, items },
+            },
+          } : currentView);
         },
       }, controller.signal);
 
@@ -476,13 +466,21 @@ export function useAgentChat() {
       if (!currentView || controller.signal.aborted) return;
       if (result.done) {
         if (!result.content.trim()) throw new ApiError("回答生成失败：服务未返回内容，请重试。", 200);
-        finalizeStream(currentView, { messageId: result.message_id });
-        if (current.title === "新对话") {
+        finalizeStream(currentView, { messageId: result.message_id, userMessageId: result.user_message_id });
+        const pendingAutoTitle = isPendingAutoTitle(current.title);
+        if (result.session_title && (pendingAutoTitle || result.session_title !== current.title)) {
+          const nextTitle = result.session_title;
+          setCurrent((old) => (old?.id === sessionId ? { ...old, title: nextTitle } : old));
+          setSessions((old) => old.map((s) => (s.id === sessionId ? { ...s, title: nextTitle } : s)));
+          notifySessionsChanged();
+        } else if (pendingAutoTitle) {
           void api.session(sessionId).then((fresh) => {
             setCurrent((old) => (old?.id === fresh.id ? fresh : old));
             setSessions((old) => old.map((s) => (s.id === fresh.id ? fresh : s)));
-            window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
+            notifySessionsChanged();
           }).catch(() => undefined);
+        } else {
+          notifySessionsChanged();
         }
       } else if (currentView.assistant.content.trim()) {
         toast("流式连接中断，回答可能不完整。");
@@ -500,14 +498,7 @@ export function useAgentChat() {
         } : currentView);
         try {
           const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode);
-          const assistantMessage = normalizeMessage({
-            ...result.assistant_message,
-            mode_used: result.assistant_message.mode_used ?? usedMode,
-            web_search_used: result.web_search_used ?? result.assistant_message.web_search_used,
-            web_search_skipped_reason: result.web_search_skipped_reason !== undefined
-              ? result.web_search_skipped_reason
-              : result.assistant_message.web_search_skipped_reason,
-          });
+          const assistantMessage = normalizeFallbackAssistant(result, usedMode);
           setMessages((old) => [...old, normalizeMessage(result.user_message), assistantMessage]);
           if (result.wisdom && typeof result.wisdom === "object") {
             const normalized = normalizeWisdomEvent(result.wisdom as unknown as Record<string, unknown>);
@@ -547,6 +538,43 @@ export function useAgentChat() {
     void send({ content: buildVariantPrompt(question, answer), mode: "tutor" });
   }
 
+  async function truncateFromMessage(message: ChatMessage): Promise<boolean> {
+    if (!current || busy || sending || loading || messageLoading || messageEditLock.current) return false;
+    const targetIndex = messages.findIndex((item) => item.id === message.id);
+    if (targetIndex < 0) return false;
+    messageEditLock.current = true;
+    try {
+      const res = await api.deleteChatMessage(current.id, message.id, true);
+      const removed = res.deleted_count || (messages.length - targetIndex);
+      setMessages((old) => old.slice(0, targetIndex));
+      setSessions((old) => old.map((s) => (
+        s.id === current.id ? { ...s, message_count: Math.max(0, s.message_count - removed) } : s
+      )));
+      setActiveWisdom(null);
+      setTopActions([]);
+      notifySessionsChanged();
+      return true;
+    } catch (error) {
+      toast(error);
+      return false;
+    } finally {
+      messageEditLock.current = false;
+    }
+  }
+
+  async function recallMessage(message: ChatMessage) {
+    if (!(await truncateFromMessage(message))) return;
+    setDraft(message.content);
+    toast("已撤回到输入框", "success");
+    requestAnimationFrame(() => textarea.current?.focus());
+  }
+
+  async function editMessage(message: ChatMessage, nextContent: string) {
+    const trimmed = nextContent.trim();
+    if (!trimmed || !(await truncateFromMessage(message))) return;
+    await send({ content: trimmed });
+  }
+
   const locked = busy || sending || loading;
   const exhausted = usage.used >= usage.limit;
 
@@ -560,6 +588,7 @@ export function useAgentChat() {
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, textarea,
     initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,
+    recallMessage, editMessage,
     documentImported, handleScroll, resumeFollow,
   };
 }

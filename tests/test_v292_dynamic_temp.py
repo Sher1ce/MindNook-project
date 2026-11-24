@@ -242,7 +242,9 @@ def test_wisdom_prompt_anchors_learning_and_preserves_boundaries():
     assert all(part in tone for part in ("学长", "焦虑或受挫", "1–2 句", "具体卡点", "当前学习目标", "低门槛小动作",
                                           "纯寒暄", "轻松开场", "跑题闲聊", "上次进度"))
     progression = prompt.split("\n6. ", 1)[1].split("\n7. ", 1)[0]
-    assert all(part in progression for part in ("暴露卡点", "讲完题型或画完图", "形成总结"))
-    assert "allow_answer_reveal" in prompt and "禁止泄露原题答案" in prompt
+    assert all(part in progression for part in (
+        "卡住时", "pull_mistake_drill", "suggest_workspace_actions", "save_note_or_card_draft",
+    ))
+    assert "allow_answer_reveal" in prompt and "不得泄露原题答案" in prompt
     board = prompt.split("\n7. ", 1)[1]
-    assert all(part in board for part in ("interactive-html", "严禁外部 CDN", "</script>", "遵守第 2 条"))
+    assert all(part in board for part in ("interactive-html", "禁止黑底或深色背景", "外链 CDN", "</script>", "遵守第 2 条"))

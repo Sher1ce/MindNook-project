@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { LearnerMemory, MemoryStatus, MemoryTier, Subject } from "../../api/types";
 import { Button } from "../Button";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
+import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Modal } from "../Modal";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
@@ -325,7 +326,9 @@ export function AllMemoriesPanel({
                           <span className="text-sm font-medium text-text">{item.title || "核心偏好"}</span>
                           {item.error_tag && <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-accent">#{item.error_tag}</span>}
                         </div>
-                        <p className="mt-1 text-xs leading-5 text-muted">{item.summary}</p>
+                        <div className="mt-1 text-xs leading-5 text-muted [&_.markdown]:text-inherit [&_.markdown]:leading-5 [&_.markdown_p]:my-0">
+                          <MarkdownAnswer content={item.summary} />
+                        </div>
                       </div>
                       <div className="flex shrink-0 gap-1">
                         <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => openEdit(item)}>编辑</Button>
@@ -365,7 +368,9 @@ export function AllMemoriesPanel({
                           {item.status === "resolved" && <span className="text-positive">· 已攻克</span>}
                         </div>
                         <p className="mt-1 text-sm font-medium text-text">{item.title || "学习记录"}</p>
-                        <p className="mt-0.5 whitespace-pre-wrap text-xs leading-5 text-muted">{item.summary}</p>
+                        <div className="mt-0.5 text-xs leading-5 text-muted [&_.markdown]:text-inherit [&_.markdown]:leading-5 [&_.markdown_p]:my-0">
+                          <MarkdownAnswer content={item.summary} />
+                        </div>
                         {item.self_note && (
                           <p className="mt-1.5 rounded-row bg-surface px-2.5 py-1.5 text-xs text-text">
                             自述：{item.self_note}

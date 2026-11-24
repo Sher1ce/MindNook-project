@@ -41,6 +41,7 @@ FORBIDDEN_PRIVATE_KEYS: frozenset[str] = frozenset({
     "target", "targets", "correct_option", "accepted_answers", "distractor_signatures",
     "raw_self_report", "self_report_text", "self_report_raw", "user_note", "user_note_raw",
     "upload_note", "upload_note_raw", "internal_comment", "internal_notes",
+    "kp_analysis", "rubric", "grading_anchors", "scoring_anchors",
 })
 
 
@@ -235,6 +236,7 @@ def serialize_tutor_brief(
     *,
     route_and_action: Mapping[str, Any],
     learner_summary: Sequence[Mapping[str, Any]] = (),
+    learner_preferences: Sequence[Mapping[str, Any]] = (),
     citations: Sequence[Mapping[str, Any]] = (),
     history: Sequence[Mapping[str, Any]] = (),
     page_projection: Mapping[str, Any] | None = None,
@@ -264,7 +266,7 @@ def serialize_tutor_brief(
         ),
         "learner_summary": [
             p for p in (
-                _project_dict(it, ("subskill_id", "label", "status", "target_action", "priority_queue"), stripped)
+                _project_dict(it, ("subskill_id", "label", "status", "target_action", "priority_queue", "note"), stripped)
                 for it in learner_summary
             ) if p
         ],
@@ -276,6 +278,9 @@ def serialize_tutor_brief(
             page_projection, ("page_type", "focus_title", "active_check_id", "public_prompt", "is_exam_mode", "related_links"), stripped
         ),
     }
+    preferences = [_project_dict(item, ("title", "summary"), stripped) for item in learner_preferences]
+    if any(preferences):
+        payload["learner_preferences"] = [item for item in preferences if item]
 
     trimmed_history = trimmed_citations = 0
     text, bsize, toks = _dump_brief(payload)
@@ -312,6 +317,11 @@ def serialize_tutor_brief(
 
     while not _fits(bsize, toks, max_bytes, max_tokens) and payload["learner_summary"]:
         payload["learner_summary"].pop()
+        text, bsize, toks = _dump_brief(payload)
+    while not _fits(bsize, toks, max_bytes, max_tokens) and payload.get("learner_preferences"):
+        payload["learner_preferences"].pop()
+        if not payload["learner_preferences"]:
+            del payload["learner_preferences"]
         text, bsize, toks = _dump_brief(payload)
 
     return SerializedBrief(text, payload, bsize, toks, trimmed_history, trimmed_citations, tuple(dict.fromkeys(stripped)))

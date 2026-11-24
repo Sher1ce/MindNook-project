@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { Download, Eye, FileText, FolderLock, Pencil, Plus, Printer, Save, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Download, Eye, FileText, FolderLock, Pencil, Plus, Printer, Save, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
+import { InteractiveCanvasCard } from "../components/InteractiveCanvasCard";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { PageHeader } from "../components/PageHeader";
 import { useToast } from "../components/Toast";
@@ -18,6 +19,9 @@ export function WorkspacePage() {
   const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [newPath, setNewPath] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameTarget, setRenameTarget] = useState("");
+  const editorRef = useRef<HTMLTextAreaElement>(null);
 
   const loadFiles = useCallback(async (selectPath?: string) => {
     setLoading(true);
@@ -54,6 +58,7 @@ export function WorkspacePage() {
       setSelected(doc.path);
       setContent(doc.content);
       setDirty(false);
+      setRenaming(false);
     } catch (err) {
       toast(err);
     }
@@ -73,19 +78,54 @@ export function WorkspacePage() {
     }
   }
 
-  async function createNewFile() {
-    const raw = newPath.trim();
-    if (!raw) return;
-    const target = /\.(md|txt|json|html)$/i.test(raw) ? raw : `${raw}.md`;
-    const initial = `# ${target.replace(/\.(md|txt|json|html)$/i, "")}\n\n`;
+  function nextUntitledPath(): string {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const stamp = `${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    return `笔记/新笔记-${stamp}.md`;
+  }
+
+  async function createNewFile(customPath?: string) {
+    const raw = (customPath ?? newPath).trim();
+    const target = raw
+      ? (/\.(md|txt|json|html)$/i.test(raw) ? raw : `${raw}.md`)
+      : nextUntitledPath();
+    const heading = target.split("/").pop()?.replace(/\.(md|txt|json|html)$/i, "") || "新笔记";
+    const initial = `# ${heading}\n\n`;
     try {
       await api.workspaceWrite(target, initial);
       setNewPath("");
+      setRenaming(false);
       setMode("edit");
       await loadFiles(target);
+      requestAnimationFrame(() => editorRef.current?.focus());
       toast(`已创建 ${target}`, "success");
     } catch (err) {
       toast(err);
+    }
+  }
+
+  async function renameCurrent() {
+    if (!selected || saving) return;
+    const raw = renameTarget.trim();
+    if (!raw || raw === selected) {
+      setRenaming(false);
+      return;
+    }
+    const nextPath = /\.(md|txt|json|html)$/i.test(raw) ? raw : `${raw}.md`;
+    setSaving(true);
+    try {
+      await api.workspaceWrite(nextPath, content);
+      if (nextPath !== selected) {
+        await api.workspaceDelete(selected);
+      }
+      setRenaming(false);
+      await loadFiles(nextPath);
+      toast(`已重命名为 ${nextPath}`, "success");
+    } catch (err) {
+      toast(err);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -192,17 +232,69 @@ export function WorkspacePage() {
 
         <section className="min-h-[520px] rounded-card border border-line bg-card p-5 print:border-0 print:bg-white print:p-0 print:shadow-none">
           {!selected ? (
-            <div className="flex h-full min-h-[420px] flex-col items-center justify-center text-center text-sm text-muted">
+            <div className="flex h-full min-h-[420px] flex-col items-center justify-center gap-3 text-center text-sm text-muted">
               <p>选择左侧笔记查看或编辑，支持直接排版打印。</p>
+              <Button variant="secondary" className="!min-h-8 !px-3 text-xs" onClick={() => void createNewFile()}>
+                <Plus size={14} />
+                新建第一篇笔记
+              </Button>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3 print:hidden">
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-semibold text-text">
-                    {selected}
-                    {dirty && <span className="ml-2 text-xs font-normal text-warning">（未保存）</span>}
-                  </h2>
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  {renaming ? (
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <input
+                        type="text"
+                        aria-label="重命名笔记路径"
+                        value={renameTarget}
+                        onChange={(e) => setRenameTarget(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void renameCurrent();
+                          else if (e.key === "Escape") setRenaming(false);
+                        }}
+                        className="h-7 min-w-0 max-w-xs flex-1 rounded border border-accent bg-surface px-2 text-xs text-text focus:outline-none"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        aria-label="确认重命名"
+                        disabled={saving}
+                        onClick={() => void renameCurrent()}
+                        className="flex h-7 w-7 items-center justify-center rounded border border-line bg-ground text-accent hover:border-accent"
+                      >
+                        <Check size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="取消重命名"
+                        onClick={() => setRenaming(false)}
+                        className="flex h-7 w-7 items-center justify-center rounded border border-line bg-ground text-muted hover:text-text"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className="truncate text-sm font-semibold text-text">
+                        {selected}
+                        {dirty && <span className="ml-2 text-xs font-normal text-warning">（未保存）</span>}
+                      </h2>
+                      <button
+                        type="button"
+                        aria-label="重命名当前笔记"
+                        title="重命名笔记"
+                        onClick={() => {
+                          setRenameTarget(selected);
+                          setRenaming(true);
+                        }}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface hover:text-text"
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    </>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -243,6 +335,7 @@ export function WorkspacePage() {
 
               {mode === "edit" ? (
                 <textarea
+                  ref={editorRef}
                   value={content}
                   onChange={(e) => {
                     setContent(e.target.value);
@@ -250,6 +343,8 @@ export function WorkspacePage() {
                   }}
                   className="min-h-[440px] w-full resize-y rounded-control border border-line bg-surface p-3.5 font-mono text-sm leading-6 text-text focus:border-accent focus:outline-none print:hidden"
                 />
+              ) : /\.html$/i.test(selected) ? (
+                <InteractiveCanvasCard source={content} />
               ) : (
                 <article className="prose max-w-none leading-7 text-text">
                   <MarkdownAnswer content={content} />

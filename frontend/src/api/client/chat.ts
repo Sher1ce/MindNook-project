@@ -34,6 +34,11 @@ export const chatApi = {
   researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),
   renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
   deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),
+  deleteChatMessage: (sessionId: string, messageId: string, truncateAfter = true) =>
+    request<{ ok: boolean; deleted_ids: string[]; deleted_count: number }>(
+      `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}?truncate_after=${truncateAfter}`,
+      json("DELETE"),
+    ),
   searchWeb: (query: string) => request<{ results: WebResult[] }>("/search/web", json("POST", { query, max_results: 5 })),
   searchArxiv: (query: string) => request<{ results: ArxivResult[] }>("/search/arxiv", json("POST", { query, max_results: 5 })),
 };

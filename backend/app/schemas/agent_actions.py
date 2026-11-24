@@ -12,9 +12,9 @@ from .quiz import Option
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 DraftText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Workspace = Literal["courses", "lesson", "practice", "memories", "heatmap", "notes", "library",
-                    "english", "ocr", "papers", "paper-compare", "packs"]
+                    "english", "ocr", "papers", "paper-compare", "packs", "prompt"]
 PracticeTab = Literal["today", "review", "quiz", "cram", "good-questions"]
-Reason = Literal["structured_reading", "visual_overview", "dedicated_practice", "document_workbench"]
+Reason = Literal["structured_reading", "visual_overview", "dedicated_practice", "document_workbench", "follow_up_prompt"]
 STATIC_ROUTES = frozenset({"/courses", "/memories", "/heatmap", "/notes", "/library", "/english",
                            "/ocr", "/papers", "/paper-compare", "/packs"})
 
@@ -56,7 +56,7 @@ class DrillGrade(BaseModel):
 class DraftArgs(StrictArgs):
     kind: Literal["note", "card"]
     title: Annotated[DraftText, Field(max_length=200)]
-    content: DraftText
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
     back: DraftText | None = None
     lesson_id: Identifier | None = None
     point_ids: list[Identifier] | None = Field(None, min_length=1, max_length=12)
@@ -65,9 +65,17 @@ class DraftArgs(StrictArgs):
     def validate_kind(self):
         if self.kind == "card" and self.back and not (self.lesson_id or self.point_ids):
             return self
-        if self.kind == "note" and not self.back and bool(self.lesson_id) != bool(self.point_ids):
+        if self.kind == "note" and not self.back and not (self.lesson_id and self.point_ids):
             return self
-        raise ValueError("卡片草稿需正反面；笔记草稿需指定讲次或知识点范围")
+        raise ValueError("卡片草稿需正反面；笔记不能带背面，也不能同时指定讲次与知识点")
+
+
+class RememberMemoryArgs(StrictArgs):
+    tier: Literal["core", "subject", "chapter"] = "core"
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    subject_id: Identifier | None = None
+    error_tag: str | None = None
 
 
 class SaveDraft(DraftArgs):
@@ -85,6 +93,8 @@ class WorkspaceArgs(StrictArgs):
     target_id: Identifier | None = None
     tab: PracticeTab | None = None
     reason_code: Reason
+    label: str | None = Field(None, max_length=80)
+    prompt: str | None = Field(None, max_length=240)
 
 
 class WorkspaceAction(BaseModel):
@@ -93,11 +103,12 @@ class WorkspaceAction(BaseModel):
     route: str
     label: Annotated[str, Field(min_length=1, max_length=120)]
     reason_code: Reason
+    prompt: str | None = Field(None, max_length=240)
 
     @field_validator("route")
     @classmethod
     def validate_route(cls, route):
-        if route in STATIC_ROUTES or re.fullmatch(
+        if route == "#prompt" or route in STATIC_ROUTES or re.fullmatch(
             r"/courses/[A-Za-z0-9_-]{1,64}/lessons/[A-Za-z0-9_-]{1,64}"
             r"|/practice\?tab=(today|review|quiz|cram|good-questions)", route
         ):

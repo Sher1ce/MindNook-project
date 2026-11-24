@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .db import get_db
 from .schemas import OK
 from .services.memory_bank import (
@@ -22,6 +23,7 @@ from .services.memory_bank import (
     list_memories,
     update_memory,
 )
+from .services.wisdom_memory_md import sync_memory_markdown
 
 router = APIRouter(prefix="/memories", tags=["会话记忆库"])
 
@@ -59,18 +61,21 @@ def get_memories(
 def post_memory(body: MemoryCreateIn, db: Session = Depends(get_db)):
     row = create_memory(db, body)
     db.commit()
+    sync_memory_markdown(db, get_settings().default_user_id)
     return MemoryOut.model_validate(row)
 
 @router.patch("/{memory_id}", response_model=MemoryOut)
 def patch_memory(memory_id: str, body: MemoryUpdateIn, db: Session = Depends(get_db)):
     row = update_memory(db, memory_id, body)
     db.commit()
+    sync_memory_markdown(db, get_settings().default_user_id)
     return MemoryOut.model_validate(row)
 
 @router.delete("/{memory_id}", response_model=OK)
 def remove_memory(memory_id: str, db: Session = Depends(get_db)):
     delete_memory(db, memory_id)
     db.commit()
+    sync_memory_markdown(db, get_settings().default_user_id)
     return OK()
 
 @router.post("/consolidate", response_model=ConsolidateOut)
@@ -82,16 +87,19 @@ def post_consolidate(
         db, subject_id=payload.subject_id, practice_batch=payload.practice_batch
     )
     db.commit()
+    sync_memory_markdown(db, get_settings().default_user_id)
     return result
 
 @router.post("/archive-session", response_model=MemoryOut)
 def post_archive_session(body: ArchiveSessionIn, db: Session = Depends(get_db)):
     result = archive_session_to_memory(db, body)
     db.commit()
+    sync_memory_markdown(db, get_settings().default_user_id)
     return result
 
 @router.post("/self-eval-diagnose", response_model=SelfEvalDiagnoseOut)
 def post_self_eval_diagnose(body: SelfEvalDiagnoseIn, db: Session = Depends(get_db)):
     result = diagnose_self_eval(db, body)
     db.commit()
+    sync_memory_markdown(db, get_settings().default_user_id)
     return result

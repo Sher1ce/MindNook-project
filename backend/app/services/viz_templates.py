@@ -5,53 +5,245 @@ from sqlalchemy.orm import Session
 from ..schemas.ai_assistant import StrictArgs
 from .ai_contract import ToolOutput
 
-_GUIDANCE = "仅作视觉风格与结构参考，严禁限制创意，可自由改写或完全自创。使用原生 SVG/Canvas/CSS/JS，保持离线。"
+_GUIDANCE = (
+    "模板可改写、自创。沿用宿主暖白纸面变量与控件，禁止深色背景、LaTeX、外链与网络请求。"
+    "数学和物理图对齐具体方程，标轴、振幅、夹角、辅助线与图例；连续参数支持播放、滑动和数值定格。"
+    "代码演示同步高亮执行行、实际状态和每步因果。使用原生 SVG/Canvas/CSS/JS。"
+)
 _SKIN_CLASSES = {
     ".card": "纸面卡片容器",
     ".controls": "可换行控件区",
     ".btn": "基础按钮",
     ".btn-primary": "主按钮，与 .btn 一起使用",
+    ".num-input": "精确数值输入，输入即暂停并定格",
+    ".seg": "分组切换或步骤按钮",
     ".badge": "状态标签",
     ".stage": "演示绘图区",
+    ".legend": "图例",
+    ".step-note": "当前步骤或图形变化说明",
+    ".code-pane": "代码面板，当前行使用 .code-line.active",
 }
 
 _TEMPLATES = {
-    "memory_stack": """<!-- title: 栈帧与地址 -->
+    "memory_stack": """<!-- title: C 函数调用栈：main → f(5) → g(10) -->
 <section class="card">
   <div class="controls">
-    <button class="btn btn-primary">压栈</button>
-    <button class="btn">出栈</button>
+    <button class="btn" type="button">上一步</button>
+    <button class="btn btn-primary" type="button">下一步</button>
     <output class="badge" aria-live="polite"></output>
   </div>
-  <div class="stage">
-    <svg viewBox="0 0 280 168" width="100%" role="img" aria-label="栈由高地址向低地址增长">
-      <text x="8" y="28" fill="currentColor">高地址</text>
-      <text x="8" y="148" fill="currentColor">低地址</text>
-      <g></g>
-    </svg>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px">
+    <div class="code-pane" role="region" aria-label="C 源代码"></div>
+    <div class="stage" aria-label="栈从高地址向低地址增长">
+      <strong>高地址 → 低地址</strong>
+      <div data-frames></div>
+    </div>
   </div>
+  <div class="step-note" role="status"></div>
+  <div class="legend">地址为示意；实际布局取决于编译器和平台。</div>
 </section>
 <script>
 {
   const card = document.currentScript.previousElementSibling;
-  const [push, pop] = card.querySelectorAll('button');
-  const rows = card.querySelector('g');
-  let depth = 0;
+  const [back, next] = card.querySelectorAll('button');
+  const frames = card.querySelector('[data-frames]');
+  const source = [
+    'int g(int x) {', '  int z = x + 2;', '  return z;', '}',
+    'int f(int n) {', '  int y = n * 2;', '  int value = g(y);', '  return value;', '}',
+    'int main(void) {', '  int answer = f(5);', '  return answer;', '}'
+  ];
+  const codeLines = source.map(text => {
+    const line = document.createElement('div');
+    line.className = 'code-line';
+    line.textContent = text;
+    card.querySelector('.code-pane').append(line);
+    return line;
+  });
+  const layout = [['main', '0x7FE0', '0x00400028'], ['f', '0x7FC0', '0x00401058'], ['g', '0x7FA0', '0x00401034']];
+  const waiting = 'answer = 待赋值';
+  const fStart = 'n = 5；y、value 待赋值';
+  const fCalling = 'n = 5；y = 10；value 待赋值';
+  const fReturned = 'n = 5；y = 10；value = 12';
+  const gReturned = 'x = 10；z = 12';
+  const steps = [
+    [10, [waiting], '进入 main，建立 main 栈帧。调用 f 前，answer 尚未赋值。'],
+    [5, [waiting, fStart], '调用 f(5)，保存回到 main 的地址，SP 下移；形参 n 收到 5。'],
+    [6, [waiting, fCalling], 'f 算出 y = 10，准备把它作为 g 的实参。'],
+    [1, [waiting, fCalling, 'x = 10；z 待赋值'], '调用 g(10)，保存回到 f 的地址；SP 再次下移。'],
+    [2, [waiting, fCalling, gReturned], 'g 算出 z = 12，将它作为返回值。'],
+    [7, [waiting, fReturned], 'g 的栈帧销毁，SP 回到 f；返回值 12 赋给 value。', gReturned],
+    [11, ['answer = 12'], 'f 的栈帧销毁，SP 回到 main；返回值 12 赋给 answer。', fReturned],
+    [null, [], 'main 返回 12，最后一帧也销毁；SP 回到调用前的位置。', 'answer = 12']
+  ];
+  let step = 0;
   function render() {
-    rows.innerHTML = Array.from({length: 4}, (_, index) => {
-      const address = (0x1000 - index * 16).toString(16).toUpperCase();
-      const y = 10 + index * 40;
-      const filled = index < depth;
-      return `<rect x="72" y="${y}" width="190" height="32" rx="6"
-        fill="${filled ? 'var(--accent-soft, honeydew)' : 'transparent'}" stroke="var(--line, silver)"/>
-        <text x="84" y="${y + 21}" fill="currentColor">0x${address} · ${filled ? '帧 ' + (index + 1) : '空'}</text>`;
-    }).join('');
-    card.querySelector('output').textContent = depth ? '栈顶：帧 ' + depth : '栈为空';
-    push.disabled = depth === 4;
-    pop.disabled = depth === 0;
+    const [line, values, note, released] = steps[step];
+    codeLines.forEach((row, index) => row.classList.toggle('active', index === line));
+    frames.replaceChildren();
+    [...values, ...(released ? [released] : [])].forEach((locals, index) => {
+      const [name, address, returnAddress] = layout[index];
+      const destroyed = index >= values.length;
+      const top = index === values.length - 1;
+      const frame = document.createElement('div');
+      frame.className = 'step-note';
+      frame.style.background = top ? 'var(--accent-soft)' : 'var(--bg)';
+      if (destroyed) frame.style.border = '1px dashed var(--warn)';
+      const header = document.createElement('strong');
+      header.textContent = name + ' · ' + address + (top ? ' ← SP' : '') + (destroyed ? ' · 已销毁' : '');
+      const details = document.createElement('div');
+      details.textContent = '返回地址 ' + returnAddress + '；' + locals;
+      frame.append(header, details);
+      frames.append(frame);
+    });
+    const pointer = values.length ? layout[values.length - 1][1] : '0x8000';
+    card.querySelector('output').textContent = (step + 1) + ' / ' + steps.length + ' · SP = ' + pointer;
+    card.querySelector('[role="status"]').textContent = note;
+    back.disabled = step === 0;
+    next.disabled = step === steps.length - 1;
   }
-  push.onclick = () => { depth++; render(); };
-  pop.onclick = () => { depth--; render(); };
+  back.onclick = () => { step--; render(); };
+  next.onclick = () => { step++; render(); };
+  render();
+}
+</script>""",
+    "wave_motion": """<!-- title: 波动与相量合成 · 任意 t 定格 -->
+<section class="card">
+  <div>y₁ = A₁cos(ωt + φ₁)，y₂ = A₂cos(ωt + φ₂)，y = y₁ + y₂</div>
+  <div>A₁ = 1.2，A₂ = 0.8，ω = π rad/s，φ₁ = 30°，φ₂ = 105°</div>
+  <div class="controls" style="margin-top:8px">
+    <button class="btn btn-primary" type="button" aria-pressed="false">播放</button>
+    <label>时间 <input type="range" min="-6" max="6" step="any" value="0" aria-label="时间滑块（秒）"></label>
+    <label>t（秒）<input class="num-input" type="number" step="any" value="0" aria-label="精确时间 t（秒）"></label>
+    <output class="badge" aria-live="off"></output>
+  </div>
+  <div class="stage" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:8px">
+    <svg data-phasors viewBox="0 0 240 225" width="100%" role="img" aria-label="两波源相量及合相量、夹角和平行四边形辅助线">
+      <path d="M12 112H228 M120 15V210" fill="none" stroke="var(--muted)"/>
+      <g fill="currentColor" font-size="10"><text x="202" y="125">实轴</text><text x="125" y="20">虚轴</text></g>
+      <path data-helpers fill="none" stroke="var(--muted)" stroke-dasharray="4 4"/>
+      <g fill="none" stroke-width="1">
+        <path data-angle stroke="var(--warn)"/><path data-angle stroke="var(--muted)"/>
+        <path data-angle stroke="currentColor"/><path data-angle stroke="var(--accent)"/>
+      </g>
+      <g fill="none" stroke-width="2.5">
+        <path data-vector stroke="var(--warn)"/><path data-vector stroke="var(--muted)"/><path data-vector stroke="var(--accent)"/>
+      </g>
+      <g font-size="11" font-weight="bold" text-anchor="middle" paint-order="stroke" stroke="var(--surface)" stroke-width="3">
+        <text data-angle-label fill="var(--warn)">φ₁</text><text data-angle-label fill="var(--muted)">φ₂</text>
+        <text data-angle-label fill="currentColor">Δφ</text><text data-angle-label fill="var(--accent)">φ合</text>
+        <text data-length fill="var(--warn)"></text><text data-length fill="var(--muted)"></text><text data-length fill="var(--accent)"></text>
+      </g>
+    </svg>
+    <svg data-waves viewBox="0 0 300 225" width="100%" role="img" aria-label="两条分波和合成波在相同时间轴上的曲线">
+      <path d="M30 108H285 M30 23V198" fill="none" stroke="var(--muted)"/>
+      <path d="M154 23V198" fill="none" stroke="var(--muted)" stroke-dasharray="4 4"/>
+      <g fill="currentColor" font-size="11">
+        <text x="7" y="22">y</text><text x="287" y="112">t</text><text x="13" y="112">0</text>
+        <text x="30" y="214">t − T</text><text x="142" y="214">当前 t</text><text x="249" y="214">t + T</text>
+      </g>
+      <g fill="none" stroke-width="2">
+        <path data-curve stroke="var(--warn)"/><path data-curve stroke="var(--muted)"/><path data-curve stroke="var(--accent)"/>
+      </g>
+      <circle data-sample cx="154" r="3" fill="var(--warn)"/><circle data-sample cx="154" r="3" fill="var(--muted)"/>
+      <circle data-sample cx="154" r="4" fill="var(--accent)"/>
+    </svg>
+  </div>
+  <div class="legend">
+    <span class="legend-item"><i class="legend-dot" style="background:var(--warn)"></i>y₁ / A₁</span>
+    <span class="legend-item"><i class="legend-dot" style="background:var(--muted)"></i>y₂ / A₂</span>
+    <span class="legend-item"><i class="legend-dot" style="background:var(--accent)"></i>y / A合</span>
+  </div>
+  <div class="step-note">虚线平行四边形给出合相量；各箭头在实轴上的投影就是对应波形的瞬时位移。T = 2 s。</div>
+</section>
+<script>
+{
+  const card = document.currentScript.previousElementSibling;
+  const button = card.querySelector('button');
+  const slider = card.querySelector('[type="range"]');
+  const input = card.querySelector('.num-input');
+  const output = card.querySelector('output');
+  const nodes = name => [...card.querySelectorAll('[data-' + name + ']')];
+  const [angles, angleLabels, vectors, lengths, curves, samples] =
+    ['angle', 'angle-label', 'vector', 'length', 'curve', 'sample'].map(nodes);
+  const period = 2;
+  const phases = [Math.PI / 6, 7 * Math.PI / 12];
+  const amplitudes = [1.2, 0.8];
+  const sumPhase = Math.atan2(amplitudes[0] * Math.sin(phases[0]) + amplitudes[1] * Math.sin(phases[1]),
+    amplitudes[0] * Math.cos(phases[0]) + amplitudes[1] * Math.cos(phases[1]));
+  const origin = [120, 112];
+  let time = 0, frame = null, last = null;
+  const point = (radius, angle) => [origin[0] + radius * Math.cos(angle), origin[1] - radius * Math.sin(angle)];
+  const path = (node, value) => node.setAttribute('d', value);
+  const labelAt = (node, position) => { node.setAttribute('x', position[0]); node.setAttribute('y', position[1]); };
+  function render() {
+    slider.min = Math.min(-6, time);
+    slider.max = Math.max(6, time);
+    slider.value = time;
+    const rotation = Math.PI * (time % period);
+    const [first, second] = phases.map(phase => rotation + phase);
+    const components = (angle, amplitude) => [amplitude * Math.cos(angle), amplitude * Math.sin(angle)];
+    const firstVector = components(first, amplitudes[0]);
+    const secondVector = components(second, amplitudes[1]);
+    const sum = firstVector.map((value, index) => value + secondVector[index]);
+    const values = [firstVector, secondVector, sum];
+    const tips = values.map(([horizontal, vertical]) => [origin[0] + 43 * horizontal, origin[1] - 43 * vertical]);
+    const basetip = point(43, rotation);
+    path(nodes('helpers')[0], 'M' + tips[0] + 'L' + tips[2] + 'L' + tips[1] + ' M' + origin + 'L' + basetip
+      + tips.map(tip => ' M' + tip + 'V' + origin[1]).join(''));
+    tips.forEach((tip, index) => {
+      const vectorAngle = [first, second, rotation + sumPhase][index];
+      const arrow = offset => [tip[0] - 7 * Math.cos(vectorAngle + offset), tip[1] + 7 * Math.sin(vectorAngle + offset)];
+      path(vectors[index], 'M' + origin + 'L' + tip + ' M' + arrow(0.5) + 'L' + tip + 'L' + arrow(-0.5));
+      const size = Math.hypot(...values[index]);
+      lengths[index].textContent = ['A₁', 'A₂', 'A合'][index] + ' ' + size.toFixed(2);
+      labelAt(lengths[index], point(43 * size + 12, vectorAngle));
+    });
+    [[rotation, first, 20], [rotation, second, 48], [first, second, 66], [rotation, rotation + sumPhase, 30]]
+      .forEach(([start, end, radius], index) => {
+        path(angles[index], 'M' + point(radius, start) + ' A' + radius + ',' + radius + ' 0 0 0 ' + point(radius, end));
+        labelAt(angleLabels[index], point(radius + 6, (start + end) / 2));
+      });
+    const readings = offset => {
+      const left = amplitudes[0] * Math.cos(first + offset), right = amplitudes[1] * Math.cos(second + offset);
+      return [left, right, left + right];
+    };
+    const plots = ['', '', ''];
+    for (let index = 0; index <= 120; index++) {
+      readings((index / 60 - 1) * 2 * Math.PI).forEach((value, series) => {
+        plots[series] += (index ? ' L' : 'M') + (30 + index * 124 / 60) + ',' + (108 - 39 * value).toFixed(2);
+      });
+    }
+    const instant = readings(0);
+    curves.forEach((curve, index) => {
+      path(curve, plots[index]);
+      samples[index].setAttribute('cy', 108 - 39 * instant[index]);
+    });
+    output.textContent = 't = ' + time.toPrecision(6) + ' s · y₁ / y₂ / y = ' + instant.map(value => value.toFixed(3)).join(' / ');
+  }
+  function pause() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = last = null;
+    button.textContent = '播放';
+    button.setAttribute('aria-pressed', 'false');
+  }
+  function tick(stamp) {
+    if (last !== null) time += Math.min(50, stamp - last) / 1000;
+    last = stamp;
+    input.value = time.toFixed(3);
+    render();
+    frame = requestAnimationFrame(tick);
+  }
+  button.onclick = () => {
+    if (frame !== null) { pause(); return; }
+    button.textContent = '暂停';
+    button.setAttribute('aria-pressed', 'true');
+    frame = requestAnimationFrame(tick);
+  };
+  slider.oninput = () => { pause(); time = slider.valueAsNumber; input.value = time; render(); };
+  input.oninput = () => {
+    pause();
+    if (Number.isFinite(input.valueAsNumber)) { time = input.valueAsNumber; render(); }
+  };
   render();
 }
 </script>""",

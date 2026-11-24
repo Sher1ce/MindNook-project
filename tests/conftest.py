@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from app import db
 from app.config import get_settings
 from app.main import app
-from app.services import documents
+from app.services import documents, workspace
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +62,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "engine", engine)
     monkeypatch.setattr(db, "SessionLocal", sessionmaker(bind=engine, expire_on_commit=False))
     monkeypatch.setattr(documents, "STORAGE_ROOT", tmp_path)
+    monkeypatch.setattr(workspace, "ROOT_DIR", tmp_path)
     with TestClient(app) as test_client:
         yield test_client
     engine.dispose()

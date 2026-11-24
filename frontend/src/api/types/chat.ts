@@ -108,6 +108,7 @@ export interface WorkspaceAction {
   route: string;
   label: string;
   reason_code: string;
+  prompt?: string | null;
 }
 
 export interface InChatDrill {

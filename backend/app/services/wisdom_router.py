@@ -17,6 +17,7 @@ from ..wisdom_models import (
     DocumentProfile, WisdomMicroCheck, WisdomNode, WisdomNodePoint,
     WisdomNodeSkill, WisdomPolicyLog, WisdomProfileAnchor, WisdomSubskill,
 )
+from . import exam_mode
 from .retrieval import Hit, retrieve
 from .wisdom_diagnosis import get_active_diagnosis, to_diagnosis_summary
 from .wisdom_graph_algo import PolicyOutcomeRecord, propagate_one_hop, rank_pedagogical_actions
@@ -40,8 +41,10 @@ ScopeKind = Literal["unrestricted", "restricted", "empty"]
 
 _MIDTERM_QUERY_RE = re.compile(r"(半期|期中|中段考试|中段|midterm)", re.IGNORECASE)
 _FINAL_QUERY_RE = re.compile(r"(期末|终考|总复习|final)", re.IGNORECASE)
-_HINT_INTENT_RE = re.compile(r"(给个提示|求提示|提示一下|给点提示|给个线索)")
-_SKIP_INTENT_RE = re.compile(r"(跳过诊断|跳过微检验|不用测|别测我|直接讲|直接给我讲|直接解释)")
+_HINT_INTENT_RE = re.compile(r"(给个提示|给我个提示|给我提示|求提示|提示一下|给点提示|给个线索|给点线索)")
+_SKIP_INTENT_RE = re.compile(
+    r"(跳过诊断|跳过微检验|不用测|别测我|(?<![别不莫勿])(?<!不要)(?<!先别)(?<!不用)(?:直接讲|直接给我讲|直接解释))"
+)
 _PLAN_INTENT_RE = re.compile(r"(备考规划|复习计划|冲刺计划|备考清单|怎么规划复习|复习安排)")
 
 
@@ -82,10 +85,10 @@ def detect_requested_stage(question: str) -> str | None:
 
 def detect_student_intent(question: str) -> StudentIntent:
     cleaned = (question or "").strip()
-    if _SKIP_INTENT_RE.search(cleaned):
-        return "direct_explain"
     if _HINT_INTENT_RE.search(cleaned):
         return "ask_hint"
+    if _SKIP_INTENT_RE.search(cleaned):
+        return "direct_explain"
     if _PLAN_INTENT_RE.search(cleaned):
         return "exam_plan"
     return "auto"
@@ -233,11 +236,14 @@ def route_wisdom(
 ) -> WisdomRouteResult:
     """执行 WisdomRouter 四步确定性路由、1-hop 有界传播与 8 KiB 简报序列化（0 次 LLM）。"""
     uid = user_id or get_settings().default_user_id
+    is_assessment_locked = is_assessment_locked or exam_mode.active_for(db) is not None
     requested_stage = detect_requested_stage(question)
     student_intent = detect_student_intent(question)
 
     profile_count = int(db.scalar(select(func.count(DocumentProfile.document_id)).where(DocumentProfile.user_id == uid)) or 0)
     node_count = int(db.scalar(select(func.count(WisdomNode.id)).where(WisdomNode.user_id == uid, WisdomNode.status == "active")) or 0)
+    active_memories = select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.status == "active")
+    memory_count = db.scalar(select(func.count()).select_from(active_memories.subquery())) or 0
     active_check = (
         db.scalar(
             select(WisdomMicroCheck)
@@ -258,7 +264,8 @@ def route_wisdom(
     trigger = score_diagnostic_trigger(question, explicit_stuck=explicit_stuck, has_recent_miss=False, has_explicit_scope=bool(requested_stage or subject_id))
     wisdom_active = bool(
         requested_stage is not None or subject_id is not None or profile_count > 0 or node_count > 0
-        or explicit_stuck or has_check or active_diag is not None or trigger.decision == "enter"
+        or memory_count or explicit_stuck or has_check or active_diag is not None or trigger.decision == "enter"
+        or is_assessment_locked or student_intent == "ask_hint"
     )
 
     # 1. 许可范围解析与三态交集裁剪 (unrestricted | restricted | empty)
@@ -423,9 +430,21 @@ def route_wisdom(
     matched_document_ids = [doc_id for _, doc_id in scored_docs[:6]]
     doc_score_map = {doc_id: sc for sc, doc_id in scored_docs[:6]}
 
-    # 3. 限定资料集内的多查询 RRF 检索（每文档 <= 2 片，总计 <= 6 片，同题族/同文档 -0.15 重复惩罚）
     reveal_ok = bool(allow_answer_reveal) and not is_assessment_locked
-    safe_only = not reveal_ok
+    safe_only = is_assessment_locked or has_check or active_diag is not None or student_intent == "ask_hint" or not reveal_ok
+    has_probe = bool(scope_kind != "empty" and target_skill is not None and has_verifiable_contract(target_skill.grading_contract_json))
+    decision = select_pedagogical_action(
+        exam_locked=is_assessment_locked, reveal_allowed=not safe_only,
+        student_intent=student_intent, diagnostic_trigger="normal" if scope_kind == "empty" else trigger.decision,
+        diagnosis_round=diagnosis_round, diagnosis_active=(has_check or active_diag is not None),
+        has_valid_probe=has_probe, has_pending_micro_submission=False,
+        has_exam_scope_or_deadline=bool(requested_stage and scope_kind != "empty"),
+        subskill_status=target_sk_status,  # type: ignore[arg-type]
+        degraded=degraded,
+    )
+    if scope_kind != "empty" and target_skill is not None:
+        decision = _apply_policy_tiebreak(db, uid, target_skill.id, decision)
+    safe_only = safe_only or decision.action != "DIRECT_EXPLAIN"
     final_hits: list[Hit] = []
     if scope_kind == "empty":
         final_hits = retrieve(db, question, [], user_id=uid, strict_document_scope=True, safe_chunks_only=safe_only)
@@ -478,32 +497,32 @@ def route_wisdom(
             seen_families.add(chunk_q_key.get(best_cid) or f"doc:{did}")
             final_hits.append(Hit(chosen.chunk, chosen.document_title, round(max(0.0, best_eff), 4)))
 
-    # 4. 教学主动作签发、后测教法排序与 8 KiB 简报序列化
-    has_probe = bool(scope_kind != "empty" and target_skill is not None and has_verifiable_contract(target_skill.grading_contract_json))
-    decision = select_pedagogical_action(
-        exam_locked=is_assessment_locked, reveal_allowed=reveal_ok,
-        student_intent=student_intent, diagnostic_trigger="normal" if scope_kind == "empty" else trigger.decision,
-        diagnosis_round=diagnosis_round, diagnosis_active=(has_check or active_diag is not None),
-        has_valid_probe=has_probe, has_pending_micro_submission=False,
-        has_exam_scope_or_deadline=bool(requested_stage and scope_kind != "empty"),
-        subskill_status=target_sk_status,  # type: ignore[arg-type]
-        degraded=degraded,
-    )
-    if scope_kind != "empty" and target_skill is not None:
-        decision = _apply_policy_tiebreak(db, uid, target_skill.id, decision)
-
     subject_title = (db.get(Subject, resolved_subject_id).name if (resolved_subject_id and db.get(Subject, resolved_subject_id)) else "")
     learner_summary: list[dict[str, Any]] = [
         {"subskill_id": skill.id, "label": skill.title[:80], "status": sk_status, "target_action": decision.action, "priority_queue": "repair" if sk_status in ("blind_spot", "fragile") else "exploration"}
         for _, _, skill, sk_status, _ in top_nodes if skill is not None
     ]
-    for m in db.scalars(select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.status == "active", LearnerMemory.memory_kind.in_(("wisdom_chapter", "failure_mode"))).order_by(LearnerMemory.updated_at.desc()).limit(4)):
-        if len(learner_summary) < 6:
-            safe_tag = re.sub(r"[^a-zA-Z0-9_:-]", "", str(m.error_tag or "diagnostic"))[:40] or "diagnostic"
+    learner_preferences = []
+    recent_memories = active_memories.order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id)
+    if not is_assessment_locked:
+        learner_preferences = [
+            {"title": memory.title[:60], "summary": memory.summary[:120]}
+            for memory in db.scalars(recent_memories.where(LearnerMemory.tier == "core").limit(4))
+        ]
+    if not safe_only:
+        learning_memories = recent_memories.where(
+            LearnerMemory.tier != "core",
+            LearnerMemory.memory_kind.in_(("legacy", "wisdom_chapter", "failure_mode")),
+        )
+        if resolved_subject_id:
+            learning_memories = learning_memories.where(
+                LearnerMemory.subject_id.is_(None) | (LearnerMemory.subject_id == resolved_subject_id)
+            )
+        for memory in db.scalars(learning_memories.limit(min(4, max(0, 6 - len(learner_summary))))):
             learner_summary.append({
-                "subskill_id": m.sub_skill_id or m.id, "label": f"{m.memory_kind}:{safe_tag}",
-                "status": "fragile" if m.urgency == "urgent" else "unobserved",
-                "target_action": decision.action, "priority_queue": "repair" if m.urgency == "urgent" else "exploration",
+                "subskill_id": memory.sub_skill_id or memory.id, "label": memory.title[:60], "note": memory.summary[:120],
+                "status": "fragile" if memory.urgency == "urgent" else "unobserved",
+                "target_action": decision.action, "priority_queue": "repair" if memory.urgency == "urgent" else "exploration",
             })
 
     citation_items = [
@@ -525,7 +544,7 @@ def route_wisdom(
             "scope_mode": scope_kind, "allow_answer_reveal": decision.allow_answer_reveal,
             "stage": requested_stage or "general", "subject_title": subject_title,
         },
-        learner_summary=learner_summary, citations=citation_items, history=history_items,
+        learner_summary=learner_summary, learner_preferences=learner_preferences, citations=citation_items, history=history_items,
         page_projection={
             "page_type": "chat",
             "focus_title": (target_node.title if target_node else (subject_title or "当前专题")),

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import base64
+from io import BytesIO
 from pathlib import Path
 import re
 from uuid import uuid4
 
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -49,12 +51,33 @@ def stage_chat_images(data_urls: list[str]) -> list[dict[str, str]]:
             continue
         if not raw_bytes or len(raw_bytes) > _MAX_IMAGE_BYTES:
             continue
+        upright = _upright_image(raw_bytes)
+        if upright is not None:
+            raw_bytes = upright
+            text = f"data:{mime};base64,{base64.b64encode(upright).decode('ascii')}"
         image_id = uuid4().hex
         target = image_dir / f"{image_id}{_IMAGE_SUFFIXES[mime]}"
         image_dir.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw_bytes)
         staged.append({"image_id": image_id, "mime": mime, "data_url": text, "path": str(target)})
     return staged
+
+
+def _upright_image(raw_bytes: bytes) -> bytes | None:
+    try:
+        with Image.open(BytesIO(raw_bytes)) as image:
+            if image.getexif().get(274, 1) == 1:
+                return None
+            with ImageOps.exif_transpose(image) as upright:
+                with BytesIO() as output:
+                    if image.format == "JPEG" and upright.mode not in {"RGB", "L"}:
+                        with upright.convert("RGB") as rgb:
+                            rgb.save(output, format=image.format)
+                    else:
+                        upright.save(output, format=image.format)
+                    return output.getvalue() if output.tell() <= _MAX_IMAGE_BYTES else None
+    except Exception:
+        return None
 
 
 def resolve_image_file(image_id: str) -> Path:

@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Link2, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import type {
   Subject,
-  WisdomMicroCheckPublic,
-  WisdomMicroCheckSubmitResponse,
-  WisdomNodeView,
   WisdomOverviewResponse,
 } from "../api/types";
 import { Button } from "../components/Button";
@@ -19,8 +16,8 @@ import { WisdomSpinePanel } from "../components/wisdom/WisdomSpinePanel";
 type WisdomViewTab = "spine" | "memories";
 
 /**
- * 统一入口「智慧库」（形态 A：与记忆库合二为一）。
- * 默认展示 Antigravity 双栏「学科脉络」，可一键切回「全部记忆」完整保留四层记忆管理。
+ * 统一入口「智慧库」（AI 长期认知记忆检视与纠偏台）。
+ * 默认展示 Antigravity 双栏「学科脉络」，可一键切回「全部记忆」审阅或调整四层长期记忆。
  */
 export function MemoriesPage() {
   const toast = useToast();
@@ -35,10 +32,6 @@ export function MemoriesPage() {
   const [rebuilding, setRebuilding] = useState(false);
   const [recomputingLinks, setRecomputingLinks] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-
-  const [activeCheck, setActiveCheck] = useState<WisdomMicroCheckPublic | null>(null);
-  const [issuingCheck, setIssuingCheck] = useState(false);
-  const checkSessionRef = useRef<string | null>(null);
 
   const [createMemoryNonce, setCreateMemoryNonce] = useState(0);
   const [consolidateNonce, setConsolidateNonce] = useState(0);
@@ -121,7 +114,6 @@ export function MemoriesPage() {
 
   function handleSubjectChange(nextId: string) {
     setSubjectId(nextId);
-    setActiveCheck(null);
     const params = new URLSearchParams(searchParams);
     if (nextId) params.set("subject_id", nextId);
     else params.delete("subject_id");
@@ -161,40 +153,6 @@ export function MemoriesPage() {
     } finally {
       setRecomputingLinks(false);
     }
-  }
-
-  async function ensureSessionId(): Promise<string> {
-    if (checkSessionRef.current) return checkSessionRef.current;
-    const list = await api.sessions();
-    if (list.length > 0) {
-      checkSessionRef.current = list[0].id;
-      return list[0].id;
-    }
-    const created = await api.createSession([], "智慧库微检验");
-    checkSessionRef.current = created.id;
-    return created.id;
-  }
-
-  async function handleIssueMicroCheck(node: WisdomNodeView, subskillId?: string | null) {
-    setIssuingCheck(true);
-    try {
-      const sessionId = await ensureSessionId();
-      const check = await api.issueMicroCheck({
-        session_id: sessionId,
-        subject_id: node.subject_id || effectiveSubjectId || null,
-        wisdom_node_id: node.id,
-        sub_skill_id: subskillId ?? null,
-      });
-      setActiveCheck(check);
-    } catch (error) {
-      toast(error);
-    } finally {
-      setIssuingCheck(false);
-    }
-  }
-
-  function handleMicroCheckResult(_result: WisdomMicroCheckSubmitResponse) {
-    void loadOverview(effectiveSubjectId);
   }
 
   return (
@@ -304,6 +262,14 @@ export function MemoriesPage() {
         </div>
       </header>
 
+      <p className="text-xs text-muted">
+        由 AI 自动读写并注入每轮对话的长期认知记忆；可在此透明检视或手动纠偏（纯文本档案同步镜像至{" "}
+        <Link to="/workspace" className="text-accent underline underline-offset-2">
+          学习工作区 · 记忆档案/长期学习记忆.md
+        </Link>
+        ）。
+      </p>
+
       {viewTab === "spine" ? (
         loadingOverview ? (
           <div className="flex flex-col gap-5 lg:flex-row">
@@ -319,10 +285,7 @@ export function MemoriesPage() {
             <WisdomSpinePanel
               nodes={nodes}
               selectedNodeId={selectedNode?.id ?? null}
-              onSelectNode={(id) => {
-                setSelectedNodeId(id);
-                setActiveCheck(null);
-              }}
+              onSelectNode={(id) => setSelectedNodeId(id)}
               documentProfiles={overview?.document_profiles ?? []}
               activeLinkCounts={activeLinkCounts}
               canRebuild={Boolean(effectiveSubjectId)}
@@ -333,15 +296,7 @@ export function MemoriesPage() {
               node={selectedNode}
               nodes={nodes}
               links={links}
-              onSelectNode={(id) => {
-                setSelectedNodeId(id);
-                setActiveCheck(null);
-              }}
-              activeCheck={activeCheck}
-              issuingCheck={issuingCheck}
-              onIssueMicroCheck={(node, subskillId) => void handleIssueMicroCheck(node, subskillId)}
-              onMicroCheckResult={handleMicroCheckResult}
-              onDismissMicroCheck={() => setActiveCheck(null)}
+              onSelectNode={(id) => setSelectedNodeId(id)}
             />
           </div>
         )

@@ -9,13 +9,13 @@ from urllib.parse import urlparse
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .llm import LLMError, get_llm
-from .models import ChatMessage, ChatSession, LearningEvent, now
+from .llm import FakeLLM, LLMError, get_llm
+from .models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, LearningEvent, now
 from .schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
 from .schemas.agent_actions import (
     ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
@@ -66,13 +66,16 @@ def web_sources(results: list[dict]) -> list[dict]:
     return sources
 
 
-def session_out(db: Session, session: ChatSession):
-    count = db.scalar(select(func.count()).select_from(ChatMessage).where(
-        ChatMessage.session_id == session.id
+def _session_message_count(db: Session, session: ChatSession) -> int:
+    return db.scalar(select(func.count()).select_from(ChatMessage).where(
+        ChatMessage.session_id == session.id, ChatMessage.user_id == session.user_id,
     ))
+
+
+def session_out(db: Session, session: ChatSession):
     return SessionOut(
         **{key: getattr(session, key) for key in SessionOut.model_fields if key != "message_count"},
-        message_count=count,
+        message_count=_session_message_count(db, session),
     )
 
 
@@ -114,7 +117,7 @@ def list_messages(session_id: str, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
     messages = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
-    ).order_by(ChatMessage.created_at)).all()
+    ).order_by(ChatMessage.created_at, ChatMessage.id)).all()
     keys = {save_key(session.user_id, message.id, target): (message.id, target)
             for message in messages for target in ("note", "knowledge_point")}
     saved = db.scalars(select(LearningEvent.idempotency_key).where(
@@ -143,19 +146,52 @@ def preview_chat_save(session_id: str, message_id: str, body: ChatSavePreviewIn,
     return preview
 
 
-def _auto_session_title(text: str) -> str:
-    """根据首轮提问生成简洁会话标题，零额外模型延迟。"""
-    cleaned = re.sub(r"\s+", " ", (text or "").strip())
-    cleaned = re.sub(
-        r"^(?:你好[呀啊吗嘛]?|您好|请问|我现在(?:在|学习到了|学到了|正在学)?|请?帮我(?:讲解|分析|看看|解答)?)[，,：:\s]*",
-        "",
-        cleaned,
-    ).strip()
-    if not cleaned:
-        return "图片提问"
-    if len(cleaned) <= 20:
-        return cleaned.rstrip("，,。？?！!：:") or cleaned
-    return cleaned[:20].rstrip("，,。？?！!：:") + "…"
+_DEFAULT_SESSION_TITLES = {"新对话", "图片提问", "学习对话", "日常交流", "日常问候"}
+_GENERIC_HEADING = r"考查要点|考点|题意分析|题设条件|核心思路|解题思路|关键第一步|解题步骤|完整推导|答案|最终答案|总结|小结"
+
+
+def _clean_title(text: str) -> str:
+    return re.sub(r"^[\W_]+|[\W_]+$", "", " ".join(text.split()))
+
+
+def _fallback_session_title(question: str, answer: str) -> str:
+    cleaned = _clean_title(question)
+    if re.fullmatch(r"你好[呀啊哇嘛]?|您好|哈[喽啰]|嗨|在吗|早上好|晚上好|hi|hello|hey", cleaned, re.I):
+        return "日常交流"
+    fenced = False
+    for line in answer.splitlines():
+        line = line.strip()
+        if line.startswith(("```", "~~~")):
+            fenced = not fenced
+        heading = re.fullmatch(r"#{1,6}\s+(.+?)\s*#*|\*\*(.+?)\*\*", line)
+        if not fenced and heading:
+            title = _clean_title(heading.group(1) or heading.group(2))
+            title = re.sub(rf"^(?:{_GENERIC_HEADING})\s*[:：]\s*", "", title)
+            if title and not re.fullmatch(_GENERIC_HEADING, title) and title not in _DEFAULT_SESSION_TITLES:
+                return title[:24]
+    return cleaned[:20] if cleaned else "学习对话"
+
+
+def _generate_session_title(question: str, answer: str, llm) -> str:
+    titular = getattr(llm, "chat_once", None)
+    if callable(titular) and not isinstance(llm, FakeLLM):
+        try:
+            raw = titular([
+                {"role": "system", "content": "根据首轮问题和回答概括主题，仅输出 6–14 字中文标题，不要引号或标点。"},
+                {"role": "user", "content": json.dumps({"question": question, "answer": answer[:450]}, ensure_ascii=False)},
+            ], temperature=0.2, max_tokens=32, timeout=8)
+            title = _clean_title(raw) if isinstance(raw, str) and len(raw.strip().splitlines()) == 1 else ""
+            if (4 <= len(title) <= 18 and re.search(r"[\u4e00-\u9fff]", title)
+                    and re.fullmatch(r"[\w +＋·、-]+", title)):
+                return title
+        except Exception:
+            logger.debug("会话标题生成失败，使用本地标题", exc_info=True)
+    return _fallback_session_title(question, answer)
+
+
+def _update_early_title(db: Session, session: ChatSession, question: str, answer: str, llm) -> None:
+    if session.title in _DEFAULT_SESSION_TITLES and _session_message_count(db, session) <= 2:
+        session.title = _generate_session_title(question, answer, llm)
 
 
 @router.post("/sessions/{session_id}/messages", response_model=ChatOut)
@@ -175,6 +211,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
         session_doc_ids=session.document_ids,
         page_context=context_block,
+        allow_answer_reveal=True,
     )
     wisdom_payload = None
     if w_route.wisdom_active and w_route.scope_kind == "empty":
@@ -204,6 +241,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                            images_json=chat_images.image_urls(staged_images))
         assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
                                 citations=citations, web_citations=web_citations, **web_status)
+        _update_early_title(db, session, body.content, content, None)
         db.add_all([user, assistant])
         session.updated_at = now()
         db.commit()
@@ -338,6 +376,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     )
     assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
                             citations=citations, web_citations=web_citations, **web_status)
+    _update_early_title(db, session, body.content, content, llm)
     research.guard_chat_persist(db)
     db.add_all([user, assistant])
     db.flush()
@@ -345,8 +384,6 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         agent_actions.bind_message_artifacts(
             db, session.user_id, assistant, list(agent.drills), list(agent.actions),
         )
-    if session.title == "新对话" and body.content.strip():
-        session.title = _auto_session_title(body.content)
     session.updated_at = now()
     db.commit()
     return ChatOut(
@@ -411,6 +448,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
             guard_output(stream_db)
             yield _sse("meta", metadata)
             session = owned(stream_db, ChatSession, session_id)
+            _update_early_title(stream_db, session, body.content, content, plan.llm)
             research.guard_chat_persist(stream_db)
             if plan.images and plan.wisdom_route and plan.wisdom_route.scope_kind == "empty":
                 plan.staged_images = chat_images.stage_chat_images(plan.images)
@@ -435,15 +473,13 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
                     stream_db, session.user_id, assistant,
                     list(plan.agent.drills), list(plan.agent.actions),
                 )
-            if session.title == "新对话" and body.content.strip():
-                session.title = _auto_session_title(body.content)
             session.updated_at = now()
             stream_db.commit()
             if plan.agent and plan.agent.drills:
                 yield _sse("drills", {"message_id": assistant.id, "items": list(plan.agent.drills)})
             if plan.agent and plan.agent.actions:
                 yield _sse("actions", {"message_id": assistant.id, "items": list(plan.agent.actions)})
-            yield _sse("done", {"message_id": assistant.id})
+            yield _sse("done", {"message_id": assistant.id, "user_message_id": user.id, "session_title": session.title})
         except Exception as exc:
             stream_db.rollback()
             logger.exception("研究助理流式回答失败")
@@ -513,3 +549,24 @@ def delete_session(session_id: str, db: Session = Depends(get_db)):
     db.delete(owned(db, ChatSession, session_id))
     db.commit()
     return OK()
+
+
+@router.delete("/sessions/{session_id}/messages/{message_id}")
+def delete_chat_message(session_id: str, message_id: str, truncate_after: bool = True,
+                        db: Session = Depends(get_db)):
+    session = owned(db, ChatSession, session_id)
+    scope = (ChatMessage.session_id == session.id, ChatMessage.user_id == session.user_id)
+    target = db.scalar(select(ChatMessage).where(*scope, ChatMessage.id == message_id))
+    if target is None:
+        raise HTTPException(404, "消息不存在")
+    research.guard_chat_persist(db)
+    order = (ChatMessage.created_at, ChatMessage.id)
+    match = tuple_(*order) >= (target.created_at, target.id) if truncate_after else ChatMessage.id == target.id
+    messages = select(ChatMessage.id).where(*scope, match)
+    deleted_ids = list(db.scalars(messages.order_by(*order)))
+    for artifact in (ChatDrill, ChatCardDraft):
+        db.execute(update(artifact).where(artifact.message_id.in_(messages)).values(message_id=None))
+    db.execute(delete(ChatMessage).where(*scope, match))
+    session.updated_at = now()
+    db.commit()
+    return {"ok": True, "deleted_ids": deleted_ids, "deleted_count": len(deleted_ids)}

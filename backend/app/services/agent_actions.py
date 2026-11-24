@@ -10,19 +10,22 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..memory_models import LearnerMemory
 from ..models import (
     AiNote, ChatCardDraft, ChatDrill, ChatMessage, Course, CourseLesson,
     KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, MistakeState, Question,
-    ReviewItem, now,
+    LearningEvent, ReviewItem, Subject, now,
 )
 from ..schemas.agent_actions import (
     STATIC_ROUTES, DraftArgs, DraftOut, DrillGrade, GradeDrillArgs,
-    InChatDrill, PullDrillArgs, WorkspaceAction, WorkspaceArgs,
+    InChatDrill, PullDrillArgs, RememberMemoryArgs, WorkspaceAction, WorkspaceArgs,
 )
 from ..wisdom_models import WisdomNode
 from . import exam_guard, exam_mode
 from .ai_contract import CODE_FORBIDDEN, CODE_INVALID_ARGS, ToolError, ToolOutput
-from .wisdom_observations import emit_domain_signal
+from .chat_save import _sync_workspace
+from .wisdom_memory_md import sync_memory_markdown
+from .wisdom_observations import emit_domain_signal, record_observation
 
 _DRILL_TTL_MINUTES = 120
 _SPACE = re.compile(r"\s+")
@@ -254,34 +257,62 @@ def grade_and_record(db: Session, user_id: str, args: GradeDrillArgs) -> ToolOut
 
 
 def save_note_or_card_draft(db: Session, user_id: str, args: DraftArgs, *, message_id: str | None = None) -> ToolOutput:
-    """仅保存草稿（Note status='draft' 或 ChatCardDraft），绝不覆盖定稿或修改掌握度。"""
+    """保存对话笔记或复习卡草稿，不覆盖定稿或修改掌握度。"""
     _check_not_exam(db)
+    exam_mode.lock(db)
+    if exam_mode.active_for(db) is not None:
+        raise ToolError(CODE_FORBIDDEN, "考试进行中，暂不支持该动作")
     if args.kind == "note":
         subject_id = None
-        course_id = None
+        note_id = None
+        point_ids = args.point_ids or []
+        first_point_id = point_ids[0] if point_ids else None
+        if first_point_id:
+            subjects = dict(db.execute(select(KnowledgePoint.id, KnowledgePoint.subject_id).where(
+                KnowledgePoint.id.in_(point_ids), KnowledgePoint.user_id == user_id,
+            )).all())
+            if any(point_id not in subjects for point_id in point_ids):
+                raise ToolError(CODE_FORBIDDEN, "未找到指定知识点")
+            subject_id = subjects[first_point_id]
         if args.lesson_id:
             lesson = db.scalar(select(CourseLesson).where(CourseLesson.id == args.lesson_id, CourseLesson.user_id == user_id))
             if lesson is None:
                 raise ToolError(CODE_FORBIDDEN, "未找到指定讲次")
             course = db.scalar(select(Course).where(Course.id == lesson.course_id, Course.user_id == user_id))
-            course_id = course.id if course else None
             subject_id = course.subject_id if course else None
-        note = AiNote(
-            user_id=user_id,
-            subject_id=subject_id,
-            course_id=course_id,
-            lesson_id=args.lesson_id,
-            chapter_key=f"lesson:{args.lesson_id}" if args.lesson_id else "chat:draft",
-            title=args.title,
-            content_json={"markdown": args.content, "source": "chat_draft"},
-            citations_json=[],
-            scope_json={"point_ids": args.point_ids or []},
-            status="draft",
+            if course is not None and subject_id is not None:
+                chapter_key = f"lesson:{args.lesson_id}"
+                note = db.scalar(select(AiNote).where(
+                    AiNote.user_id == user_id, AiNote.chapter_key == chapter_key, AiNote.status == "draft",
+                ))
+                if note is None:
+                    note = AiNote(user_id=user_id, chapter_key=chapter_key, status="draft")
+                    db.add(note)
+                note.subject_id = subject_id
+                note.course_id = course.id
+                note.lesson_id = args.lesson_id
+                note.title = args.title
+                note.content_json = {"markdown": args.content, "source": "chat_draft"}
+                note.citations_json = []
+                note.scope_json = {"point_ids": point_ids}
+                db.flush()
+                note_id = note.id
+        event = LearningEvent(
+            user_id=user_id, subject_id=subject_id, kind="note", knowledge_point_id=first_point_id,
+            detail={"text": args.content, "title": args.title, "target": "note",
+                    **({"draft_id": note_id} if note_id else {})},
         )
-        db.add(note)
+        db.add(event)
+        db.flush()
+        event.idempotency_key = f"agent-draft-note:{event.id}"
+        draft_id = note_id or event.id
+        emit_domain_signal(
+            db, user_id, origin_kind="chat_save", origin_key=f"chat_draft:{event.id}",
+            focus_key=first_point_id or f"note:{draft_id}", subject_id=subject_id, point_ids=point_ids,
+        )
         db.commit()
-        db.refresh(note)
-        return ToolOutput(DraftOut(draft_id=note.id, kind="note").model_dump(mode="json"))
+        _sync_workspace(args.title, args.content)
+        return ToolOutput(DraftOut(draft_id=draft_id, kind="note").model_dump(mode="json"))
 
     draft = ChatCardDraft(
         user_id=user_id,
@@ -301,7 +332,13 @@ def suggest_workspace_actions(db: Session, user_id: str, args: WorkspaceArgs) ->
     _check_not_exam(db)
     route = f"/{args.kind}"
     label = _WORKSPACE_LABELS.get(args.kind, "工作台")
-    if args.kind == "lesson" and args.target_id:
+    prompt = None
+    if args.kind == "prompt":
+        label, prompt = (args.label or "").strip(), (args.prompt or "").strip()
+        if not label or not prompt or args.reason_code != "follow_up_prompt":
+            raise ToolError(CODE_INVALID_ARGS, "建议气泡需提供非空标签和提示，并使用 follow_up_prompt")
+        route = "#prompt"
+    elif args.kind == "lesson" and args.target_id:
         lesson = db.scalar(select(CourseLesson).where(CourseLesson.id == args.target_id, CourseLesson.user_id == user_id))
         if lesson is None:
             raise ToolError(CODE_FORBIDDEN, "未找到指定讲次")
@@ -327,8 +364,38 @@ def suggest_workspace_actions(db: Session, user_id: str, args: WorkspaceArgs) ->
         route=route,
         label=label,
         reason_code=args.reason_code,
+        prompt=prompt,
     )
-    return ToolOutput({"item": action.model_dump(mode="json")})
+    return ToolOutput({"item": action.model_dump(mode="json", exclude={"prompt"} if prompt is None else None)})
+
+
+def remember_learner_memory(db: Session, user_id: str, args: RememberMemoryArgs) -> ToolOutput:
+    """保存用户表达的持久学情，重复确认只更新同一条记忆，不生成证据。"""
+    _check_not_exam(db)
+    exam_mode.lock(db)
+    if exam_mode.active_for(db) is not None:
+        raise ToolError(CODE_FORBIDDEN, "考试进行中，暂不支持该动作")
+    if args.subject_id and not db.scalar(select(Subject.id).where(Subject.id == args.subject_id, Subject.user_id == user_id)):
+        raise ToolError(CODE_INVALID_ARGS, "未找到指定学科")
+    memory = db.scalar(select(LearnerMemory).where(
+        LearnerMemory.user_id == user_id, LearnerMemory.tier == args.tier, LearnerMemory.title == args.title,
+    ).order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id).limit(1))
+    if memory is None:
+        memory = LearnerMemory(user_id=user_id, tier=args.tier, title=args.title, source_ref="chat_memory")
+        db.add(memory)
+    memory.summary = args.summary
+    memory.status = "active"
+    if "subject_id" in args.model_fields_set:
+        memory.subject_id = args.subject_id
+    if "error_tag" in args.model_fields_set:
+        memory.error_tag = (args.error_tag or "").strip()[:40] or None
+    db.flush()
+    memory_id = memory.id
+    record_observation(db, user_id, memory_id=memory_id, origin_kind="chat_memory",
+                       origin_key=f"chat_memory:{memory_id}", focus_key=memory_id)
+    db.commit()
+    sync_memory_markdown(db, user_id)
+    return ToolOutput({"memory_id": memory_id, "title": args.title, "tier": args.tier})
 
 
 def bind_message_artifacts(db: Session, user_id: str, message: ChatMessage, drills: list[dict], actions: list[dict]) -> None:
@@ -346,5 +413,6 @@ TOOL_DEFINITIONS = (
     ("pull_mistake_drill", "从错题/待复测库拉取隔离答案的对话内重测题", PullDrillArgs, pull_mistake_drill),
     ("grade_and_record", "对用户在对话内提交的重测答案进行确定性判分并写入学习证据", GradeDrillArgs, grade_and_record),
     ("save_note_or_card_draft", "将对话中总结的内容保存为学习档案草稿或复习卡草稿", DraftArgs, save_note_or_card_draft),
-    ("suggest_workspace_actions", "当讲完核心题型/考点、发现薄弱点或需要系统精讲与集中刷题时，主动推荐对应课时（kind='lesson'）或巩固自测（kind='practice'）直达卡片", WorkspaceArgs, suggest_workspace_actions),
+    ("suggest_workspace_actions", "推荐相关课时、自测直达卡片，或用 kind='prompt'、reason_code='follow_up_prompt' 和 label/prompt 生成当前话题的后续建议气泡", WorkspaceArgs, suggest_workspace_actions),
+    ("remember_learner_memory", "记住用户明确表达的稳定学习偏好、学习进度或反复卡点；不要推断、保存敏感信息或把记忆当作掌握证据", RememberMemoryArgs, remember_learner_memory),
 )

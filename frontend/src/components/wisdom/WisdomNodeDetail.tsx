@@ -1,13 +1,10 @@
 import { Link } from "react-router-dom";
-import { BookOpen, Sparkles } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import type {
   WisdomLinkOut,
-  WisdomMicroCheckPublic,
-  WisdomMicroCheckSubmitResponse,
   WisdomNodeView,
 } from "../../api/types";
-import { Button } from "../Button";
-import { MicroCheckCard } from "../chat/MicroCheckCard";
+import { MarkdownAnswer } from "../MarkdownAnswer";
 import { WisdomMemoryChain } from "./WisdomMemoryChain";
 import { ANCHOR_KIND_LABEL, formatProfileMeta, getSubskillStatusMeta } from "./wisdomLabels";
 
@@ -16,24 +13,16 @@ interface WisdomNodeDetailProps {
   nodes: WisdomNodeView[];
   links: WisdomLinkOut[];
   onSelectNode: (nodeId: string) => void;
-  activeCheck: WisdomMicroCheckPublic | null;
-  issuingCheck: boolean;
-  onIssueMicroCheck: (node: WisdomNodeView, subskillId?: string | null) => void;
-  onMicroCheckResult: (result: WisdomMicroCheckSubmitResponse) => void;
-  onDismissMicroCheck: () => void;
 }
 
-/** 智慧库右栏主阅读卡：AI 知识脉络与真题锚点、细粒度子技能状态、关联记忆链、叠加个人薄弱记忆与内联单步微检验。 */
+const COMPACT_MD = "[&_.markdown]:text-inherit [&_.markdown]:leading-relaxed [&_.markdown_p]:my-0 [&_.markdown_ul]:my-1 [&_.markdown_ol]:my-1";
+
+/** 智慧库右栏主阅读卡：透明检视 AI 理解的学科脉络、真题锚点、子技能水位、关联记忆链与长期薄弱记忆。 */
 export function WisdomNodeDetail({
   node,
   nodes,
   links,
   onSelectNode,
-  activeCheck,
-  issuingCheck,
-  onIssueMicroCheck,
-  onMicroCheckResult,
-  onDismissMicroCheck,
 }: WisdomNodeDetailProps) {
   if (!node) {
     return (
@@ -49,7 +38,7 @@ export function WisdomNodeDetail({
 
   return (
     <article className="min-w-0 flex-1 space-y-6 rounded-panel border border-line/60 bg-ground p-5 sm:p-6">
-      {/* 节点头：序位、标题与轻量「单步微检验」触发 */}
+      {/* 节点头：序位与标题 */}
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line/60 pb-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -63,33 +52,15 @@ export function WisdomNodeDetail({
           </div>
           <h2 className="mt-1 break-words text-lg font-medium tracking-tight text-text">{node.title}</h2>
         </div>
-
-        <Button
-          variant="secondary"
-          className="!h-8 !min-h-8 shrink-0 !px-3 text-xs"
-          busy={issuingCheck}
-          onClick={() => onIssueMicroCheck(node, null)}
-        >
-          <Sparkles size={13} aria-hidden="true" />
-          单步微检验
-        </Button>
       </header>
-
-      {/* 内联单步微检验卡片 */}
-      {activeCheck && (
-        <MicroCheckCard
-          check={activeCheck}
-          compact
-          onResult={onMicroCheckResult}
-          onDismiss={onDismissMicroCheck}
-        />
-      )}
 
       {/* 区块 1：AI 知识脉络与真题锚点 */}
       <section aria-label="知识脉络与真题锚点" className="space-y-3">
         <h3 className="text-xs font-medium text-muted">知识脉络与真题锚点</h3>
         {node.summary ? (
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-text">{node.summary}</p>
+          <div className={`text-sm text-text ${COMPACT_MD}`}>
+            <MarkdownAnswer content={node.summary} />
+          </div>
         ) : (
           <p className="text-xs text-muted">暂无节点脉络摘要，同步资料脉络后将自动补全。</p>
         )}
@@ -124,7 +95,9 @@ export function WisdomNodeDetail({
                     )}
                   </div>
                   {anchor.excerpt && (
-                    <p className="mt-1 line-clamp-2 leading-relaxed text-muted">{anchor.excerpt}</p>
+                    <div className={`mt-1 line-clamp-2 text-muted ${COMPACT_MD}`}>
+                      <MarkdownAnswer content={anchor.excerpt} />
+                    </div>
                   )}
                 </li>
               );
@@ -142,7 +115,7 @@ export function WisdomNodeDetail({
 
         {node.subskills.length === 0 ? (
           <p className="rounded-row border border-line/60 bg-surface/35 px-3.5 py-3 text-xs text-muted">
-            当前节点尚无拆解子技能，随学习与微检验沉淀后将在此展示。
+            当前节点尚无拆解子技能，随学习与对话沉淀后将在此展示。
           </p>
         ) : (
           <ul className="space-y-2.5">
@@ -164,9 +137,9 @@ export function WisdomNodeDetail({
                         )}
                       </div>
                       {skill.condition_desc && (
-                        <p className="mt-1 text-xs leading-relaxed text-muted">
-                          适用条件：{skill.condition_desc}
-                        </p>
+                        <div className={`mt-1 text-xs text-muted ${COMPACT_MD}`}>
+                          <MarkdownAnswer content={`适用条件：${skill.condition_desc}`} />
+                        </div>
                       )}
                     </div>
 
@@ -175,14 +148,6 @@ export function WisdomNodeDetail({
                         <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} aria-hidden="true" />
                         {meta.label}
                       </span>
-                      <button
-                        type="button"
-                        disabled={issuingCheck}
-                        onClick={() => onIssueMicroCheck(node, skill.id)}
-                        className="rounded-control border border-line/70 bg-ground px-2 py-0.5 text-xs text-muted transition-colors duration-200 hover:border-control hover:text-text disabled:opacity-45"
-                      >
-                        测一题
-                      </button>
                     </div>
                   </div>
 
@@ -192,9 +157,9 @@ export function WisdomNodeDetail({
                       {skill.error_signatures.map((sig, idx) => (
                         <span
                           key={`${skill.id}-sig-${idx}`}
-                          className="rounded-control border border-line/70 bg-ground px-2 py-0.5 text-[11px] text-muted"
+                          className={`inline-flex items-center rounded-control border border-line/70 bg-ground px-2 py-0.5 text-[11px] text-muted ${COMPACT_MD}`}
                         >
-                          {sig}
+                          <MarkdownAnswer content={sig} />
                         </span>
                       ))}
                     </div>
@@ -242,7 +207,9 @@ export function WisdomNodeDetail({
                       <span className="text-xs text-muted">#{mem.error_tag}</span>
                     )}
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-muted">{mem.summary}</p>
+                  <div className={`mt-1 text-xs text-muted ${COMPACT_MD}`}>
+                    <MarkdownAnswer content={mem.summary} />
+                  </div>
                 </li>
               );
             })}

@@ -18,7 +18,8 @@ export function SessionActionBar({
   onDismiss: () => void;
 }) {
   const navigate = useNavigate();
-  if (!items.length) return null;
+  const navItems = items.filter((item) => item.kind !== "prompt");
+  if (!navItems.length) return null;
 
   return (
     <div
@@ -32,7 +33,7 @@ export function SessionActionBar({
             <Compass size={13} className="text-accent" aria-hidden="true" />
             <span>建议工作台</span>
           </span>
-          {items.slice(0, 3).map((item) => (
+          {navItems.slice(0, 3).map((item) => (
             <button
               key={`${item.route}:${item.label}`}
               type="button"

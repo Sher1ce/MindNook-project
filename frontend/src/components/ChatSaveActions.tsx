@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { BookPlus, Check, NotebookPen, Sparkles } from "lucide-react";
+import { BookPlus, Check, Eye, NotebookPen, Pencil, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatMessage, Subject } from "../api/types";
 import { Button } from "./Button";
+import { MarkdownAnswer } from "./MarkdownAnswer";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 
@@ -37,6 +38,7 @@ export function ChatSaveActions({ message, defaultSubjectId, disabled }: {
   const [name, setName] = useState(() => suggestedName(message.content));
   const [summary, setSummary] = useState("");
   const [content, setContent] = useState(message.content);
+  const [viewMode, setViewMode] = useState<"preview" | "edit">("preview");
   const [saveToWorkspace, setSaveToWorkspace] = useState(true);
 
   useEffect(() => {
@@ -45,6 +47,7 @@ export function ChatSaveActions({ message, defaultSubjectId, disabled }: {
     setError("");
     setSynthesizing(true);
     setSynthesized(false);
+    setViewMode("preview");
     const fallbackTitle = suggestedName(message.content);
     setName(fallbackTitle);
     setSummary("");
@@ -164,16 +167,39 @@ export function ChatSaveActions({ message, defaultSubjectId, disabled }: {
             />
           </label>
 
-          <label className="block text-sm">整理正文（支持 Markdown）
-            <textarea
-              rows={9}
-              className="mt-1.5 w-full resize-y rounded-control border border-line bg-surface p-2.5 font-mono text-xs leading-6 text-text focus:border-accent focus:outline-none"
-              value={content}
-              required
-              disabled={pending || synthesizing}
-              onChange={(event) => setContent(event.target.value)}
-            />
-          </label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-sm">整理正文</span>
+              <button
+                type="button"
+                disabled={pending || synthesizing}
+                onClick={() => setViewMode((m) => (m === "preview" ? "edit" : "preview"))}
+                className="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
+              >
+                {viewMode === "preview" ? <Pencil size={12} /> : <Eye size={12} />}
+                <span>{viewMode === "preview" ? "编辑 Markdown" : "排版预览"}</span>
+              </button>
+            </div>
+            {viewMode === "edit" ? (
+              <textarea
+                aria-label="整理正文"
+                rows={9}
+                className="w-full resize-y rounded-control border border-line bg-surface p-2.5 font-mono text-xs leading-6 text-text focus:border-accent focus:outline-none"
+                value={content}
+                required
+                disabled={pending || synthesizing}
+                onChange={(event) => setContent(event.target.value)}
+              />
+            ) : (
+              <div className="max-h-72 min-h-[140px] overflow-y-auto rounded-control border border-line bg-surface/60 px-3.5 py-2.5 text-sm [&_.markdown_p]:my-2">
+                {synthesizing ? (
+                  <p className="text-xs text-muted">正在结合上下文整理排版…</p>
+                ) : (
+                  <MarkdownAnswer content={content} />
+                )}
+              </div>
+            )}
+          </div>
 
           <label className="flex items-center gap-2 text-xs text-muted">
             <input

@@ -36,7 +36,7 @@ TOOL_NAMES = {"search_knowledge_points", "search_chunks", "get_mastery",
               "get_mistakes", "get_review_due", "get_learning_path", "query_learner_memory",
               "list_documents", "list_courses", "get_document_outline", "read_document_section",
               "verify_math", "get_wisdom_status", "grade_english_essay", "lookup_vocab", "get_paper_summary",
-              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions", "ocr_extract_image", "workspace_list", "workspace_read", "workspace_write", "get_viz_template"}
+              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions", "remember_learner_memory", "ocr_extract_image", "workspace_list", "workspace_read", "workspace_write", "get_viz_template"}
 ENVELOPE_KEYS = {"status", "data", "as_of_utc", "source_versions", "truncated"}
 
 

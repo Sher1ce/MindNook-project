@@ -10,8 +10,11 @@ from app.main import app
 from app.services import ai_tools, prompts
 from app.services.viz_templates import VizTemplateArgs, get_viz_template
 
-CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector"}
-SKIN_CLASSES = {".card", ".controls", ".btn", ".btn-primary", ".badge", ".stage"}
+CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector", "wave_motion"}
+SKIN_CLASSES = {
+    ".card", ".controls", ".btn", ".btn-primary", ".badge", ".stage",
+    ".num-input", ".seg", ".legend", ".step-note", ".code-pane",
+}
 
 
 @pytest.mark.parametrize("category", sorted(CATEGORIES))
@@ -21,14 +24,19 @@ def test_template_is_an_offline_interactive_reference(category):
     assert not output.empty and not output.truncated
     assert data["category"] == category
     assert set(data["available_categories"]) == CATEGORIES
-    assert "严禁限制创意，可自由改写或完全自创" in data["guidance"]
+    assert "可改写、自创" in data["guidance"]
     assert set(data["skin_classes"]) == SKIN_CLASSES
     assert all(data["skin_classes"].values())
 
     html = data["reference_html"]
     assert re.match(r"<!-- title: [^\n]+ -->", html)
     assert "<script>" in html and "</script>" in html
-    assert ("<canvas" if category == "math_plot" else "<svg") in html
+    if category == "math_plot":
+        assert "<canvas" in html
+    elif category == "memory_stack":
+        assert 'class="code-pane"' in html and 'class="step-note"' in html
+    else:
+        assert "<svg" in html
     classes = {f".{name}" for value in re.findall(r'class="([^"]+)"', html) for name in value.split()}
     assert {".card", ".controls", ".badge", ".stage"} <= classes
     if "<button" in html:
@@ -59,9 +67,10 @@ def test_tool_registry_uses_default_category():
 def test_tutor_prompt_allows_custom_offline_visualizations():
     prompt = prompts.WISDOM_TUTOR_SYSTEM.split("\n7. ", 1)[1]
     assert "```interactive-html" in prompt
-    assert "按需调用 `get_viz_template`" in prompt
-    assert "完全自创" in prompt
-    assert "严禁外部 CDN、外链资源和网络请求" in prompt
+    assert "`get_viz_template`" in prompt
+    assert "禁止黑底或深色背景" in prompt
+    assert "外链 CDN" in prompt
+    assert "网络请求" in prompt
 
 
 def test_tool_endpoint_returns_untruncated_reference_or_guidance(monkeypatch):

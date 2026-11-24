@@ -110,6 +110,8 @@ export interface ChatStreamResult {
   meta: ResearchMeta | null;
   wisdom: WisdomStreamEvent | null;
   message_id: string | null;
+  user_message_id?: string | null;
+  session_title?: string;
   done: boolean;
 }
 
@@ -121,7 +123,7 @@ export interface ChatStreamHandlers {
   onWisdom?: (wisdom: WisdomStreamEvent) => void;
   onDrills?: (data: { message_id: string; items: unknown[] }) => void;
   onActions?: (data: { message_id: string; items: unknown[] }) => void;
-  onDone?: (data: { message_id: string | null }) => void;
+  onDone?: (data: { message_id: string | null; user_message_id?: string | null; session_title?: string }) => void;
   onError?: (detail: string) => void;
 }
 
@@ -366,6 +368,7 @@ export async function consumeEventStream(
     meta: null,
     wisdom: null,
     message_id: null,
+    user_message_id: null,
     done: false,
   };
   let buffer = "";
@@ -439,7 +442,13 @@ export async function consumeEventStream(
         }
         result.done = true;
         result.message_id = typeof data.message_id === "string" ? data.message_id : null;
-        handlers.onDone?.({ message_id: result.message_id });
+        result.user_message_id = typeof data.user_message_id === "string" ? data.user_message_id : null;
+        result.session_title = typeof data.session_title === "string" && data.session_title.trim() ? data.session_title : undefined;
+        handlers.onDone?.({
+          message_id: result.message_id,
+          user_message_id: result.user_message_id,
+          session_title: result.session_title,
+        });
         break;
       }
       case "error": {

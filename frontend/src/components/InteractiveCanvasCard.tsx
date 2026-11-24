@@ -5,7 +5,7 @@ import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
-const SKIN = `:root{--bg:#ffffff;--surface:#fafaf8;--accent:#3d6b4f;--accent-soft:#eaf3ee;--text:#1f2937;--muted:#6b7280;--line:#e8e8e4;--warn:#d97706;--danger:#dc2626}
+const SKIN = `:root{color-scheme:light;--bg:#ffffff;--surface:#fafaf8;--accent:#3d6b4f;--accent-soft:#eaf3ee;--text:#1f2937;--muted:#6b7280;--line:#e8e8e4;--warn:#d97706;--danger:#dc2626}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--text);font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;overflow:hidden}
 body{padding:12px 14px}
@@ -13,10 +13,23 @@ body{padding:12px 14px}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px 0}
 .btn{border:1px solid var(--line);background:#fff;color:var(--text);border-radius:8px;padding:5px 12px;font:13px/1.4 inherit;cursor:pointer;transition:all .15s}
 .btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn-primary:hover{background:#2f553e;color:#fff}
-.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500}
+.num-input{width:76px;height:30px;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font:13px/1.4 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;outline:none}
+.num-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.seg{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--surface);gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:3px 9px;border-radius:6px;font:12px/1.3 inherit;cursor:pointer}
+.seg button.active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
 .stage{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:110px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:12px;color:var(--muted)}
+.legend-item{display:inline-flex;align-items:center;gap:5px}
+.legend-dot{width:10px;height:10px;border-radius:999px;display:inline-block}
+.step-note{margin-top:8px;padding:8px 11px;border-radius:8px;background:#fff;border:1px solid var(--line);font-size:12.5px;color:var(--text)}
+.code-pane{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 0;font:12.5px/1.6 ui-monospace,"Cascadia Code",Consolas,monospace;overflow-x:auto}
+.code-line{padding:1px 10px;border-left:3px solid transparent;white-space:pre;color:var(--muted)}
+.code-line.active{background:var(--accent-soft);border-left-color:var(--accent);color:var(--text);font-weight:600}
 input[type="range"]{accent-color:var(--accent);cursor:pointer}`;
 
 const SCRIPT = (id: string) => `<script>(function(){var id=${JSON.stringify(id)};function h(){var b=document.body,e=document.documentElement;return Math.ceil(Math.max(b?b.scrollHeight:0,e?e.scrollHeight:0))+8;}
