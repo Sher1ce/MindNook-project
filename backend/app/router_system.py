@@ -9,6 +9,7 @@ from .services.review_queue import due_queue
 from .models import Card, Chunk, Document, Quiz, Subject
 from .schemas import HealthOut, LLMConfigIn, LLMConfigOut, StatsOut
 from .services import embeddings, orchestrator
+from .services.auth_context import current_user_id, is_admin, require_admin
 from .services.license_guard import TrialStatus, check_trial_status
 
 router = APIRouter(tags=["系统"])
@@ -24,16 +25,18 @@ def _llm_config_out() -> LLMConfigOut:
     key = settings.deepseek_api_key.strip()
     tavily = settings.tavily_api_key.strip()
     vision_model = settings.vision_model.strip()
+    can_edit = is_admin()
     return LLMConfigOut(
+        can_edit=can_edit,
         configured=bool(key),
-        api_key_masked=mask_secret(key),
+        api_key_masked=mask_secret(key) if can_edit else "",
         base_url=settings.deepseek_base_url,
         model=settings.deepseek_model,
         vision_enabled=bool(vision_model),
         vision_model=vision_model,
         tavily_configured=bool(tavily),
-        tavily_key_masked=mask_secret(tavily),
-        data_dir=ROOT_DIR.as_posix(),
+        tavily_key_masked=mask_secret(tavily) if can_edit else "",
+        data_dir=ROOT_DIR.as_posix() if can_edit else "",
     )
 
 
@@ -44,6 +47,7 @@ def get_llm_config():
 
 @router.put("/system/llm-config", response_model=LLMConfigOut)
 def update_llm_config(body: LLMConfigIn):
+    require_admin()
     settings = get_settings()
     if body.clear_api_key:
         api_key = ""
@@ -90,6 +94,7 @@ def health():
 @router.get("/system/orchestrator/stats")
 def orchestrator_stats():
     """Process-local orchestration counters; never expose question/answer payloads."""
+    require_admin()
     return orchestrator.get_stats()
 
 
@@ -97,7 +102,7 @@ def orchestrator_stats():
 def stats(db: Session = Depends(get_db)):
     def count(model, *conditions):
         return db.scalar(select(func.count()).select_from(model).where(
-            model.user_id == get_settings().default_user_id, *conditions
+            model.user_id == current_user_id(), *conditions
         ))
     return StatsOut(subjects=count(Subject), documents=count(Document), chunks=count(Chunk, active_chunk()), quizzes=count(Quiz),
                     review_due=len(due_queue(db)), cards=count(Card))

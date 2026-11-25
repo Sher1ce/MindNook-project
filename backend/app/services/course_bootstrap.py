@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..curation_models import active_chunk
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..models import (
@@ -181,7 +181,7 @@ def _bootstrap_replay(db: Session, course: Course) -> CourseBootstrapOut:
 
 def bootstrap_course(db: Session, body: CourseBootstrapIn) -> CourseBootstrapOut:
     """支持 outline_only / exam_reverse / hybrid 三种极简冷启动建课模式。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     validate_subject(db, body.subject_id)
     doc_ids = list(dict.fromkeys(body.document_ids))
     if doc_ids:
@@ -372,7 +372,7 @@ def attach_lesson_material(
     db: Session, course_id: str, lesson_id: str, body: AttachMaterialIn
 ) -> AttachMaterialOut:
     """随学随拍（Just-in-Time Grounding）：为某个骨架小节绑定书页/讲义资料，从 outline_only/exam_reverse 升级为 grounded。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     course = owned(db, Course, course_id)
     lesson = lesson_for(db, course, lesson_id)
     incoming_ids = list(

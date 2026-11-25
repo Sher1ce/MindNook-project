@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import LLMError, get_llm
 from ..models import AnswerCorrection, Document, new_id, now
 from .retrieval import retrieve
@@ -45,7 +46,7 @@ def save_correction(db, question, answer, reason=None):
 
 def answer_document_scope(db, document_ids):
     """Include companion answer PDFs belonging to the source material's subject."""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     sources = db.scalars(select(Document).where(
         Document.user_id == user_id, Document.id.in_(document_ids or []),
     )).all()
@@ -69,7 +70,7 @@ def _features(text):
 
 def find_answer_key(db, question, document_ids=None):
     stem = question if isinstance(question, str) else question.stem
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     if not isinstance(question, str) and question.user_id != user_id:
         return None
     if document_ids == []:
@@ -161,7 +162,7 @@ def generate_answer(llm, question, context):
 
 def resolve_answer(db, question, document_ids=None, allow_ai=True):
     result = dict(source="none", answer="", steps=[], confidence="low", citations=[], warnings=[])
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     if not isinstance(question, str) and question.user_id != user_id:
         return result
     stem = question if isinstance(question, str) else question.stem

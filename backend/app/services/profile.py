@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import LearnerProfile, Question, ReviewItem, now
 from .mastery_policy import progress_percent, weak_points as policy_weak_points
 
@@ -42,7 +42,7 @@ class ProfileInsights(BaseModel):
 
 
 def read_profile(db: Session) -> ProfileData:
-    record = db.get(LearnerProfile, get_settings().default_user_id)
+    record = db.get(LearnerProfile, current_user_id())
     return ProfileData.model_validate(record) if record else ProfileData()
 
 
@@ -57,8 +57,8 @@ def insights(db: Session) -> ProfileInsights:
     records = db.execute(select(ReviewItem, Question, activity).join(
         Question, Question.id == ReviewItem.question_id,
     ).where(
-        ReviewItem.user_id == get_settings().default_user_id,
-        Question.user_id == get_settings().default_user_id,
+        ReviewItem.user_id == current_user_id(),
+        Question.user_id == current_user_id(),
         ReviewItem.wrong_count > 0,
         activity >= now() - timedelta(days=30),
     ).order_by(activity.desc(), ReviewItem.id).limit(10))
@@ -70,7 +70,7 @@ def insights(db: Session) -> ProfileInsights:
 
 def prompt_context(db: Session) -> str:
     from ..memory_models import LearnerMemory
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     payload: dict = {"profile": read_profile(db).model_dump(), "weak_points": [
         {"name": kp.name[:200], "mastery": kp.mastery} for kp in weak_points(db, limit=3)
     ]}

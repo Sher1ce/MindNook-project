@@ -18,6 +18,7 @@ from .schemas import (
     CourseStateIn, CourseTutorOut, OK,
 )
 from .services import course_bootstrap, courses, prompts, research
+from .services.auth_context import current_user_id
 from .services.course_bootstrap import (
     AttachMaterialIn,
     AttachMaterialOut,
@@ -58,8 +59,7 @@ def list_course_page(limit: int = Query(default=50, ge=1, le=200),
 
 @router.get("/generation/{request_id}", response_model=CourseDetail)
 def generation_result(request_id: str, db: Session = Depends(get_db)):
-    from .config import get_settings
-    course = courses._existing_course(db, get_settings().default_user_id, request_id)
+    course = courses._existing_course(db, current_user_id(), request_id)
     if course is None:
         raise HTTPException(404, "生成结果尚未确认，可使用原请求重试")
     return courses.course_detail(db, course)

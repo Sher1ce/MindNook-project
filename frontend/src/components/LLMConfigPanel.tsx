@@ -72,6 +72,36 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
     }
   }
 
+  if (!loading && config && config.can_edit === false) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-text">模型与 API 密钥</h2>
+            <p className="mt-1 text-xs text-muted">当前处于云端托管模式，主模型与密钥由管理员统一维护。</p>
+          </div>
+          <span className="rounded-control border border-accent/30 bg-surface px-2.5 py-1 text-xs font-medium text-accent">
+            {config.configured ? "云端模型已就绪" : "等待管理员配置密钥"}
+          </span>
+        </div>
+        <dl className="divide-y divide-line border-t border-b border-line text-sm">
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="font-medium text-text">当前主模型</dt>
+            <dd className="text-muted">{config.model || "未指定"}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="font-medium text-text">识图能力</dt>
+            <dd className="text-muted">{config.vision_enabled ? "多模态识图" : "离线 OCR"}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="font-medium text-text">联网检索</dt>
+            <dd className="text-muted">{config.tavily_configured ? "已由管理员开启" : "未开启"}</dd>
+          </div>
+        </dl>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">

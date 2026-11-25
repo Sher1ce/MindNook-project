@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..curation_models import active_chunk
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import (
     Analogy, Chunk, Course, CourseLesson, Document, KnowledgePoint, LearningEvent, Subject,
 )
@@ -47,7 +47,7 @@ def content_key(concept, analogy):
 
 def subject_points(db, subject_id):
     return db.scalars(select(KnowledgePoint).where(
-        KnowledgePoint.user_id == get_settings().default_user_id,
+        KnowledgePoint.user_id == current_user_id(),
         KnowledgePoint.subject_id == subject_id,
     ).order_by(KnowledgePoint.created_at, KnowledgePoint.id)).all()
 
@@ -68,7 +68,7 @@ def validate_target(db, subject_id, knowledge_point_id=None):
 
 def list_analogies(db, subject_id=None, q=""):
     rows = db.scalars(select(Analogy).where(
-        Analogy.user_id == get_settings().default_user_id,
+        Analogy.user_id == current_user_id(),
         *([Analogy.subject_id == subject_id] if subject_id is not None else []),
     ).order_by(Analogy.created_at.desc(), Analogy.id)).all()
     query = q.strip().casefold()
@@ -78,7 +78,7 @@ def list_analogies(db, subject_id=None, q=""):
 
 def create_analogy(db, body):
     validate_target(db, body.subject_id, body.knowledge_point_id)
-    row = Analogy(user_id=get_settings().default_user_id, **body.model_dump())
+    row = Analogy(user_id=current_user_id(), **body.model_dump())
     db.add(row)
     try:
         db.commit()
@@ -106,7 +106,7 @@ def relevant_analogies(db, knowledge_point_id):
 
 def teaching_analogies(db, block):
     """同一用户、课时所属学科内，知识点命中优先，再按最近顺序补足三条。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     course = db.scalar(select(Course).join(
         CourseLesson, CourseLesson.course_id == Course.id,
     ).where(
@@ -133,7 +133,7 @@ def teaching_analogies(db, block):
 
 def record_teaching_usage(db, block, rows):
     """记录已使用的类比，与讲解共用事务，唯一键抵御重试和并发。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     for row in rows:
         key_data = json.dumps([user_id, block.id, row.id], ensure_ascii=False)
         key = "teaching-analogy:" + hashlib.sha256(key_data.encode("utf-8")).hexdigest()
@@ -159,7 +159,7 @@ def record_teaching_usage(db, block, rows):
 
 def source_batches(db, subject_id):
     documents = db.scalars(select(Document).where(
-        Document.user_id == get_settings().default_user_id,
+        Document.user_id == current_user_id(),
         Document.subject_id == subject_id, Document.status == "ready",
     ).order_by(Document.created_at, Document.id)).all()
     batch, size = [], 0
@@ -186,7 +186,7 @@ def source_batches(db, subject_id):
 
 def extract_analogies(db, subject_id):
     subject = validate_target(db, subject_id)
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     existing = {content_key(row.concept, row.analogy) for row in list_analogies(db, subject_id)}
     points = subject_points(db, subject_id)
     candidates = []

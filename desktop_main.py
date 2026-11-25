@@ -1,4 +1,4 @@
-"""AI-learner 桌面端启动入口：自动分配本地端口、后台拉起 FastAPI，并以原生桌面窗口呈现。"""
+"""MindNook 桌面端启动入口：自动分配本地端口、后台拉起 FastAPI，并以原生桌面窗口呈现。"""
 from __future__ import annotations
 
 import argparse
@@ -60,7 +60,7 @@ def wait_for_server(base_url: str, timeout: float = 15.0) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="AI-learner 桌面端启动器")
+    parser = argparse.ArgumentParser(description="MindNook 桌面端启动器")
     parser.add_argument("--host", default="127.0.0.1", help="本地监听地址")
     parser.add_argument("--port", type=int, default=8000, help="首选本地端口（占用时自动顺延）")
     parser.add_argument("--browser", action="store_true", help="使用系统默认浏览器代替内置桌面窗口")
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
 
             icon_path = BUNDLE_DIR / "backend" / "app" / "assets" / "icon.ico"
             webview.create_window(
-                "AI-learner · 智能学习助手",
+                "MindNook · 智能学习助手",
                 base_url,
                 width=1360,
                 height=860,

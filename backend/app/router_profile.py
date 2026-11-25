@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import LearnerProfile
+from .services.auth_context import current_user_id
 from .services.profile import ProfileData, ProfileInsights, insights, read_profile
 
 router = APIRouter(prefix="/profile", tags=["学习者档案"])
@@ -20,7 +20,7 @@ def put_profile(body: ProfileData, db: Session = Depends(get_db)):
     values = body.model_dump()
     # 主键限定当前用户；原子 upsert 允许首次保存的并发请求。
     db.execute(insert(LearnerProfile).values(
-        user_id=get_settings().default_user_id, **values,
+        user_id=current_user_id(), **values,
     ).on_conflict_do_update(index_elements=["user_id"], set_=values))
     db.commit()
     return body

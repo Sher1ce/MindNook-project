@@ -5,13 +5,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import UserWord, WordReview, now
 from .schemas import UserWordOut, WordDetailOut, WordReviewOut
 from .schemas.review import PlanContext
 from .services import wordbook as service, websearch
 from .services import idempotency
+from .services.auth_context import current_user_id
 from .services.plan_execution import validate_plan_context
 
 router = APIRouter(tags=["单词本"])
@@ -34,7 +34,7 @@ class ExamplesIn(BaseModel):
 
 
 def user_id():
-    return get_settings().default_user_id
+    return current_user_id()
 
 
 @router.get("/words/search")

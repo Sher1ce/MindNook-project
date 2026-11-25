@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question
 from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecomputeIn,
@@ -13,6 +12,7 @@ from .schemas import (KnowledgeEvidenceOut, KnowledgeExplainIn, KnowledgeRecompu
     KnowledgePointIn, KnowledgePointOut, KnowledgePointPatch,
     KnowledgePrerequisiteIn, KnowledgePrerequisiteOut, OK, UnderstandingStatus)
 from .services import knowledge_path, knowledge_prerequisites
+from .services.auth_context import current_user_id
 from .services.knowledge_evidence import (
     add_evidence,
     evidence_for_points,
@@ -40,11 +40,11 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
                 status: UnderstandingStatus | None = None,
                 limit: int = Query(100, ge=1, le=500),
                 db: Session = Depends(get_db)):
-    query = select(KnowledgePoint).where(KnowledgePoint.user_id == get_settings().default_user_id)
+    query = select(KnowledgePoint).where(KnowledgePoint.user_id == current_user_id())
     if subject_id is not None:
         query = query.where(KnowledgePoint.subject_id == (None if subject_id == "none" else subject_id))
     if chapter_id is not None:
-        user_id = get_settings().default_user_id
+        user_id = current_user_id()
         documents = select(KnowledgePointDocument.knowledge_point_id).join(
             Document, Document.id == KnowledgePointDocument.document_id,
         ).where(Document.user_id == user_id, Document.chapter_id.is_not(None))
@@ -64,7 +64,7 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
         ), q.casefold()) > 0)
     matches = KnowledgePoint.id.in_(query.with_only_columns(KnowledgePoint.id).correlate(None))
     candidates = db.execute(select(KnowledgePoint, matches).where(
-        KnowledgePoint.user_id == get_settings().default_user_id,
+        KnowledgePoint.user_id == current_user_id(),
     )).all()
     matching_ids = {point.id for point, matched in candidates if matched}
     points = [point for point, _ in candidates]
@@ -82,14 +82,14 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
 
 @router.post("/recompute")
 def recompute_points(db: Session = Depends(get_db)):
-    result = recompute_all(db, get_settings().default_user_id)
+    result = recompute_all(db, current_user_id())
     db.commit()
     return result
 
 
 @router.get("/prerequisites", response_model=list[KnowledgePrerequisiteOut])
 def list_all_point_prerequisites(db: Session = Depends(get_db)):
-    return knowledge_prerequisites.list_all_prerequisites(db, get_settings().default_user_id)
+    return knowledge_prerequisites.list_all_prerequisites(db, current_user_id())
 
 
 @router.get("/learning-paths/recommended", response_model=list[KnowledgePathRecommendation])
@@ -98,7 +98,7 @@ def recommended_learning_paths(
     db: Session = Depends(get_db),
 ):
     return knowledge_path.recommended_learning_paths(
-        db, get_settings().default_user_id, subject_id=subject_id, limit=limit,
+        db, current_user_id(), subject_id=subject_id, limit=limit,
     )
 
 
@@ -113,14 +113,14 @@ def get_learning_path(
     db: Session = Depends(get_db),
 ):
     return knowledge_path.learning_path(
-        db, get_settings().default_user_id, point_id,
+        db, current_user_id(), point_id,
         include_mastered=include_mastered, max_depth=max_depth,
     )
 
 
 @router.get("/{point_id}/prerequisites", response_model=list[KnowledgePrerequisiteOut])
 def list_point_prerequisites(point_id: str, db: Session = Depends(get_db)):
-    return knowledge_prerequisites.list_prerequisites(db, point_id, get_settings().default_user_id)
+    return knowledge_prerequisites.list_prerequisites(db, point_id, current_user_id())
 
 
 @router.post("/{point_id}/prerequisites", response_model=KnowledgePrerequisiteOut)
@@ -128,7 +128,7 @@ def add_point_prerequisite(
     point_id: str, body: KnowledgePrerequisiteIn, db: Session = Depends(get_db),
 ):
     edge = knowledge_prerequisites.add_prerequisite(
-        db, point_id, body.prerequisite_id, get_settings().default_user_id,
+        db, point_id, body.prerequisite_id, current_user_id(),
     )
     db.commit()
     return edge
@@ -140,7 +140,7 @@ def delete_point_prerequisite(
     db: Session = Depends(get_db),
 ):
     knowledge_prerequisites.remove_prerequisite(
-        db, point_id, prerequisite_id, get_settings().default_user_id,
+        db, point_id, prerequisite_id, current_user_id(),
     )
     db.commit()
     return OK()
@@ -155,7 +155,7 @@ def get_evidence(point_id: str, db: Session = Depends(get_db)):
     rows = list(reversed(unique_evidence(evidence_for_points(db, group))))
     questions = {q.id: q.stem for q in db.scalars(select(Question).where(
         Question.id.in_({r.question_id for r in rows if r.question_id}),
-        Question.user_id == get_settings().default_user_id))}
+        Question.user_id == current_user_id()))}
     return [KnowledgeEvidenceOut.model_validate(row).model_copy(update={
         "detail": sanitize_evidence_detail(row.detail),
         "question_summary": questions.get(row.question_id) or (row.detail or {}).get("question_summary")
@@ -198,7 +198,7 @@ def explain_point(point_id: str, body: KnowledgeExplainIn, db: Session = Depends
 @router.post("", response_model=KnowledgePointOut)
 def create_point(body: KnowledgePointIn, db: Session = Depends(get_db)):
     validate_subject(db, body.subject_id)
-    points = upsert_points(db, get_settings().default_user_id, body.subject_id, None, [body.model_dump()])
+    points = upsert_points(db, current_user_id(), body.subject_id, None, [body.model_dump()])
     db.commit()
     return point_out(db, points[0])
 

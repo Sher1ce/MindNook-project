@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..config import ROOT_DIR, get_settings
+from .auth_context import current_user_id, safe_user_slug
 
 ALLOWED_EXTS = {".md", ".txt", ".json", ".html"}
 MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -72,15 +73,22 @@ def _canonical(path: Path) -> Path:
         raise WorkspaceError("无法解析工作区路径") from exc
 
 
-def _workspace_root() -> Path:
+def _workspace_root(user_id: str | None = None) -> Path:
     # 目前的 Settings 尚未定义 data_dir，沿用项目的默认数据目录。
-    data_dir = _canonical(Path(getattr(get_settings(), "data_dir", ROOT_DIR / "data")))
+    settings = get_settings()
+    data_dir = _canonical(Path(getattr(settings, "data_dir", ROOT_DIR / "data")))
     root = data_dir / "workspace"
     _entry(root)
     root.mkdir(parents=True, exist_ok=True)
     _entry(root)
     if _canonical(root) != root:
         raise WorkspaceError("工作区根目录无效")
+    if getattr(settings, "auth_enabled", False):
+        slug = safe_user_slug(user_id if user_id is not None else current_user_id())
+        parts = ("users", slug)
+        directory = _checked_path(root, parts)
+        directory.mkdir(parents=True, exist_ok=True)
+        return _checked_path(root, parts)
     return root
 
 
@@ -118,10 +126,10 @@ def _relative_parts(rel_path: str, *, allow_root: bool) -> tuple[str, ...]:
     return path.parts
 
 
-def _resolve_safe_path(rel_path: str, *, allow_root: bool = False) -> Path:
+def _resolve_safe_path(rel_path: str, *, allow_root: bool = False, user_id: str | None = None) -> Path:
     parts = _relative_parts(rel_path, allow_root=allow_root)
     with _filesystem_errors():
-        return _checked_path(_workspace_root(), parts)
+        return _checked_path(_workspace_root(user_id), parts)
 
 
 def _file_path(root: Path, path: str) -> Path:
@@ -135,11 +143,11 @@ def _file_path(root: Path, path: str) -> Path:
     return target
 
 
-def list_files(subdir: str = "") -> list[str]:
+def list_files(subdir: str = "", user_id: str | None = None) -> list[str]:
     """递归返回相对工作区根的文件路径。"""
     parts = _relative_parts(subdir, allow_root=True)
     with _LOCK, _filesystem_errors():
-        root = _workspace_root()
+        root = _workspace_root(user_id)
         start = _checked_path(root, parts)
         if not stat.S_ISDIR(start.lstat().st_mode):
             raise WorkspaceError("指定路径必须是目录")
@@ -167,9 +175,9 @@ def _open_readonly(path: str, flags: int) -> int:
     return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
 
 
-def read_file(path: str) -> str:
+def read_file(path: str, user_id: str | None = None) -> str:
     with _LOCK, _filesystem_errors():
-        root = _workspace_root()
+        root = _workspace_root(user_id)
         target = _file_path(root, path)
         with open(target, "rb", opener=_open_readonly) as file:
             info = os.fstat(file.fileno())
@@ -183,9 +191,9 @@ def read_file(path: str) -> str:
         return data.decode("utf-8")
 
 
-def write_file(path: str, content: str) -> None:
+def write_file(path: str, content: str, user_id: str | None = None) -> None:
     with _LOCK, _filesystem_errors():
-        root = _workspace_root()
+        root = _workspace_root(user_id)
         target = _file_path(root, path)
         data = content.encode("utf-8")
         if len(data) > MAX_FILE_BYTES:
@@ -208,9 +216,9 @@ def write_file(path: str, content: str) -> None:
                 temporary.unlink(missing_ok=True)
 
 
-def delete_file(path: str) -> None:
+def delete_file(path: str, user_id: str | None = None) -> None:
     with _LOCK, _filesystem_errors():
-        root = _workspace_root()
+        root = _workspace_root(user_id)
         target = _file_path(root, path)
         if _entry(target) is None:
             raise WorkspaceError("工作区文件不存在", 404)
@@ -229,27 +237,27 @@ def delete_file(path: str) -> None:
 
 def _tool_list(db: Session, user_id: str, args: ListFilesArgs):
     from .ai_tool_schemas import CODE_FORBIDDEN, ToolError, ToolOutput
-    del db, user_id
+    del db
     try:
-        return ToolOutput({"files": list_files(args.subdir)})
+        return ToolOutput({"files": list_files(args.subdir, user_id=user_id)})
     except WorkspaceError as exc:
         raise ToolError(CODE_FORBIDDEN, str(exc)) from exc
 
 
 def _tool_read(db: Session, user_id: str, args: FilePathArgs):
     from .ai_tool_schemas import CODE_FORBIDDEN, ToolError, ToolOutput
-    del db, user_id
+    del db
     try:
-        return ToolOutput({"path": args.path, "content": read_file(args.path)})
+        return ToolOutput({"path": args.path, "content": read_file(args.path, user_id=user_id)})
     except WorkspaceError as exc:
         raise ToolError(CODE_FORBIDDEN, str(exc)) from exc
 
 
 def _tool_write(db: Session, user_id: str, args: WriteFileArgs):
     from .ai_tool_schemas import CODE_FORBIDDEN, ToolError, ToolOutput
-    del db, user_id
+    del db
     try:
-        write_file(args.path, args.content)
+        write_file(args.path, args.content, user_id=user_id)
         return ToolOutput({"path": args.path, "saved": True, "bytes": len(args.content.encode("utf-8"))})
     except WorkspaceError as exc:
         raise ToolError(CODE_FORBIDDEN, str(exc)) from exc

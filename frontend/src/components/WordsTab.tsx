@@ -12,7 +12,7 @@ function notifyWords(count: number) {
   const now = new Date();
   const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
   if (localStorage.getItem("words_notify") !== "1" || localStorage.getItem("words_notify_date") === today) return;
-  new Notification("AI-learner 单词本", { body: `今天有 ${count} 个单词到期` });
+  new Notification("MindNook 单词本", { body: `今天有 ${count} 个单词到期` });
   localStorage.setItem("words_notify_date", today);
 }
 

@@ -1,0 +1,14 @@
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle_path /downloads/* {
+		root * /srv/downloads
+		file_server
+	}
+
+	handle {
+		reverse_proxy app:8000 {
+			flush_interval -1
+		}
+	}
+}

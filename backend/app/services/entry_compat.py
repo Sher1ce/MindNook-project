@@ -11,6 +11,7 @@ from fastapi import Request, Response
 from sqlalchemy import select
 
 from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Course, KnowledgePoint, LearningEvent, LectureBlock, Question, ReviewItem, UserWord
 from ..schemas import CramOut, ReviewOut
 from . import due_service, plan_policy
@@ -37,7 +38,7 @@ def compatibility_headers(request: Request, response: Response):
 
 
 def review_due_rows(db, subject_id=None, quota=None, ignore_quota=False, timestamp=None):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     # Preserve the old empty-list behavior for an unknown subject filter.
     identifiers = {item.id.removeprefix("srs:") for item in due_service.due_reviews(
         db, user_id, kinds={"srs"}, as_of=timestamp)}
@@ -62,7 +63,7 @@ def serialize_reviews(db, rows, timestamp):
 
 
 def retention_due(db, subject_id=None):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     facts = due_service.due_reviews(db, user_id, subject_id, kinds={"retention"})
     identifiers = [item.id.removeprefix("retention:") for item in facts]
     if not identifiers:
@@ -90,13 +91,13 @@ def _owned_by_id(db, model, identifiers):
     if not identifiers:
         return {}
     return {row.id: row for row in db.scalars(select(model).where(
-        model.id.in_(identifiers), model.user_id == get_settings().default_user_id))}
+        model.id.in_(identifiers), model.user_id == current_user_id()))}
 
 
 def today(db):
     # Select the R7 policy explicitly: the compatibility flag can be rolled back
     # independently of the public plan endpoint's strategy flag.
-    plan = plan_policy.build_daily_plan(db, user_id=get_settings().default_user_id, mode="normal")
+    plan = plan_policy.build_daily_plan(db, user_id=current_user_id(), mode="normal")
     pending = _pending(plan)
     actions = [task.get("action") or {} for task in pending]
     reviews = _owned_by_id(db, ReviewItem, {a["ref_id"] for a in actions if a.get("kind") == "review_item"})
@@ -134,7 +135,7 @@ def today(db):
 
 
 def cram_today(db, limit):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     plan = plan_policy.build_daily_plan(db, user_id=user_id, mode="cram")
     groups = point_groups(db.scalars(select(KnowledgePoint).where(
         KnowledgePoint.user_id == user_id).order_by(KnowledgePoint.id)).all())

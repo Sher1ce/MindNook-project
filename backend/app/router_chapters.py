@@ -3,11 +3,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import Chapter
 from .schemas import OK
 from .services import chapters as service
+from .services.auth_context import current_user_id
 from .services.documents import owned, validate_subject
 
 router = APIRouter(prefix="/chapters", tags=["章节"])
@@ -25,7 +25,7 @@ class ChapterPatch(BaseModel):
 
 @router.get("")
 def list_chapters(subject_id: str | None = None, db: Session = Depends(get_db)):
-    query = select(Chapter).where(Chapter.user_id == get_settings().default_user_id)
+    query = select(Chapter).where(Chapter.user_id == current_user_id())
     if subject_id is not None:
         query = query.where(Chapter.subject_id == subject_id)
     return [service.chapter_out(db, row) for row in db.scalars(query.order_by(Chapter.order_index, Chapter.created_at, Chapter.id))]
@@ -34,7 +34,7 @@ def list_chapters(subject_id: str | None = None, db: Session = Depends(get_db)):
 @router.post("")
 def create_chapter(body: ChapterIn, db: Session = Depends(get_db)):
     validate_subject(db, body.subject_id)
-    chapter = service.upsert_chapter(db, get_settings().default_user_id, body.subject_id, body.name)
+    chapter = service.upsert_chapter(db, current_user_id(), body.subject_id, body.name)
     db.commit()
     return service.chapter_out(db, chapter)
 

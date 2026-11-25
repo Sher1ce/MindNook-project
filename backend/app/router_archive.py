@@ -5,11 +5,11 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import ArchiveJob, Subject
 from .schemas import ArchiveIn, ArchiveJobOut, ArchiveJobPage, OK
 from .services import archive as service
+from .services.auth_context import current_user_id
 from .services.documents import owned
 
 router = APIRouter(tags=["学科归档"])
@@ -18,7 +18,7 @@ router = APIRouter(tags=["学科归档"])
 @router.post("/subjects/{subject_id}/archive", status_code=202, response_model=ArchiveJobOut)
 def create_archive(subject_id: str, background_tasks: BackgroundTasks, response: Response,
                    body: ArchiveIn | None = None, db: Session = Depends(get_db)):
-    job = service.create_job(db, get_settings().default_user_id, subject_id,
+    job = service.create_job(db, current_user_id(), subject_id,
                              body.max_batches if body else 40,
                              incremental=body.incremental if body else True)
     if job.mode == "noop":
@@ -31,7 +31,7 @@ def create_archive(subject_id: str, background_tasks: BackgroundTasks, response:
 @router.get("/archive/jobs", response_model=ArchiveJobPage)
 def archive_jobs(subject_id: str | None = None, limit: int = Query(20, ge=1, le=100),
                  offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     if subject_id is not None:
         owned(db, Subject, subject_id)
     query = select(ArchiveJob).where(ArchiveJob.user_id == user_id)

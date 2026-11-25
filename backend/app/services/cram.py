@@ -1,6 +1,6 @@
 from sqlalchemy import select
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import KnowledgePoint, now
 from ..schemas import CramOut
 from .knowledge import merged_view, point_groups, points_out
@@ -10,7 +10,7 @@ from .mastery_policy import is_weak, level_index, progress_percent
 
 def today(db, limit):
     points = db.scalars(select(KnowledgePoint).where(
-        KnowledgePoint.user_id == get_settings().default_user_id
+        KnowledgePoint.user_id == current_user_id()
     ).order_by(KnowledgePoint.id)).all()
     items = []
     # 与知识点列表同一合并口径：代表点取组内最早创建者，统计值聚合；
@@ -29,7 +29,7 @@ def today(db, limit):
         items.append({"knowledge_point": serialized, "priority": round(priority, 1),
                       "mastery": mastery, "wrong_count": kp.wrong_count, "importance": kp.importance,
                       "reason": f"错 {kp.wrong_count} 次 · 重要度 {kp.importance} · 掌握度 {mastery:g}，建议优先复习"})
-    word_items = cram_items(db, get_settings().default_user_id, limit)
+    word_items = cram_items(db, current_user_id(), limit)
     items.extend(word_items)
     items.sort(key=lambda item: item["priority"], reverse=True)
     return CramOut(generated_at=now(), items=items[:limit],

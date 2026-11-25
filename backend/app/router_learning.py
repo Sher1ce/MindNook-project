@@ -37,8 +37,8 @@ from .schemas import (
     LearningEventOut, LearningEventsOut, LearningProgress, LearningStartOut, LearningSummarizeIn,
     LearningSummarizeOut, LectureBlockOut, WeeklyInsightOut,
 )
-from .services import adaptive, insights, learning_report, summarizer, teaching
-from .services import idempotency
+from .services import adaptive, idempotency, insights, learning_report, summarizer, teaching
+from .services.auth_context import current_user_id
 from .services.courses import (
     compute_progress, course_lessons, course_out, lesson_out, next_lesson,
 )
@@ -55,7 +55,7 @@ router = APIRouter(tags=["学习闭环"])
 def get_learning_suggestion(db: Session = Depends(get_db)):
     from .services.learning_suggest import suggest_learning
 
-    return {"suggestion": suggest_learning(db, get_settings().default_user_id)}
+    return {"suggestion": suggest_learning(db, current_user_id())}
 
 
 @router.get("/learning/insights/weekly-report")
@@ -238,7 +238,7 @@ def owned_block(db: Session, block_id: str) -> tuple[LectureBlock, Course]:
         Course, Course.id == LectureBlock.course_id,
     ).where(
         LectureBlock.id == block_id,
-        Course.user_id == get_settings().default_user_id,
+        Course.user_id == current_user_id(),
     )).first()
     if row is None:
         raise HTTPException(404, "未找到指定记录")
@@ -308,7 +308,7 @@ def teach_block(block_id: str, body: BlockTeachIn | None = None,
 @router.post("/learning/blocks/{block_id}/checkpoint/answer", response_model=CheckpointAnswerOut)
 def answer_checkpoint(block_id: str, body: CheckpointAnswerIn, db: Session = Depends(get_db)):
     block, course = owned_block(db, block_id)
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     # 长度固定并隔离用户、块和检查点，复用数据库唯一键处理并发重试。
     key_data = json.dumps([user_id, block.id, body.checkpoint_id, body.answer], ensure_ascii=False)
     key = "checkpoint:" + hashlib.sha256(key_data.encode("utf-8")).hexdigest()
@@ -488,7 +488,7 @@ def submit_response(event: LearningEvent) -> BlockSubmitOut:
 
 def existing_event(db: Session, key: str) -> LearningEvent | None:
     return db.scalar(select(LearningEvent).where(
-        LearningEvent.user_id == get_settings().default_user_id,
+        LearningEvent.user_id == current_user_id(),
         LearningEvent.idempotency_key == key,
     ))
 
@@ -506,10 +506,11 @@ def submit_block(block_id: str, body: BlockSubmitIn, db: Session = Depends(get_d
 
 
 def _submit_block(block_id, body, db):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     block, course = owned_block(db, block_id)
-    if body.idempotency_key:
-        previous = existing_event(db, body.idempotency_key)
+    scoped_key = idempotency.event_key(user_id, body.idempotency_key)
+    if scoped_key:
+        previous = existing_event(db, scoped_key)
         if previous is not None:
             return submit_response(previous)
     from .services.plan_execution import validate_plan_context
@@ -549,7 +550,7 @@ def _submit_block(block_id, body, db):
             "graded": graded.correct is not None,
             "remedy": remedy,
         },
-        idempotency_key=body.idempotency_key,
+        idempotency_key=scoped_key,
     )
     db.add(event)
     try:
@@ -571,7 +572,7 @@ def _submit_block(block_id, body, db):
         db.flush()
     except IntegrityError:
         db.rollback()
-        previous = existing_event(db, body.idempotency_key) if body.idempotency_key else None
+        previous = existing_event(db, scoped_key) if scoped_key else None
         if previous is None:
             raise HTTPException(409, "提交冲突，请重试")
         return submit_response(previous)
@@ -592,9 +593,7 @@ def list_events(subject_id: str | None = None,
                 db: Session = Depends(get_db)):
     if since and until and since > until:
         raise HTTPException(400, "开始日期不能晚于结束日期")
-    query = select(LearningEvent).where(
-        LearningEvent.user_id == get_settings().default_user_id,
-    )
+    query = select(LearningEvent).where(LearningEvent.user_id == current_user_id())
     if subject_id is not None:
         query = query.where(LearningEvent.subject_id == subject_id)
     # Calendar dates use the same Beijing learning day as daily insights.
@@ -640,13 +639,14 @@ def _create_event(body, db):
     if body.knowledge_point_id is not None:
         owned(db, KnowledgePoint, body.knowledge_point_id)
     from .services.plan_execution import validate_plan_context
-    validate_plan_context(db, user_id=get_settings().default_user_id, plan_context=body.plan_context,
+    user_id = current_user_id()
+    validate_plan_context(db, user_id=user_id, plan_context=body.plan_context,
                           action_kind="lesson", ref_id=body.block_id)
     event = LearningEvent(
-        user_id=get_settings().default_user_id, subject_id=subject.id,
+        user_id=user_id, subject_id=subject.id,
         kind=body.kind, knowledge_point_id=body.knowledge_point_id,
         block_id=body.block_id, detail=body.detail or {},
-        idempotency_key=body.idempotency_key, created_at=now(),
+        idempotency_key=idempotency.event_key(user_id, body.idempotency_key), created_at=now(),
     )
     db.add(event)
     record_learning_event(db, event)

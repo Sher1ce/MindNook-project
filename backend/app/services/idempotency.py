@@ -11,9 +11,17 @@ from sqlalchemy.dialects.sqlite import insert
 
 from ..config import get_settings
 from ..models import IdempotentRequest, new_id, now
+from .auth_context import current_user_id
 
 WAIT_SECONDS = 120
 LEASE_SECONDS = 900
+
+
+def event_key(user_id: str, key: str | None) -> str | None:
+    """Scope user-supplied LearningEvent idempotency keys per cloud user."""
+    if not key:
+        return None
+    return f"{user_id}:{key}" if get_settings().auth_enabled else key
 
 
 def request_key(header, body_key):
@@ -39,7 +47,7 @@ def execute(db, scope, key, payload, action):
         result = action()
         db.commit()
         return result
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     fingerprint = hashlib.sha256(json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode("utf-8")).hexdigest()

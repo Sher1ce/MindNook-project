@@ -11,9 +11,10 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..config import ROOT_DIR
+from ..config import ROOT_DIR, get_settings
 from . import ocr, ocr_layout
 from .ai_contract import CODE_INVALID_ARGS, ToolError, ToolOutput
+from .auth_context import current_user_id, safe_user_slug
 from .llm import call_chat, stream_chat
 
 _DATA_URL_RE = re.compile(r"^data:(image/(?:png|jpeg|jpg|webp|bmp));base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
@@ -29,16 +30,22 @@ class OcrImageArgs(BaseModel):
     image_id: str = Field(min_length=8, max_length=64, description="对话中附带的图片 ID")
 
 
-def _chat_image_dir() -> Path:
-    return (ROOT_DIR / "data" / "uploads" / "chat_images").resolve()
+def _chat_image_dir(user_id: str | None = None) -> Path:
+    root = (ROOT_DIR / "data").resolve() / "uploads" / "chat_images"
+    if not get_settings().auth_enabled:
+        return root.resolve()
+    directory = root / safe_user_slug(user_id if user_id is not None else current_user_id())
+    if directory.resolve() != directory:
+        raise ValueError("图片存储目录无效")
+    return directory
 
 
-def stage_chat_images(data_urls: list[str]) -> list[dict[str, str]]:
+def stage_chat_images(data_urls: list[str], user_id: str | None = None) -> list[dict[str, str]]:
     """校验并暂存本轮上传的图片，返回可供原图直传和 OCR 工具按需读取的元信息。"""
     staged: list[dict[str, str]] = []
     if not data_urls:
         return staged
-    image_dir = _chat_image_dir()
+    image_dir = _chat_image_dir(user_id)
     for raw_url in data_urls[:3]:
         text = (raw_url or "").strip()
         match = _DATA_URL_RE.match(text)
@@ -80,11 +87,11 @@ def _upright_image(raw_bytes: bytes) -> bytes | None:
         return None
 
 
-def resolve_image_file(image_id: str) -> Path:
+def resolve_image_file(image_id: str, user_id: str | None = None) -> Path:
     """只读取图片目录内由暂存逻辑命名的文件。"""
     if not _IMAGE_ID_RE.fullmatch(image_id):
         raise ValueError("无效的图片 ID")
-    image_dir = _chat_image_dir()
+    image_dir = _chat_image_dir(user_id)
     image_id = image_id.lower()
     for suffix in sorted(set(_IMAGE_SUFFIXES.values())):
         candidate = image_dir / f"{image_id}{suffix}"
@@ -97,9 +104,9 @@ def image_urls(staged: list[dict[str, str]]) -> list[str]:
     return [f"/api/chat/images/{item['image_id']}" for item in staged]
 
 
-def extract_text_for_image(image_id: str) -> dict[str, object]:
+def extract_text_for_image(image_id: str, user_id: str | None = None) -> dict[str, object]:
     try:
-        path = resolve_image_file(image_id.strip())
+        path = resolve_image_file(image_id.strip(), user_id=user_id)
     except (ValueError, FileNotFoundError) as exc:
         raise ToolError(CODE_INVALID_ARGS, str(exc)) from exc
     try:
@@ -115,8 +122,8 @@ def extract_text_for_image(image_id: str) -> dict[str, object]:
 
 def ocr_extract_image(db: Session, user_id: str, args: OcrImageArgs) -> ToolOutput:
     """Agent 工具：当图片包含密集小字、长篇选项或需精确入库文本时，调用本地 RapidOCR 提取文字。"""
-    del db, user_id
-    return ToolOutput(extract_text_for_image(args.image_id))
+    del db
+    return ToolOutput(extract_text_for_image(args.image_id, user_id=user_id))
 
 
 def build_multimodal_user_content(text: str, staged: list[dict[str, str]]) -> str | list[dict[str, object]]:

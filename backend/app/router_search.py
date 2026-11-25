@@ -3,12 +3,13 @@ from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import ChatMessage, ChatSession, Course, Document, KnowledgePoint, LearningEvent, Question, Quiz, Subject
 from .schemas import ArxivOut, SearchIn, WebOut
 from .schemas import Timestamp
+from .services import research
 from .services.arxiv import search_arxiv
+from .services.auth_context import current_user_id
 from .services.search import contains_text, detail_text, event_detail_match, snippet
 from .services.websearch import search_web
 
@@ -56,7 +57,7 @@ def global_search(q: str = "", types: str = "documents,knowledge,quiz,courses,ev
     notes_only = "notes" in requested and "events" not in requested
     if "notes" in requested:
         requested.add("events")
-    user = get_settings().default_user_id
+    user = current_user_id()
     results: list[SearchResult] = []
     # Only owned subjects may contribute metadata, even for legacy foreign links.
     specifications = [
@@ -134,7 +135,9 @@ def global_search(q: str = "", types: str = "documents,knowledge,quiz,courses,ev
 
 
 @router.post("/web", response_model=WebOut)
-def web_search(body: SearchIn):
+def web_search(body: SearchIn, db: Session = Depends(get_db)):
+    if not research.reserve_cloud_web_usage(db):
+        raise HTTPException(429, "今日联网搜索次数已达上限")
     return WebOut(results=search_web(body.query, body.max_results))
 
 

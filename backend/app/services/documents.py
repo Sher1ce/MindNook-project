@@ -15,6 +15,7 @@ from ..curation_models import CurationRetiredChunk, active_chunk
 from ..config import ROOT_DIR, get_settings
 from ..models import ArchiveJob, Chapter, Chunk, Course, CourseLesson, Document, PaperComparison, Subject, new_id, now
 from ..schemas import DocumentOut, DocumentPatch
+from .auth_context import bind_user_context, current_user_id, safe_user_slug
 from . import embeddings, text_clean
 from .limits import check_bytes
 from .chunking import chunk_pages
@@ -92,7 +93,7 @@ class PreparedIndex:
 
 def owned(session: Session, model, identifier: str):
     result = session.scalar(select(model).where(
-        model.id == identifier, model.user_id == get_settings().default_user_id
+        model.id == identifier, model.user_id == current_user_id()
     ))
     if result is None:
         raise HTTPException(404, "未找到指定记录")
@@ -239,11 +240,27 @@ def search_visible_content(db: Session, user_id: str, query: str, subject_id: st
         return []
 
 
-def raw_path(document: Document) -> Path | None:
-    if document.source_type in {"text", "url"} or not document.file_path:
+def _stored_upload_path(document: Document) -> Path | None:
+    if not document.file_path:
         return None
-    path = STORAGE_ROOT / document.file_path
-    return path if path.is_file() else None
+    storage = STORAGE_ROOT.resolve()
+    uploads = (storage / "data").resolve() / "uploads"
+    try:
+        path = (storage / document.file_path).resolve()
+        if uploads.resolve() != uploads or not path.is_relative_to(uploads) or not path.is_file():
+            return None
+        if get_settings().auth_enabled:
+            owner_root = uploads / safe_user_slug(document.user_id)
+            legacy_file = path.parent == uploads and path.stem == document.id
+            if not (path.parent == owner_root or legacy_file) or path.stat().st_nlink != 1:
+                return None
+        return path
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def raw_path(document: Document) -> Path | None:
+    return None if document.source_type in {"text", "url"} else _stored_upload_path(document)
 
 
 def clear_chunks(session: Session, document_id: str) -> None:
@@ -261,7 +278,10 @@ def raw_pages(session: Session, document: Document) -> list[ParsedPage]:
         if not result or not result.get("markdown"):
             raise ParseError("归档正文不存在")
         return [ParsedPage(result["markdown"], "归档正文")]
-    return parse_file(STORAGE_ROOT / document.file_path, document.source_type)
+    path = _stored_upload_path(document)
+    if path is None:
+        raise ParseError("原始文件缺失，无法重新解析")
+    return parse_file(path, document.source_type)
 
 
 def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
@@ -362,7 +382,7 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
 
 def validate_subject(session: Session, subject_id: str | None) -> None:
     if subject_id is not None and session.scalar(select(Subject.id).where(
-        Subject.id == subject_id, Subject.user_id == get_settings().default_user_id
+        Subject.id == subject_id, Subject.user_id == current_user_id()
     )) is None:
         raise HTTPException(400, "学科不存在")
 
@@ -413,7 +433,7 @@ def new_document(session: Session, *, title: str, source_type: str,
     if chapter:
         subject_id = chapter.subject_id
     document = Document(
-        id=new_id(), user_id=get_settings().default_user_id,
+        id=new_id(), user_id=current_user_id(),
         title=title, source_type=source_type, filename=filename,
         source_url=source_url, tags=tags or [], subject_id=subject_id, chapter_id=chapter_id,
     )
@@ -425,11 +445,24 @@ _INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="doc-ing
 
 def _persist_upload_file(session: Session, document: Document, content: bytes, suffix: str, *, commit: bool) -> bool:
     check_bytes(len(content))
-    relative = Path("data") / "uploads" / f"{document.id}{suffix}"
+    relative = Path("data") / "uploads"
+    cloud = get_settings().auth_enabled
+    if cloud:
+        relative /= safe_user_slug(document.user_id)
+    relative /= f"{document.id}{suffix}"
     try:
         path = STORAGE_ROOT / relative
+        if cloud:
+            uploads = (STORAGE_ROOT.resolve() / "data").resolve() / "uploads"
+            expected = uploads / safe_user_slug(document.user_id) / relative.name
+            if path.resolve() != expected:
+                raise OSError("无效的上传文件路径")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
+        if cloud:
+            with path.open("xb") as handle:
+                handle.write(content)
+        else:
+            path.write_bytes(content)
         document.file_path = relative.as_posix()
         session.add(document)
         if commit:
@@ -492,19 +525,20 @@ def _run_background_index(document_id: str, auto_classify: bool) -> None:
         document = session.get(Document, document_id)
         if document is None or document.status != "processing":
             return
-        try:
-            indexed = index_document(session, document, commit=True)
-            if auto_classify and indexed.status == "ready":
-                _apply_auto_classification(session, indexed)
-        except Exception as exc:
-            logger.warning("background_index_failed document_id=%s error=%s", document_id, type(exc).__name__)
-            session.rollback()
-            doc = session.get(Document, document_id)
-            if doc is not None and doc.status == "processing":
-                doc.status = "failed"
-                doc.error = str(exc) if isinstance(exc, ParseError) else "后台文档索引失败，请重试"
-                doc.updated_at = now()
-                session.commit()
+        with bind_user_context(document.user_id):
+            try:
+                indexed = index_document(session, document, commit=True)
+                if auto_classify and indexed.status == "ready":
+                    _apply_auto_classification(session, indexed)
+            except Exception as exc:
+                logger.warning("background_index_failed document_id=%s error=%s", document_id, type(exc).__name__)
+                session.rollback()
+                doc = session.get(Document, document_id)
+                if doc is not None and doc.status == "processing":
+                    doc.status = "failed"
+                    doc.error = str(exc) if isinstance(exc, ParseError) else "后台文档索引失败，请重试"
+                    doc.updated_at = now()
+                    session.commit()
 
 
 def enqueue_background_index(document_id: str, *, auto_classify: bool = False) -> None:
@@ -520,7 +554,7 @@ def recover_processing_documents() -> int:
         pending = list(session.scalars(select(Document).where(Document.status == "processing")))
         changed = False
         for doc in pending:
-            if doc.file_path and (STORAGE_ROOT / doc.file_path).is_file():
+            if _stored_upload_path(doc) is not None:
                 enqueue_background_index(doc.id, auto_classify=False)
                 recovered += 1
             else:

@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import null, select, update
 
 from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import CourseLesson, KnowledgePoint, KnowledgePointQuestion, LearningEvent, Question, QuestionVariant, Quiz, QuizAttempt, now
 from . import exam_projection, idempotency
 from .documents import owned
@@ -18,7 +19,7 @@ def require_enabled():
 
 def lock(db):
     """SQLite no-op 写锁与所有考试写操作串行；获得锁后才读取服务端时钟。"""
-    db.execute(update(Quiz).where(Quiz.user_id == get_settings().default_user_id).values(id=Quiz.id))
+    db.execute(update(Quiz).where(Quiz.user_id == current_user_id()).values(id=Quiz.id))
     db.expire_all()
     return now()
 
@@ -32,7 +33,7 @@ def get_attempt(db, quiz_id, attempt_id):
 
 
 def active_for(db, quiz_id=None):
-    query = select(QuizAttempt).where(QuizAttempt.user_id == get_settings().default_user_id,
+    query = select(QuizAttempt).where(QuizAttempt.user_id == current_user_id(),
                                     QuizAttempt.status == "in_progress", QuizAttempt.contract_version == 1)
     if quiz_id is not None:
         query = query.where(QuizAttempt.quiz_id == quiz_id)
@@ -166,7 +167,7 @@ def current(db, quiz_id):
     owned(db, Quiz, quiz_id)
     # Return latest v1 even after a lazy timeout, so reload can display its result.
     attempt = db.scalar(select(QuizAttempt).where(QuizAttempt.quiz_id == quiz_id,
-        QuizAttempt.user_id == get_settings().default_user_id, QuizAttempt.contract_version == 1)
+        QuizAttempt.user_id == current_user_id(), QuizAttempt.contract_version == 1)
         .order_by(QuizAttempt.started_at.desc(), QuizAttempt.id.desc()).limit(1))
     return read(db, quiz_id, attempt.id) if attempt else None
 

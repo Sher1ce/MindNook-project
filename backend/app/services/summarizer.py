@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import get_llm
 from ..models import (
     Course, KnowledgeDraft, KnowledgeNote, KnowledgePoint, LearningEvent, LectureBlock,
@@ -77,7 +77,7 @@ def batch_key(subject_id: str, since: datetime) -> str:
 def owned_subject(db, subject_id: str) -> Subject:
     subject = db.scalar(select(Subject).where(
         Subject.id == subject_id,
-        Subject.user_id == get_settings().default_user_id,
+        Subject.user_id == current_user_id(),
     ))
     if subject is None:
         raise HTTPException(404, "未找到指定记录")

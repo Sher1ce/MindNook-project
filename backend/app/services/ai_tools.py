@@ -74,6 +74,7 @@ from .ai_contract import (
 from . import agent_actions, ai_tool_docs, ai_tool_math, ai_tool_subjects, chat_images, viz_templates, workspace
 from .ai_tool_docs import ChunkScope, document_versions
 from .ai_tool_paths import get_learning_path
+from .auth_context import bind_user_context, current_user_id
 from .due_service import due_reviews
 from .knowledge import points_document_ids
 from .mastery_policy import status_of
@@ -97,7 +98,7 @@ MISTAKE_TOPIC_CHARS = 100
 REASON_CHARS = 120
 _ANSWER_KEY = re.compile(r"答案|解答|answer\s*key", re.I)
 _EXECUTOR = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS, thread_name_prefix="ai-tool")
-_BUDGETS: dict[str, ToolBudget] = {}
+_BUDGETS: dict[tuple[str, str], ToolBudget] = {}
 _BUDGET_LOCK = threading.Lock()
 
 
@@ -472,15 +473,16 @@ def _session_factory():
     return SessionLocal
 
 
-def budget_for(session_id: str) -> ToolBudget:
+def budget_for(session_id: str, user_id: str | None = None) -> ToolBudget:
     """调试端点用进程内预算会话；正式运行时由 ai_assistant_policy 持久化预算。"""
+    key = (user_id if user_id is not None else current_user_id(), session_id)
     with _BUDGET_LOCK:
-        budget = _BUDGETS.get(session_id)
+        budget = _BUDGETS.get(key)
         if budget is None:
             if len(_BUDGETS) >= MAX_DEBUG_BUDGETS:
                 _BUDGETS.pop(next(iter(_BUDGETS)))
             budget = ToolBudget(session_id=session_id)
-            _BUDGETS[session_id] = budget
+            _BUDGETS[key] = budget
         return budget
 
 
@@ -492,7 +494,7 @@ def reset_budgets() -> None:
 def _execute(tool: Tool, args: StrictArgs, user_id: str, session_factory=None,
              chunk_scope: ChunkScope | None = None, deadline: float | None = None) -> ToolOutput:
     factory = session_factory or _session_factory()
-    with factory() as session:
+    with bind_user_context(user_id), factory() as session:
         try:
             if tool.name == "verify_math":
                 return tool.handler(session, user_id, args, deadline=deadline)

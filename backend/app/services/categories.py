@@ -7,11 +7,12 @@ from sqlalchemy.exc import IntegrityError
 
 from ..category_models import Category
 from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Course, Document, Subject
 
 
 def user():
-    return get_settings().default_user_id
+    return current_user_id()
 
 
 def write_lock(db):

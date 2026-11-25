@@ -3,7 +3,7 @@
 import json
 import logging
 from copy import deepcopy
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from hashlib import sha256
 from threading import Event, Thread
@@ -24,6 +24,7 @@ from ..models import (
 )
 from ..schemas import ArchiveJobOut, Nonempty
 from . import papers, prompts
+from .auth_context import bind_user_context
 from .documents import clear_chunks, index_document, prepare_index
 from .knowledge import mastery_of
 from .parsing import ParsedPage
@@ -573,7 +574,7 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
 
 def _run_job(job_id: str, token: str) -> None:
     started = perf_counter()
-    with database.SessionLocal() as db:
+    with database.SessionLocal() as db, ExitStack() as context:
         db.info["archive_lease_token"] = token
         db.info["archive_deadline"] = monotonic() + JOB_TIMEOUT_SECONDS
         try:
@@ -589,6 +590,7 @@ def _run_job(job_id: str, token: str) -> None:
             job = db.get(ArchiveJob, job_id)
             if job is None:
                 return
+            context.enter_context(bind_user_context(job.user_id))
             frozen = _read_snapshot(job.input_snapshot)
             subject_name = frozen["subject_name"]
             result = {**deepcopy(frozen["context"]), "truncated": False,

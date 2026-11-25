@@ -8,7 +8,9 @@ from fastapi import HTTPException
 from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
+from ..curation_models import CurationJob
 from ..models import Chunk, Document
+from .auth_context import bind_user_context
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +24,22 @@ def set_scheduler(scheduler):
     _scheduler = scheduler
 
 
-def submit_job(job_id):
+def _run_job(job_id):
+    from ..db import SessionLocal
     from .curation import run_job
+
+    with SessionLocal() as db:
+        user_id = db.scalar(select(CurationJob.user_id).where(CurationJob.id == job_id))
+    if user_id is not None:
+        with bind_user_context(user_id):
+            run_job(job_id)
+
+
+def submit_job(job_id):
     if _scheduler is None:
         logger.warning("curation_scheduler_unavailable job_id=%s job_stays_queued", job_id)
         return
-    future = _scheduler(run_job, job_id)
+    future = _scheduler(_run_job, job_id)
     with _lock:
         _futures.add(future)
     future.add_done_callback(_finished)

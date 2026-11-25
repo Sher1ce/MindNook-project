@@ -4,8 +4,12 @@ import { CommandPalette } from "./components/CommandPalette";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { EmptyState } from "./components/EmptyState";
+import { Button } from "./components/Button";
+import { Spinner } from "./components/Spinner";
 import { Link } from "react-router-dom";
 import { OnboardingProvider } from "./components/OnboardingGuide";
+import { useAuth } from "./contexts/AuthContext";
+import { AuthPage } from "./pages/AuthPage";
 import { r7PlanEnabled } from "./utils/r7";
 
 // 首屏公共页（首页 / 学习）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
@@ -38,6 +42,7 @@ const MemoriesPage = lazy(() => import("./pages/MemoriesPage").then(({ MemoriesP
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then(({ WorkspacePage }) => ({ default: WorkspacePage })));
 
 export function App() {
+  const { loading, statusError, authEnabled, authenticated, refresh } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [searchHelp, setSearchHelp] = useState(false);
@@ -51,6 +56,7 @@ export function App() {
 
   // Register before QuickAskProvider's passive effect so search owns Ctrl+K.
   useLayoutEffect(() => {
+    if (loading || (authEnabled && !authenticated)) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.altKey) return;
       const key = event.key.toLowerCase();
@@ -69,7 +75,29 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [openSearch, toggleQuickAsk]);
+  }, [loading, authEnabled, authenticated, openSearch, toggleQuickAsk]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-canvas text-sm text-muted">
+        <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
+      </div>
+    );
+  }
+  if (statusError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-canvas px-4">
+        <EmptyState
+          title="暂时无法连接 MindNook 服务"
+          description={statusError}
+          action={<Button onClick={() => void refresh()}>重新连接</Button>}
+        />
+      </div>
+    );
+  }
+  if (authEnabled && !authenticated) {
+    return <AuthPage />;
+  }
 
   return (
     <OnboardingProvider>

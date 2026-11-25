@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .schemas import (
     MistakeCorrectionIn, MistakeCorrectionResult, MistakeIn, MistakeListOut,
@@ -16,6 +15,7 @@ from .schemas import (
     MistakeStateOut,
 )
 from .services import mistake_states
+from .services.auth_context import current_user_id
 from .services.mistakes import create_mistake
 from .services.plan_execution import validate_plan_context
 from .services.idempotency import request_key
@@ -35,14 +35,14 @@ def list_mistakes(status: str | None = None, subject_id: str | None = None,
                   limit: int = Query(50, ge=1, le=200),
                   db: Session = Depends(get_db)):
     return mistake_states.list_states(
-        db, get_settings().default_user_id, status=status, subject_id=subject_id,
+        db, current_user_id(), status=status, subject_id=subject_id,
         offset=offset, limit=limit,
     )
 
 
 @router.get("/{mistake_id}", response_model=MistakeStateOut)
 def get_mistake(mistake_id: str, db: Session = Depends(get_db)):
-    state = mistake_states.owned_state(db, get_settings().default_user_id, mistake_id)
+    state = mistake_states.owned_state(db, current_user_id(), mistake_id)
     return mistake_states.mistake_out(db, state)
 
 
@@ -51,7 +51,7 @@ def get_mistake(mistake_id: str, db: Session = Depends(get_db)):
              include_in_schema=False)  # 旧施工摘要里的简写别名，字段契约同 T41
 def correct_mistake(mistake_id: str, body: MistakeCorrectionIn,
                     db: Session = Depends(get_db)):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     mistake_states.begin_write(db)
     state = mistake_states.owned_state(db, user_id, mistake_id)
     state, transition_id = mistake_states.apply_correction(
@@ -70,7 +70,7 @@ def correct_mistake(mistake_id: str, body: MistakeCorrectionIn,
 def verify_mistake_redo(mistake_id: str, body: MistakeRedoVerificationIn,
                         db: Session = Depends(get_db),
                         idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     key = request_key(idempotency_key, body.idempotency_key or None)
     key = key or ("plan:" + body.plan_context.task_id if body.plan_context else "")
     mistake_states.begin_write(db)

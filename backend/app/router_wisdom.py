@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .services import (
     document_profiles,
@@ -37,6 +36,7 @@ from .wisdom_schemas import (
     WisdomRoutePreviewOut,
     WisdomSubskillMergeRevertOut,
 )
+from .services.auth_context import current_user_id
 
 router = APIRouter(prefix="/wisdom", tags=["智慧库"])
 
@@ -80,7 +80,7 @@ def get_overview(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     result = wisdom_spine.get_wisdom_overview(db, uid, subject_id=subject_id)
     db.commit()
     return result
@@ -92,7 +92,7 @@ def rebuild_spine(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     result = wisdom_spine.rebuild_subject_spine(db, uid, subject_id)
     db.commit()
     return result
@@ -103,7 +103,7 @@ def get_doc_profile(
     document_id: str,
     db: Session = Depends(get_db),
 ) -> DocumentProfileOut:
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     row = document_profiles.get_document_profile(db, document_id, user_id=uid)
     return DocumentProfileOut.model_validate(row)
 
@@ -114,7 +114,7 @@ def put_doc_profile(
     body: DocumentProfilePutIn,
     db: Session = Depends(get_db),
 ) -> DocumentProfileOut:
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     row = document_profiles.upsert_document_profile(
         db,
         document_id,
@@ -135,7 +135,7 @@ def issue_check(
     db: Session = Depends(get_db),
 ) -> WisdomMicroCheckPublicOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_micro_checks.issue_micro_check(
         db,
         uid,
@@ -160,7 +160,7 @@ def submit_check(
     db: Session = Depends(get_db),
 ) -> WisdomMicroCheckResultOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     result = wisdom_micro_checks.submit_micro_check(
         db,
         uid,
@@ -180,7 +180,7 @@ def hint_check(
     db: Session = Depends(get_db),
 ) -> WisdomMicroCheckHintOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     result = wisdom_micro_checks.request_micro_check_hint(db, uid, check_id)
     db.commit()
     return WisdomMicroCheckHintOut.model_validate(result)
@@ -192,7 +192,7 @@ def skip_check(
     db: Session = Depends(get_db),
 ) -> WisdomMicroCheckSkipOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     result = wisdom_micro_checks.skip_micro_check(db, uid, check_id)
     db.commit()
     return WisdomMicroCheckSkipOut.model_validate(result)
@@ -204,7 +204,7 @@ def preview_route(
     db: Session = Depends(get_db),
 ) -> WisdomRoutePreviewOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     res = wisdom_router.route_wisdom(
         db,
         uid,
@@ -241,7 +241,7 @@ def get_links(
     db: Session = Depends(get_db),
 ) -> list[WisdomLinkOut]:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     return wisdom_links.list_wisdom_links(db, uid, subject_id=subject_id, node_id=node_id, status=status)
 
 
@@ -251,7 +251,7 @@ def recompute_links(
     db: Session = Depends(get_db),
 ) -> WisdomLinksRecomputeOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_links.recompute_subject_links(db, uid, subject_id)
     db.commit()
     return out
@@ -263,7 +263,7 @@ def get_active_diagnosis(
     db: Session = Depends(get_db),
 ) -> WisdomDiagnosisOut | None:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_diagnosis.get_active_diagnosis(db, uid, session_id)
     db.commit()
     return out
@@ -275,7 +275,7 @@ def start_diagnosis(
     db: Session = Depends(get_db),
 ) -> WisdomDiagnosisOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_diagnosis.start_or_resume_diagnosis(db, uid, body)
     db.commit()
     return out
@@ -287,7 +287,7 @@ def exit_diagnosis(
     db: Session = Depends(get_db),
 ) -> WisdomDiagnosisExitOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_diagnosis.exit_diagnosis(db, uid, diagnosis_id)
     db.commit()
     return out
@@ -299,7 +299,7 @@ def cluster_subskills(
     db: Session = Depends(get_db),
 ) -> WisdomClusterRunOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_clustering.run_subskill_clustering_batch(db, uid, subject_id)
     db.commit()
     return out
@@ -311,7 +311,7 @@ def revert_subskill_merge(
     db: Session = Depends(get_db),
 ) -> WisdomSubskillMergeRevertOut:
     exam_guard.guard(db)
-    uid = get_settings().default_user_id
+    uid = current_user_id()
     out = wisdom_clustering.revert_subskill_merge(db, uid, merge_id)
     db.commit()
     return out

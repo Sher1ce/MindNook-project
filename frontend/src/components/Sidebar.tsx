@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
-  FolderLock, FolderOpen, GraduationCap, Home, Layers, Menu, MessageSquare, Package,
+  FolderLock, FolderOpen, GraduationCap, Home, Layers, LogOut, Menu, MessageSquare, Package,
   PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, Trash2, Wrench, X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatSession, Health } from "../api/types";
+import { useAuth } from "../contexts/AuthContext";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { useToast } from "./Toast";
 
@@ -93,6 +94,7 @@ function Navigation({
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
+  const { authEnabled, user, quota, logout } = useAuth();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(loadOpenGroups);
   useEffect(() => {
     try {
@@ -172,9 +174,9 @@ function Navigation({
   return (
     <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
       <div className={`flex shrink-0 ${slim ? "flex-col items-center gap-1 py-2" : "h-11 items-center justify-between px-3"}`}>
-        <NavLink to="/" onClick={onNavigate} aria-label="AI-learner 首页" className="flex min-w-0 items-center gap-2.5">
+        <NavLink to="/" onClick={onNavigate} aria-label="MindNook 首页" className="flex min-w-0 items-center gap-2.5">
           <img src="/icon.svg" alt="" aria-hidden="true" width={24} height={24} className="shrink-0 rounded-[7px]" />
-          {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">AI-learner</span>}
+          {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">MindNook</span>}
         </NavLink>
         {!mobile && onToggleCollapse && (
           <button
@@ -381,8 +383,53 @@ function Navigation({
         {/* 三组可折叠分类 + grid-rows 顺滑上补动画 */}
       </nav>
 
-      {/* 左下角：只保留设置与版本号 */}
+      {/* 左下角：云端账号状态、设置与版本号 */}
       <div className={`shrink-0 pb-3 pt-2 ${slim ? "px-1.5" : "px-2.5"}`}>
+        {authEnabled && user && !slim && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-row border border-line bg-ground/80 px-2.5 py-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="truncate text-xs font-medium text-text" title={user.display_name || user.username}>
+                  {user.display_name || user.username}
+                </span>
+                <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-accent">
+                  {user.role === "admin" ? "管理员" : "成员"}
+                </span>
+              </div>
+              {quota && (
+                <p className="mt-0.5 text-[11px] text-muted">
+                  {quota.daily_chat_limit === null
+                    ? `今日对话 ${quota.daily_chat_used} 次`
+                    : `今日对话 ${quota.daily_chat_used}/${quota.daily_chat_limit}`}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              title="退出登录"
+              aria-label="退出登录"
+              onClick={() => {
+                void logout().then(() => onNavigate?.());
+              }}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface hover:text-negative"
+            >
+              <LogOut size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {authEnabled && user && slim && (
+          <button
+            type="button"
+            title={`退出登录（${user.display_name || user.username}）`}
+            aria-label="退出登录"
+            onClick={() => {
+              void logout().then(() => onNavigate?.());
+            }}
+            className={`${linkClass} mb-0.5 w-full`}
+          >
+            <LogOut size={16} className="shrink-0" aria-hidden="true" />
+          </button>
+        )}
         <NavLink to="/settings" title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
           <Settings size={16} className="shrink-0" aria-hidden="true" />
           <span className={labelClass}>设置</span>
@@ -418,7 +465,7 @@ export function Sidebar(props: NavigationProps) {
     if (location.pathname.startsWith("/learning/")) return "学习";
     const allItems = navGroups.flatMap((g) => g.items);
     const match = allItems.find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
-    return match?.label ?? pageTitles[location.pathname] ?? "AI-learner";
+    return match?.label ?? pageTitles[location.pathname] ?? "MindNook";
   })();
 
   useEffect(() => { setOpen(false); }, [location.key]);

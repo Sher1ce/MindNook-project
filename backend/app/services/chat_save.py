@@ -162,13 +162,13 @@ def _clean_filename_title(title: str) -> str:
     return re.sub(r"_+", "_", title).strip(" ._") or "对话笔记"
 
 
-def _sync_workspace(title: str, content: str) -> None:
+def _sync_workspace(title: str, content: str, *, user_id: str | None = None) -> None:
     safe_title = _clean_filename_title(title)
     safe_title = safe_title.encode("utf-8")[:240].decode("utf-8", errors="ignore").rstrip(" ._")
     if PureWindowsPath(f"{safe_title}.md").is_reserved():
         safe_title = f"_{safe_title}"
     try:
-        workspace.write_file(f"对话笔记/{safe_title}.md", f"# {safe_title}\n\n{content}")
+        workspace.write_file(f"对话笔记/{safe_title}.md", f"# {safe_title}\n\n{content}", user_id=user_id)
     except workspace.WorkspaceError:
         logger.info("chat_save_workspace_sync_failed")
 
@@ -274,5 +274,5 @@ def save_message(db: Session, session_id: str, message_id: str, body: ChatSaveIn
             raise HTTPException(409, "保存冲突，请重试")
         return result(existing)
     if body.save_to_workspace:
-        _sync_workspace(final_title, final_content)
+        _sync_workspace(final_title, final_content, user_id=session.user_id)
     return result(event)

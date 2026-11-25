@@ -14,6 +14,7 @@ from .paper_schemas import (
     PaperAnalysisOut, PaperQuestionsIn, PaperQuestionsOut,
 )
 from .services import paper_compare, paper_guide, papers
+from .services.auth_context import current_user_id
 from .services.documents import owned
 
 router = APIRouter(prefix="/papers", tags=["论文分析"])
@@ -34,7 +35,7 @@ def analyze_paper(body: PaperAnalyzeIn, db: Session = Depends(get_db)):
 def list_analyses(document_ids: list[str] | None = Query(None),
                   limit: int = Query(100, ge=1, le=100), offset: int = Query(0, ge=0),
                   db: Session = Depends(get_db)):
-    query = select(PaperAnalysis).where(PaperAnalysis.user_id == get_settings().default_user_id)
+    query = select(PaperAnalysis).where(PaperAnalysis.user_id == current_user_id())
     if document_ids is not None:
         query = query.where(PaperAnalysis.document_id.in_(document_ids))
     total = db.scalar(select(func.count()).select_from(query.subquery()))

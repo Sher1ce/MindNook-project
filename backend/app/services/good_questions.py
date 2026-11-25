@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import LLMError
 from ..models import AnswerCorrection, GoodQuestion, KnowledgeEvidence, Question, Quiz, Subject, User, new_id, now
 from .answer_key import normalized_stem, question_hash, resolve_answer
@@ -90,7 +90,7 @@ def _fingerprint(db, question, points):
 
 def suggest_question(db, question_id):
     """Called after the submission transaction commits. Never changes a user's decision."""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     question = db.scalar(select(Question).join(Quiz).where(
         Question.id == question_id, Question.user_id == user_id, Quiz.user_id == user_id))
     if question is None:
@@ -182,7 +182,7 @@ def suggest_question(db, question_id):
 
 
 def scan_questions(db, question_ids=None):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     query = select(Question.id).join(Quiz).where(Question.user_id == user_id, Quiz.user_id == user_id)
     if question_ids is not None:
         query = query.where(Question.id.in_(question_ids))

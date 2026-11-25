@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from .config import get_settings
+from . import auth_models  # noqa: F401 — register cloud auth metadata before create_all
 from .models import Base, User
 from . import category_models  # noqa: F401 — register the 资 domain metadata before create_all
 from . import curation_models  # noqa: F401 — register immutable curation history
@@ -216,6 +217,7 @@ def make_engine(url: str):
             connection.create_function("casefold", 1, lambda value: (value or "").casefold(), deterministic=True)
             connection.create_function("knowledge_mastery", 4, _sqlite_mastery)
             cursor = connection.cursor()
+            cursor.execute("PRAGMA busy_timeout=15000")
             cursor.execute("PRAGMA journal_mode=WAL")
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
@@ -468,8 +470,10 @@ def init_db() -> None:
     with SessionLocal() as session:
         user_id = get_settings().default_user_id
         if session.get(User, user_id) is None:
-            session.add(User(id=user_id))
+            session.add(User(id=user_id, user_id=user_id))
             session.commit()
+        from .services.auth_service import bootstrap_cloud_auth
+        bootstrap_cloud_auth(session)
         # 语料按 text 去重，重复启动只补齐缺失条目。
         from .services.quotes import seed_quotes
         seed_quotes(session)

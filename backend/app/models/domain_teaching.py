@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
-from ..config import get_settings
+from ..services.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
 __all__ = ['Quiz', 'Question', 'QuestionVariant', 'QuizAttempt', 'AnswerCorrection', 'WritingTask', 'WritingSubmission', 'Course', 'CourseLesson', 'ASSISTANT_STYLE_DEFAULT', 'SubjectAssistant', 'LectureBlock', 'BlockAttempt', 'LessonPoint', 'DailyTaskCompletion', 'TeachingSession', 'SessionTurn']
@@ -175,7 +175,7 @@ class SubjectAssistant(Base):
         ForeignKey("subjects.id", ondelete="CASCADE"), primary_key=True
     )
     user_id: Mapped[str] = mapped_column(
-        String(100), default=lambda: get_settings().default_user_id, index=True
+        String(100), default=lambda: current_user_id(allow_default=True), index=True
     )
     persona: Mapped[str] = mapped_column(Text, default="")
     style: Mapped[dict] = mapped_column(JSON, default=lambda: dict(ASSISTANT_STYLE_DEFAULT))
@@ -219,7 +219,7 @@ class BlockAttempt(Base):
         ForeignKey("lecture_blocks.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[str] = mapped_column(
-        String(100), default=lambda: get_settings().default_user_id, index=True
+        String(100), default=lambda: current_user_id(allow_default=True), index=True
     )
     question_id: Mapped[str | None] = mapped_column(String(36))
     answer: Mapped[str] = mapped_column(Text, default="")

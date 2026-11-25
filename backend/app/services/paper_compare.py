@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select, text
 
 from ..curation_models import active_chunk
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..models import Chunk, Document, PaperAnalysis, PaperComparison, Subject, new_id
 from ..paper_compare_schemas import CompareCell, CompareReview, ExtractedPaper
@@ -124,7 +124,7 @@ def _document(db, identifier):
 
 
 def _resolve_sources(db, sources, request_deadline):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     pending = []
     seen = set()
     # Validate the entire request's known ownership before starting external work.
@@ -534,7 +534,7 @@ def compare(db, body):
     result = {"title": title, "subject_id": body.subject_id, "papers": refs, "rows": rows,
               "review": review, "review_md": _review_markdown(review, refs), "warnings": warnings}
     prepared = _prepare_note(result, request_deadline) if body.save_as_note else None
-    record = PaperComparison(id=new_id(), user_id=get_settings().default_user_id, title=title,
+    record = PaperComparison(id=new_id(), user_id=current_user_id(), title=title,
                              subject_id=body.subject_id, source_analysis_ids=[ref["analysis_id"] for ref in refs],
                              result=result)
     paths = []
@@ -610,7 +610,7 @@ def comparison_out(db, record):
 
 def list_comparisons(db, subject_id, limit, offset):
     _subject(db, subject_id)
-    query = select(PaperComparison).where(PaperComparison.user_id == get_settings().default_user_id)
+    query = select(PaperComparison).where(PaperComparison.user_id == current_user_id())
     if subject_id:
         query = query.where(PaperComparison.subject_id == subject_id)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
@@ -651,7 +651,7 @@ def save_note(db, comparison_id, body):
     try:
         _begin_write(db)
         record = db.scalar(select(PaperComparison).where(
-            PaperComparison.id == comparison_id, PaperComparison.user_id == get_settings().default_user_id,
+            PaperComparison.id == comparison_id, PaperComparison.user_id == current_user_id(),
         ).with_for_update().execution_options(populate_existing=True))
         if record is None:
             raise HTTPException(404, "未找到指定记录")

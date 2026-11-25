@@ -3,6 +3,7 @@
  * 保留既有 `from "./types"` / `from "../api/types"` 的导入路径与导出集合。
  */
 export type * from "./types/common";
+export type * from "./types/auth";
 export type * from "./types/document";
 export type * from "./types/notes";
 export type * from "./types/assistant";

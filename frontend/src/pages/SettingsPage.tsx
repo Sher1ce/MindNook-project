@@ -2,7 +2,10 @@ import { PageHeader } from "../components/PageHeader";
 import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
 import { DataManagementPanel } from "../components/DataManagementPanel";
 import { LLMConfigPanel } from "../components/LLMConfigPanel";
-import { useCallback, useEffect, useState } from "react";
+import { AccountSecurityPanel } from "../components/AccountSecurityPanel";
+import { AdminCloudPanel } from "../components/AdminCloudPanel";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
 import { api } from "../api/client";
 import type { Health, QuoteCategoryFilter, QuotePreferences } from "../api/types";
 import { Button } from "../components/Button";
@@ -12,9 +15,9 @@ import { useToast } from "../components/Toast";
 import { readWebUsage } from "../utils/research";
 import { THEMES, resolveTheme, setTheme, type ThemeId } from "../theme";
 
-type SettingsSection = "llm" | "learning" | "appearance" | "data";
+type SettingsSection = "cloud-admin" | "account" | "llm" | "learning" | "appearance" | "data";
 
-const SECTIONS: { id: SettingsSection; label: string; desc: string }[] = [
+const BASE_SECTIONS: { id: SettingsSection; label: string; desc: string }[] = [
   { id: "llm", label: "模型与密钥", desc: "API Key 与识图" },
   { id: "learning", label: "学习与助手", desc: "档案与主动提醒" },
   { id: "appearance", label: "外观与名言", desc: "主题皮肤与名言" },
@@ -210,7 +213,25 @@ function SkinPicker() {
 
 export function SettingsPage() {
   const toast = useToast();
-  const [section, setSection] = useState<SettingsSection>("llm");
+  const { authEnabled, isAdmin, quota } = useAuth();
+  const sections = useMemo(() => {
+    const list: { id: SettingsSection; label: string; desc: string }[] = [];
+    if (authEnabled && isAdmin) {
+      list.push({ id: "cloud-admin", label: "云端后台管理", desc: "用户、邀请码与数据" });
+    }
+    if (authEnabled) {
+      list.push({ id: "account", label: "账号与配额", desc: "密码与今日用量" });
+    }
+    for (const item of BASE_SECTIONS) {
+      if (item.id === "data" && authEnabled && !isAdmin) {
+        list.push({ id: "data", label: "服务状态", desc: "模型与检索运行状态" });
+      } else {
+        list.push(item);
+      }
+    }
+    return list;
+  }, [authEnabled, isAdmin]);
+  const [section, setSection] = useState<SettingsSection>(() => (authEnabled && isAdmin ? "cloud-admin" : "llm"));
   const [health, setHealth] = useState<Health | null>(null);
   const [usage] = useState(() => readWebUsage());
   const [loading, setLoading] = useState(true);
@@ -244,7 +265,7 @@ export function SettingsPage() {
 
       <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
         <nav aria-label="设置分类" className="flex gap-1.5 overflow-x-auto lg:flex-col">
-          {SECTIONS.map((item) => {
+          {sections.map((item) => {
             const active = section === item.id;
             return (
               <button
@@ -265,6 +286,10 @@ export function SettingsPage() {
         </nav>
 
         <div className="min-w-0 rounded-panel border border-line bg-ground p-5 sm:p-6">
+          {section === "cloud-admin" && authEnabled && isAdmin && <AdminCloudPanel />}
+
+          {section === "account" && authEnabled && <AccountSecurityPanel />}
+
           {section === "llm" && <LLMConfigPanel onSaved={() => void load()} />}
 
           {section === "learning" && (
@@ -287,7 +312,7 @@ export function SettingsPage() {
                     {[
                       ["语言模型", `${health.llm.configured ? "已配置" : "未配置"} · ${health.llm.model || "未指定"}`],
                       ["资料检索", `${health.embeddings.mode === "hybrid" ? "混合检索" : "全文检索"} · ${health.embeddings.model}`],
-                      ["联网搜索", `${health.search.tavily_configured ? "已配置" : "未配置"}（今日已用 ${usage.used}/${usage.limit}）`],
+                      ["联网搜索", `${health.search.tavily_configured ? "已配置" : "未配置"}（今日已用 ${authEnabled && quota ? `${quota.daily_web_used}/${quota.daily_web_limit ?? "不限"}` : `${usage.used}/${usage.limit}`}）`],
                       ["后端服务", health.status === "ok" ? `运行正常 · ${health.version}` : health.status],
                     ].map(([label, value]) => (
                       <div key={label} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
@@ -302,7 +327,7 @@ export function SettingsPage() {
                   </div>
                 )}
               </div>
-              <DataManagementPanel />
+              {(!authEnabled || isAdmin) && <DataManagementPanel />}
             </div>
           )}
         </div>

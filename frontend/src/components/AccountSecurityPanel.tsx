@@ -1,0 +1,133 @@
+import { useState, type FormEvent } from "react";
+import { api } from "../api/client";
+import { useAuth } from "../contexts/AuthContext";
+import { Button } from "./Button";
+import { useToast } from "./Toast";
+
+export function AccountSecurityPanel() {
+  const toast = useToast();
+  const { user, quota, refresh, logout } = useAuth();
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  if (!user) return null;
+
+  async function handleChangePassword(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    if (!oldPassword) {
+      toast("请输入原密码", "error");
+      return;
+    }
+    if (newPassword.length < 8) {
+      toast("新密码长度至少为 8 位", "error");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast("两次输入的新密码不一致", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.authChangePassword({ old_password: oldPassword, new_password: newPassword });
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast("密码修改成功，请使用新密码重新登录。", "success");
+      await refresh();
+    } catch (error) {
+      toast(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
+        <div>
+          <h2 className="text-base font-semibold text-text">我的账号与配额</h2>
+          <p className="mt-1 text-xs text-muted">查看当前登录身份、今日额度使用情况及修改登录密码。</p>
+        </div>
+        <Button variant="secondary" onClick={() => void logout()}>
+          退出登录
+        </Button>
+      </div>
+
+      <dl className="divide-y divide-line border-t border-b border-line text-sm">
+        <div className="flex items-center justify-between gap-3 py-2.5">
+          <dt className="font-medium text-text">用户名</dt>
+          <dd className="text-muted">{user.username}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3 py-2.5">
+          <dt className="font-medium text-text">显示昵称</dt>
+          <dd className="text-muted">{user.display_name || user.username}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3 py-2.5">
+          <dt className="font-medium text-text">账号角色</dt>
+          <dd className="text-muted">{user.role === "admin" ? "管理员（无每日额度限制）" : "内测成员"}</dd>
+        </div>
+        {quota && (
+          <>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="font-medium text-text">今日 AI 对话用量</dt>
+              <dd className="num text-muted">
+                {quota.daily_chat_used} / {quota.daily_chat_limit ?? "不限"}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="font-medium text-text">今日联网搜索用量</dt>
+              <dd className="num text-muted">
+                {quota.daily_web_used} / {quota.daily_web_limit ?? "不限"}
+              </dd>
+            </div>
+          </>
+        )}
+      </dl>
+
+      <form onSubmit={(event) => void handleChangePassword(event)} className="space-y-4">
+        <h3 className="text-sm font-semibold text-text">修改登录密码</h3>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium text-text">原密码</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              disabled={saving}
+              value={oldPassword}
+              onChange={(e) => setOldPassword(e.target.value)}
+              className="h-9 w-full text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium text-text">新密码（至少 8 位）</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              disabled={saving}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="h-9 w-full text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium text-text">确认新密码</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              disabled={saving}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="h-9 w-full text-sm"
+            />
+          </label>
+        </div>
+        <Button type="submit" busy={saving}>
+          更新密码并重新登录
+        </Button>
+      </form>
+    </div>
+  );
+}

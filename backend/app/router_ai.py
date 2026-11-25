@@ -15,12 +15,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import UserSettings
 from .schemas.assistant import AskIn, AskOut, AssistantSettings
 from .services import ai_tools
 from .services import assistant_ask, assistant_hints
+from .services.auth_context import current_user_id
 from .services.ai_contract import ToolBudget
 
 router = APIRouter(prefix="/ai", tags=["AI 工具层"])
@@ -37,12 +37,12 @@ def call_tool(name: str, body: ToolCallIn, db: Session = Depends(get_db)) -> dic
               if body.budget_session_id else ToolBudget())
     budget.new_turn()  # 调试端点的一次请求按一个回合计
     return ai_tools.call(name, body.arguments,
-                         user_id=get_settings().default_user_id, budget=budget)
+                         user_id=current_user_id(), budget=budget)
 
 
 @router.post("/assistant/ask", response_model=AskOut)
 def assistant_ask_route(body: AskIn, db: Session = Depends(get_db)):
-    result = assistant_ask.ask(db, get_settings().default_user_id, body)
+    result = assistant_ask.ask(db, current_user_id(), body)
     from .services.exam_guard import guard_output
     guard_output(db)
     return result
@@ -50,18 +50,18 @@ def assistant_ask_route(body: AskIn, db: Session = Depends(get_db)):
 
 @router.get("/assistant/hints")
 def assistant_hints_route(db: Session = Depends(get_db)):
-    return assistant_hints.hints(db, get_settings().default_user_id)
+    return assistant_hints.hints(db, current_user_id())
 
 
 @router.get("/assistant/settings", response_model=AssistantSettings)
 def assistant_settings(db: Session = Depends(get_db)):
-    return AssistantSettings(ai_proactive_hints=assistant_hints.enabled(db, get_settings().default_user_id))
+    return AssistantSettings(ai_proactive_hints=assistant_hints.enabled(db, current_user_id()))
 
 
 @router.put("/assistant/settings", response_model=AssistantSettings)
 def save_assistant_settings(body: AssistantSettings, db: Session = Depends(get_db)):
     values = body.model_dump()
-    db.execute(insert(UserSettings).values(user_id=get_settings().default_user_id, **values)
+    db.execute(insert(UserSettings).values(user_id=current_user_id(), **values)
                .on_conflict_do_update(index_elements=["user_id"], set_=values))
     db.commit()
     return body

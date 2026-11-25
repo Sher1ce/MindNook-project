@@ -10,6 +10,7 @@ from .db import get_db
 from .schemas import DailyPlanOut, PlanTaskCompleteIn, PlanTaskCompleteOut
 from .schemas.review import LegacyDailyPlanOut
 from .services import daily_plan, plan_completion
+from .services.auth_context import current_user_id
 
 router = APIRouter(tags=["学习闭环"])
 
@@ -23,7 +24,7 @@ def get_daily_plan(day: date | None = Query(None), subject_id: str | None = None
                    course_id: str | None = None, mode: Literal["normal", "cram"] = "normal",
                    db: Session = Depends(get_db)):
     result = daily_plan.build_daily_plan(
-        db, user_id=get_settings().default_user_id, day=day,
+        db, user_id=current_user_id(), day=day,
         subject_id=subject_id, course_id=course_id, mode=mode)
     if not get_settings().r7_plan_enabled:
         # v2 restored word/retention snapshots remain readable on rollback.
@@ -38,12 +39,12 @@ def get_daily_plan(day: date | None = Query(None), subject_id: str | None = None
 def get_plan_content(task_id: str, task_token: str = Header("", alias="X-Plan-Task-Token"),
                      db: Session = Depends(get_db)):
     return plan_completion.task_content(
-        db, user_id=get_settings().default_user_id, task_id=task_id, task_token=task_token)
+        db, user_id=current_user_id(), task_id=task_id, task_token=task_token)
 
 
 def _complete(db, task_id, body):
     result = plan_completion.complete_task(
-        db, user_id=get_settings().default_user_id, task_id=task_id,
+        db, user_id=current_user_id(), task_id=task_id,
         task_token=body.task_token, idempotency_key=body.idempotency_key,
         action_refs=[ref.model_dump() for ref in body.action_refs])
     payload = daily_plan.read_task_token(body.task_token)

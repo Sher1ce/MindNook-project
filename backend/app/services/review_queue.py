@@ -4,25 +4,25 @@ from collections import defaultdict, deque
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import aliased
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Chapter, Document, Question, ReviewItem, Subject, UserSettings, now
 from .srs import review_date
 
 
 def quota_for(db):
-    settings = db.get(UserSettings, get_settings().default_user_id)
+    settings = db.get(UserSettings, current_user_id())
     return settings.review_daily_quota if settings else 10
 
 
 def reviewed_today(db, timestamp):
     return db.scalar(select(func.count()).select_from(ReviewItem).where(
-        ReviewItem.user_id == get_settings().default_user_id,
+        ReviewItem.user_id == current_user_id(),
         ReviewItem.last_review_date == review_date(timestamp),
     ))
 
 
 def review_rows(db, subject_id=None):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     source = aliased(Document)
     chapter = aliased(Chapter)
     doc_chapter = aliased(Chapter)

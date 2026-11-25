@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..curation_models import active_chunk
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Chunk, Document, Question, Quiz, ReviewItem, KnowledgePoint, now
 from ..schemas import MistakeOut, MistakeQuestion, MistakeReview
 from . import prompts
@@ -35,7 +35,7 @@ def create_mistake(db, payload) -> dict:
         payload["subject_id"] = chapter.subject_id
     classification = None
     if not payload.get("subject_id") and not payload.get("chapter_id"):
-        result = classify(db, get_settings().default_user_id, payload["question_text"], "question")
+        result = classify(db, current_user_id(), payload["question_text"], "question")
         auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
         classification = classification_out(result, auto)
         if auto:
@@ -62,7 +62,7 @@ def create_mistake(db, payload) -> dict:
     result = generate_object(prompts.MISTAKE, {
         **payload, "sources": sources, "image_context": image_text,
     }, GeneratedMistake)
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     quiz = Quiz(user_id=user_id, title="手动录入",
                 document_ids=list(dict.fromkeys(item for item in (document_id, image_id) if item)))
     db.add(quiz)

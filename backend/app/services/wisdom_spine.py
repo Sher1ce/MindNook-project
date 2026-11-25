@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..memory_models import LearnerMemory
 from ..models import (
     Chapter, Chunk, Document, KnowledgeEvidence, KnowledgePoint,
@@ -100,7 +100,7 @@ def _default_seed_contract(title: str, text_blob: str) -> tuple[str, str, str, l
 
 def rebuild_subject_spine(db: Session, user_id: str | None, subject_id: str) -> dict[str, Any]:
     """构建或刷新学科一级线性主干（反向先修拓扑序 + 成环回退 + 冷启动种子子技能与资料锚点）。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     subject = _owned_subject(db, subject_id, uid)
     chapters = list(db.scalars(select(Chapter).where(Chapter.user_id == uid, Chapter.subject_id == subject.id).order_by(Chapter.order_index.asc(), Chapter.id.asc())))
     points = list(db.scalars(select(KnowledgePoint).where(KnowledgePoint.user_id == uid, KnowledgePoint.subject_id == subject.id).order_by(KnowledgePoint.importance.desc(), KnowledgePoint.created_at.asc(), KnowledgePoint.id.asc())))
@@ -282,7 +282,7 @@ def collect_subskill_evidences(db: Session, user_id: str, sub_skill_id: str) -> 
 
 def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: str | None = None) -> dict[str, Any]:
     """返回智慧库全景：学科列表、一级线性主干节点、资料画像与急诊数。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     all_subjects = list(db.scalars(select(Subject).where(Subject.user_id == uid).order_by(Subject.created_at.asc(), Subject.id.asc())))
     node_counts = dict(db.execute(select(WisdomNode.subject_id, func.count(WisdomNode.id)).where(WisdomNode.user_id == uid, WisdomNode.status == "active").group_by(WisdomNode.subject_id)).all())
 

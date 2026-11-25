@@ -20,7 +20,7 @@ function notifyToday(count: number) {
   const now = new Date();
   const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
   if (localStorage.getItem("cram_notify") !== "1" || localStorage.getItem("cram_notify_date") === today) return;
-  new Notification("AI-learner 考试救急", { body: `今天有 ${count} 个知识点建议复习` });
+  new Notification("MindNook 考试救急", { body: `今天有 ${count} 个知识点建议复习` });
   localStorage.setItem("cram_notify_date", today);
 }
 

@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import Card
 from .schemas import CardOut, CardsIn, OK
+from .services.auth_context import current_user_id
 from .services.documents import owned, validate_documents
 from .services.quiz import generate_cards
 from .services.retrieval import retrieve
@@ -28,7 +28,7 @@ def create_cards(body: CardsIn, db: Session = Depends(get_db)):
 
 @router.get("", response_model=list[CardOut])
 def list_cards(document_id: str | None = None, db: Session = Depends(get_db)):
-    query = select(Card).where(Card.user_id == get_settings().default_user_id)
+    query = select(Card).where(Card.user_id == current_user_id())
     if document_id:
         query = query.where(Card.source_document_id == document_id)
     return db.scalars(query.order_by(Card.created_at.desc())).all()

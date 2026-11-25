@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import exists, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..curation_models import active_chunk
 from ..models import (
     AiNote, Chunk, Course, CourseLesson, Document, KnowledgePoint,
@@ -237,7 +237,7 @@ def _mistakes(builder, point_ids, subject_id=None):
 def _home(builder):
     db, uid = builder.db, builder.user_id
     # 当前唯一计划服务已核对为只读 GET 投影；不调用任何生成/完成接口。
-    if uid == get_settings().default_user_id:
+    if uid == current_user_id(allow_default=True):
         plan = daily_plan.build_daily_plan(db, user_id=uid)
         builder.add("today", {"day": plan["day"], "total_minutes": plan["total_minutes"],
             "completed_minutes": plan["completed_minutes"], "items": [{

@@ -74,6 +74,16 @@ class Settings(BaseSettings):
     port: int = 8000
     database_url: str = "sqlite:///./data/study.db"
     default_user_id: str = "local"
+    auth_enabled: bool = False
+    auth_secret_key: str = ""
+    auth_cookie_secure: bool = False
+    auth_session_ttl_days: int = Field(default=14, ge=1, le=90)
+    auth_trust_proxy: bool = False
+    admin_username: str = "admin"
+    admin_password: str = ""
+    initial_invite_code: str = ""
+    member_daily_chat_limit: int = Field(default=100, ge=1, le=10000)
+    member_daily_web_limit: int = Field(default=30, ge=0, le=10000)
     category_max_depth: int = Field(default=12, ge=1, le=100)
     category_max_nodes: int = Field(default=1000, ge=1, le=10000)
     category_max_total: int = Field(default=10000, ge=1, le=100000)
@@ -141,6 +151,22 @@ def write_env_updates(updates: dict[str, str], env_path: Path | None = None,
 
 
 @lru_cache
-def get_settings() -> Settings:
+def _load_settings() -> Settings:
     env_files = (BUNDLE_DIR / ".env", ENV_FILE) if BUNDLE_DIR != ROOT_DIR else ENV_FILE
     return Settings(_env_file=env_files)
+
+
+def get_settings() -> Settings:
+    settings = _load_settings()
+    if settings.auth_enabled:
+        from .services.auth_context import bound_user_id
+
+        # Legacy callers still read default_user_id. Give them the same owner
+        # as converted callers without mutating the cached desktop settings.
+        user_id = bound_user_id()
+        if user_id is not None and user_id != settings.default_user_id:
+            return settings.model_copy(update={"default_user_id": user_id})
+    return settings
+
+
+get_settings.cache_clear = _load_settings.cache_clear

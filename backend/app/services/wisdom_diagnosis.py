@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import ChatSession, Subject, now
 from ..wisdom_models import (
     WisdomDiagnosis,
@@ -159,7 +159,7 @@ def get_active_diagnosis(
     session_id: str,
 ) -> WisdomDiagnosisOut | None:
     """获取当前会话未结案且未过期的活跃诊断；若已超时则通过 CAS 自动收口。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = db.scalar(
         select(WisdomDiagnosis).where(
             WisdomDiagnosis.user_id == uid,
@@ -201,7 +201,7 @@ def start_or_resume_diagnosis(
 ) -> WisdomDiagnosisOut:
     """开启或恢复当前会话的 5 态诊断状态机，并尝试签发首道微检验。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     _owned_session(db, uid, body.session_id)
 
     active = get_active_diagnosis(db, uid, body.session_id)
@@ -354,7 +354,7 @@ def advance_diagnosis_on_check_submit(
     expected_version: int | None = None,
 ) -> WisdomDiagnosisOut | None:
     """微检验提交后通过 version CAS 原子推进 5 态诊断机（含独立反证安全重开）。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = db.scalar(
         select(WisdomDiagnosis).where(
             WisdomDiagnosis.user_id == uid,
@@ -443,7 +443,7 @@ def exit_diagnosis(
 ) -> WisdomDiagnosisExitOut:
     """用户显式退出诊断：通过 version CAS 原子置为 closure(skipped) 并切换 DIRECT_EXPLAIN。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = _owned_diagnosis(db, uid, diagnosis_id)
     if row.phase == "closure":
         return WisdomDiagnosisExitOut(

@@ -143,7 +143,7 @@ export function ChatMessageItem({
   return (
     <div className="chat-message flex justify-start" id={`chat-message-${message.id}`}>
       <div className="w-full bg-white py-3">
-        <p className="mb-2 text-[13px] text-muted">AI-learner</p>
+        <p className="mb-2 text-[13px] text-muted">MindNook</p>
         {!streaming && <ResearchTrace stages={message.stages} meta={message} />}
         {streaming && !message.content ? (
           <p role="status" className="flex items-center gap-2 text-sm text-muted">

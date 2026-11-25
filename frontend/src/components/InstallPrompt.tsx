@@ -109,7 +109,7 @@ export function InstallPrompt() {
   return <>
     {showInstall && footer && createPortal(
       <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-panel border border-line bg-ground p-4" aria-label="安装应用">
-        <p className="text-sm text-muted">安装 AI-learner，离线也能打开应用。学习数据仍需联网。</p>
+        <p className="text-sm text-muted">安装 MindNook，离线也能打开应用。学习数据仍需联网。</p>
         <Button variant="secondary" busy={installing} onClick={() => void install()}>安装到桌面</Button>
       </div>, footer)}
     {waiting && createPortal(

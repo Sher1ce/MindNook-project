@@ -444,8 +444,8 @@ def _existing_claim(db: Session, scope: str, key: str):
 
 
 def _current_user_id(db: Session) -> str:
-    from ..config import get_settings
-    return get_settings().default_user_id
+    from .auth_context import current_user_id
+    return current_user_id()
 
 
 def _save_claim(db: Session, scope: str, key: str | None, fingerprint: str, response: dict) -> None:

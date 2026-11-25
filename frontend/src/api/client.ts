@@ -3,6 +3,7 @@
  * 保留既有 `api.xxx(...)` 调用与 `from "../api/client"` 的导入方式。
  */
 export * from "./client/core";
+export * from "./client/auth";
 export * from "./client/courses";
 export * from "./client/documents";
 export * from "./client/writing";
@@ -43,8 +44,10 @@ import { wordPlanApi } from "./client/wordplan";
 import { memoryApi } from "./client/memory";
 import { wisdomApi } from "./client/wisdom";
 import { workspaceApi } from "./client/workspace";
+import { authApi } from "./client/auth";
 
 export const api = {
+  ...authApi,
   ...coursesApi,
   ...documentsApi,
   ...writingApi,

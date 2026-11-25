@@ -4,9 +4,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import GoodQuestion, Question, Quiz
+from .services.auth_context import current_user_id
 from .services.documents import owned
 from .services.good_questions import question_out, scan_questions
 
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/good-questions", tags=["好题库"])
 @router.get("")
 def list_good_questions(category: Literal["classic", "comprehensive", "trap"] | None = None,
                         subject_id: str | None = None, db: Session = Depends(get_db)):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     query = select(GoodQuestion).join(Question).join(Quiz).where(
         GoodQuestion.user_id == user_id, Question.user_id == user_id, Quiz.user_id == user_id,
         GoodQuestion.status != "rejected")

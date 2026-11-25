@@ -173,6 +173,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/models/__init__.py` | shared | 七域门面 re-export 与显式 `__all__`，导入时完整注册原 50 张表 |
 | `backend/app/models/base.py` | shared | 唯一 Base、Identity/Owned/Created、统一时钟及 ID 工具 |
 | `backend/app/models/domain_shared.py` | shared | 用户、档案、学科、设置、幂等、名言及跨域学习事件 |
+| `backend/app/auth_models.py` | shared | 云端账号、邀请码和每日额度，由数据库初始化注册 |
 | `backend/app/models/domain_teaching.py` | 教 | 测验/题目/作答、写作、课程/课时、助教、讲义块、课时知识点映射、教学会话 |
 | `backend/app/models/domain_knowledge.py` | 知 | 知识点、类比、证据、知识点关联、笔记与草稿 |
 | `backend/app/models/domain_review.py` | 复 | 复习条目/历史、卡片、生词/例句缓存及错题三态 |
@@ -218,6 +219,10 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_cram.py` | 复 | router | 知识点与生词的冲刺优先队列 |
 | `backend/app/router_curation.py` | 资 | router | 资料治理任务/建议查询、手动扫描、接受/拒绝与自动修改回滚 |
 | `backend/app/router_data.py` | 资 | router | 用户数据导出/导入/备份列表与恢复（zip 校验、自动备份、回滚） |
+| `backend/app/router_auth.py` | shared | router | 云端登录、邀请注册、会话和管理接口 |
+| `backend/app/services/auth_context.py` | shared | service | 请求与后台任务的用户身份、权限和存储路径标识 |
+| `backend/app/services/auth_service.py` | shared | service | 密码、会话签名、来源校验、认证限流与每日额度 |
+| `backend/app/services/auth_admin.py` | shared | service | 账号和邀请管理、数据库和上传概况 |
 | `backend/app/router_documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
 | `backend/app/router_good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/router_knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算、解释能力判定、先修路径与推荐 |

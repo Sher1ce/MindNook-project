@@ -7,12 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import Document
 from .schemas import ResearchIngestIn, ResearchIngestOut
 from .services import documents as service
 from .services import limits
+from .services.auth_context import current_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/research", tags=["研究"])
@@ -26,7 +26,7 @@ def download(url: str):
 
 def _existing_document(db: Session, url: str) -> Document | None:
     return db.scalar(select(Document).where(
-        Document.user_id == get_settings().default_user_id,
+        Document.user_id == current_user_id(),
         Document.source_url == url,
     ).order_by(Document.created_at, Document.id))
 

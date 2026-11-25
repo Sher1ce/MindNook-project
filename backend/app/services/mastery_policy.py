@@ -5,7 +5,7 @@ or missing statuses fall back to the lowest level, without certifying mastery.
 """
 from sqlalchemy import case, select
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import KnowledgePoint
 from .knowledge_evidence import STATUSES
 
@@ -38,7 +38,7 @@ def status_rank():
 def weak_points(db, subject_id=None, limit=None, *, user_id=None):
     """Read owned weak points, ordered by status, error count, then stable ID."""
     query = select(KnowledgePoint).where(
-        KnowledgePoint.user_id == (user_id or get_settings().default_user_id),
+        KnowledgePoint.user_id == (user_id or current_user_id()),
         weak_condition(),
     )
     if subject_id is not None:

@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import LLMError, get_llm
 from ..models import Course, KnowledgePoint, LearningEvent, LectureBlock, Subject, now
 from .documents import owned
@@ -86,7 +86,7 @@ def schedule_check(db: Session, block_id: str, question: str, due_in_days: int =
     question = question.strip()
     if not question or len(question) > 8000 or type(due_in_days) is not int or not 0 <= due_in_days <= 36500:
         raise HTTPException(422, "题目不能为空且不超过 8000 字，到期天数须为 0–36500 的整数")
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     block, course = _block(db, block_id, user_id)
     current = now()
     previous = db.scalar(select(LearningEvent).where(
@@ -184,7 +184,7 @@ def schedule_for_wrong_answer(db: Session, *, user_id: str, subject_id: str | No
 
 
 def due_retention(db: Session, subject_id: str | None = None):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     if subject_id is not None:
         owned(db, Subject, subject_id)
     result = aliased(LearningEvent)
@@ -211,7 +211,7 @@ def due_retention(db: Session, subject_id: str | None = None):
 
 def summary(db: Session, subject_id: str | None = None):
     """复测概览：到期数、排期总数、近 7 天通过率与最近未过题目。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     if subject_id is not None:
         owned(db, Subject, subject_id)
     base = [LearningEvent.user_id == user_id]
@@ -255,7 +255,7 @@ def submit_retention(db: Session, event_id: str, answer: str, *, commit=True, be
     answer = answer.strip()
     if not answer or len(answer) > 16000:
         raise HTTPException(422, "答案不能为空且不超过 16000 字")
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     check = db.scalar(select(LearningEvent).where(
         LearningEvent.id == event_id, LearningEvent.user_id == user_id,
         LearningEvent.kind == "check",

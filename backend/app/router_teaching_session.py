@@ -4,9 +4,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .services import idempotency, session_machine as machine
+from .services.auth_context import current_user_id
 
 router = APIRouter(prefix="/teaching/sessions", tags=["教学会话"])
 
@@ -41,13 +41,13 @@ def mutate(db, action):
 
 @router.post("")
 def create(body: CreateIn, db: Session = Depends(get_db)):
-    return mutate(db, lambda: machine.create(db, body.subject_id, body.block_id, get_settings().default_user_id))
+    return mutate(db, lambda: machine.create(db, body.subject_id, body.block_id, current_user_id()))
 
 
 @router.post("/{session_id}/answer")
 def answer(session_id: str, body: AnswerIn, db: Session = Depends(get_db),
            idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     machine.owned_session(db, session_id, user_id)  # Authorize before cached response lookup.
     key = idempotency.request_key(idempotency_key, body.idempotency_key)
     payload = body.model_dump(exclude={"idempotency_key"})
@@ -59,22 +59,22 @@ def answer(session_id: str, body: AnswerIn, db: Session = Depends(get_db),
 
 @router.post("/{session_id}/reveal")
 def reveal(session_id: str, body: RevealIn, db: Session = Depends(get_db)):
-    row = machine.owned_session(db, session_id, get_settings().default_user_id)
+    row = machine.owned_session(db, session_id, current_user_id())
     return mutate(db, lambda: machine.reveal(db, row, body.reason))
 
 
 @router.post("/{session_id}/resume")
 def resume(session_id: str, db: Session = Depends(get_db)):
-    row = machine.owned_session(db, session_id, get_settings().default_user_id)
+    row = machine.owned_session(db, session_id, current_user_id())
     return mutate(db, lambda: machine.resume(db, row))
 
 
 @router.get("/{session_id}")
 def detail(session_id: str, db: Session = Depends(get_db)):
-    return machine.detail(db, machine.owned_session(db, session_id, get_settings().default_user_id))
+    return machine.detail(db, machine.owned_session(db, session_id, current_user_id()))
 
 
 @router.post("/{session_id}/finish")
 def finish(session_id: str, db: Session = Depends(get_db)):
-    row = machine.owned_session(db, session_id, get_settings().default_user_id)
+    row = machine.owned_session(db, session_id, current_user_id())
     return mutate(db, lambda: machine.finish(db, row))

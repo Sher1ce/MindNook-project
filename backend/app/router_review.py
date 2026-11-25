@@ -11,6 +11,7 @@ from .db import get_db
 from .models import LearningEvent, Question, ReviewHistory, ReviewItem, UserSettings, now
 from .schemas import (AttemptIn, AttemptOut, OK, ReviewDeferIn, ReviewHistoryOut, ReviewOut,
                       ReviewSettingsIn, ReviewStats, ReviewSubject)
+from .services.auth_context import current_user_id
 from .services.documents import owned
 from .services.quiz import grade_question
 from .services.srs import review_date, schedule
@@ -90,7 +91,7 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db),
 
 
 def _attempt_review(db, item_id, body):
-    plan_snapshot = validate_plan_context(db, user_id=get_settings().default_user_id,
+    plan_snapshot = validate_plan_context(db, user_id=current_user_id(),
                                          plan_context=body.plan_context,
                                          action_kind="review_item", ref_id=item_id)
     item = owned(db, ReviewItem, item_id)
@@ -202,7 +203,7 @@ def review_settings(db: Session = Depends(get_db)):
 @router.put("/settings", response_model=ReviewSettingsIn)
 def save_review_settings(body: ReviewSettingsIn, db: Session = Depends(get_db)):
     values = body.model_dump()
-    db.execute(insert(UserSettings).values(user_id=get_settings().default_user_id, **values)
+    db.execute(insert(UserSettings).values(user_id=current_user_id(), **values)
                .on_conflict_do_update(index_elements=["user_id"], set_=values))
     db.commit()
     return body

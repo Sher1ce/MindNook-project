@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..curation_models import active_chunk
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import get_llm
 from ..models import Chunk, Course, CourseLesson, Document, Question, Quiz, QuizAttempt, Subject, now
 from ..schemas import (
@@ -111,7 +111,7 @@ def _generate(llm, prompt: str, payload: dict, hits, model, message: str, valida
 
 def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     """资料 + 目标 → 课程与全部课时；失败不落库。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     existing = _existing_course(db, user_id, body.request_id)
     if existing is not None:
         return existing
@@ -323,7 +323,7 @@ def lesson_out(lesson: CourseLesson, current: CourseProgress) -> CourseLessonOut
 
 
 def course_list(db: Session, limit: int = COURSE_LIMIT, after: str | None = None) -> list[CourseOut]:
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     query = select(Course).where(Course.user_id == user_id)
     if after:
         anchor = db.scalar(select(Course).where(Course.id == after, Course.user_id == user_id))
@@ -354,7 +354,7 @@ def course_page(db: Session, limit: int, after: str | None):
     has_more = len(items) > limit
     items = items[:limit]
     total = db.scalar(select(func.count()).select_from(Course).where(
-        Course.user_id == get_settings().default_user_id))
+        Course.user_id == current_user_id()))
     return {"items": items, "total": total, "has_more": has_more,
             "next_cursor": items[-1].id if has_more else None}
 

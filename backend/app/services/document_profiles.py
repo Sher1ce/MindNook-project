@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Document, now
 from ..wisdom_models import (
     DOCUMENT_ROLES,
@@ -35,7 +35,7 @@ _LECTURE_RE = re.compile(r"(讲义|教材|课件|课本|课堂|第[一二三四�
 
 
 def _owned_doc(db: Session, document_id: str, user_id: str | None = None) -> Document:
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     doc = db.get(Document, document_id)
     if doc is None or doc.user_id != uid:
         raise HTTPException(404, "未找到指定资料")
@@ -187,7 +187,7 @@ def list_document_profiles(
     role: str | None = None,
 ) -> list[dict[str, Any]]:
     """列出用户资料画像（含资料标题与学科归属），供智慧库脉络视图与路由筛选使用。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     stmt = (
         select(DocumentProfile, Document)
         .join(Document, Document.id == DocumentProfile.document_id)

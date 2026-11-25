@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import (
     BlockAttempt, Course, KnowledgeEvidence, KnowledgePoint, LearningEvent, LectureBlock,
     MistakeState, Subject, now,
@@ -52,7 +52,7 @@ def day_bounds(day: str) -> tuple[datetime, datetime]:
 def owned_subject(db, subject_id: str) -> Subject:
     subject = db.scalar(select(Subject).where(
         Subject.id == subject_id,
-        Subject.user_id == get_settings().default_user_id,
+        Subject.user_id == current_user_id(),
     ))
     if subject is None:
         raise HTTPException(404, "未找到指定记录")
@@ -349,9 +349,9 @@ def weekly_report(db, subject_id: str | None = None) -> dict:
     """Read-only seven Beijing-day report, optionally grouped across owned subjects."""
     subject_id = subject_id or None
     subjects = ([owned_subject(db, subject_id)] if subject_id else list(db.scalars(
-        select(Subject).where(Subject.user_id == get_settings().default_user_id)
+        select(Subject).where(Subject.user_id == current_user_id())
         .order_by(Subject.name, Subject.id))))
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     subject_ids = [subject.id for subject in subjects]
     until = today()
     since = (date.fromisoformat(until) - timedelta(days=WEEK_DAYS - 1)).isoformat()

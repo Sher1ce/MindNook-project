@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import WritingSubmission, WritingTask
 from .schemas import (
@@ -11,12 +10,13 @@ from .schemas import (
 )
 from .services import writing as service
 from .services import idempotency
+from .services.auth_context import current_user_id
 
 router = APIRouter(prefix="/writing", tags=["写作助手"])
 
 
 def user_id():
-    return get_settings().default_user_id
+    return current_user_id()
 
 
 @router.post("/tasks/generate", response_model=WritingTaskOut)

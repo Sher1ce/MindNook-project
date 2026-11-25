@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..memory_models import LearnerMemory
 from ..models import Subject, now
 from ..wisdom_models import (
@@ -51,7 +51,7 @@ def run_subskill_clustering_batch(
 ) -> WisdomClusterRunOut:
     """扫描同学科活跃 candidate 子技能并执行严格非传递完全连接聚类合并（保留完整撤销快照）。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     _owned_subject(db, subject_id, uid)
 
     rows = list(
@@ -254,7 +254,7 @@ def revert_subskill_merge(
 ) -> WisdomSubskillMergeRevertOut:
     """依据 snapshot_json 完整撤销一次子技能聚类合并，恢复源技能状态、别名与全部节点/题目/记忆绑定。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     merge = _owned_merge(db, merge_id, uid)
     if merge.status != "applied":
         raise HTTPException(409, "该子技能合并记录已撤销，无法重复操作")

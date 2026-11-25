@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Document, KnowledgeEvidence, KnowledgePrerequisite, Subject, now
 from ..wisdom_models import (
     WisdomLink,
@@ -118,7 +118,7 @@ def list_wisdom_links(
     status: str | None = None,
 ) -> list[WisdomLinkOut]:
     """查询用户智慧库关联边；node_id 匹配入边或出边。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     if subject_id is not None:
         _owned_subject(db, subject_id, uid)
     stmt = select(WisdomLink).where(WisdomLink.user_id == uid)
@@ -262,7 +262,7 @@ def recompute_subject_links(
     subject_id: str,
 ) -> WisdomLinksRecomputeOut:
     """重算学科全部关联边：prerequisite / exam_combo / shared_weakness（90 天对照估计）。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     _owned_subject(db, subject_id, uid)
     nodes = list(
         db.scalars(
@@ -471,7 +471,7 @@ def get_active_graph_edges(db: Session, user_id: str | None, subject_id: str | N
     """为 WisdomRouter 提供非归档图边列表（供 1-hop 有界传播使用）。"""
     if not subject_id:
         return []
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     rows = list(
         db.scalars(
             select(WisdomLink).where(

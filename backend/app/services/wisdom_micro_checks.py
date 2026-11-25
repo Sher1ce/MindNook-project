@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import ChatSession, KnowledgeEvidence, KnowledgePoint, now
 from ..wisdom_models import (
     WisdomMicroCheck, WisdomNode, WisdomNodePoint,
@@ -66,7 +66,7 @@ def issue_micro_check(
 ) -> WisdomMicroCheckPublicOut | None:
     """严格核验 subject/node/subskill/kp 归属绑定，冻结稳定 family_id 与判分契约；无合格模板时返回 None 或 422。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     chat_session = _ensure_session(db, uid, session_id)
 
     skill: WisdomSubskill | None = None
@@ -215,7 +215,7 @@ def submit_micro_check(
 ) -> dict[str, Any]:
     """条件原子 UPDATE 抢占提交（status IN ('issued','assisted') AND outcome IS NULL AND expires_at > now）。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = _owned_check(db, uid, check_id)
     clean_idem = (idempotency_key or "").strip()[:160]
     if not clean_idem:
@@ -352,7 +352,7 @@ def submit_micro_check(
 def request_micro_check_hint(db: Session, user_id: str | None, check_id: str) -> dict[str, Any]:
     """条件更新将待答微检验标为 assisted 并返回 1 条防泄题脚手架提示。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = _owned_check(db, uid, check_id)
     if row.status in ("submitted", "skipped", "expired") or row.outcome is not None:
         raise HTTPException(409, "该微检验已结束，无法申请提示")
@@ -378,7 +378,7 @@ def request_micro_check_hint(db: Session, user_id: str | None, check_id: str) ->
 def skip_micro_check(db: Session, user_id: str | None, check_id: str) -> dict[str, Any]:
     """条件原子更新将待答微检验标为终态 skipped 并切换主动作至 DIRECT_EXPLAIN。"""
     exam_guard.guard(db)
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = _owned_check(db, uid, check_id)
     if row.status == "submitted":
         raise HTTPException(409, "该微检验已提交，无法跳过")

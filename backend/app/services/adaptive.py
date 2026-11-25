@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Course, KnowledgeEvidence, KnowledgePoint, now
 from .mastery_policy import is_weak, level_index, status_of
 
@@ -134,7 +134,7 @@ def subject_state(db, subject_id: str | None, user_id: str | None = None) -> dic
     """读取单个学科的知识点分布与近 7 天证据；只读，不写库。"""
     if not subject_id:
         return {}
-    user_id = user_id or get_settings().default_user_id
+    user_id = user_id or current_user_id()
     points = list(db.scalars(select(KnowledgePoint).where(
         KnowledgePoint.subject_id == subject_id,
         KnowledgePoint.user_id == user_id,

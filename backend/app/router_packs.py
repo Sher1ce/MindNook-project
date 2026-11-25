@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .schemas import DocumentOut
 from .services import packs as service
+from .services.auth_context import current_user_id
 
 router = APIRouter(prefix="/packs", tags=["公共知识包"])
 
@@ -22,7 +22,7 @@ class PackInstallOut(BaseModel):
 
 @router.get("")
 def list_packs(db: Session = Depends(get_db)):
-    return service.list_packs(db, get_settings().default_user_id)
+    return service.list_packs(db, current_user_id())
 
 
 @router.get("/{pack_id}")
@@ -43,5 +43,5 @@ def preview(pack_id: str):
 
 @router.post("/{pack_id}/install", response_model=PackInstallOut)
 def install(pack_id: str, body: PackInstallIn | None = None, db: Session = Depends(get_db)):
-    return service.install_pack(db, get_settings().default_user_id, pack_id,
+    return service.install_pack(db, current_user_id(), pack_id,
                                 body.subject_id if body else None)

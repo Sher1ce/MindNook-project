@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from .curation_models import DocumentVersion, active_chunk
 from .curation_schemas import DocumentVersionDetail, DocumentVersionList
-from .config import get_settings
 from .db import get_db
 from .models import Chunk, Document, Subject
 from .schemas import (
@@ -25,6 +24,7 @@ from .services import document_assistant, document_organizer
 from .services import documents as service
 from .services import ocr
 from .services import limits
+from .services.auth_context import current_user_id
 from .services.downloads import download
 from .services.knowledge import point_out, points_for_document
 from .services.summarize import summarize_document
@@ -38,7 +38,7 @@ def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
                    include_superseded: bool = False,
                    db: Session = Depends(get_db)):
     query = select(Document).where(
-        Document.user_id == get_settings().default_user_id
+        Document.user_id == current_user_id()
     )
     if not include_superseded:
         query = query.where(Document.superseded_by.is_(None))
@@ -103,7 +103,7 @@ def document_scopes(subject_id: str | None = None,
     identifier = (subject_id or "").strip()
     if identifier:
         service.owned(db, Subject, identifier)
-    return service.visible_document_scopes(db, get_settings().default_user_id, identifier or None, limit)
+    return service.visible_document_scopes(db, current_user_id(), identifier or None, limit)
 
 
 @router.get("/search")
@@ -117,7 +117,7 @@ def search_document_content(q: str = "", subject_id: str | None = None,
     identifier = (subject_id or "").strip()
     if identifier:
         service.owned(db, Subject, identifier)
-    return service.search_visible_content(db, get_settings().default_user_id, query, identifier or None, limit)
+    return service.search_visible_content(db, current_user_id(), query, identifier or None, limit)
 
 
 @router.get("/duplicates/candidates", response_model=DuplicateCandidatesOut)
@@ -125,7 +125,7 @@ def duplicate_candidates(subject_id: str | None = None, db: Session = Depends(ge
     identifier = (subject_id or "").strip() or None
     if identifier:
         service.owned(db, Subject, identifier)
-    return document_organizer.duplicate_candidates(db, get_settings().default_user_id, identifier)
+    return document_organizer.duplicate_candidates(db, current_user_id(), identifier)
 
 
 @router.post("/auto-organize/preview", response_model=AutoOrganizePreviewOut)
@@ -133,35 +133,35 @@ def preview_auto_organize(body: AutoOrganizePreviewIn, db: Session = Depends(get
     identifier = (body.subject_id or "").strip()
     if identifier:
         service.owned(db, Subject, identifier)
-    return document_organizer.preview_auto_organize(db, get_settings().default_user_id, body)
+    return document_organizer.preview_auto_organize(db, current_user_id(), body)
 
 
 @router.post("/auto-organize/apply", response_model=AutoOrganizeApplyOut)
 def apply_auto_organize(body: AutoOrganizeApplyIn, db: Session = Depends(get_db)):
-    return document_organizer.apply_auto_organize(db, get_settings().default_user_id, body)
+    return document_organizer.apply_auto_organize(db, current_user_id(), body)
 
 
 @router.post("/merge", response_model=DocumentMergeOut)
 def merge_documents(body: DocumentMergeIn, db: Session = Depends(get_db)):
     primary = document_organizer.merge_documents(
-        db, get_settings().default_user_id, body.primary_id, body.duplicate_ids, body.new_title)
+        db, current_user_id(), body.primary_id, body.duplicate_ids, body.new_title)
     return {"primary": service.document_out(db, primary), "duplicate_ids": list(dict.fromkeys(body.duplicate_ids))}
 
 
 @router.post("/{document_id}/unfold", response_model=DocumentOut)
 def unfold_document(document_id: str, db: Session = Depends(get_db)):
-    document = document_organizer.unfold_document(db, get_settings().default_user_id, document_id)
+    document = document_organizer.unfold_document(db, current_user_id(), document_id)
     return service.document_out(db, document)
 
 
 @router.post("/{document_id}/assistant-analyze", response_model=DocumentAssistantAnalyzeOut)
 def assistant_analyze(document_id: str, db: Session = Depends(get_db)):
-    return document_assistant.assistant_analyze(db, get_settings().default_user_id, document_id)
+    return document_assistant.assistant_analyze(db, current_user_id(), document_id)
 
 
 @router.post("/{document_id}/assistant-apply", response_model=DocumentAssistantApplyOut)
 def assistant_apply(document_id: str, body: DocumentAssistantApplyIn, db: Session = Depends(get_db)):
-    result = document_assistant.assistant_apply(db, get_settings().default_user_id, document_id, body)
+    result = document_assistant.assistant_apply(db, current_user_id(), document_id, body)
     return {**result, "document": service.document_out(db, result["document"])}
 
 
@@ -292,7 +292,7 @@ def get_raw(document_id: str, db: Session = Depends(get_db)):
 
 @router.patch("/{document_id}", response_model=DocumentOut)
 def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(get_db)):
-    document = service.patch_document(db, get_settings().default_user_id, document_id, body)
+    document = service.patch_document(db, current_user_id(), document_id, body)
     return service.document_out(db, document)
 
 

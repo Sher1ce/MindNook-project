@@ -1,11 +1,12 @@
 """用户数据导出 / 导入 / 本地备份接口。"""
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from .services import data_portability as service
+from .services.auth_context import require_admin
 
-router = APIRouter(prefix="/data", tags=["数据管理"])
+router = APIRouter(prefix="/data", tags=["数据管理"], dependencies=[Depends(require_admin)])
 
 
 def _raise(exc: service.DataPortabilityError):

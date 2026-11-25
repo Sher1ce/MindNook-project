@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..curation_models import active_chunk
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Chunk, Document, PaperAnalysis, Question, Quiz
 from ..paper_schemas import PaperAnalysisOut, PaperContent
 from . import documents, quiz as quiz_service
@@ -103,7 +103,7 @@ def resolve_source(db, body, deadline):
         document = documents.owned(db, Document, body.document_id)
     else:
         document = db.scalar(select(Document).where(
-            Document.user_id == get_settings().default_user_id,
+            Document.user_id == current_user_id(),
             Document.source_url == body.url,
             Document.source_type.in_(("pdf", "arxiv", "html", "url")),
             Document.status == "ready",

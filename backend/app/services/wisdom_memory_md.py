@@ -29,7 +29,7 @@ def sync_memory_markdown(db: Session, user_id: str) -> str | None:
             blocks = ["# 长期学习记忆"]
             for key, heading in (("core", "全局学习偏好与习惯"), ("subject", "各学科薄弱点与重点"), ("recent", "近期学习记录")):
                 blocks.append(f"## {heading}\n\n" + ("\n".join(sections[key]) or "暂无记录"))
-            workspace.write_file(_PATH, "\n\n".join(blocks) + "\n")
+            workspace.write_file(_PATH, "\n\n".join(blocks) + "\n", user_id=user_id)
     except Exception:
         logger.info("长期学习记忆 Markdown 同步失败", exc_info=True)
         return None

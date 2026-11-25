@@ -26,6 +26,21 @@ export class ApiError extends Error {
   }
 }
 
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized(path: string, status: number): void {
+  if (status === 401 && !path.startsWith("/auth/")) {
+    unauthorizedListeners.forEach((listener) => listener());
+  }
+}
+
 async function fetchJson(path: string, init: RequestInit = {}): Promise<{ data: unknown; status: number }> {
   let response: Response;
   try {
@@ -34,6 +49,7 @@ async function fetchJson(path: string, init: RequestInit = {}): Promise<{ data: 
     if (init.signal?.aborted || (cause instanceof Error && cause.name === "AbortError")) throw cause;
     throw new ApiError("无法连接后端，请检查服务是否已启动。", 0);
   }
+  notifyUnauthorized(path, response.status);
   let data: unknown;
   try {
     data = await response.json();
@@ -332,6 +348,7 @@ export async function streamMessage(
     throw new StreamUnsupportedError();
   }
   if (!response.ok) {
+    notifyUnauthorized("/chat/", response.status);
     let detail = `请求失败（${response.status}）`;
     try {
       const data: unknown = await response.json();

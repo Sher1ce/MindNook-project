@@ -11,6 +11,7 @@ from .config import get_settings
 from .db import get_db
 from .models import KnowledgePoint, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview, now
 from .schemas import OK, Output, Timestamp
+from .services.auth_context import current_user_id
 from .services.documents import owned
 from .services.knowledge import point_groups
 from .services.mastery_policy import weak_points
@@ -61,7 +62,7 @@ def category(items, minutes, entry_url):
 def get_today(db: Session = Depends(get_db)):
     if get_settings().r7_compat_projection:
         return entry_compat.today(db)
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     timestamp = now()
     day = today_date(timestamp)
     day_start = datetime.fromisoformat(day) - timedelta(hours=8)

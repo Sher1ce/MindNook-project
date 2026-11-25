@@ -7,7 +7,7 @@ from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from ..curation_models import active_chunk
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..models import Chunk, Document
 from . import embeddings
 from .documents import ANSWER_ROLES
@@ -50,7 +50,7 @@ def retrieve(session: Session, query: str, document_ids: list[str] | None = None
     k = max(0, min(k, MAX_RETRIEVAL_K))
     if not k:
         return []
-    user_id = user_id or get_settings().default_user_id
+    user_id = user_id or current_user_id()
     scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id,
              Document.status == "ready", Document.superseded_by.is_(None)]
     if not include_answer_keys:

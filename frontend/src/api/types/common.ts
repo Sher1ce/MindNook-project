@@ -39,6 +39,7 @@ export interface Stats {
 }
 
 export interface LLMConfig {
+  can_edit?: boolean;
   configured: boolean;
   api_key_masked: string;
   base_url: string;

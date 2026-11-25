@@ -3,7 +3,7 @@
 from datetime import datetime
 from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from ..config import get_settings
+from ..services.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
 __all__ = ['User', 'LearnerProfile', 'Subject', 'UserSettings', 'AiHintLedger', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
@@ -104,7 +104,7 @@ class LearningEvent(Base):
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(
-        String(100), default=lambda: get_settings().default_user_id, index=True
+        String(100), default=lambda: current_user_id(allow_default=True), index=True
     )
     subject_id: Mapped[str | None] = mapped_column(
         ForeignKey("subjects.id", ondelete="SET NULL"), index=True

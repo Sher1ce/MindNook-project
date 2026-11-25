@@ -8,6 +8,7 @@ from .db import get_db
 from .models import KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt, now
 from .schemas.exam import ExamDraft, ExamStart, ExamSubmit
 from .schemas import AnswerCorrectionIn, AnswerReference, GradeResult, OK, QuestionOut, QuizAttemptOut, QuizIn, QuizOut, QuizSummary, SubmitIn, SubmitOut, VariantOut
+from .services.auth_context import current_user_id
 from .services.documents import owned, validate_documents
 from .services.quiz import SUBJECTIVE_TYPES, generate_questions, grade_question, record_wrongs
 from .services.knowledge import question_refs, record_quiz_errors
@@ -26,7 +27,7 @@ variants_router = APIRouter(prefix="/variants", tags=["变式题"])
 
 def questions_for(db: Session, quiz_id: str):
     return db.scalars(select(Question).where(
-        Question.quiz_id == quiz_id, Question.user_id == get_settings().default_user_id,
+        Question.quiz_id == quiz_id, Question.user_id == current_user_id(),
     ).order_by(Question.ordinal)).all()
 
 
@@ -99,7 +100,7 @@ def _generate_quiz(body, db):
 @router.get("", response_model=list[QuizSummary])
 def list_quizzes(limit: int = Query(100, ge=1, le=500), subject_id: str | None = None,
                  db: Session = Depends(get_db)):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     quizzes = select(Quiz.id, Quiz.title, Quiz.created_at).where(
         Quiz.user_id == user_id,
         *([Quiz.id.in_(select(Question.quiz_id).join(KnowledgePointQuestion).join(KnowledgePoint).where(
@@ -339,7 +340,7 @@ def _submit_quiz(quiz_id, body, db):
         if claimed.rowcount != 1:
             raise HTTPException(409, "这道变式题已提交，请刷新查看反馈")
     record_wrongs(db, wrong)
-    record_quiz_errors(db, wrong, get_settings().default_user_id)
+    record_quiz_errors(db, wrong, current_user_id())
     attempt = QuizAttempt(quiz_id=quiz_id, score=score,
                           answers={question.id: answers.get(question.id, "") for question in questions},
                           results=[], revealed_at=now())
@@ -373,7 +374,7 @@ def _submit_quiz(quiz_id, body, db):
             )
     # T41：已判分的错答统一挂到错题三态；未批改（pending）不造错题。
     from .services.mistake_states import record_wrong_answer, subject_id_for_question
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     references = {item.question_id: item.correct_answer for item in results}
     for question, result in zip(questions, results):
         if result.grading_status != "graded" or result.correct:

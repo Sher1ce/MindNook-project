@@ -10,7 +10,7 @@ from typing import Any, Literal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..memory_models import LearnerMemory
 from ..models import ChatMessage, Course, CourseLesson, Document, KnowledgePoint, Question, Subject
 from ..wisdom_models import (
@@ -224,7 +224,7 @@ def route_wisdom(
     allow_answer_reveal: bool = False,
 ) -> WisdomRouteResult:
     """执行 WisdomRouter 四步确定性路由、1-hop 有界传播与 8 KiB 简报序列化（0 次 LLM）。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     is_assessment_locked = is_assessment_locked or exam_mode.active_for(db) is not None
     requested_stage = detect_requested_stage(question)
     student_intent = detect_student_intent(question)

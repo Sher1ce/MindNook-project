@@ -22,6 +22,8 @@ from .agent_engine import (
     guard_chat_persist as guard_chat_persist,
     suppress_web_for_wisdom as suppress_web_for_wisdom,
 )
+from .auth_context import current_user_id
+from .auth_service import daily_usage, effective_web_limit, reserve_daily_usage
 from .coverage import coverage
 from .chat_context import prepend_context
 from .research_web import (
@@ -73,7 +75,7 @@ class Plan:
     mode: str = "auto"
     hits: list = field(default_factory=list)
     coverage_score: float = 0.0
-    usage_limit: int = 50
+    usage_limit: int | None = 50
     usage_today: int = 0
     web_searches: int = 0
     pages_read: int = 0
@@ -110,21 +112,25 @@ def today() -> str:
 
 
 def usage_today(db: Session) -> int:
+    if get_settings().auth_enabled:
+        return daily_usage(db, current_user_id()).get("web", 0)
     count = db.scalar(select(WebUsage.count).where(
-        WebUsage.user_id == get_settings().default_user_id,
+        WebUsage.user_id == current_user_id(),
         WebUsage.date == today(),
     ))
     return int(count or 0)
 
 
-def reserve_usage(db: Session, limit: int) -> bool:
+def reserve_usage(db: Session, limit: int | None) -> bool:
     """原子地占用 1 次每日额度；返回 False 表示已用尽。
 
     每个用户消息最多占 1 次，即使本次进行了 2 次 Tavily 搜索。
     """
-    if limit <= 0:
+    if get_settings().auth_enabled:
+        return reserve_daily_usage(db, current_user_id(), "web", limit)
+    if limit is None or limit <= 0:
         return False
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     day = today()
     # 独立短事务避免提交调用方的消息，也避免先读后写导致并发丢计数。
     statement = insert(WebUsage).values(user_id=user_id, date=day, count=1)
@@ -139,10 +145,16 @@ def reserve_usage(db: Session, limit: int) -> bool:
     return count is not None
 
 
+def reserve_cloud_web_usage(db: Session) -> bool:
+    return not get_settings().auth_enabled or reserve_usage(db, effective_web_limit())
+
+
 def _recent_query_context(db: Session, session_id: str | None) -> str:
     if session_id is None:
         return ""
-    history = db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id)
+    history = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == session_id, ChatMessage.user_id == current_user_id(),
+    )
                          .order_by(ChatMessage.created_at.desc()).limit(4)).all()
     return "\n".join(f"[{item.role}] {item.content[:160]}" for item in reversed(history))[:600]
 
@@ -193,7 +205,7 @@ def build_suggestions(db: Session, plan: Plan) -> list[dict]:
     if not plan.results:
         return []
     existing = set(db.scalars(select(Document.source_url).where(
-        Document.user_id == get_settings().default_user_id,
+        Document.user_id == current_user_id(),
         Document.source_url.is_not(None),
     )))
     fetched = {source["url"] for source in plan.sources}
@@ -233,13 +245,15 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
         messages[0]["content"] += "\n" + plan.extra_context
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
-    history = db.scalars(select(ChatMessage).where(ChatMessage.session_id == plan.session_id).order_by(ChatMessage.created_at.desc()).limit(20)).all()
+    history = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == plan.session_id, ChatMessage.user_id == current_user_id(),
+    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
     messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
     if plan.sources:
         # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})
     if plan.images and not plan.staged_images:
-        plan.staged_images = chat_images.stage_chat_images(plan.images)
+        plan.staged_images = chat_images.stage_chat_images(plan.images, user_id=current_user_id())
     messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(prepend_context(plan.question, plan.page_context), plan.staged_images)})
     return messages
 
@@ -249,13 +263,13 @@ def run(db: Session, plan: Plan):
     settings = get_settings()
     # 路由层已解析；直接构造 Plan 时也在编排入口兜底解析。
     plan.mode = resolve_mode(plan.mode, plan.document_ids)
-    plan.usage_limit = settings.web_usage_daily_limit
+    plan.usage_limit = effective_web_limit()
     plan.usage_today = usage_today(db)
     recent_ctx = _recent_query_context(db, plan.session_id)
 
     w_route = wisdom_router.route_wisdom(
         db,
-        settings.default_user_id,
+        current_user_id(),
         plan.question,
         session_id=plan.session_id,
         explicit_doc_ids=plan.explicit_doc_ids if plan.explicit_doc_ids is not None else (plan.document_ids or None),
@@ -296,7 +310,7 @@ def run(db: Session, plan: Plan):
         if w_route.decision.action == "DIAGNOSE_STEP" and plan.session_id:
             mc_public = issue_micro_check(
                 db,
-                settings.default_user_id,
+                current_user_id(),
                 session_id=plan.session_id,
                 subject_id=w_route.subject_id,
                 wisdom_node_id=w_route.target_node_id,
@@ -309,7 +323,7 @@ def run(db: Session, plan: Plan):
                 q_hash = hashlib.sha256(plan.question.encode("utf-8")).hexdigest()[:16]
                 record_urgent_diagnostic_memory(
                     db,
-                    settings.default_user_id,
+                    current_user_id(),
                     subject_id=w_route.subject_id,
                     wisdom_node_id=w_route.target_node_id,
                     sub_skill_id=w_route.target_subskill_id,
@@ -349,7 +363,7 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "hit_local"
     elif not key:
         plan.skip_reason = "no_config"
-    elif plan.usage_today >= plan.usage_limit:
+    elif plan.usage_limit is not None and plan.usage_today >= plan.usage_limit:
         plan.skip_reason = "budget_exceeded"
     else:
         yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}

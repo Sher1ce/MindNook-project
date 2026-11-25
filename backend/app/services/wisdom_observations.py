@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..memory_models import LearnerMemory
 from ..models import ChatMessage, ChatSession, KnowledgePoint, Subject, now
 from ..wisdom_models import WisdomJob, WisdomObservation
@@ -39,7 +39,7 @@ def record_observation(
     detail_json: dict[str, Any] | None = None,
 ) -> WisdomObservation:
     """按 (user_id, origin_key, focus_key) 幂等记录观察流水，防止同一对话或重复总结虚增支持来源。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     clean_origin = (origin_key or "").strip()[:160]
     clean_focus = (focus_key or "").strip()[:160]
     if not clean_origin or not clean_focus:
@@ -99,7 +99,7 @@ def record_urgent_diagnostic_memory(
     error_tag: str | None = None,
 ) -> LearnerMemory:
     """跳过 3 次固化阈值，同事务立即写入或升级 failure_mode + urgent 记忆（有效期 7 天）并挂观察记录。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     stamp = now()
     urgent_until = stamp + timedelta(days=URGENT_TTL_DAYS)
     clean_title = (title or "诊断急诊卡点").strip()[:200]
@@ -205,7 +205,7 @@ def enqueue_post_chat_extraction(
     message_id: str,
 ) -> WisdomJob | None:
     """落一条幂等 WisdomJob(kind='candidate_extract')，严格服从单会话 wisdom_llm_calls <= 2 预算。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     session_row = db.get(ChatSession, session_id)
     if session_row is None or session_row.user_id != uid:
         return None
@@ -258,7 +258,7 @@ def emit_domain_signal(
     detail_json: dict[str, Any] | None = None,
 ) -> WisdomObservation:
     """全站角落统一向 S1 智慧库回流观察流水；答错或薄弱时同步写入急诊记忆。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     resolved_subject_id = subject_id
     first_point_id = point_ids[0] if point_ids else None
     if not resolved_subject_id and first_point_id:

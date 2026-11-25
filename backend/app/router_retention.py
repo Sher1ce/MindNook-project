@@ -10,6 +10,7 @@ from .db import get_db
 from .services import retention
 from .services import idempotency
 from .services import entry_compat
+from .services.auth_context import current_user_id
 from .services.plan_execution import validate_plan_context
 from .schemas.review import AttemptRef, PlanContext
 
@@ -86,7 +87,7 @@ def summary(subject_id: str | None = Query(default=None, min_length=1), db: Sess
 def from_wrong(body: WrongIn, db: Session = Depends(get_db)):
     """供提交/判分侧的事件订阅调用：答错时排一条 3 天后的复测，幂等。"""
     return retention.schedule_for_wrong_answer(
-        db, user_id=get_settings().default_user_id, subject_id=body.subject_id,
+        db, user_id=current_user_id(), subject_id=body.subject_id,
         question_id=body.question_id, block_id=body.block_id,
         knowledge_point_id=body.knowledge_point_id, question_text=body.question,
     )
@@ -100,7 +101,7 @@ def answer(event_id: str, body: AnswerIn, db: Session = Depends(get_db),
         key = "plan:" + body.plan_context.task_id
 
     def guard(lock):
-        return validate_plan_context(db, user_id=get_settings().default_user_id,
+        return validate_plan_context(db, user_id=current_user_id(),
                                      plan_context=body.plan_context, action_kind="retention_check",
                                      ref_id=event_id, lock=lock)
 

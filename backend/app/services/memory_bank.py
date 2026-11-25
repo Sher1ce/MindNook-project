@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..memory_models import (
     CONFIDENCE_LEVELS, MEMORY_EVENT_KINDS, MEMORY_TIERS,
@@ -79,7 +79,7 @@ def _normalize_error_tag(tag: str | None, fallback_text: str = "") -> str | None
     return None if code == "unknown" else code
 
 def create_memory(db: Session, body: MemoryCreateIn, user_id: str | None = None) -> LearnerMemory:
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     refs = _ensure_owned_refs(
         db, uid, subject_id=body.subject_id, chapter_id=body.chapter_id,
         knowledge_point_id=body.knowledge_point_id, question_id=body.question_id,
@@ -111,7 +111,7 @@ def list_memories(
     status: str | None = None, is_baseline: bool | None = None,
     error_tag: str | None = None, q: str | None = None, limit: int = 50, offset: int = 0,
 ) -> MemoryListOut:
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     stmt = select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.memory_kind == "legacy")
     if tier is not None:
         if tier not in MEMORY_TIERS:
@@ -158,7 +158,7 @@ def list_memories(
     )
 
 def update_memory(db: Session, memory_id: str, body: MemoryUpdateIn, user_id: str | None = None) -> LearnerMemory:
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = db.get(LearnerMemory, memory_id)
     if row is None or row.user_id != uid:
         raise HTTPException(404, "未找到指定记忆条目")
@@ -173,7 +173,7 @@ def update_memory(db: Session, memory_id: str, body: MemoryUpdateIn, user_id: st
     return row
 
 def delete_memory(db: Session, memory_id: str, user_id: str | None = None) -> None:
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     row = db.get(LearnerMemory, memory_id)
     if row is None or row.user_id != uid:
         raise HTTPException(404, "未找到指定记忆条目")
@@ -184,7 +184,7 @@ def record_practice_outcome(
     db: Session, batch: PracticeBatchIn, user_id: str | None = None
 ) -> tuple[LearnerMemory, int]:
     """初学宽容基线与复练水位覆写。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     _ensure_owned_refs(
         db, uid, subject_id=batch.subject_id, chapter_id=batch.chapter_id,
         knowledge_point_id=batch.knowledge_point_id,
@@ -287,7 +287,7 @@ def consolidate_memories(
     subject_id: str | None = None, practice_batch: PracticeBatchIn | None = None,
 ) -> ConsolidateOut:
     """跨章节或重复 >=3 次的错因上浮沉淀至 subject / core；单次初学基线不上浮。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     if subject_id is not None:
         _ensure_owned_refs(db, uid, subject_id=subject_id)
     chapter_snapshot, resolved_count = None, 0
@@ -371,7 +371,7 @@ def consolidate_memories(
 
 def archive_session_to_memory(db: Session, body: ArchiveSessionIn, user_id: str | None = None) -> MemoryOut:
     """将对话会话中的学生提问归档提炼为精简 `event/questioning` 记忆条目。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     refs = _ensure_owned_refs(
         db, uid, subject_id=body.subject_id, chapter_id=body.chapter_id,
         knowledge_point_id=body.knowledge_point_id, session_id=body.session_id,
@@ -491,7 +491,7 @@ def _check_diagnosis_exam(db: Session, uid: str, question: Question | None) -> N
 
 def diagnose_self_eval(db: Session, body: SelfEvalDiagnoseIn, user_id: str | None = None) -> SelfEvalDiagnoseOut:
     """防“蒙对”伪掌握：记录 self_eval 记忆并调用 LLM 生成反向原理追问与 1~2 道去幸运化变式题。"""
-    uid = user_id or get_settings().default_user_id
+    uid = user_id or current_user_id()
     ref_ids = dict(subject_id=body.subject_id, chapter_id=body.chapter_id,
                    knowledge_point_id=body.knowledge_point_id, question_id=body.question_id)
     question = _ensure_owned_refs(db, uid, **ref_ids).get("question")

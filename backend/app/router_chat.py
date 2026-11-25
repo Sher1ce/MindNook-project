@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from contextlib import closing
+from contextvars import copy_context
 from datetime import timezone
 from urllib.parse import urlparse
 
@@ -21,6 +22,8 @@ from .schemas.agent_actions import (
     ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
 )
 from .services import agent_actions, chat_images, prompts, research, websearch, wisdom_router
+from .services.auth_context import current_user_id
+from .services.auth_service import check_and_reserve_chat_quota
 from .services.coverage import coverage
 from .services.chat_context import prepend_context, resolve_context
 from .services.documents import owned, validate_documents
@@ -95,7 +98,7 @@ def session_out(db: Session, session: ChatSession):
 @router.get("/images/{image_id}", response_class=FileResponse, dependencies=[Depends(get_db)])
 def get_chat_image(image_id: str):
     try:
-        path = chat_images.resolve_image_file(image_id)
+        path = chat_images.resolve_image_file(image_id, user_id=current_user_id())
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except FileNotFoundError as exc:
@@ -115,7 +118,7 @@ def create_session(body: SessionIn, db: Session = Depends(get_db)):
 @router.get("/sessions", response_model=list[SessionOut])
 def list_sessions(db: Session = Depends(get_db)):
     sessions = db.scalars(select(ChatSession).where(
-        ChatSession.user_id == get_settings().default_user_id
+        ChatSession.user_id == current_user_id()
     ).order_by(ChatSession.updated_at.desc()))
     return [session_out(db, session) for session in sessions]
 
@@ -215,6 +218,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     # 显式传入空数组表示全库；省略该字段时继承会话范围。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
+    check_and_reserve_chat_quota(db)
     mode_used = research.resolve_mode(body.mode, identifiers)
     w_route = wisdom_router.route_wisdom(
         db,
@@ -249,7 +253,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             "micro_check": None,
             "diagnosis": w_route.diagnosis,
         }
-        staged_images = chat_images.stage_chat_images(body.images)
+        staged_images = chat_images.stage_chat_images(body.images, user_id=session.user_id)
         user = ChatMessage(session_id=session_id, role="user", content=body.content,
                            images_json=chat_images.image_urls(staged_images))
         assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
@@ -321,7 +325,9 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     skipped_reason = "off"
     if body.web_search == "fallback" and not research.suppress_web_for_wisdom(w_route):
         skipped_reason = "hit_local" if local_ok else "no_config"
-        if not local_ok and settings.tavily_api_key.strip():
+        if not local_ok and settings.tavily_api_key.strip() and not research.reserve_cloud_web_usage(db):
+            skipped_reason = "budget_exceeded"
+        elif not local_ok and settings.tavily_api_key.strip():
             web_query = body.content
             try:
                 sources = web_sources(websearch.search_for_chat(body.content, 5, 8.0))
@@ -330,7 +336,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                 skipped_reason = "timeout" if exc.timed_out else "error"
     web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
     history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == session_id
+        ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
     ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
     if w_route.wisdom_active:
         sys_msg = prompts.wisdom_chat_system(
@@ -348,7 +354,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})
-    staged_images = chat_images.stage_chat_images(list(body.images or []))
+    staged_images = chat_images.stage_chat_images(list(body.images or []), user_id=session.user_id)
     user_text = prepend_context(body.content or "请帮我分析图片里的内容", context_block)
     messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(user_text, staged_images)})
     plan = research.Plan(
@@ -414,6 +420,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     # 显式传入空数组表示全库；省略该字段时继承会话范围（与非流式接口一致）。
     identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
     validate_documents(db, identifiers)
+    check_and_reserve_chat_quota(db)
     plan = research.Plan(
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
         web_search=body.web_search,
@@ -424,6 +431,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         images=list(body.images or []),
     )
 
+    context = copy_context()
     bind = db.get_bind()
     user_id = session.user_id
 
@@ -461,7 +469,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
             _update_early_title(stream_db, session, body.content, content, plan.llm)
             research.guard_chat_persist(stream_db)
             if plan.images and plan.wisdom_route and plan.wisdom_route.scope_kind == "empty":
-                plan.staged_images = chat_images.stage_chat_images(plan.images)
+                plan.staged_images = chat_images.stage_chat_images(plan.images, user_id=user_id)
             user = ChatMessage(
                 session_id=session_id,
                 role="user",
@@ -505,7 +513,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         end = object()
         try:
             while not await request.is_disconnected():
-                event = await anyio.to_thread.run_sync(next, iterator, end)
+                event = await anyio.to_thread.run_sync(context.run, next, iterator, end)
                 await anyio.lowlevel.checkpoint()
                 if event is end or await request.is_disconnected():
                     break
@@ -513,7 +521,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         finally:
             # 等待当前同步步骤退出后再关闭，避免跨线程关闭正在运行的生成器。
             with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(iterator.close)
+                await anyio.to_thread.run_sync(context.run, iterator.close)
 
     return StreamingResponse(
         connected_events(), media_type="text/event-stream",
@@ -525,7 +533,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
 def submit_in_chat_drill(drill_id: str, body: DrillSubmit, db: Session = Depends(get_db)):
     return agent_actions.submit_drill_grade(
         db,
-        get_settings().default_user_id,
+        current_user_id(),
         drill_id,
         body.model_dump(),
     )
@@ -535,7 +543,7 @@ def submit_in_chat_drill(drill_id: str, body: DrillSubmit, db: Session = Depends
 def save_in_chat_draft(body: SaveDraft, db: Session = Depends(get_db)):
     out = agent_actions.save_note_or_card_draft(
         db,
-        get_settings().default_user_id,
+        current_user_id(),
         body,
         message_id=body.message_id,
     )

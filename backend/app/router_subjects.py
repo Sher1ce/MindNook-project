@@ -4,11 +4,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .curation_models import active_chunk
-from .config import get_settings
 from .db import get_db
 from .models import ArchiveJob, Chunk, Document, Subject
 from .schemas import OK, SubjectIn, SubjectPatch
 from .category_schemas import CategorizedSubjectOut as SubjectOut
+from .services.auth_context import current_user_id
 from .services.documents import owned
 
 router = APIRouter(prefix="/subjects", tags=["学科"])
@@ -47,7 +47,7 @@ def save_subject(db: Session, subject: Subject, values: dict) -> SubjectOut:
         if not name:
             raise HTTPException(400, "学科名不能为空")
         duplicate = db.scalar(select(Subject.id).where(
-            Subject.user_id == get_settings().default_user_id,
+            Subject.user_id == current_user_id(),
             Subject.name == name, Subject.id != subject.id,
         ))
         if duplicate is not None:
@@ -70,7 +70,7 @@ def save_subject(db: Session, subject: Subject, values: dict) -> SubjectOut:
 def list_subjects(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                   category_id: str | None = None, uncategorized: bool = False,
                   db: Session = Depends(get_db)):
-    query = select(Subject).where(Subject.user_id == get_settings().default_user_id)
+    query = select(Subject).where(Subject.user_id == current_user_id())
     if category_id is not None:
         from .category_models import Category
         from .services.categories import owned as category_owned
@@ -86,7 +86,7 @@ def list_subjects(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, 
 
 @router.post("", response_model=SubjectOut)
 def create_subject(body: SubjectIn, db: Session = Depends(get_db)):
-    subject = Subject(user_id=get_settings().default_user_id)
+    subject = Subject(user_id=current_user_id())
     return save_subject(db, subject, body.model_dump())
 
 

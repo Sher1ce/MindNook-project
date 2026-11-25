@@ -76,6 +76,7 @@ class StatsOut(Output):
 
 
 class LLMConfigOut(Output):
+    can_edit: bool = True
     configured: bool
     api_key_masked: str
     base_url: str

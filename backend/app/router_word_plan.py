@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .db import get_db
 from .models import WordLearningSession, WordStageQuiz
 from .services import word_plan as plans, word_sessions as sessions
+from .services.auth_context import current_user_id
 
 router = APIRouter(tags=["单词计划"])
 
@@ -51,7 +51,7 @@ class AnswerIn(StrictBody):
 
 
 def call(db, action):
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     with plans.transaction(db):
         plans.lock_user(db, user_id)
         return action(user_id)

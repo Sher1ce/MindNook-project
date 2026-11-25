@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from sqlalchemy import DateTime, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from ..config import get_settings
+from ..services.auth_context import current_user_id
 
 __all__ = ['now', 'new_id', 'Base', 'Identity', 'Owned', 'Created']
 
@@ -43,7 +43,7 @@ class Identity:
 
 class Owned:
     user_id: Mapped[str] = mapped_column(
-        String(100), default=lambda: get_settings().default_user_id, index=True
+        String(100), default=lambda: current_user_id(allow_default=True), index=True
     )
 
 

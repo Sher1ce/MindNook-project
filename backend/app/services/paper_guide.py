@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from ..config import get_settings
+from .auth_context import current_user_id
 from ..llm import LLMError, LLMNotConfigured, get_llm
 from ..models import PaperAnalysis, PaperGuide, new_id, now
 from ..paper_guide_bounds import (STAGE_TITLES, _finalize, _validate_refs,
@@ -182,7 +182,7 @@ def _guide_row(db, analysis_id: str, user_id: str) -> PaperGuide | None:
 
 def owned_guide(db, analysis_id: str, *, wait_generation: bool = False) -> PaperGuide:
     row = db.scalar(select(PaperGuide).where(PaperGuide.analysis_id == analysis_id,
-                                             PaperGuide.user_id == get_settings().default_user_id))
+                                             PaperGuide.user_id == current_user_id()))
     if row is None:
         raise HTTPException(404, "论文导读尚未生成，请先调用生成接口")
     if row.status == "generating":
@@ -305,7 +305,7 @@ def _run_generation(db, record: PaperAnalysis, row: PaperGuide, token: str) -> d
 
 def build_guide(db, record: PaperAnalysis) -> dict:
     """生成导读。幂等：同一 analysis 并发/重复请求只生成一次、只计一次费。"""
-    user_id = get_settings().default_user_id
+    user_id = current_user_id()
     existing = db.scalar(select(PaperGuide).where(PaperGuide.analysis_id == record.id,
                                                   PaperGuide.user_id == user_id))
     if existing is not None:
