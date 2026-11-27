@@ -48,7 +48,7 @@ export interface Document extends ClassificationResponse {
   id: string;
   title: string;
   filename: string | null;
-  source_type: "pdf" | "docx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image" | "archive" | "pack";
+  source_type: "pdf" | "docx" | "pptx" | "md" | "txt" | "html" | "url" | "text" | "arxiv" | "image" | "archive" | "pack";
   source_url: string | null;
   tags: string[];
   status: "processing" | "ready" | "failed";

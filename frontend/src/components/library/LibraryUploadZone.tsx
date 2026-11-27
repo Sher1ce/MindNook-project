@@ -1,6 +1,9 @@
 import { useState, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { UploadCloud } from "lucide-react";
 
+export const documentFileAccept = ".pdf,.docx,.pptx,.md,.txt,.html,.htm,.png,.jpg,.jpeg,.webp,.bmp";
+export const documentFileFormats = "PDF、DOCX、PPTX、Markdown、TXT、HTML 或图片";
+
 /** 资料库拖拽 / 点击上传区：样式与交互保持原样，进度条由上层传入。 */
 export function LibraryUploadZone({
   busy, progress, inputRef, onFiles,
@@ -49,12 +52,12 @@ export function LibraryUploadZone({
         <UploadCloud className="shrink-0 text-muted" size={18} aria-hidden="true" />
         <p className="text-sm font-medium text-text">拖拽文件到这里，或点击上传</p>
       </div>
-      <p className="text-xs text-muted">PDF / Word / Markdown / 图片 · 单图 ≤ 10MB</p>
+      <p className="text-sm text-muted">{documentFileFormats} · 单图 ≤ 10MB</p>
       <input
         ref={inputRef}
         type="file"
         multiple
-        accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp,.bmp"
+        accept={documentFileAccept}
         disabled={busy}
         className="hidden"
         onChange={(event) => event.target.files && onFiles(event.target.files)}

@@ -1,7 +1,12 @@
 import re
 import time
+import zlib
 from dataclasses import dataclass, field
-from pathlib import Path
+from io import BytesIO
+from pathlib import Path, PurePosixPath
+from posixpath import normpath
+from xml.etree import ElementTree as ET
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from bs4 import BeautifulSoup
 from docx import Document
@@ -150,6 +155,106 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
     return pages
 
 
+_PPTX_SLIDE = re.compile(r"ppt/slides/slide([1-9][0-9]{0,8})\.xml")
+_PPTX_NOTES = re.compile(r"ppt/notesSlides/notesSlide[1-9][0-9]{0,8}\.xml")
+_PPTX_MAX_ENTRIES = 2048
+_PPTX_MAX_EXPANDED = 64 * 1024 * 1024
+_PPTX_MAX_MEMBER = 16 * 1024 * 1024
+_PPTX_MAX_XML = 2 * 1024 * 1024
+
+
+class _PptxXmlBuilder(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ParseError("PPTX 含有不支持的 XML 文档类型声明")
+
+
+def _pptx_xml(archive: ZipFile, name: str) -> ET.Element:
+    entry = archive.getinfo(name)
+    if entry.file_size > _PPTX_MAX_XML:
+        raise ParseError("PPTX 单页 XML 超过处理上限，请拆分后重试")
+    if entry.compress_type not in {ZIP_STORED, ZIP_DEFLATED}:
+        raise ParseError("PPTX 使用了不支持的压缩格式，请另存为 .pptx 后重试")
+    with archive.open(entry) as stream:
+        return ET.fromstring(stream.read(_PPTX_MAX_XML + 1), parser=ET.XMLParser(target=_PptxXmlBuilder()))
+
+
+def _pptx_paragraphs(body: ET.Element) -> list[str]:
+    lines = []
+    for paragraph in body.findall("{*}p"):
+        text = "".join("\n" if node.tag.endswith("}br") else node.text or ""
+                       for node in paragraph.iter() if node.tag.endswith(("}t", "}br")))
+        if text.strip():
+            lines.append(text.strip())
+    return lines
+
+
+def _pptx_lines(root: ET.Element, *, notes: bool = False) -> list[str]:
+    tree = root.find("./{*}cSld/{*}spTree")
+    if tree is None:
+        raise ParseError("PPTX 幻灯片或备注结构损坏")
+    lines = []
+    for node in tree.iter():
+        if node.tag.endswith("}sp"):
+            placeholder = node.find("./{*}nvSpPr/{*}nvPr/{*}ph")
+            if notes and placeholder is not None and placeholder.get("type") != "body":
+                continue
+            body = node.find("{*}txBody")
+            if body is not None:
+                lines.extend(_pptx_paragraphs(body))
+        elif node.tag.endswith("}tbl"):
+            for row in node.findall("{*}tr"):
+                cells = [" / ".join(_pptx_paragraphs(body)) for body in row.findall("./{*}tc/{*}txBody")]
+                if any(cells):
+                    lines.append(" | ".join(cells))
+    return lines
+
+
+def _pptx_notes_path(archive: ZipFile, slide: str, number: int, names: set[str]) -> str | None:
+    slide_path = PurePosixPath(slide)
+    rels = str(slide_path.parent / "_rels" / (slide_path.name + ".rels"))
+    if rels not in names:
+        if "ppt/presentation.xml" not in names:
+            return f"ppt/notesSlides/notesSlide{number}.xml"
+        return None
+    for rel in _pptx_xml(archive, rels).findall("{*}Relationship"):
+        if not rel.get("Type", "").endswith("/notesSlide") or rel.get("TargetMode") == "External":
+            continue
+        target = rel.get("Target", "")
+        name = target.lstrip("/") if target.startswith("/") else normpath(f"{slide_path.parent}/{target}")
+        if _PPTX_NOTES.fullmatch(name):
+            return name
+    return None
+
+
+def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
+    try:
+        with ZipFile(source) as archive:
+            entries = archive.infolist()
+            if (len(entries) > _PPTX_MAX_ENTRIES
+                    or sum(entry.file_size for entry in entries) > _PPTX_MAX_EXPANDED
+                    or any(entry.file_size > _PPTX_MAX_MEMBER for entry in entries)):
+                raise ParseError("PPTX 解压大小或条目数超过处理上限，请拆分后重试")
+            names = set(archive.namelist())
+            if len(names) != len(entries):
+                raise ParseError("PPTX 含有重复的 ZIP 条目，请重新另存后上传")
+            slides = sorted((int(match[1]), name) for name in names if (match := _PPTX_SLIDE.fullmatch(name)))
+            pages = []
+            for number, name in slides:
+                lines = _pptx_lines(_pptx_xml(archive, name))
+                notes_path = _pptx_notes_path(archive, name, number, names)
+                if notes_path in names:
+                    notes = _pptx_lines(_pptx_xml(archive, notes_path), notes=True)
+                    if notes:
+                        lines.extend(["", "备注", *notes])
+                if lines:
+                    pages.append(ParsedPage("\n".join(lines).strip(), f"第{number}页", source="pptx"))
+            if not pages:
+                raise ParseError("PPTX 未提取到可用的幻灯片文字，请检查文件")
+            return pages
+    except (BadZipFile, ET.ParseError, OSError, RuntimeError, ValueError, zlib.error) as exc:
+        raise ParseError("PPTX 文件损坏或无法读取，请重新另存为 .pptx 后上传") from exc
+
+
 def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
     try:
         limits.check_bytes(path.stat().st_size)
@@ -173,6 +278,8 @@ def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
             if not pages:
                 raise ParseError("图片中未识别到文字")
             return pages
+        if source_type == "pptx":
+            return parse_pptx(path)
         if source_type in {"pdf", "arxiv"}:
             pages = parse_pdf(path)
             if sum(len(page.text) for page in pages) < 50:

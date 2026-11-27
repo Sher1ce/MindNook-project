@@ -1,4 +1,5 @@
 import logging
+from io import BytesIO
 from pathlib import Path
 from time import perf_counter
 from mimetypes import guess_type
@@ -27,6 +28,7 @@ from .services import limits
 from .services.auth_context import current_user_id
 from .services.downloads import download
 from .services.knowledge import point_out, points_for_document
+from .services.parsing import ParseError, parse_pptx
 from .services.summarize import summarize_document
 
 router = APIRouter(prefix="/documents", tags=["文档"])
@@ -60,13 +62,20 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
                     db: Session = Depends(get_db)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(filename).suffix.lower()
+    if suffix == ".ppt":
+        raise HTTPException(400, "不支持旧版 .ppt 文件，请用 PowerPoint 或 WPS 另存为 .pptx 或 .pdf 后上传。")
     image = ocr.is_image(filename)
-    if not image and suffix not in {".pdf", ".docx", ".md", ".txt", ".html", ".htm"}:
-        raise HTTPException(422, "仅支持 PDF、DOCX、Markdown、TXT 和 HTML 文件")
+    if not image and suffix not in {".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm"}:
+        raise HTTPException(422, "仅支持 PDF、DOCX、PPTX、Markdown、TXT 和 HTML 文件")
     content = file.file.read((ocr.MAX_IMAGE_BYTES if image else limits.MAX_DOCUMENT_BYTES) + 1)
     if image and len(content) > ocr.MAX_IMAGE_BYTES:
         raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
     limits.check_bytes(len(content))
+    if suffix == ".pptx":
+        try:
+            parse_pptx(BytesIO(content))
+        except ParseError as exc:
+            raise HTTPException(400, str(exc)) from exc
     if image:
         try:
             limits.check_image(content)

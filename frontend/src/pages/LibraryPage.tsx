@@ -264,8 +264,8 @@ export function LibraryPage() {
     if (busy) return;
     const list = Array.from(files);
     if (!list.length) return;
-    if (list.some((f) => !/\.(pdf|docx|md|txt)$/i.test(f.name) && !isSupportedImage(f))) {
-      toast("仅支持 PDF、Word（DOCX）、Markdown、TXT 和 PNG / JPEG / WebP / BMP 图片");
+    if (list.some((f) => !/\.(pdf|docx|pptx|md|txt)$/i.test(f.name) && !isSupportedImage(f))) {
+      toast("仅支持 PDF、Word（DOCX）、PPTX、Markdown、TXT 和 PNG / JPEG / WebP / BMP 图片");
       return;
     }
     for (const file of list.filter(isSupportedImage)) {
@@ -393,7 +393,7 @@ export function LibraryPage() {
 
   return (
     <>
-      <input ref={fileRef} type="file" multiple accept=".pdf,.docx,.md,.txt,image/png,image/jpeg,image/webp,image/bmp" className="hidden" onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); }} />
+      <input ref={fileRef} type="file" multiple accept=".pdf,.docx,.pptx,.md,.txt,image/png,image/jpeg,image/webp,image/bmp" className="hidden" onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); }} />
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader
         title="资料库"

@@ -70,7 +70,7 @@ class DocumentOut(Output):
     subject_name: str | None
     title: str
     filename: str | None
-    source_type: Literal["pdf", "docx", "md", "txt", "html", "url", "text", "arxiv", "image", "archive", "pack"]
+    source_type: Literal["pdf", "docx", "pptx", "md", "txt", "html", "url", "text", "arxiv", "image", "archive", "pack"]
     raw_available: bool = False
     source_url: str | None
     tags: list[str]

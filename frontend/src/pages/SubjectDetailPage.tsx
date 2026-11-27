@@ -14,6 +14,7 @@ import { Modal } from "../components/Modal";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { LearningReportPanel } from "../components/learning/LearningReportPanel";
+import { documentFileAccept, documentFileFormats } from "../components/library/LibraryUploadZone";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { useSubjectData } from "./subject/useSubjectData";
 import { ResourceState } from "./subject/ResourceState";
@@ -78,10 +79,34 @@ export function SubjectDetailPage() {
       setActionError(message);
       toast(message);
     } finally {
-      await refresh();
-      lock.current = false;
-      setBusy("");
+      try {
+        await refresh();
+      } finally {
+        lock.current = false;
+        setBusy("");
+      }
     }
+  }
+
+  async function uploadFiles(files: File[]) {
+    await perform("正在准备上传资料…", async () => {
+      let completed = 0;
+      const failures: string[] = [];
+      for (const [index, file] of files.entries()) {
+        setBusy(`正在上传并解析第 ${index + 1}/${files.length} 份资料 · ${file.name}`);
+        try {
+          await api.upload(file, "", subjectId, { auto_classify: false });
+          completed++;
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : "上传失败，请重试。";
+          failures.push(`${file.name}（${message}）`);
+        }
+      }
+      setBusy("正在刷新学科资料…");
+      const summary = `成功导入 ${completed} 份资料，${failures.length} 份失败。`;
+      if (failures.length) throw new Error(`${summary}${failures.join("；")}`);
+      toast(summary, "success");
+    });
   }
 
   function requireDocuments(action: () => void) {
@@ -183,6 +208,7 @@ export function SubjectDetailPage() {
     <Button
       className="min-h-12"
       disabled={!!busy}
+      aria-describedby="subject-upload-formats"
       onClick={() => fileInput.current?.click()}
     >
       <UploadCloud size={16} aria-hidden="true" />
@@ -200,20 +226,21 @@ export function SubjectDetailPage() {
         type="file"
         className="hidden"
         aria-label="上传学科资料"
-        accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp,.bmp"
+        accept={documentFileAccept}
+        multiple
+        disabled={!!busy}
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = Array.from(event.target.files ?? []);
           event.target.value = "";
-          if (file)
-            void perform("正在上传并解析资料…", async () => {
-              await api.upload(file, "", subjectId, { auto_classify: false });
-              toast("资料已导入当前学科", "success");
-            });
+          if (files.length) void uploadFiles(files);
         }}
       />
+      <p id="subject-upload-formats" className="mb-4 text-sm text-muted">
+        可一次选择多份资料，支持 {documentFileFormats}。
+      </p>
       </SubjectHeader>
       {busy && (
-        <p role="status" className="mb-4 text-sm text-accent">
+        <p role="status" className="mb-4 break-words text-sm text-accent">
           {busy}
         </p>
       )}
@@ -241,7 +268,7 @@ export function SubjectDetailPage() {
           subjectId={subjectId}
           onClose={() => setImporting(false)}
           onImported={async () => {
-            toast("文本已导入当前学科", "success");
+            toast("资料已导入当前学科", "success");
             await refresh();
           }}
         />

@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
 import { useToast } from "./Toast";
+import { documentFileAccept, documentFileFormats } from "./library/LibraryUploadZone";
 export type ImportMode = "text" | "url" | "arxiv" | "web";
 const titles = { text: "粘贴文本", url: "网页链接", arxiv: "arXiv 检索", web: "联网搜索" };
 function domain(url: string) {
@@ -78,6 +79,19 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
       setBusy(false);
     }
   }
+  async function uploadLocalFile(file: File) {
+    setBusy(true);
+    setErrors((old) => ({ ...old, file: "" }));
+    try {
+      const document = await api.upload(file, tags, subjectId, { auto_classify: true });
+      await onImported(document);
+      onClose();
+    } catch (error) {
+      setErrors((old) => ({ ...old, file: error instanceof Error ? error.message : "上传失败，请重试。" }));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Modal title={titles[mode]} onClose={onClose}>
       <form
@@ -123,6 +137,27 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
           {mode === "text" || mode === "url" ? errors.form ? "重试导入" : "导入资料" : "搜索"}
         </Button>
       </form>
+      {mode === "text" && (
+        <div className="mt-5 space-y-2 border-t border-line pt-4">
+          <label className="block text-sm">
+            上传本地资料
+            <input
+              type="file"
+              className="mt-1 block w-full text-sm"
+              accept={documentFileAccept}
+              disabled={busy}
+              aria-describedby="import-file-formats"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void uploadLocalFile(file);
+              }}
+            />
+          </label>
+          <p id="import-file-formats" className="text-sm text-muted">支持 {documentFileFormats}。</p>
+          {errors.file && <p role="alert" className="break-words text-sm text-negative">{errors.file}</p>}
+        </div>
+      )}
       {guidance && (
         <div className="mt-4 rounded-lg bg-surface p-4 text-sm text-accent">
           {guidance}
