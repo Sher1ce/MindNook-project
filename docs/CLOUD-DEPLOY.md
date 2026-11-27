@@ -14,16 +14,23 @@
 
 ## 二、首次上传部署到阿里云 ECS（备案完成后）
 
-在本地开发机打包源码（排除 `.venv`、`node_modules`、`data`、`.env`、`dist`）上传到 `/opt/mindnook`：
+在本地开发机执行一键打包（自动排除 `.venv`、`node_modules`、`data`、`.env`、`dist`）：
 
 ```bash
-# 服务器初始化（如尚未建 swap 可先确认 free -h）
-mkdir -p /opt/mindnook/downloads /opt/mindnook/data /opt/mindnook/backups
+python scripts/pack_cloud_release.py
 ```
 
-1. 把仓库代码（或 `git archive` 包）上传解压至 `/opt/mindnook/`
-2. 将 `dist/downloads/MindNook-Windows-Desktop.zip` 上传至 `/opt/mindnook/downloads/MindNook-Windows-Desktop.zip`
-3. 在 `/opt/mindnook/` 下基于模板创建正式配置并设置强口令：
+随后将 `dist/cloud-release/MindNook-cloud-src.tar.gz` 与 `dist/downloads/MindNook-Windows-Desktop.zip` 上传至服务器 `/opt/mindnook`：
+
+```bash
+# 服务器初始化（注意 /opt/mindnook/data 需归属 UID 1000，供容器内非 root 用户 mindnook 读写）
+mkdir -p /opt/mindnook/downloads /opt/mindnook/data /opt/mindnook/backups
+chown -R 1000:1000 /opt/mindnook/data
+```
+
+1. 解压源码包至 `/opt/mindnook/`：`tar -xzf MindNook-cloud-src.tar.gz -C /opt/mindnook/`
+2. 将 `MindNook-Windows-Desktop.zip` 放到 `/opt/mindnook/downloads/MindNook-Windows-Desktop.zip`
+3. 在 `/opt/mindnook/` 下基于模板创建正式配置并设置强口令（注意：后端会自动拦截未修改的 `CHANGE_ME_*` 占位值；容器内 `.env` 以只读挂载，后台热修改模型密钥会自动落盘到 `/app/data/runtime.env`）：
    ```bash
    cp .env.cloud.example .env
    chmod 600 .env

@@ -332,10 +332,23 @@ def change_password(db: Session, old_password: str, new_password: str) -> None:
     db.commit()
 
 
+def _reject_placeholder_secrets(settings) -> None:
+    checks = (
+        ("AUTH_SECRET_KEY", settings.auth_secret_key),
+        ("TASK_TOKEN_SECRET", settings.task_token_secret),
+        ("ADMIN_PASSWORD", settings.admin_password),
+    )
+    for name, value in checks:
+        cleaned = (value or "").strip()
+        if cleaned and cleaned.upper().startswith("CHANGE_ME"):
+            raise ValueError(f"检测到未修改的默认占位配置 {name}，请先在 .env 中替换为强随机值后再启动")
+
+
 def bootstrap_cloud_auth(db: Session) -> None:
     settings = get_settings()
     if not settings.auth_enabled:
         return
+    _reject_placeholder_secrets(settings)
     _secret()
     admin = None
     if settings.admin_password:

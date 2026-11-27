@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .config import ROOT_DIR, get_settings, mask_secret, write_env_updates
@@ -79,14 +79,23 @@ def update_llm_config(body: LLMConfigIn):
 
 
 @router.get("/health", response_model=HealthOut)
-def health():
+def health(request: Request, db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(503, "数据库暂不可用") from exc
     settings = get_settings()
+    hide_details = settings.auth_enabled and not bool(request.cookies.get("mn_session"))
     return HealthOut(
-        llm={"configured": bool(settings.deepseek_api_key.strip()), "model": settings.deepseek_model},
+        db="ok",
+        llm={
+            "configured": bool(settings.deepseek_api_key.strip()),
+            "model": "" if hide_details else settings.deepseek_model,
+        },
         search={"tavily_configured": bool(settings.tavily_api_key.strip())},
         embeddings={
             "mode": "hybrid" if embeddings.is_ready() else "fts5",
-            "model": settings.embedding_model,
+            "model": "" if hide_details else settings.embedding_model,
         },
     )
 

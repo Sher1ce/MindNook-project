@@ -22,6 +22,7 @@ export * from "./client/dataPortability";
 export * from "./client/memory";
 export * from "./client/wisdom";
 export * from "./client/workspace";
+export * from "./client/checkin";
 
 import { coursesApi } from "./client/courses";
 import { documentsApi } from "./client/documents";
@@ -45,9 +46,11 @@ import { memoryApi } from "./client/memory";
 import { wisdomApi } from "./client/wisdom";
 import { workspaceApi } from "./client/workspace";
 import { authApi } from "./client/auth";
+import { checkinApi } from "./client/checkin";
 
 export const api = {
   ...authApi,
+  ...checkinApi,
   ...coursesApi,
   ...documentsApi,
   ...writingApi,

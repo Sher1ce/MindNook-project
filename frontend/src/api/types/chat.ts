@@ -32,6 +32,7 @@ type ResearchStageName = "local_search" | "query_rewrite" | "web_search" | "fetc
 export interface ResearchStage {
   stage: ResearchStageName | string;
   detail?: string;
+  tools?: string[];
   current?: number;
   total?: number;
   page?: number;

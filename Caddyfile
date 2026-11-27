@@ -1,6 +1,17 @@
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	request_body {
+		max_size 64MB
+	}
+
 	handle_path /downloads/* {
 		root * /srv/downloads
 		file_server

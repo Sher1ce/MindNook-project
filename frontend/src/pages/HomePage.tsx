@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, BookMarked, BookOpen, Clock, FileText, Flame, FolderOpen, Sparkles } from "lucide-react";
+import { ArrowRight, BookMarked, BookOpen, Clock, FileText, FolderOpen, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import type { Course, Document, Stats, WordbookStats } from "../api/types";
 import { AssistantHints } from "../components/assistant/AssistantHints";
 import { AgentWorkspace } from "../components/chat/AgentWorkspace";
+import { CheckinCard } from "../components/home/CheckinCard";
 import { courseHeroItem } from "../components/home/ContinueLearningStrip";
 import { OnboardingGuide } from "../components/OnboardingGuide";
 import { SubjectModal } from "../components/SubjectModal";
@@ -60,7 +61,6 @@ export function HomePage() {
   const courseProgress = activeCourse && activeCourse.total_lessons > 0
     ? Math.round((activeCourse.completed_lessons / activeCourse.total_lessons) * 100)
     : 0;
-  const xpPct = Math.min(100, Math.round((xp / DAILY_XP_GOAL) * 100));
   const pendingConfirm = documents.filter((d) => d.needs_confirmation || d.classification?.needs_confirmation).length;
   const failedDocs = documents.filter((d) => d.status === "failed").length;
   const reviewDue = stats?.review_due ?? 0;
@@ -111,21 +111,13 @@ export function HomePage() {
         )}
       </section>
 
-      {/* 2. 今日节奏与经验 */}
-      <section className="border-b border-line/70 pb-4">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted">
-            <Flame size={12} /> 今日节奏
-          </span>
-          <span className="num text-xs font-medium text-text">{xp} / {DAILY_XP_GOAL} XP</span>
-        </div>
-        <div className="h-1 overflow-hidden rounded-full bg-ground">
-          <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${xpPct}%` }} />
-        </div>
-        <p className="num mt-2 text-xs text-muted">
-          连续学习 {streakInfo.streak} 天 · 本周 {streakInfo.weekDays} 天
-        </p>
-      </section>
+      {/* 2. 每日打卡与学习海报 */}
+      <CheckinCard
+        xp={xp}
+        xpGoal={DAILY_XP_GOAL}
+        fallbackStreak={streakInfo.streak}
+        fallbackWeekDays={streakInfo.weekDays}
+      />
 
       {/* 3. 今日待办 */}
       <section className="border-b border-line/70 pb-4">

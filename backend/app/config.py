@@ -33,6 +33,7 @@ def resolve_runtime_root(bundle_dir: Path | None = None) -> Path:
 BUNDLE_DIR = resolve_bundle_dir()
 ROOT_DIR = resolve_runtime_root(BUNDLE_DIR)
 ENV_FILE = ROOT_DIR / ".env"
+DATA_ENV_FILE = ROOT_DIR / "data" / "runtime.env"
 MANAGED_ENV_KEYS = (
     "DEEPSEEK_API_KEY",
     "DEEPSEEK_BASE_URL",
@@ -128,6 +129,8 @@ def write_env_updates(updates: dict[str, str], env_path: Path | None = None,
         if "\r" in value or "\n" in value:
             raise ValueError(f"{key} 不能包含换行符")
     target = Path(env_path) if env_path is not None else ENV_FILE
+    if env_path is None and target.exists() and not os.access(target, os.W_OK):
+        target = DATA_ENV_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     existing = target.read_text(encoding="utf-8") if target.is_file() else ""
     remaining = managed.copy()
@@ -141,7 +144,14 @@ def write_env_updates(updates: dict[str, str], env_path: Path | None = None,
     content = "".join(output)
     if content and not content.endswith("\n"):
         content += "\n"
-    target.write_text(content + "".join(f"{key}={value}\n" for key, value in remaining.items()), encoding="utf-8")
+    try:
+        target.write_text(content + "".join(f"{key}={value}\n" for key, value in remaining.items()), encoding="utf-8")
+    except OSError:
+        if env_path is not None or target == DATA_ENV_FILE:
+            raise
+        target = DATA_ENV_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content + "".join(f"{key}={value}\n" for key, value in remaining.items()), encoding="utf-8")
     if sync_environ:
         for key in tuple(os.environ):
             if key.upper() in managed:
@@ -152,7 +162,11 @@ def write_env_updates(updates: dict[str, str], env_path: Path | None = None,
 
 @lru_cache
 def _load_settings() -> Settings:
-    env_files = (BUNDLE_DIR / ".env", ENV_FILE) if BUNDLE_DIR != ROOT_DIR else ENV_FILE
+    env_files = (
+        (BUNDLE_DIR / ".env", ENV_FILE, DATA_ENV_FILE)
+        if BUNDLE_DIR != ROOT_DIR
+        else (ENV_FILE, DATA_ENV_FILE)
+    )
     return Settings(_env_file=env_files)
 
 

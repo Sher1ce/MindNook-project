@@ -14,7 +14,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
 from . import db
-from .config import BUNDLE_DIR
+from .config import BUNDLE_DIR, get_settings
 from .llm import LLMError, LLMNotConfigured
 from .router_cards import router as cards
 from .router_ai import router as ai
@@ -138,7 +138,15 @@ class SPAFiles(StaticFiles):
 
 
 def create_app(dist_dir=None) -> FastAPI:
-    application = FastAPI(title="AI-learner", version="Beta 1.23", lifespan=lifespan)
+    cloud_auth = get_settings().auth_enabled
+    application = FastAPI(
+        title="MindNook",
+        version="3.0.0",
+        lifespan=lifespan,
+        docs_url=None if cloud_auth else "/docs",
+        redoc_url=None if cloud_auth else "/redoc",
+        openapi_url=None if cloud_auth else "/openapi.json",
+    )
     trial = load_trial_license()
     application.state.trial_license = trial
     application.add_middleware(UploadBudgetMiddleware)

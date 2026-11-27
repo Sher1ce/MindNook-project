@@ -18,7 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     sqlite3 \
     libglib2.0-0 \
     libgl1 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1000 mindnook \
+    && useradd -u 1000 -g mindnook -m -s /bin/sh mindnook
 
 COPY requirements-cloud.txt ./requirements-cloud.txt
 RUN pip install --no-cache-dir -r requirements-cloud.txt
@@ -26,7 +28,10 @@ RUN pip install --no-cache-dir -r requirements-cloud.txt
 COPY backend/ ./backend/
 COPY --from=frontend /app/frontend/dist ./frontend/dist
 
-RUN mkdir -p /app/data/uploads /app/data/workspace
+RUN mkdir -p /app/data/uploads /app/data/workspace \
+    && chown -R mindnook:mindnook /app/data
+
+USER mindnook
 
 EXPOSE 8000
 
