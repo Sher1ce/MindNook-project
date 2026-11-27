@@ -24,6 +24,13 @@ const typeLabels: { value: QuestionType; label: string }[] = [
   { value: "short_answer", label: "简答" },
   { value: "calculation", label: "计算" },
 ];
+type QuizDifficulty = "easy" | "medium" | "hard";
+const quizPresets: { label: string; count: number; difficulty: QuizDifficulty; types: QuestionType[] }[] = [
+  { label: "快速小测", count: 5, difficulty: "easy", types: ["single_choice", "true_false"] },
+  { label: "标准自测", count: 10, difficulty: "medium", types: ["single_choice", "short_answer"] },
+  { label: "考前模拟", count: 15, difficulty: "hard", types: typeLabels.map(({ value }) => value) },
+];
+
 export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; subjectId?: string } = {}) {
   const toast = useToast();
   const [params] = useSearchParams();
@@ -33,7 +40,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const [scope, setScope] = useState<string[]>([]);
   const [count, setCount] = useState(10);
   const [types, setTypes] = useState<QuestionType[]>(["single_choice"]);
-  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [difficulty, setDifficulty] = useState<QuizDifficulty>("medium");
   const [history, setHistory] = useState<QuizSummary[]>([]);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   useEffect(() => {
@@ -199,7 +206,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const completed = questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
   return (
     <>
-      <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" primaryAction={!embedded && !quiz && <Button type="submit" form="quiz-generation" busy={busy} disabled={!types.length}>开始练习</Button>} overflowActions={<>
+      <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" overflowActions={<>
 {quiz && (
           <Button
             variant="secondary"
@@ -218,7 +225,8 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       </>} />
       {!quiz ? (
         <Card className="mb-6">
-          <h2 className="mb-4 font-semibold">生成自测</h2>
+          <h2 className="font-semibold">生成自测</h2>
+          <p className="mb-4 mt-1 text-sm text-muted">选择资料范围与题型，一键生成自测或模拟考卷</p>
           <form
             id="quiz-generation"
             className="space-y-4"
@@ -227,6 +235,17 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               void generate();
             }}
           >
+            <div role="group" aria-label="快捷出题预设" className="flex flex-wrap gap-2">
+              {quizPresets.map((preset) => (
+                <Button key={preset.count} variant="secondary" disabled={busy} onClick={() => {
+                  setCount(preset.count);
+                  setDifficulty(preset.difficulty);
+                  setTypes(preset.types);
+                }}>
+                  {preset.label} · {preset.count} 题
+                </Button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center gap-5">
               <label className="flex items-center text-sm">
                 题目数量
@@ -269,8 +288,8 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
             </fieldset>
             <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={busy} />
             <ExamEntryNotice />
-            <Button type="submit" variant="secondary" busy={busy} disabled={!types.length}>
-              {busy ? "生成中…" : "生成题目"}
+            <Button type="submit" busy={busy} disabled={!types.length}>
+              {busy ? "生成中…" : "立即生成自测题"}
             </Button>
           </form>
         </Card>
@@ -397,6 +416,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
           title="还没有自测记录"
           action={
             <Button
+              variant="secondary"
               onClick={() => {
                 setQuiz(null);
                 window.scrollTo({ top: 0, behavior: "smooth" });

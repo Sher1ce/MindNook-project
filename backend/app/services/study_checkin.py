@@ -146,6 +146,11 @@ def _quiz_subjects(db, user_id, period_quizzes, quizzes, owned_subjects):
 
 
 def _summary(db, user_id, days, today):
+    connection = db.connection()
+    # sqlite3 legacy mode leaves SELECT outside the database transaction.
+    # Hold the snapshot through the caller's remaining poster queries.
+    if connection.dialect.name == "sqlite" and not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN")
     today = today or date.fromisoformat(insights.today())
     since = today - (days - 1) * _DAY
     start, _ = insights.day_bounds(since.isoformat())

@@ -139,6 +139,13 @@ export function HomePage() {
             <span className="inline-flex items-center gap-1.5 text-text"><BookMarked size={12} className="text-muted" /> 单词打卡</span>
             <span className="num text-muted">{wordbookStats?.total ?? 0} 词</span>
           </Link>
+          <Link
+            to="/practice?tab=quiz"
+            className="flex items-center justify-between gap-2 rounded-row px-2 py-1.5 text-sm transition-colors hover:bg-ground"
+          >
+            <span className="text-text">考试自测</span>
+            <span className="shrink-0 font-medium text-accent">生成新题</span>
+          </Link>
           {(pendingConfirm > 0 || failedDocs > 0) && (
             <Link
               to="/library"

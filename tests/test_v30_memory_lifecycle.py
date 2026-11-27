@@ -1,12 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event
 
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from app.memory_models import LearnerMemory
 from app.models import KnowledgePoint, KnowledgePointQuestion, Question, Quiz, Subject, now
 from app.schemas.agent_actions import RememberMemoryArgs
 from app.services import agent_actions, wisdom_observations, wisdom_router, wisdom_spine, workspace
 from app.services.knowledge_evidence import add_evidence, recompute_understanding, record_question_evidence
+from app.services.memory_lifecycle import add_or_reuse_memory
 from app.wisdom_models import WisdomNode, WisdomQuestionSkill, WisdomSubskill
 
 
@@ -77,6 +81,40 @@ def test_core_preferences_reuse_and_supersede_within_scope(client, db_session):
     assert response.status_code == 200, response.text
     db_session.expire_all()
     assert db_session.get(LearnerMemory, current_id).status == "superseded"
+
+
+def test_concurrent_first_core_memory_creation_reuses_one_row(db_session):
+    contender_started = Event()
+    engine = db_session.get_bind()
+
+    def remember(session, summary):
+        return add_or_reuse_memory(session, LearnerMemory(
+            user_id="local", tier="core", status="active", title="学习偏好", summary=summary,
+        ), set()).id
+
+    def second_writer():
+        with Session(engine) as session:
+            @event.listens_for(session.connection(), "before_cursor_execute")
+            def signal_write(_conn, _cursor, statement, _params, _context, _many):
+                if statement == "BEGIN IMMEDIATE" or statement.startswith("INSERT INTO learner_memories"):
+                    contender_started.set()
+
+            memory_id = remember(session, "第二次确认")
+            session.commit()
+            return memory_id
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first_id = remember(db_session, "第一次确认")
+        contender = pool.submit(second_writer)
+        try:
+            assert contender_started.wait(timeout=5)
+            db_session.commit()
+        finally:
+            db_session.rollback()
+        assert contender.result(timeout=5) == first_id
+
+    rows = db_session.scalars(select(LearnerMemory)).all()
+    assert [(row.id, row.summary) for row in rows] == [(first_id, "第二次确认")]
 
 
 def test_point_mastery_requires_a_later_formal_success(db_session, monkeypatch):

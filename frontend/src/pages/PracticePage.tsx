@@ -278,7 +278,10 @@ const EXTRA_PRACTICE_TABS = [
 function PracticeNavigation({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
   return (
     <>
-      <PageHeader title="练习" />
+      <PageHeader
+        title="练习"
+        primaryAction={tab !== "quiz" && <Button onClick={() => onSelect("quiz")}>开始考试自测</Button>}
+      />
       <div className="mb-4 flex flex-wrap items-center gap-y-1 border-b border-line">
         <div
           className="[&>[role=tablist]]:mb-0 [&>[role=tablist]]:gap-0 sm:[&>[role=tablist]]:flex

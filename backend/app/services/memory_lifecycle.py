@@ -83,6 +83,13 @@ def add_or_reuse_memory(
         db.flush()
         return memory
     title, value, topic = _normalized(memory.title), _normalized(memory.summary), _preference_topic(memory)
+    connection = db.connection()
+    if connection.dialect.name == "sqlite":
+        # Reserve the writer before looking for peers, even if none exist yet.
+        if connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("UPDATE learner_memories SET id = id WHERE 0")
+        else:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
     peers = list(db.scalars(_core_scope(memory).order_by(
         (LearnerMemory.status == "active").desc(), LearnerMemory.updated_at.desc(), LearnerMemory.id,
     )))

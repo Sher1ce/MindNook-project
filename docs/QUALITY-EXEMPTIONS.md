@@ -25,9 +25,6 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 <!-- quality-exemptions:start -->
 | Path | Baseline | Maximum | Owner | Review | Reason | Plan |
 | --- | ---: | ---: | --- | --- | --- | --- |
-| scripts/backup_restore.py | 614 | 614 | Codex / Lead | 2026-12-12 | 存量备份工具 | 分离校验与恢复操作 |
-| scripts/teaching_eval.py | 681 | 681 | Codex / Lead | 2026-12-12 | 存量教学评测 | 按评测指标拆分 |
-| tests/test_archive.py | 628 | 628 | Codex / Lead | 2026-12-12 | 存量归档回归 | 按归档用例拆分测试模块 |
 | tests/frontend_q8_subjects_verify.cjs | 720 | 720 | Lead / qa-verify | 2026-11-29 | 独立验收脚本（断言清单已拆到 q8_verify_plan.cjs） | 拆分移动端/皮肤场景 |
 | tests/frontend_home_verify.cjs | 705 | 705 | Lead / qa-verify | 2026-11-29 | 独立验收脚本（headless 场景串联） | 拆分移动端与皮肤场景 |
 <!-- quality-exemptions:end -->

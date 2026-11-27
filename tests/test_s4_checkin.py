@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -17,7 +18,7 @@ from app.models import (
 from app.router_checkin import router
 from app.services import insights
 from app.services.auth_context import bind_user_context
-from app.services.study_checkin import get_checkin_summary
+from app.services.study_checkin import get_checkin_poster, get_checkin_summary
 
 TODAY = date(2026, 11, 27)
 
@@ -103,6 +104,40 @@ def test_empty_and_default_windows(checkin):
     assert poster["accuracy_rate"] is None
     assert poster["new_independent_points"] == poster["new_proficient_points"] == 0
     assert poster["highlight_quote"]
+
+
+@pytest.mark.parametrize("get_stats, query_marker", [
+    (get_checkin_summary, "SELECT subjects.id, subjects.name"),
+    (get_checkin_poster, "UNION ALL"),
+])
+def test_checkin_uses_one_snapshot_across_concurrent_commit(tmp_path, get_stats, query_marker):
+    engine = make_engine(f"sqlite:///{(tmp_path / 'checkin.db').as_posix()}")
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as reader, Session(engine) as writer, bind_user_context("alice"):
+            writer_committed = False
+
+            @event.listens_for(reader.connection(), "after_cursor_execute")
+            def insert_after_read(_conn, _cursor, statement, _params, _context, _many):
+                nonlocal writer_committed
+                if not writer_committed and query_marker in statement:
+                    add_event(writer, 0, kind="practice", correct=True)
+                    writer.commit()
+                    writer_committed = True
+
+            before = get_stats(reader, days=1, today=TODAY)
+            assert writer_committed
+            assert before["calendar"][0]["activity_count"] == 0
+            if get_stats is get_checkin_poster:
+                assert before["question_count"] == before["graded_count"] == before["correct_count"] == 0
+
+            reader.rollback()
+            after = get_stats(reader, days=1, today=TODAY)
+            assert after["calendar"][0]["activity_count"] == 1
+            if get_stats is get_checkin_poster:
+                assert after["question_count"] == after["graded_count"] == after["correct_count"] == 1
+    finally:
+        engine.dispose()
 
 
 def test_streak_uses_full_history_and_breaks_after_a_missed_day(checkin):

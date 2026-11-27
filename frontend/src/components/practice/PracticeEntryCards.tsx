@@ -19,7 +19,7 @@ export function PracticeEntryCards({ tab, onSelect }: { tab: string; onSelect: (
   }, []);
   const entries: Entry[] = [
     { value: "review", label: "错题", hint: "把做错的题订正、再做一遍", icon: AlertCircle, count: review, idle: "暂无待复习" },
-    { value: "quiz", label: "自测", hint: "围绕知识点出几道题，检查掌握", icon: ClipboardCheck, count: null, idle: "随时开始" },
+    { value: "quiz", label: "考试自测", hint: "围绕知识点出几道题，检查掌握", icon: ClipboardCheck, count: null, idle: "随时开始" },
     { value: "retest", label: "复测", hint: "隔几天回访，确认还记得", icon: RotateCcw, count: retest, idle: "暂无到期" },
   ];
   return (
