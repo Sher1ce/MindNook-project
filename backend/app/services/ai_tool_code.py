@@ -10,6 +10,9 @@ from pathlib import Path
 
 _CODE_CHARS = 1500
 _TIMEOUT = 1.5
+_MAX_STEPS = 5000
+_CPU_SECONDS = 1
+_MEMORY_BYTES = 256 * 1024 * 1024
 _STDOUT_BYTES = 4096
 _CLIPPED = b"\x01"
 _VALUE_LIMIT = 16_384
@@ -98,6 +101,12 @@ class _Interpreter:
         self.variables = {}
         self.output_left = _STDOUT_BYTES
         self.clipped = False
+        self.steps_left = _MAX_STEPS
+
+    def _step(self):
+        if self.steps_left <= 0:
+            raise ValueError("step limit exceeded")
+        self.steps_left -= 1
 
     def _print(self, *values):
         if self.clipped:
@@ -154,6 +163,7 @@ class _Interpreter:
 
     def block(self, statements):
         for node in statements:
+            self._step()
             match node:
                 case ast.Assign(targets=targets, value=value):
                     value = self.expression(value)
@@ -169,12 +179,14 @@ class _Interpreter:
                         return signal
                 case ast.While(test=test, body=body, orelse=otherwise):
                     while self.expression(test):
+                        self._step()
                         if self.block(body) is ast.Break:
                             break
                     else:
                         self.block(otherwise)
                 case ast.For(target=ast.Name(id=name), iter=values, body=body, orelse=otherwise):
                     for value in self.expression(values):
+                        self._step()
                         self.variables[name] = value
                         if self.block(body) is ast.Break:
                             break
@@ -182,6 +194,23 @@ class _Interpreter:
                         self.block(otherwise)
                 case ast.Break() | ast.Continue():
                     return type(node)
+
+
+def _set_worker_limits() -> None:
+    try:
+        import resource
+    except ImportError:
+        return
+
+    for name, ceiling in (("RLIMIT_CPU", _CPU_SECONDS), ("RLIMIT_AS", _MEMORY_BYTES)):
+        limit = getattr(resource, name, None)
+        if limit is None:
+            continue
+        soft, hard = resource.getrlimit(limit)
+        resource.setrlimit(limit, (
+            ceiling if soft == resource.RLIM_INFINITY else min(soft, ceiling),
+            ceiling if hard == resource.RLIM_INFINITY else min(hard, ceiling),
+        ))
 
 
 def _worker() -> str | None:
@@ -199,7 +228,12 @@ def _worker() -> str | None:
 
 
 if __name__ == "__main__":
-    error = _worker()
+    try:
+        _set_worker_limits()
+    except (OSError, ValueError):
+        error = "无法设置代码进程资源上限。"
+    else:
+        error = _worker()
     if error is not None:
         sys.stderr.buffer.write(error.encode("utf-8"))
         sys.exit(1)

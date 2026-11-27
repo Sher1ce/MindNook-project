@@ -4,7 +4,6 @@ services:
     env_file: .env
     volumes:
       - ./data:/app/data
-      - ./.env:/app/.env:ro
     mem_limit: 1400m
     pids_limit: 128
     logging:

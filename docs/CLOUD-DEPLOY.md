@@ -30,12 +30,13 @@ chown -R 1000:1000 /opt/mindnook/data
 
 1. 解压源码包至 `/opt/mindnook/`：`tar -xzf MindNook-cloud-src.tar.gz -C /opt/mindnook/`
 2. 将 `MindNook-Windows-Desktop.zip` 放到 `/opt/mindnook/downloads/MindNook-Windows-Desktop.zip`
-3. 在 `/opt/mindnook/` 下基于模板创建正式配置并设置强口令（注意：后端会自动拦截未修改的 `CHANGE_ME_*` 占位值；容器内 `.env` 以只读挂载，后台热修改模型密钥会自动落盘到 `/app/data/runtime.env`）：
+3. 在 `/opt/mindnook/` 下基于模板创建正式配置并设置强口令。后端会拦截未替换的 `CHANGE_ME_*` 占位值。Compose 通过 `env_file` 将 `.env` 加载为进程环境变量。后台保存的模型与密钥配置写入 `/app/data/runtime.env`，重启后其中受管理的配置项优先于进程环境变量。
    ```bash
    cp .env.cloud.example .env
    chmod 600 .env
    ```
    填写 `.env` 中的 `AUTH_SECRET_KEY`、`TASK_TOKEN_SECRET`、`ADMIN_PASSWORD`、`DEEPSEEK_API_KEY`（也可以先留空后在管理后台填）。
+   - `INITIAL_INVITE_CODE` 默认留空。需要初始邀请码时可手动填写，或登录管理后台创建邀请码。
    - 若域名备案尚在审核、仅临时用 IP 测试 HTTP，可暂时设置 `SITE_ADDRESS=:80` 与 `AUTH_COOKIE_SECURE=false`；
    - **正式上线（强烈推荐）**：域名备案通过并 A 解析指向服务器 IP 后，设 `SITE_ADDRESS=mindnook.cn` 与 `AUTH_COOKIE_SECURE=true`，Caddy 会自动申请并续期 Let's Encrypt HTTPS 证书。
 4. 构建并启动服务：

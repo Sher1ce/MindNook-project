@@ -10,6 +10,7 @@ from .models import Card, Chunk, Document, Quiz, Subject
 from .schemas import HealthOut, LLMConfigIn, LLMConfigOut, StatsOut
 from .services import embeddings, orchestrator
 from .services.auth_context import current_user_id, is_admin, require_admin
+from .services.auth_service import COOKIE_NAME, session_account
 from .services.license_guard import TrialStatus, check_trial_status
 
 router = APIRouter(tags=["系统"])
@@ -85,7 +86,7 @@ def health(request: Request, db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(503, "数据库暂不可用") from exc
     settings = get_settings()
-    hide_details = settings.auth_enabled and not bool(request.cookies.get("mn_session"))
+    hide_details = settings.auth_enabled and session_account(db, request.cookies.get(COOKIE_NAME)) is None
     return HealthOut(
         db="ok",
         llm={

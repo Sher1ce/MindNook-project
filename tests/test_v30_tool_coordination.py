@@ -4,10 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from app import router_ai
 from app.config import get_settings
 from app.llm import LLMError
 from app.models import KnowledgePrerequisite
 from app.services import agent_engine, ai_tools, chat_images, research
+from app.services.ai_tool_code import _MAX_STEPS, _Interpreter, _parse
 from app.services.ai_tool_router import select_tool_labels
 from app.services.llm import ToolReply
 from test_ai_tools import call as call_tool
@@ -200,12 +202,51 @@ def test_code_sandbox_rejects_unsupported_and_unbounded_code(client, code):
     assert body["data"]["stderr"] and code not in body["data"]["stderr"]
 
 
-def test_code_sandbox_runs_in_worker_bounds_output_and_stops_infinite_loop(client):
+def test_code_sandbox_runs_in_worker_and_bounds_output(client):
     body = call_tool(client, "run_code_sandbox", {"code": "s = 0\nfor i in range(4):\n    s += i ** 2\nprint(s)"})
     assert body["data"] == {"ok": True, "stdout": "14\n", "stderr": "", "timed_out": False}
     body = call_tool(client, "run_code_sandbox", {"code": "print('界' * 2000)"})
     assert body["data"]["ok"] and body["truncated"]
     assert 4093 <= len(body["data"]["stdout"].encode("utf-8")) <= 4096
-    body = call_tool(client, "run_code_sandbox", {"code": "print(7)\nwhile True:\n    pass"})
-    assert body["data"]["timed_out"] and not body["data"]["ok"] and body["data"]["stdout"] == "7\n"
     assert call_tool(client, "run_code_sandbox", {"code": " " * 1501})["reason_code"] == "INVALID_ARGS"
+
+
+def test_code_sandbox_stops_tight_loop_before_worker_timeout(client):
+    body = call_tool(client, "run_code_sandbox", {"code": "print(7)\nwhile True:\n    pass"})
+    assert body["status"] == "ok"
+    assert not body["data"]["timed_out"] and not body["data"]["ok"]
+    assert body["data"]["stdout"] == "7\n" and body["data"]["stderr"]
+
+
+def test_interpreter_counts_statements_and_loop_iterations_at_step_boundary():
+    assert _MAX_STEPS == 5000
+    code = "for i in range(2499):\n    continue\npass"
+    assert _Interpreter().block(_parse(code).body) is None
+    with pytest.raises(ValueError, match="step limit exceeded"):
+        _Interpreter().block(_parse(code + "\npass").body)
+
+
+def test_direct_tool_rate_limit_slides_per_user_across_tool_names(client, monkeypatch):
+    now = 100.0
+    user_id = "local"
+    monkeypatch.setattr(router_ai, "monotonic", lambda: now)
+    monkeypatch.setattr(router_ai, "current_user_id", lambda: user_id)
+    monkeypatch.setattr(router_ai, "_TOOL_RATE_LIMIT", 2)
+    monkeypatch.setattr(router_ai, "_TOOL_RATE_WINDOW", 10.0)
+
+    assert call_tool(client, "get_review_due")["status"] in {"ok", "empty"}
+    now = 105.0
+    assert call_tool(client, "run_code_sandbox", {"code": "print(7)"})["data"]["ok"]
+    path = "/api/ai/tools/get_review_due"
+    blocked = client.post(path, json={})
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"] == "工具调用过于频繁，请稍后重试。"
+    assert blocked.headers["Retry-After"] == "5"
+
+    user_id = "other"
+    assert client.post(path, json={}).status_code == 200
+    user_id = "local"
+    now = 110.0
+    assert client.post(path, json={}).status_code == 200
+    blocked = client.post(path, json={})
+    assert blocked.status_code == 429 and blocked.headers["Retry-After"] == "5"
