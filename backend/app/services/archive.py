@@ -5,25 +5,44 @@ import logging
 from copy import deepcopy
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
-from hashlib import sha256
+from hashlib import sha256 as sha256
 from threading import Event, Thread
 from time import monotonic, perf_counter
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel as BaseModel, ConfigDict as ConfigDict, Field as Field
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from .. import db as database
 from ..curation_models import active_chunk
-from ..config import get_settings
+from ..config import get_settings as get_settings
 from ..llm import get_llm
 from ..models import (
     ArchiveJob, Chapter, Chunk, Document, KnowledgePoint, KnowledgePointDocument,
     KnowledgePointQuestion, Question, ReviewItem, Subject, new_id, now,
 )
-from ..schemas import ArchiveJobOut, Nonempty
+from ..schemas import ArchiveJobOut, Nonempty as Nonempty
 from . import papers, prompts
+from .archive_helpers import (
+    BATCH_CHARS as BATCH_CHARS,
+    BATCH_CHUNKS as BATCH_CHUNKS,
+    HASH_VERSION,
+    SNAPSHOT_VERSION,
+    SUMMARY_VERSION as SUMMARY_VERSION,
+    _BatchSummary,
+    _DocumentSummary,
+    _Outline as _Outline,
+    _SubjectSummary,
+    _Summary as _Summary,
+    _cache_valid,
+    _digest,
+    _historical_manifest,
+    _normalize,
+    _read_snapshot,
+    _source_batches,
+    _versions,
+)
 from .auth_context import bind_user_context
 from .documents import clear_chunks, index_document, prepare_index
 from .knowledge import mastery_of
@@ -33,11 +52,6 @@ CONFLICT = "该学科已有归档任务在进行中"
 LEASE_SECONDS = 120
 HEARTBEAT_SECONDS = 20
 JOB_TIMEOUT_SECONDS = 600
-SNAPSHOT_VERSION = 1
-HASH_VERSION = "archive-input-v1"
-SUMMARY_VERSION = "archive-summary-v1"
-BATCH_CHARS = 8000
-BATCH_CHUNKS = 8
 
 def _expire_jobs(db, *conditions):
     # Test expiry in the UPDATE itself so a renewed lease cannot be reclaimed.
@@ -93,30 +107,6 @@ def _keep_alive(job_id, token):
         worker.join()
 
 
-class _Summary(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-
-class _BatchSummary(_Summary):
-    points: list[Nonempty] = Field(min_length=1)
-
-
-class _DocumentSummary(_BatchSummary):
-    summary: Nonempty
-
-
-class _Outline(_BatchSummary):
-    chapter: Nonempty
-
-
-class _SubjectSummary(_Summary):
-    overview: Nonempty = Field(max_length=300)
-    outline: list[_Outline] = Field(min_length=1)
-    exam_focus: list[Nonempty] = Field(min_length=1)
-    pitfalls: list[Nonempty] = Field(min_length=1)
-    priorities: list[Nonempty] = Field(min_length=1)
-
-
 class _JobDeleted(Exception):
     """Deletion during execution cancels work without recreating records."""
 
@@ -162,7 +152,7 @@ def create_job(db, user_id, subject_id, max_batches=40, *, incremental=True) -> 
         raise HTTPException(400, "该学科暂无可用资料")
     sources = {doc.id: {"document_id": doc.id, "title": _normalize(doc.title), "chunks": []}
                for doc in documents}
-    chunks = db.execute(select(Chunk.document_id, Chunk.ordinal, Chunk.text).where(active_chunk(), 
+    chunks = db.execute(select(Chunk.document_id, Chunk.ordinal, Chunk.text).where(active_chunk(),
         Chunk.user_id == user_id, Chunk.document_id.in_(sources),
     ).order_by(Chunk.ordinal, Chunk.id))
     for document_id, ordinal, content in chunks:
@@ -238,115 +228,6 @@ def job_out(db, job):
         subject_name=_subject(db, job.user_id, job.subject_id).name,
         stale=stale, warnings=[STALE_WARNING] if stale else [],
     )
-
-
-def _normalize(value):
-    return value.replace("\r\n", "\n").replace("\r", "\n")
-
-
-def _digest(value):
-    return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-                             separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-def _versions():
-    settings = get_settings()
-    model = {"model": settings.deepseek_model, "base_url": settings.deepseek_base_url}
-    return {
-        "summary_version": SUMMARY_VERSION,
-        "summary_signature": _digest({"version": SUMMARY_VERSION, "model": model,
-                                      "prompts": [prompts.ARCHIVE_BATCH, prompts.ARCHIVE_DOC],
-                                      "schemas": [_BatchSummary.model_json_schema(),
-                                                  _DocumentSummary.model_json_schema()],
-                                      "batch_chars": BATCH_CHARS, "batch_chunks": BATCH_CHUNKS}),
-        "subject_version": _digest({"model": model, "prompt": prompts.ARCHIVE_SUBJECT,
-                                    "schema": _SubjectSummary.model_json_schema()}),
-    }
-
-
-def _source_batches(source):
-    # Legacy/imported chunks may exceed the normal chunker's size limit.
-    batch, length = [], 0
-    for chunk in source["chunks"]:
-        for offset in range(0, len(chunk["text"]), BATCH_CHARS):
-            content = chunk["text"][offset:offset + BATCH_CHARS]
-            if batch and (len(batch) == BATCH_CHUNKS or length + len(content) > BATCH_CHARS):
-                yield {"document_id": source["document_id"], "title": source["title"], "chunks": batch}
-                batch, length = [], 0
-            batch.append({"ordinal": chunk["ordinal"], "text": content})
-            length += len(content)
-    if batch:
-        yield {"document_id": source["document_id"], "title": source["title"], "chunks": batch}
-
-
-def _historical_manifest(result):
-    """Recover only a verifiable ID set, independently of summary compatibility."""
-    if not isinstance(result, dict):
-        return {}
-    manifest = result.get("source_manifest")
-    if manifest is None:
-        documents = result.get("documents")
-        if not isinstance(documents, list):
-            return {}
-        manifest = [{"document_id": doc.get("id")} for doc in documents
-                    if isinstance(doc, dict)]
-    if not isinstance(manifest, list):
-        return {}
-    if any(not isinstance(item, dict) or not isinstance(item.get("document_id"), str)
-           or not item["document_id"] for item in manifest):
-        return {}
-    indexed = {item["document_id"]: item for item in manifest}
-    return indexed if len(indexed) == len(manifest) else {}
-
-
-def _cache_valid(result, versions):
-    try:
-        if (not isinstance(result, dict) or result.get("snapshot_schema_version") != SNAPSHOT_VERSION
-                or result.get("hash_version") != HASH_VERSION
-                or result.get("summary_version") != versions["summary_version"]
-                or result.get("summary_signature") != versions["summary_signature"]
-                or result.get("truncated") is not False or not result.get("markdown")):
-            return False
-        if result.get("snapshot_checksum") != _digest({key: value for key, value in result.items()
-                                                       if key != "snapshot_checksum"}):
-            return False
-        manifest = _historical_manifest(result)
-        if len(manifest) != len(result["source_manifest"]):
-            return False
-        summaries = result["document_summaries"]
-        if len(summaries) != len(manifest) or {item["document_id"] for item in summaries} != set(manifest):
-            return False
-        if result["documents"] != [{"id": item["document_id"], "title": item["title"]}
-                                   for item in result["source_manifest"]]:
-            return False
-        for item in manifest.values():
-            digest = item["content_hash"]
-            if (item["complete"] is not True or len(digest) != 64
-                    or any(char not in "0123456789abcdef" for char in digest)
-                    or item["chunk_count"] < 1 or item["batch_count"] < 1):
-                return False
-        for summary in summaries:
-            item = manifest[summary["document_id"]]
-            _DocumentSummary.model_validate(summary)
-            if (summary["complete"] is not True or summary["content_hash"] != item["content_hash"]
-                    or summary["title"] != item["title"]):
-                return False
-        counts = dict.fromkeys(manifest, 0)
-        for batch in result["batches"]:
-            _BatchSummary.model_validate(batch)
-            counts[batch["document_id"]] += 1
-        if any(counts[key] != item["batch_count"] for key, item in manifest.items()):
-            return False
-        if len(result["context_hash"]) != 64:
-            return False
-        if manifest:
-            _SubjectSummary.model_validate(result)
-        else:
-            if any(result[key] for key in ("outline", "exam_focus", "pitfalls", "priorities")):
-                return False
-        return True
-    except (KeyError, TypeError, ValueError, AttributeError):
-        return False
 
 
 def _context(db, job, documents):
@@ -491,20 +372,6 @@ def run_job(job_id: str) -> None:
 
 class _BatchLimit(ValueError):
     pass
-
-
-def _read_snapshot(snapshot):
-    try:
-        frozen = snapshot["data"]
-        if snapshot["checksum"] != _digest(frozen):
-            raise ValueError("checksum")
-        if (frozen["snapshot_schema_version"] != SNAPSHOT_VERSION
-                or frozen["hash_version"] != HASH_VERSION
-                or any(frozen[key] != value for key, value in _versions().items())):
-            raise ValueError("version")
-        return deepcopy(frozen)
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("归档输入快照损坏或版本不兼容，请重新归档") from exc
 
 
 def _summarize(db, job, frozen, result, completed, *, reuse):

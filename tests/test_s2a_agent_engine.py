@@ -115,7 +115,7 @@ def test_loop_limits_reserve_a_tool_disabled_summary(db_session, monkeypatch, li
     monkeypatch.setattr(ai_tools, "call", lambda *args, **kwargs: calls.append(args) or success({"items": [chunk()]}))
     responses = [wrapped(call("one", query="应力集中"))]
     if limit == "repeated_tool_call":
-        responses.append(wrapped(call("two", query=" 应力集中 ", limit=4, document_id=None)))
+        responses.append(wrapped(call("one", query="弹性")))
     llm = ScriptedLLM(*responses, ToolReply(chunks=("总结[1]",)))
     result, _ = exhaust(agent_engine.run_agent(db_session, llm, MESSAGES, user_id="local"))
     assert result.chunks == ("总结[1]",)
@@ -124,6 +124,7 @@ def test_loop_limits_reserve_a_tool_disabled_summary(db_session, monkeypatch, li
     transcript, options = llm.requests[-1]
     assert options["allow_tools"] is False
     assert [item["tool_call_id"] for item in transcript if item["role"] == "tool"] == ["one"]
+    assert [entry["tool"] for entry in result.tool_trace] == ["search_chunks"]
 
 
 def test_wall_clock_deadline_falls_back_to_grounded_evidence(db_session, monkeypatch):

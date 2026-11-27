@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session
 
 from .auth_context import current_user_id
 from ..memory_models import LearnerMemory
-from ..models import ChatMessage, Course, CourseLesson, Document, KnowledgePoint, Question, Subject
+from ..models import ChatMessage, Course, CourseLesson, Document, KnowledgePoint, Question, Subject, now
 from ..wisdom_models import (
     DocumentProfile, WisdomMicroCheck, WisdomNode, WisdomNodePoint,
     WisdomNodeSkill, WisdomPolicyLog, WisdomProfileAnchor, WisdomSubskill,
 )
 from . import exam_mode
+from .memory_lifecycle import is_urgent_active
 from .retrieval import Hit, retrieve
 from .wisdom_diagnosis import get_active_diagnosis, to_diagnosis_summary
 from .wisdom_graph_algo import PolicyOutcomeRecord, propagate_one_hop, rank_pedagogical_actions
@@ -509,11 +510,13 @@ def route_wisdom(
             learning_memories = learning_memories.where(
                 LearnerMemory.subject_id.is_(None) | (LearnerMemory.subject_id == resolved_subject_id)
             )
+        stamp = now()
         for memory in db.scalars(learning_memories.limit(min(4, max(0, 6 - len(learner_summary))))):
+            urgent = is_urgent_active(memory, stamp)
             learner_summary.append({
                 "subskill_id": memory.sub_skill_id or memory.id, "label": memory.title[:60], "note": memory.summary[:120],
-                "status": "fragile" if memory.urgency == "urgent" else "unobserved",
-                "target_action": decision.action, "priority_queue": "repair" if memory.urgency == "urgent" else "exploration",
+                "status": "fragile" if urgent else "unobserved",
+                "target_action": decision.action, "priority_queue": "repair" if urgent else "exploration",
             })
 
     citation_items = [

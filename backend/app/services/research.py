@@ -22,6 +22,7 @@ from .agent_engine import (
     guard_chat_persist as guard_chat_persist,
     suppress_web_for_wisdom as suppress_web_for_wisdom,
 )
+from .ai_tool_router import inherits_tool_intent
 from .auth_context import current_user_id
 from .auth_service import daily_usage, effective_web_limit, reserve_daily_usage
 from .coverage import coverage
@@ -50,6 +51,9 @@ logger = logging.getLogger(__name__)
 _TOOL_INTENT = re.compile(
     r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词|画|动画|演示|可视化|交互"
     r"|记住|习惯|偏好|懂了|搞懂|总结|归纳|整理|梳理|复习卡|踩坑|易错"
+    r"|先修|运行代码|跑代码|试算|测试代码|编程|调试|沙箱|论文|文献|词汇|作文"
+    r"|\b(?:run|execute)\b.*\b(?:python|code)\b|\b(?:essay|vocabulary)\b",
+    re.I,
 )
 _EXTERNAL_SEARCH_INTENT = re.compile(r"查|搜|检索|联网|最新|版本|官网|新闻|发布|什么时候|202\d|价格|教程|文档|论文|政策|法规")
 _GREETING_INTENT = re.compile(r"你好|哈喽|嗨|在吗|你是谁|你能做什么|自我介绍|谢谢|辛苦了")
@@ -393,6 +397,7 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         decision, subject_id = route.decision, route.subject_id
     if ((stream or direct_short_questions) and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
             and 0 < len(plan.question.strip()) <= 40 and not _TOOL_INTENT.search(plan.question)
+            and not inherits_tool_intent(plan.messages, plan.question)
             and (route is None or not route.wisdom_active or route.scope_kind == "unrestricted")
             and (decision is None or (decision.action == "DIRECT_EXPLAIN" and decision.allow_answer_reveal))):
         return
@@ -400,6 +405,7 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         db, plan.llm, plan.messages, user_id=user_id, stream=stream,
         decision=decision, document_ids=identifiers, subject_id=subject_id,
         initial_citations=local_citation_map(plan), final_temperature=chat_llm.resolve_plan_temperature(plan),
+        question=plan.question, image_ids=tuple(image["image_id"] for image in plan.staged_images),
     )
     if plan.agent.degraded_reason:
         yield {"stage": "agent_degraded", "detail": "工具流程已结束，继续整理回答…",

@@ -1,0 +1,169 @@
+{
+  "engine": "stdlib_trace_fallback",
+  "timestamp_utc": "2026-11-27T09:51:52.145428+00:00",
+  "test_files": [
+    "tests/test_ai_tools.py",
+    "tests/test_s2a_agent_engine.py",
+    "tests/test_v30_tool_coordination.py",
+    "tests/test_v26_s1_nervous_system.py",
+    "tests/test_v295_experience_upgrades.py",
+    "tests/test_v30_memory_lifecycle.py",
+    "tests/test_s3_cloud_auth.py",
+    "tests/test_s4_checkin.py"
+  ],
+  "pytest_exit_code": 0,
+  "touched_modules": 138,
+  "total_service_modules": 144,
+  "top_covered": [
+    {
+      "module": "agent_engine.py",
+      "hit_lines": 407,
+      "code_lines": 486,
+      "approx_pct": 83.7
+    },
+    {
+      "module": "wisdom_router.py",
+      "hit_lines": 367,
+      "code_lines": 525,
+      "approx_pct": 69.9
+    },
+    {
+      "module": "wisdom_scoring.py",
+      "hit_lines": 217,
+      "code_lines": 366,
+      "approx_pct": 59.3
+    },
+    {
+      "module": "research.py",
+      "hit_lines": 211,
+      "code_lines": 458,
+      "approx_pct": 46.1
+    },
+    {
+      "module": "wisdom_observations.py",
+      "hit_lines": 207,
+      "code_lines": 316,
+      "approx_pct": 65.5
+    },
+    {
+      "module": "ai_tools.py",
+      "hit_lines": 177,
+      "code_lines": 533,
+      "approx_pct": 33.2
+    },
+    {
+      "module": "wisdom_policy.py",
+      "hit_lines": 176,
+      "code_lines": 283,
+      "approx_pct": 62.2
+    },
+    {
+      "module": "agent_actions.py",
+      "hit_lines": 168,
+      "code_lines": 412,
+      "approx_pct": 40.8
+    },
+    {
+      "module": "knowledge_evidence.py",
+      "hit_lines": 157,
+      "code_lines": 474,
+      "approx_pct": 33.1
+    },
+    {
+      "module": "wisdom_graph_algo.py",
+      "hit_lines": 155,
+      "code_lines": 407,
+      "approx_pct": 38.1
+    },
+    {
+      "module": "workspace.py",
+      "hit_lines": 143,
+      "code_lines": 221,
+      "approx_pct": 64.7
+    },
+    {
+      "module": "wisdom_subskills_logic.py",
+      "hit_lines": 142,
+      "code_lines": 327,
+      "approx_pct": 43.4
+    },
+    {
+      "module": "ai_contract.py",
+      "hit_lines": 119,
+      "code_lines": 192,
+      "approx_pct": 62.0
+    },
+    {
+      "module": "memory_lifecycle.py",
+      "hit_lines": 116,
+      "code_lines": 148,
+      "approx_pct": 78.4
+    },
+    {
+      "module": "wisdom_spine.py",
+      "hit_lines": 102,
+      "code_lines": 327,
+      "approx_pct": 31.2
+    },
+    {
+      "module": "writing.py",
+      "hit_lines": 101,
+      "code_lines": 176,
+      "approx_pct": 57.4
+    },
+    {
+      "module": "retrieval.py",
+      "hit_lines": 97,
+      "code_lines": 155,
+      "approx_pct": 62.6
+    },
+    {
+      "module": "session_machine.py",
+      "hit_lines": 96,
+      "code_lines": 519,
+      "approx_pct": 18.5
+    },
+    {
+      "module": "daily_plan_tasks.py",
+      "hit_lines": 95,
+      "code_lines": 423,
+      "approx_pct": 22.5
+    },
+    {
+      "module": "wisdom_grader.py",
+      "hit_lines": 94,
+      "code_lines": 391,
+      "approx_pct": 24.0
+    },
+    {
+      "module": "text_clean.py",
+      "hit_lines": 91,
+      "code_lines": 459,
+      "approx_pct": 19.8
+    },
+    {
+      "module": "mistake_states.py",
+      "hit_lines": 86,
+      "code_lines": 478,
+      "approx_pct": 18.0
+    },
+    {
+      "module": "auth_service.py",
+      "hit_lines": 83,
+      "code_lines": 360,
+      "approx_pct": 23.1
+    },
+    {
+      "module": "archive.py",
+      "hit_lines": 81,
+      "code_lines": 596,
+      "approx_pct": 13.6
+    },
+    {
+      "module": "chat_images.py",
+      "hit_lines": 76,
+      "code_lines": 150,
+      "approx_pct": 50.7
+    }
+  ]
+}

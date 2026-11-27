@@ -23,7 +23,7 @@ const LEGACY_TUTOR_HEADINGS = ["审题", "思路", "分步解答", "涉及知识
 const TUTOR_STEP_HEADING = /^#{1,4}[ \t]*步骤\s*\d+[ \t]*[：:]/m;
 
 const STUDY_CONTENT_SIGNAL = /[$\\]|```|\bdef\b|\bfunction\b|定理|公式|证明|推导|例题|错因|易错点|知识点|步骤\s*\d|解[：:]|解法/;
-const GREETING_OPEN = /^(?:你好|您好|哈喽|早安|晚安|没关系|别急|别哭|哈哈|当然可以|我是\s*(?:AI-learner|MindNook))/;
+const GREETING_OPEN = /^(?:你好|您好|哈喽|早安|晚安|没关系|别急|别哭|哈哈|当然可以|我是\s*(?:你的助手\s*)?(?:AI-learner|MindNook))/;
 
 export function isTutorAnswer(content: string, modeUsed?: ResearchMode): boolean {
   if (!content || !content.trim()) return false;

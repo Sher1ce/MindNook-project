@@ -21,6 +21,7 @@ from .router_ai import router as ai
 from .router_analogies import router as analogies
 from .router_auth import router as auth
 from .router_chat import router as chat
+from .router_checkin import router as checkin
 from .router_data import router as data_portability
 from .router_documents import router as documents
 from .router_ocr import router as ocr
@@ -155,6 +156,7 @@ def create_app(dist_dir=None) -> FastAPI:
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
                    data_portability, memories, wisdom, workspace, auth):
         application.include_router(router, prefix="/api")
+    application.include_router(checkin)
 
     @application.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

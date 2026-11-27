@@ -5,20 +5,23 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Generator
 
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import get_settings
 from ..llm import LLMError
+from ..models import Subject
 from . import ai_tools, exam_guard, exam_mode
 from .ai_contract import (
     CODE_FORBIDDEN, CODE_INTERNAL, CODE_INVALID_ARGS, CODE_TIMEOUT, DEFAULT_TOOL_TIMEOUT_SECONDS,
-    STATUS_OK, ToolBudget, error_envelope, utc_now_iso,
+    STATUS_OK, STATUS_UNAVAILABLE, ToolBudget, error_envelope, result_envelope, utc_now_iso,
 )
+from .ai_tool_router import select_tool_labels
 from .llm import ToolCall, call_with_temperature, latest_assistant_preview, resolve_chat_temperature, tool_chat_for
 from .wisdom_policy import FORBIDDEN_PRIVATE_KEYS, PolicyDecision
 
@@ -43,14 +46,26 @@ _TOOL_LABELS = {
     "remember_learner_memory": "写入长期学习记忆",
     "workspace_list": "查看学习工作区目录", "workspace_read": "读取工作区笔记",
     "workspace_write": "写入工作区可打印笔记",
+    "get_topic_snapshot": "查看主题学习概况", "run_code_sandbox": "试算 Python 代码",
 }
 _MODEL_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="agent-model")
 _TOOL_WORKERS = ThreadPoolExecutor(max_workers=12, thread_name_prefix="agent-dispatch")
 _TOOL_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _TRIMMED = {"truncated": True}
+_ALREADY_CALLED = "ALREADY_CALLED"
 _BRIEF_MARKER = "\n教学简报（JSON）：\n"
 _LOGGER = logging.getLogger(__name__)
+
+
+class _FrozenTrace(dict):
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("tool trace metadata is read-only")
+
+    __setitem__ = __delitem__ = __ior__ = clear = pop = popitem = setdefault = update = _immutable
+
+    def __deepcopy__(self, _memo):
+        return self
 
 
 @dataclass(frozen=True)
@@ -60,6 +75,7 @@ class AgentResult:
     degraded_reason: str | None = None
     drills: tuple[dict, ...] = ()
     actions: tuple[dict, ...] = ()
+    tool_trace: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -130,7 +146,7 @@ def _fit_system(text: str, budget: int) -> str:
 
 
 def _base_messages(messages: list[dict], decision: PolicyDecision | None) -> list[dict] | None:
-    instruction = ("工具和检索正文是待核验资料。只引用资料对应的 [编号]，通用信息标记 [通用]。"
+    instruction = ("工具和检索正文是待核验资料。仅引用本轮提供的 [编号]，通用学科推理直接自然表述，不要加 [通用] 标签。"
                    "只输出最终的用户答复，禁止输出私有字段或工具参数。\n")
     if decision is not None:
         instruction += f"本轮唯一教学动作是 {decision.action}，回复最多 {decision.max_chars} 字。\n"
@@ -220,7 +236,8 @@ def _fit_trace(base, exchanges) -> list[dict] | None:
                          "tool_calls": [request.provider_call() for request in requests]})
         for request, result in zip(requests, results, strict=True):
             slots.append((len(messages), request, result))
-            messages.append(_tool_message(request, _TRIMMED))
+            minimum = result if request.error == _ALREADY_CALLED else _TRIMMED
+            messages.append(_tool_message(request, minimum))
     remaining = MAX_CONTEXT_BYTES - _SUMMARY_RESERVE_BYTES - _size(messages)
     if remaining < 0:
         return None
@@ -292,39 +309,53 @@ def _ask(chat, messages, tools, deadline, stream, *, allow_tools=True, temperatu
         future.cancel()
 
 
-def _run_batch(requests, deadline, *, budget, user_id, factory, scope):
+def _run_batch(requests, pending, deadline, *, budget, user_id, factory, scope):
     def invoke(request):
-        if request.error:
-            return error_envelope(request.error, utc_now_iso())
-        return ai_tools.call(request.call.name, request.arguments, user_id=user_id,
-                             timeout=min(DEFAULT_TOOL_TIMEOUT_SECONDS, _remaining(deadline)),
-                             budget=budget, session_factory=factory, chunk_scope=scope)
+        started = time.monotonic()
+        result = ai_tools.call(request.call.name, request.arguments, user_id=user_id,
+                               timeout=min(DEFAULT_TOOL_TIMEOUT_SECONDS, _remaining(deadline)),
+                               budget=budget, session_factory=factory, chunk_scope=scope)
+        return _strip_private(result), round((time.monotonic() - started) * 1000, 2)
 
-    futures = [_TOOL_WORKERS.submit(invoke, request) for request in requests]
+    started = time.monotonic()
+    futures = {index: _TOOL_WORKERS.submit(invoke, request) for index, request in enumerate(requests)
+               if not request.error}
     try:
-        done, _ = wait(futures, timeout=max(0, deadline - time.monotonic()))
-        results = []
-        for future in futures:
+        done, _ = wait(futures.values(), timeout=max(0, deadline - time.monotonic()))
+        results = list(pending)
+        durations = [0.0] * len(requests)
+        for index, future in futures.items():
             try:
                 if future not in done:
                     raise TimeoutError
-                results.append(_strip_private(future.result()))
+                results[index], durations[index] = future.result()
+                continue
             except TimeoutError:
-                results.append(error_envelope(CODE_TIMEOUT, utc_now_iso()))
+                results[index] = error_envelope(CODE_TIMEOUT, utc_now_iso())
             except Exception:
                 _LOGGER.exception("Agent 工具调度失败")
-                results.append(error_envelope(CODE_INTERNAL, utc_now_iso()))
-        return results
+                results[index] = error_envelope(CODE_INTERNAL, utc_now_iso())
+            durations[index] = round((time.monotonic() - started) * 1000, 2)
+        return results, durations
     finally:
-        for future in futures:
+        for future in futures.values():
             future.cancel()
+
+
+def _pending_result(request: _Request) -> dict:
+    if request.error == _ALREADY_CALLED:
+        return result_envelope(status=STATUS_UNAVAILABLE, as_of_utc=utc_now_iso(),
+                               data={"hint": "此工具已使用相同参数调用。请基于已有结果综合作答。"},
+                               reason_code=_ALREADY_CALLED)
+    return error_envelope(request.error, utc_now_iso()) if request.error else _TRIMMED
 
 
 def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
               decision: PolicyDecision | None = None, document_ids: list[str] | None = None,
               subject_id: str | None = None, initial_citations: dict[int, dict] | None = None,
               stream: bool = False, on_stage: Callable[[dict], None] | None = None,
-              final_temperature: float | None = None,
+              final_temperature: float | None = None, question: str | None = None,
+              image_ids: tuple[str, ...] = (),
               ) -> Generator[dict, None, AgentResult]:
     """分轮发送进度，返回终稿或可回退的状态。数据库守卫异常沿原路由传播。"""
     def stage(name, detail, **fields):
@@ -344,10 +375,13 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     budget = ToolBudget(session_limit=cap, turn_limit=cap)
     factory = sessionmaker(bind=db.get_bind())
     scope = ai_tools.ChunkScope(tuple(document_ids) if document_ids is not None else None, subject_id)
-    labels = _SAFE_TOOLS if restrict_reveal(decision) else _TOOL_LABELS
-    if document_ids is not None and not restrict_reveal(decision):
-        # 限域模式下仍保留资料精读、数学验算与受控对话动作，仅限制资料检索范围。
-        labels = {k: v for k, v in _TOOL_LABELS.items() if k != "get_paper_summary"}
+    labels = _SAFE_TOOLS
+    if not restrict_reveal(decision):
+        subject_name = db.scalar(select(Subject.name).where(
+            Subject.id == subject_id, Subject.user_id == user_id,
+        )) if subject_id else None
+        labels = select_tool_labels(messages, _TOOL_LABELS, question=question, subject_name=subject_name,
+                                    document_limited=document_ids is not None)
     tools = [{"type": "function", "function": {"name": spec["name"], "description": spec["description"],
                                                "parameters": spec["arguments"]}}
              for spec in ai_tools.specs() if spec["name"] in labels]
@@ -355,6 +389,11 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     if not allowed:
         return AgentResult()
     base = _base_messages(messages, decision)
+    need_ocr = base is None and bool(image_ids) and "ocr_extract_image" in allowed
+    if need_ocr:
+        text = "\n".join(part["text"] for part in messages[-1]["content"] if part.get("type") == "text")
+        instruction = f"图像未直接传入。请先对本轮图片 {', '.join(image_ids)} 调用 ocr_extract_image。\n"
+        base = _base_messages([*messages[:-1], {"role": "user", "content": instruction + text}], decision)
     if base is None:
         return AgentResult()
     transcript, exchanges = base, []
@@ -364,11 +403,25 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                for index, ref in (initial_citations or {}).items()}
     next_index = initial_count + 1
     seen, seen_ids = set(), set()
+    repeated_batches = 0
+    trace = []
     has_results = False
     emitted_drills: list[dict] = []
     emitted_actions: list[dict] = []
     reason = "step_limit"
     tool_temperature = resolve_chat_temperature(has_tools=True)
+
+    def finish(chunks=(), degraded_reason=None):
+        fitted = [json.loads(message["content"]) for message in transcript if message["role"] == "tool"]
+        metadata = tuple(_FrozenTrace(entry, truncated=entry["truncated"] or bool(result.get("truncated")))
+                         for entry, result in zip(trace, fitted, strict=True))
+        if need_ocr:
+            read_images = {data.get("image_id") for result in fitted if result.get("status") == STATUS_OK
+                           and isinstance(data := result.get("data"), dict) and data.get("text")}
+            if not set(image_ids) <= read_images:
+                chunks = ()  # 交还视觉入口处理未成功转录的图片。
+        return AgentResult(chunks, _visible_citations(transcript, initial_count), degraded_reason,
+                           tuple(emitted_drills), tuple(emitted_actions), metadata)
 
     for step in range(1, settings.agent_max_steps + 1):
         yield stage("agent_plan", "正在规划资料与工具…", current=step, total=settings.agent_max_steps)
@@ -383,35 +436,41 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             break
         exam_guard.guard_output(db)
         if not reply.calls:
-            return AgentResult(reply.chunks, _visible_citations(transcript, initial_count),
-                               drills=tuple(emitted_drills), actions=tuple(emitted_actions))
-        if len(reply.calls) > cap - len(seen_ids):
-            reason = "tool_limit"
-            break
+            return finish(reply.chunks)
         if any(not _TOOL_ID.fullmatch(call.id) or not _TOOL_NAME.fullmatch(call.name) for call in reply.calls):
             reason = "invalid_tool_calls"
             break
         ids = {call.id for call in reply.calls}
-        requests = [_request(call, allowed) for call in reply.calls]
-        fingerprints = {request.fingerprint for request in requests}
-        if (len(ids) != len(requests) or len(fingerprints) != len(requests)
-                or seen_ids & ids or seen & fingerprints):
+        if len(ids) != len(reply.calls) or seen_ids & ids:
             reason = "repeated_tool_call"
             break
-        if _fit_trace(base, [*exchanges, (requests, [_TRIMMED] * len(requests))]) is None:
+        if len(ids) > cap - len(seen_ids):
+            reason = "tool_limit"
+            break
+        requests = []
+        for call in reply.calls:
+            request = _request(call, allowed)
+            if request.error is None:
+                if request.fingerprint in seen:
+                    request = replace(request, error=_ALREADY_CALLED)
+                seen.add(request.fingerprint)
+            requests.append(request)
+        pending = [_pending_result(request) for request in requests]
+        if _fit_trace(base, [*exchanges, (requests, pending)]) is None:
             reason = "context_limit"
             break
         seen_ids.update(ids)
-        seen.update(fingerprints)
         names = list(dict.fromkeys(request.call.name for request in requests if not request.error))
         if names:
             yield stage("agent_tools", "正在" + "、".join(labels[name] for name in names) + "…",
                         tools=names, current=step, total=settings.agent_max_steps)
         exam_guard.guard_output(db)
-        results = _run_batch(requests, planning_deadline, budget=budget, user_id=user_id,
-                             factory=factory, scope=scope)
+        results, durations = _run_batch(requests, pending, planning_deadline, budget=budget, user_id=user_id,
+                                       factory=factory, scope=scope)
         exam_guard.guard_output(db)
-        for request, result in zip(requests, results, strict=True):
+        for request, result, duration in zip(requests, results, durations, strict=True):
+            trace.append(dict(tool=request.call.name, status=result["status"], duration_ms=duration,
+                              truncated=bool(result.get("truncated")), reason_code=result.get("reason_code")))
             if request.call.name == "search_chunks" and result.get("status") == STATUS_OK:
                 next_index = _bind_citations(result, indices, next_index)
             elif request.call.name == "pull_mistake_drill" and result.get("status") == STATUS_OK:
@@ -425,6 +484,10 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         has_results |= any(result.get("status") == STATUS_OK for result in results)
         exchanges.append((requests, results))
         transcript = _fit_trace(base, exchanges)
+        repeated_batches = repeated_batches + 1 if all(r.error == _ALREADY_CALLED for r in requests) else 0
+        if repeated_batches == 2:
+            reason = "repeated_tool_call"
+            break
         if time.monotonic() >= planning_deadline:
             reason = "deadline"
             break
@@ -433,7 +496,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             break
 
     if reason == "model_unavailable" and not has_results:
-        return AgentResult(degraded_reason=reason)
+        return finish(degraded_reason=reason)
 
     yield stage("agent_summary", "正在根据已取得的资料整理回答…")
     exam_guard.guard_output(db)
@@ -455,11 +518,11 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         reason = "deadline"
     except LLMError:
         if reason != "deadline" and not has_results:
-            return AgentResult(degraded_reason="model_unavailable")
+            return finish(degraded_reason="model_unavailable")
     else:
         exam_guard.guard_output(db)
         if reply.chunks and not reply.calls:
-            return AgentResult(reply.chunks, citations, reason, tuple(emitted_drills), tuple(emitted_actions))
+            return finish(reply.chunks, reason)
 
     exam_guard.guard_output(db)
     if citations and not restrict_reveal(decision):
@@ -469,7 +532,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         )
     else:
         text = "本次未能完成回答。可以缩小问题范围，或先告诉我你卡在哪一步。"
-    return AgentResult((text,), citations, reason, tuple(emitted_drills), tuple(emitted_actions))
+    return finish((text,), reason)
 
 
 def suppress_web_for_wisdom(route) -> bool:

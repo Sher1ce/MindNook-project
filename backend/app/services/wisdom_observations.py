@@ -1,7 +1,7 @@
 """知域：S1 主观学情观察去重流水、诊断急诊记忆直写（跳过 3 次固化阈值）与会话后台任务入队。"""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from .auth_context import current_user_id
 from ..memory_models import LearnerMemory
-from ..models import ChatMessage, ChatSession, KnowledgePoint, Subject, now
+from ..models import ChatMessage, ChatSession, KnowledgePoint, Question, Subject, now
 from ..wisdom_models import WisdomJob, WisdomObservation
+from .memory_lifecycle import URGENT_TTL_DAYS, direct_question_skills
 
 __all__ = [
     "MAX_SESSION_WISDOM_LLM_CALLS",
@@ -22,7 +23,6 @@ __all__ = [
 ]
 
 MAX_SESSION_WISDOM_LLM_CALLS = 2
-URGENT_TTL_DAYS = 7
 
 
 def record_observation(
@@ -97,24 +97,33 @@ def record_urgent_diagnostic_memory(
     chapter_id: str | None = None,
     knowledge_point_id: str | None = None,
     error_tag: str | None = None,
+    occurred_at: datetime | None = None,
 ) -> LearnerMemory:
     """跳过 3 次固化阈值，同事务立即写入或升级 failure_mode + urgent 记忆（有效期 7 天）并挂观察记录。"""
     uid = user_id or current_user_id()
-    stamp = now()
-    urgent_until = stamp + timedelta(days=URGENT_TTL_DAYS)
     clean_title = (title or "诊断急诊卡点").strip()[:200]
     clean_summary = (summary or clean_title).strip()[:2000]
     focus_key = f"subskill:{sub_skill_id}" if sub_skill_id else (
         f"node:{wisdom_node_id}" if wisdom_node_id else f"title:{clean_title[:48]}"
     )
 
-    already_observed = db.scalar(
-        select(WisdomObservation.id).where(
+    observed = db.scalar(
+        select(WisdomObservation).where(
             WisdomObservation.user_id == uid,
             WisdomObservation.origin_key == (origin_key or "").strip()[:160],
             WisdomObservation.focus_key == focus_key[:160],
         )
-    ) is not None
+    )
+    if observed is not None and observed.memory_id:
+        recorded = db.get(LearnerMemory, observed.memory_id)
+        if recorded is not None and recorded.user_id == uid:
+            if message_id and not observed.message_id:
+                observed.message_id = message_id
+                db.flush()
+            return recorded
+
+    stamp = observed.observed_at if observed is not None else (occurred_at or now())
+    urgent_until = stamp + timedelta(days=URGENT_TTL_DAYS)
 
     existing: LearnerMemory | None = None
     if wisdom_node_id is not None and sub_skill_id is not None:
@@ -127,18 +136,15 @@ def record_urgent_diagnostic_memory(
             )
         )
     else:
-        filters = [
+        existing = db.scalar(select(LearnerMemory).where(
             LearnerMemory.user_id == uid,
             LearnerMemory.memory_kind == "failure_mode",
             LearnerMemory.title == clean_title,
-        ]
-        if subject_id is not None:
-            filters.append(LearnerMemory.subject_id == subject_id)
-        if wisdom_node_id is not None:
-            filters.append(LearnerMemory.wisdom_node_id == wisdom_node_id)
-        if sub_skill_id is not None:
-            filters.append(LearnerMemory.sub_skill_id == sub_skill_id)
-        existing = db.scalar(select(LearnerMemory).where(*filters).order_by(LearnerMemory.updated_at.desc()))
+            LearnerMemory.subject_id == subject_id,
+            LearnerMemory.wisdom_node_id == wisdom_node_id,
+            LearnerMemory.sub_skill_id == sub_skill_id,
+            LearnerMemory.knowledge_point_id == knowledge_point_id,
+        ).order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id))
 
     if existing is None:
         mem = LearnerMemory(
@@ -166,7 +172,7 @@ def record_urgent_diagnostic_memory(
         )
         db.add(mem)
         db.flush()
-    else:
+    elif observed is None and stamp > existing.updated_at:
         mem = existing
         mem.memory_kind = "failure_mode"
         mem.urgency = "urgent"
@@ -180,10 +186,14 @@ def record_urgent_diagnostic_memory(
             mem.chapter_id = chapter_id
         if knowledge_point_id and not mem.knowledge_point_id:
             mem.knowledge_point_id = knowledge_point_id
-        if not already_observed:
-            mem.occurrence_count = int(mem.occurrence_count or 1) + 1
+        mem.error_tag = (error_tag or "method")[:40]
+        mem.source_ref = (origin_key or "")[:120] or None
+        mem.detail = {**(mem.detail or {}), "origin_key": origin_key, "urgent_triggered_at": stamp.isoformat()}
+        mem.occurrence_count = int(mem.occurrence_count or 1) + 1
         mem.updated_at = stamp
         db.flush()
+    else:
+        mem = existing
 
     record_observation(
         db,
@@ -196,6 +206,36 @@ def record_urgent_diagnostic_memory(
         verification="unverified",
     )
     return mem
+
+
+def _record_quiz_failure(
+    db: Session,
+    user_id: str,
+    question: Question,
+    subject_id: str | None,
+    point_id: str | None,
+    occurred_at: datetime,
+    **diagnostic: str,
+) -> None:
+    links = direct_question_skills(db, user_id, question.id)
+    if links:
+        for link, skill_subject_id in links:
+            record_urgent_diagnostic_memory(
+                db, user_id, subject_id=skill_subject_id, wisdom_node_id=link.node_id,
+                sub_skill_id=link.sub_skill_id, chapter_id=question.chapter_id, knowledge_point_id=point_id,
+                occurred_at=occurred_at, **diagnostic,
+            )
+        return
+    if point_id is None:
+        from .knowledge import points_for_question
+
+        points = points_for_question(db, question)
+        if points:
+            point_id, subject_id = points[0].id, points[0].subject_id
+    record_urgent_diagnostic_memory(
+        db, user_id, subject_id=subject_id, knowledge_point_id=point_id,
+        chapter_id=question.chapter_id, occurred_at=occurred_at, **diagnostic,
+    )
 
 
 def enqueue_post_chat_extraction(
@@ -288,13 +328,15 @@ def emit_domain_signal(
         },
     )
     if correct is False and urgent_title:
-        record_urgent_diagnostic_memory(
-            db,
-            uid,
-            subject_id=resolved_subject_id,
-            knowledge_point_id=first_point_id,
-            title=urgent_title[:200],
-            summary=(urgent_summary or origin_key)[:400],
-            origin_key=origin_key,
-        )
+        diagnostic = {
+            "title": urgent_title[:200], "summary": (urgent_summary or origin_key)[:400], "origin_key": origin_key,
+        }
+        question = db.get(Question, focus_key[2:]) if origin_kind == "quiz" and focus_key.startswith("q:") else None
+        if question is not None and question.user_id == uid:
+            _record_quiz_failure(db, uid, question, resolved_subject_id, first_point_id, obs.observed_at, **diagnostic)
+        else:
+            record_urgent_diagnostic_memory(
+                db, uid, subject_id=resolved_subject_id, knowledge_point_id=first_point_id,
+                occurred_at=obs.observed_at, **diagnostic,
+            )
     return obs

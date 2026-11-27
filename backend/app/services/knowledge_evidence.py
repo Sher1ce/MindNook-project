@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from ..models import KnowledgeEvidence, KnowledgePoint, Question, now
 from .concurrency import atomic_update
+from .memory_lifecycle import is_formal_success, resolve_mastered_failure_memories, resolve_solid_question_skills
 
 STATUSES = ("没接触过", "见过", "能跟做", "能独立做", "熟练稳定", "能讲明白")
 SOURCES = {"quiz", "photo", "lesson", "self", "review", "variant", "explain", "correction"}
@@ -79,9 +80,7 @@ def sanitize_evidence_detail(detail: dict | None) -> dict:
 
 def calculate_understanding(evidence, explained_at=None):
     rows = unique_evidence(evidence)
-    successes = [r for r in rows if r.source in {"quiz", "photo"} and not _is_chat_micro(r)
-                 and r.correct is True and getattr(r, "independent", None) is True
-                 and not r.used_hint and not r.used_answer]
+    successes = [row for row in rows if is_formal_success(row)]
     count = len(successes)
     spaced = count >= 2 and _utc(successes[-1].created_at) - _utc(successes[0].created_at) >= SPACED_INTERVAL
     level = 1 if rows else 0
@@ -156,6 +155,11 @@ def recompute_understanding(db, point, requested_status=None, *, backfill=True):
     changes = {field: value for field, value in changes.items() if getattr(point, field) != value}
     if changes:
         atomic_update(db, point, changes)
+    if result["understanding_status"] in STATUSES[4:]:
+        latest_success = max((_utc(row.created_at) for row in rows if is_formal_success(row)), default=None)
+        if latest_success is not None:
+            resolve_mastered_failure_memories(db, point.user_id, knowledge_point_id=point.id,
+                                             evidence_at=latest_success)
     if requested_status is not None:
         from ..models import LearningEvent
         result["status_reason"] = point.status_reason
@@ -190,6 +194,7 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
         duration_ms=duration_ms, difficulty=difficulty, created_at=created_at or now(), detail=detail or {})
     db.add(row)
     db.flush()
+    resolve_solid_question_skills(db, row)
     return row
 
 

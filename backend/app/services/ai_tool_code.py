@@ -1,0 +1,319 @@
+"""Topic snapshot projection and a subprocess interpreter for small Python exercises."""
+from __future__ import annotations
+
+import ast
+import operator
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+_CODE_CHARS = 1500
+_TIMEOUT = 1.5
+_STDOUT_BYTES = 4096
+_CLIPPED = b"\x01"
+_VALUE_LIMIT = 16_384
+_INT_BITS = 1024
+_BLOCKED_NAMES = {"open", "exec", "eval", "compile", "__import__", "globals", "locals",
+                  "getattr", "setattr", "delattr"}
+_FUNCTIONS = {fn.__name__: fn for fn in (
+    abs, all, any, bool, float, int, len, list, max, min, range, round, sorted, str, sum, tuple,
+)}
+_BINARY = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+}
+_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg, ast.Not: operator.not_}
+_COMPARE = {
+    ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
+    ast.Gt: operator.gt, ast.GtE: operator.ge, ast.In: lambda a, b: a in b,
+    ast.NotIn: lambda a, b: a not in b,
+}
+_NODES = {
+    ast.Module, ast.Expr, ast.Assign, ast.AugAssign, ast.For, ast.While, ast.If, ast.Pass,
+    ast.Break, ast.Continue, ast.Name, ast.Load, ast.Store, ast.Call, ast.Constant,
+    ast.List, ast.Tuple, ast.Subscript, ast.Slice, ast.BinOp, ast.UnaryOp, ast.BoolOp,
+    ast.And, ast.Or, ast.Compare, ast.IfExp, *_BINARY, *_UNARY, *_COMPARE,
+}
+
+
+def _parse(code: str) -> ast.Module:
+    if not code.strip() or len(code) > _CODE_CHARS:
+        raise ValueError
+    tree = ast.parse(code)
+    for index, node in enumerate(ast.walk(tree)):
+        if index >= 500 or type(node) not in _NODES:
+            raise ValueError
+        if isinstance(node, ast.Name) and (node.id.startswith("_") or node.id in _BLOCKED_NAMES):
+            raise ValueError
+        if isinstance(node, ast.Call) and (
+            not isinstance(node.func, ast.Name) or node.func.id not in (*_FUNCTIONS, "print")
+        ):
+            raise ValueError
+        if isinstance(node, ast.Constant) and type(node.value) not in (str, int, float, bool, type(None)):
+            raise ValueError
+        if isinstance(node, (ast.For, ast.AugAssign)) and not isinstance(node.target, ast.Name):
+            raise ValueError
+        if isinstance(node, ast.Assign) and any(not isinstance(target, ast.Name) for target in node.targets):
+            raise ValueError
+    return tree
+
+
+def _bounded(value):
+    if isinstance(value, int) and value.bit_length() > _INT_BITS:
+        raise ValueError
+    if isinstance(value, (str, list, tuple, range)) and len(value) > _VALUE_LIMIT:
+        raise ValueError
+    if isinstance(value, (list, tuple)):
+        weight = 0
+        for item in value:
+            if isinstance(item, (list, tuple, range)):
+                raise ValueError
+            weight += len(item) if isinstance(item, str) else 1
+            if weight > _VALUE_LIMIT:
+                raise ValueError
+    return value
+
+
+def _binary(op, left, right):
+    kind = type(op)
+    if kind is ast.Pow and (not isinstance(right, (int, float)) or abs(right) > _INT_BITS):
+        raise ValueError
+    if kind is ast.Mod and isinstance(left, str):
+        raise ValueError
+    if kind is ast.Mult:
+        if isinstance(left, int):
+            left, right = right, left
+        if isinstance(left, (str, list, tuple)) and isinstance(right, int):
+            if len(left) * right > _VALUE_LIMIT:
+                raise ValueError
+    result = _BINARY[kind](left, right)
+    if isinstance(result, complex):
+        raise ValueError
+    return _bounded(result)
+
+
+class _Interpreter:
+    def __init__(self):
+        self.variables = {}
+        self.output_left = _STDOUT_BYTES
+        self.clipped = False
+
+    def _print(self, *values):
+        if self.clipped:
+            return
+        for index, value in enumerate((*values, "\n")):
+            prefix = " " if 0 < index < len(values) else ""
+            data = (prefix + str(value)).encode("utf-8", errors="replace")
+            sys.stdout.buffer.write(data[:self.output_left])
+            sys.stdout.buffer.flush()
+            if len(data) > self.output_left:
+                sys.stderr.buffer.write(_CLIPPED)
+                sys.stderr.buffer.flush()
+                self.clipped = True
+                return
+            self.output_left -= len(data)
+
+    def expression(self, node):
+        match node:
+            case ast.Constant(value=value):
+                return _bounded(value)
+            case ast.Name(id=name):
+                return self.variables[name]
+            case ast.BinOp(left=left, op=op, right=right):
+                return _binary(op, self.expression(left), self.expression(right))
+            case ast.UnaryOp(op=op, operand=value):
+                return _UNARY[type(op)](self.expression(value))
+            case ast.BoolOp(op=op, values=values):
+                for value in values:
+                    result = self.expression(value)
+                    if bool(result) == isinstance(op, ast.Or):
+                        break
+                return result
+            case ast.Compare(left=left, ops=ops, comparators=values):
+                result = self.expression(left)
+                for op, value in zip(ops, values, strict=True):
+                    right = self.expression(value)
+                    if not _COMPARE[type(op)](result, right):
+                        return False
+                    result = right
+                return True
+            case ast.Call(func=ast.Name(id=name), args=args):
+                function = self._print if name == "print" else _FUNCTIONS[name]
+                return _bounded(function(*(self.expression(arg) for arg in args)))
+            case ast.List(elts=items) | ast.Tuple(elts=items):
+                factory = list if isinstance(node, ast.List) else tuple
+                return _bounded(factory(self.expression(item) for item in items))
+            case ast.Subscript(value=value, slice=index):
+                return self.expression(value)[self.expression(index)]
+            case ast.Slice(lower=lower, upper=upper, step=step):
+                return slice(*(self.expression(part) if part is not None else None for part in (lower, upper, step)))
+            case ast.IfExp(test=test, body=body, orelse=otherwise):
+                return self.expression(body if self.expression(test) else otherwise)
+        raise ValueError
+
+    def block(self, statements):
+        for node in statements:
+            match node:
+                case ast.Assign(targets=targets, value=value):
+                    value = self.expression(value)
+                    for target in targets:
+                        self.variables[target.id] = value
+                case ast.AugAssign(target=ast.Name(id=name), op=op, value=value):
+                    self.variables[name] = _binary(op, self.variables[name], self.expression(value))
+                case ast.Expr(value=value):
+                    self.expression(value)
+                case ast.If(test=test, body=body, orelse=otherwise):
+                    signal = self.block(body if self.expression(test) else otherwise)
+                    if signal is not None:
+                        return signal
+                case ast.While(test=test, body=body, orelse=otherwise):
+                    while self.expression(test):
+                        if self.block(body) is ast.Break:
+                            break
+                    else:
+                        self.block(otherwise)
+                case ast.For(target=ast.Name(id=name), iter=values, body=body, orelse=otherwise):
+                    for value in self.expression(values):
+                        self.variables[name] = value
+                        if self.block(body) is ast.Break:
+                            break
+                    else:
+                        self.block(otherwise)
+                case ast.Break() | ast.Continue():
+                    return type(node)
+
+
+def _worker() -> str | None:
+    try:
+        code = sys.stdin.buffer.read(4 * _CODE_CHARS + 1).decode("utf-8")
+        tree = _parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        return "代码语法无效或包含未允许的操作。"
+    try:
+        if _Interpreter().block(tree.body) is None:
+            return None
+    except (ArithmeticError, KeyError, IndexError, TypeError, ValueError, MemoryError, RecursionError):
+        pass
+    return "代码运行失败或超出演算范围。"
+
+
+if __name__ == "__main__":
+    error = _worker()
+    if error is not None:
+        sys.stderr.buffer.write(error.encode("utf-8"))
+        sys.exit(1)
+else:
+    from pydantic import ConfigDict, Field
+    from sqlalchemy import or_, select
+    from sqlalchemy.orm import Session
+
+    from ..models import KnowledgePoint
+    from ..schemas.ai_assistant import (
+        GetLearningPathArgs, GetMasteryArgs, GetMistakesArgs, SearchKnowledgePointsArgs, StrictArgs,
+    )
+    from .ai_contract import ToolOutput
+    from .ai_tool_docs import ChunkScope
+    from .ai_tool_paths import get_learning_path
+    from .search import contains_text
+
+    class TopicSnapshotArgs(StrictArgs):
+        subject_id: str | None = Field(default=None, min_length=1, max_length=64)
+        query: str | None = Field(default=None, min_length=1, max_length=200)
+        knowledge_point_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+    class RunCodeSandboxArgs(StrictArgs):
+        model_config = ConfigDict(str_strip_whitespace=False)
+        code: str = Field(min_length=1, max_length=_CODE_CHARS)
+
+    _TOPIC_LIMIT = 3
+    _PATH_LIMIT = 8
+    _MISTAKE_FIELDS = ("mistake_id", "wrong_count", "error_cause", "last_at", "state", "source_ref")
+
+    def get_topic_snapshot(db: Session, user_id: str, args: TopicSnapshotArgs, *,
+                           scope: ChunkScope | None = None) -> ToolOutput:
+        # Reuse the existing user-scoped, public projections without extra dispatches.
+        from . import ai_tools
+
+        data = {"mastery": [], "recent_mistakes": [], "prerequisites_path": []}
+        subject_id = args.subject_id
+        if subject_id is not None:
+            ai_tools._owned_subject(db, user_id, subject_id)
+        point_id = args.knowledge_point_id
+        point = ai_tools._owned_point(db, user_id, point_id) if point_id else None
+        if scope and scope.subject_id is not None:
+            if subject_id not in (None, scope.subject_id):
+                return ToolOutput(data, empty=True)
+            subject_id = scope.subject_id
+            ai_tools._owned_subject(db, user_id, subject_id)
+        if args.query and point is None:
+            matches = ai_tools.search_knowledge_points(db, user_id, SearchKnowledgePointsArgs(
+                query=args.query, subject_id=subject_id, limit=_TOPIC_LIMIT,
+            ))
+            ids, truncated = [item["id"] for item in matches.data["items"]], matches.truncated
+        else:
+            statement = select(KnowledgePoint.id).where(KnowledgePoint.user_id == user_id)
+            if subject_id is not None:
+                statement = statement.where(KnowledgePoint.subject_id == subject_id)
+            if point is not None:
+                statement = statement.where(KnowledgePoint.id == point.id)
+            if args.query:
+                statement = statement.where(or_(*(contains_text(column, args.query) for column in (
+                    KnowledgePoint.name, KnowledgePoint.summary, KnowledgePoint.detail,
+                ))))
+            ids = list(db.scalars(statement.order_by(
+                KnowledgePoint.last_activity_at.desc(), KnowledgePoint.id,
+            ).limit(_TOPIC_LIMIT + 1)))
+            truncated = len(ids) > _TOPIC_LIMIT
+
+        mistakes = {}
+        versions = set()
+        for identifier in ids[:_TOPIC_LIMIT]:
+            mastery = ai_tools.get_mastery(db, user_id, GetMasteryArgs(point_id=identifier))
+            recent = ai_tools.get_mistakes(db, user_id, GetMistakesArgs(point_id=identifier, limit=_TOPIC_LIMIT))
+            path = get_learning_path(db, user_id, GetLearningPathArgs(point_id=identifier, include_mastered=True))
+            data["mastery"].append({**mastery.data, "name": path.data["target"]["name"]})
+            steps = path.data["steps"]
+            data["prerequisites_path"].append({"point_id": identifier, "steps": steps[:_PATH_LIMIT]})
+            truncated |= path.truncated or len(steps) > _PATH_LIMIT
+            versions.update(path.source_versions)
+            for item in recent.data["items"]:
+                mistakes[item["mistake_id"]] = {key: item[key] for key in _MISTAKE_FIELDS}
+        data["recent_mistakes"] = sorted(mistakes.values(), key=lambda item: (
+            item["last_at"], item["mistake_id"],
+        ), reverse=True)[:_TOPIC_LIMIT]
+        return ToolOutput(data, tuple(sorted(versions)), truncated=truncated or len(mistakes) > _TOPIC_LIMIT,
+                          empty=not ids)
+
+    def _code_output(ok: bool, stdout: bytes, stderr: bytes, *, timed_out: bool = False) -> ToolOutput:
+        return ToolOutput({
+            "ok": ok, "stdout": stdout[:_STDOUT_BYTES].decode("utf-8", errors="ignore"),
+            "stderr": stderr.removeprefix(_CLIPPED).decode("utf-8", errors="replace"), "timed_out": timed_out,
+        }, truncated=stderr.startswith(_CLIPPED))
+
+    def run_code_sandbox(_db, _user_id: str, args: RunCodeSandboxArgs, *,
+                         deadline: float | None = None) -> ToolOutput:
+        timeout = _TIMEOUT if deadline is None else min(_TIMEOUT, deadline - time.monotonic() - 0.05)
+        if timeout <= 0:
+            return _code_output(False, b"", "代码运行超时。".encode(), timed_out=True)
+        command = [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve())]
+        try:
+            process = subprocess.run(command, input=args.code.encode("utf-8"), capture_output=True,
+                                     timeout=timeout, env={}, close_fds=True,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired as exc:
+            return _code_output(False, exc.output or b"", (exc.stderr or b"") + "代码运行超时。".encode(),
+                                timed_out=True)
+        except (OSError, UnicodeError):
+            return _code_output(False, b"", "代码无法运行。".encode())
+        stderr = process.stderr
+        if process.returncode not in (0, 1) or len(stderr) > 128:
+            stderr = "代码进程异常结束。".encode()
+        return _code_output(process.returncode == 0, process.stdout, stderr)
+
+    TOOL_DEFINITIONS = (
+        ("get_topic_snapshot", "读取知识点掌握证据、近期错题统计与先修路径。可按学科、关键词或知识点 ID 筛选。",
+         TopicSnapshotArgs, get_topic_snapshot),
+        ("run_code_sandbox", "试算短 Python 教学片段，支持基础表达式、变量、分支、循环和 print。禁止导入与属性访问。",
+         RunCodeSandboxArgs, run_code_sandbox),
+    )

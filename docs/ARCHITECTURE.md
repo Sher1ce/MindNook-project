@@ -214,6 +214,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/router_categories.py` | 资 | router | 分类树 CRUD、学科归类与显式确认的迁移/回滚 |
 | `backend/app/router_chapters.py` | 资 | router | 章节 CRUD 与材料、题目关联 |
 | `backend/app/router_chat.py` | 聊 | router | 会话/消息、同步与 SSE 答疑、上下文及保存 |
+| `backend/app/router_checkin.py` | 复 | router | S4 多用户每日打卡日历、连续天数与学情复盘海报只读接口 |
 | `backend/app/router_classify.py` | 入 | router | 学科/章节/知识点分类建议 |
 | `backend/app/router_courses.py` | 教 | router | 课程/课时生成、练习、状态推进和范围答疑 |
 | `backend/app/router_cram.py` | 复 | router | 知识点与生词的冲刺优先队列 |
@@ -260,9 +261,12 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/ai_tool_math.py` | shared | service | 白名单 AST 构造 SymPy 表达式；限时子进程执行，隔离不可用时返回 unknown |
 | `backend/app/services/ai_tool_paths.py` | shared | service | 校验学科与知识点归属，投影知域 DAG 先修路径和学习推荐，依赖有环时返回工具级不可用 |
 | `backend/app/services/ai_tool_subjects.py` | shared | service | 智慧库进度与关联记忆、作文评阅、离线词库及论文拆解的只读投影 |
+| `backend/app/services/ai_tool_code.py` | shared | service | 复合学情快照 get_topic_snapshot 与受控 AST Python 教学代码沙盒 run_code_sandbox |
+| `backend/app/services/ai_tool_router.py` | 聊 | service | 按提问意图、附件与学科动态裁剪聊天工具子集与 labels 白名单 |
 | `backend/app/services/analogies.py` | 教 | service | 类比抽取、范围校验、召回与使用计数 |
 | `backend/app/services/answer_key.py` | 教 | service | 先定位独立参考答案再判分，保存人工订正和来源 |
 | `backend/app/services/archive.py` | 资 | service | 租约/心跳保护的归档任务、批摘要与版本失效检查，生成物重新入库 |
+| `backend/app/services/archive_helpers.py` | 资 | service | 归档快照、缓存校验与范围辅助函数（从 archive.py 拆分） |
 | `backend/app/services/arxiv.py` | 资 | service | arXiv Atom 检索与论文元数据，不直接落库 |
 | `backend/app/services/categories.py` | 资 | service | 用户隔离的邻接树、防环与深度校验、有界树查询及串行写事务 |
 | `backend/app/services/category_migration.py` | 资 | service | 只读分类建议、幂等应用与持久快照的保守反向回滚 |
@@ -312,6 +316,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |
 | `backend/app/services/mastery_overview.py` | 知 | service | Q10 热力图六档计数/比例（无 NaN）、近 14 天变化与按学科分组的真薄弱/待学数，只读 |
 | `backend/app/services/memory_bank.py` | 知 | service | 四层分层记忆库（core/subject/chapter/event）、初学宽容探索基线与复练水位覆盖、跨章错因上浮沉淀、会话归档、query_learner_memory 工具及防蒙对自我评述诊断 |
+| `backend/app/services/memory_lifecycle.py` | 知 | service | 核心偏好冲突覆盖（superseded）、急诊 TTL 统一到期降级与正式掌握后错因自动解消 |
 | `backend/app/services/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
 | `backend/app/services/mistake_redo.py` | 复 | service | 错题复做核验：多来源作答解析、独立性判定与门禁转态 |
 | `backend/app/services/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |
@@ -325,6 +330,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/orchestrator_runtime.py` | 教 | service | 编排层运行时装配与统计（runs/approved/rejected/degraded） |
 | `backend/app/services/packs.py` | 入 | service | 惰性资料目录，通过现有文本入库管线安装 |
 | `backend/app/services/paper_compare.py` | 资 | service | 引用/指标校验、论文比较快照及原子保存索引笔记 |
+| `backend/app/services/paper_compare_helpers.py` | 资 | service | 论文对比解析、校验与快照辅助函数（从 paper_compare.py 拆分） |
 | `backend/app/services/papers.py` | 资 | service | 有时限的论文来源解析/分析与理解题，复用出题来源验证 |
 | `backend/app/services/paper_guide.py` | 资 | service | 八字段分析→四阶段导读生成、幂等复用、真实判分推进、防剧透投影与超时降级 |
 | `backend/app/services/parsing.py` | 入 | service | 文本/HTML/PDF/DOCX/图像解析、符号清理和弱页 OCR |
@@ -356,6 +362,10 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/summarize.py` | 资 | service | 文档摘要/知识点提取、JSON 校验和章节生成 |
 | `backend/app/services/summarizer.py` | 知 | service | 学习归纳待确认草稿，确认才创建知识点，批次幂等 |
 | `backend/app/services/teaching.py` | 教 | service | 讲解/题/checkpoint、难度/类比/教法、换讲法缓存与隔离降级 |
+| `backend/app/services/teaching_prompts.py` | 教 | service | 拆分自 teaching 的主讲人设、风格策略、讲义与测验系统提示词模板 |
+| `backend/app/services/teaching_parsing.py` | 教 | service | 拆分自 teaching 的结构化 JSON/Markdown 解析、清洗与校验归一化逻辑 |
+| `backend/app/services/learning_helpers.py` | 教 | service | 拆分自 router_learning 的学情记录、教学事件响应组装与权限辅助函数 |
+| `backend/app/services/study_checkin.py` | 复 | service | S4 按账号隔离聚合学习事件、对话与测验作答的打卡连续性及海报统计 |
 | `backend/app/services/teaching_visualization.py` | 教 | service | F2 审核绑定、附件过滤、公开讲解快照投影与摘要 |
 | `backend/app/services/text_clean.py` | 入 | service | 入库净化：emoji/颜文字/装饰/零宽/页眉页脚删除，公式代码表格保留，未识别字形标记计数 |
 | `backend/app/services/variants.py` | 教 | service | 同知识点单题变式校验，成功后写入并关联父题/材料 |

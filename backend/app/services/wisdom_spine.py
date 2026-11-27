@@ -24,6 +24,7 @@ from ..wisdom_models import (
     WisdomQuestionSkill, WisdomSubskill,
 )
 from .document_profiles import list_document_profiles
+from .memory_lifecycle import active_urgent_filter, effective_urgency, is_urgent_active
 from .wisdom_scoring import (
     SubskillEvidence, compute_beta_posterior, compute_effective_importance,
     compute_queue_scores, compute_urgency_weight, determine_subskill_status,
@@ -313,7 +314,7 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
                 evs = collect_subskill_evidences(db, uid, sk.id)
                 post, st, has_err = compute_beta_posterior(evs), determine_subskill_status(evs), has_unresolved_direct_error_30d(evs)
                 sk_mems = [m for m in node_mems if m.sub_skill_id == sk.id or m.wisdom_node_id == node.id]
-                urgent_mems = [m for m in sk_mems if m.urgency == "urgent" and (m.urgent_until is None or m.urgent_until > stamp)]
+                urgent_mems = [m for m in sk_mems if is_urgent_active(m, stamp)]
                 u_weight = compute_urgency_weight(max(0.0, (stamp - (urgent_mems[0].updated_at or stamp)).total_seconds() / 86400.0), is_expired=False) if urgent_mems else 0.0
                 i_eff = compute_effective_importance(float(imp or 0.7), self_report_m=(1.0 if sk_mems else 0.0), urgency_u=u_weight)
                 q_scores = compute_queue_scores(post, i_eff, has_unresolved_direct_error_30d=has_err)
@@ -334,7 +335,7 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
                 "exam_anchor_count": len(anchors_out), "subskills": subskills_out,
                 "memories": [{
                     "id": m.id, "title": m.title, "summary": m.summary, "tier": m.tier,
-                    "memory_kind": m.memory_kind, "urgency": m.urgency,
+                    "memory_kind": m.memory_kind, "urgency": effective_urgency(m, stamp),
                     "urgent_until": m.urgent_until.isoformat() if m.urgent_until else None,
                     "status": m.status, "occurrence_count": int(m.occurrence_count or 1),
                 } for m in node_mems],
@@ -342,7 +343,9 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
             })
 
     doc_profiles = list_document_profiles(db, uid, subject_id=resolved_subject_id)
-    urgent_count = int(db.scalar(select(func.count(LearnerMemory.id)).where(LearnerMemory.user_id == uid, LearnerMemory.status == "active", LearnerMemory.urgency == "urgent")) or 0)
+    urgent_count = int(db.scalar(select(func.count(LearnerMemory.id)).where(
+        LearnerMemory.user_id == uid, active_urgent_filter(stamp),
+    )) or 0)
     links_out: list[dict[str, Any]] = []
     if resolved_subject_id:
         from ..wisdom_models import WisdomLink

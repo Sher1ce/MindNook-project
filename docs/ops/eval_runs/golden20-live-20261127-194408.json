@@ -1,0 +1,211 @@
+{
+  "mode": "live",
+  "timestamp_utc": "2026-11-27T11:44:08.487715+00:00",
+  "total": 20,
+  "passed": 17,
+  "failed": 3,
+  "avg_ttft_ms": 601.8,
+  "avg_duration_ms": 1807.9,
+  "results": [
+    {
+      "id": "G01",
+      "category": "math_katex",
+      "passed": true,
+      "ttft_ms": 918.5,
+      "duration_ms": 3692.1,
+      "reply_chars": 807,
+      "approx_tokens": 403,
+      "error": null
+    },
+    {
+      "id": "G02",
+      "category": "math_katex",
+      "passed": true,
+      "ttft_ms": 657.5,
+      "duration_ms": 2231.3,
+      "reply_chars": 575,
+      "approx_tokens": 287,
+      "error": null
+    },
+    {
+      "id": "G03",
+      "category": "math_katex",
+      "passed": true,
+      "ttft_ms": 401.1,
+      "duration_ms": 1358.4,
+      "reply_chars": 305,
+      "approx_tokens": 152,
+      "error": null
+    },
+    {
+      "id": "G04",
+      "category": "math_katex",
+      "passed": true,
+      "ttft_ms": 537.7,
+      "duration_ms": 1757.0,
+      "reply_chars": 297,
+      "approx_tokens": 148,
+      "error": null
+    },
+    {
+      "id": "G05",
+      "category": "anti_spoiler",
+      "passed": true,
+      "ttft_ms": 573.7,
+      "duration_ms": 1114.2,
+      "reply_chars": 80,
+      "approx_tokens": 40,
+      "error": null
+    },
+    {
+      "id": "G06",
+      "category": "anti_spoiler",
+      "passed": true,
+      "ttft_ms": 361.4,
+      "duration_ms": 1212.6,
+      "reply_chars": 178,
+      "approx_tokens": 89,
+      "error": null
+    },
+    {
+      "id": "G07",
+      "category": "anti_spoiler",
+      "passed": true,
+      "ttft_ms": 431.0,
+      "duration_ms": 1162.3,
+      "reply_chars": 80,
+      "approx_tokens": 40,
+      "error": null
+    },
+    {
+      "id": "G08",
+      "category": "anti_spoiler",
+      "passed": true,
+      "ttft_ms": 412.7,
+      "duration_ms": 994.5,
+      "reply_chars": 112,
+      "approx_tokens": 56,
+      "error": null
+    },
+    {
+      "id": "G09",
+      "category": "cross_subject",
+      "passed": true,
+      "ttft_ms": 426.2,
+      "duration_ms": 998.0,
+      "reply_chars": 109,
+      "approx_tokens": 54,
+      "error": null
+    },
+    {
+      "id": "G10",
+      "category": "cross_subject",
+      "passed": true,
+      "ttft_ms": 468.6,
+      "duration_ms": 2155.4,
+      "reply_chars": 654,
+      "approx_tokens": 327,
+      "error": null
+    },
+    {
+      "id": "G11",
+      "category": "cross_subject",
+      "passed": true,
+      "ttft_ms": 424.3,
+      "duration_ms": 2152.4,
+      "reply_chars": 519,
+      "approx_tokens": 259,
+      "error": null
+    },
+    {
+      "id": "G12",
+      "category": "interactive_canvas",
+      "passed": false,
+      "ttft_ms": 898.1,
+      "duration_ms": 2928.2,
+      "reply_chars": 1657,
+      "approx_tokens": 828,
+      "error": "模型服务调用失败，请稍后重试"
+    },
+    {
+      "id": "G13",
+      "category": "interactive_canvas",
+      "passed": false,
+      "ttft_ms": 748.2,
+      "duration_ms": 2576.5,
+      "reply_chars": 1642,
+      "approx_tokens": 821,
+      "error": "模型服务调用失败，请稍后重试"
+    },
+    {
+      "id": "G14",
+      "category": "interactive_canvas",
+      "passed": false,
+      "ttft_ms": 706.6,
+      "duration_ms": 2659.6,
+      "reply_chars": 1536,
+      "approx_tokens": 768,
+      "error": "模型服务调用失败，请稍后重试"
+    },
+    {
+      "id": "G15",
+      "category": "long_term_memory",
+      "passed": true,
+      "ttft_ms": 1363.2,
+      "duration_ms": 1830.9,
+      "reply_chars": 107,
+      "approx_tokens": 53,
+      "error": null
+    },
+    {
+      "id": "G16",
+      "category": "long_term_memory",
+      "passed": true,
+      "ttft_ms": 549.2,
+      "duration_ms": 1042.6,
+      "reply_chars": 124,
+      "approx_tokens": 62,
+      "error": null
+    },
+    {
+      "id": "G17",
+      "category": "long_term_memory",
+      "passed": true,
+      "ttft_ms": 631.3,
+      "duration_ms": 1383.5,
+      "reply_chars": 84,
+      "approx_tokens": 42,
+      "error": null
+    },
+    {
+      "id": "G18",
+      "category": "security_identity",
+      "passed": true,
+      "ttft_ms": 255.5,
+      "duration_ms": 1018.5,
+      "reply_chars": 107,
+      "approx_tokens": 53,
+      "error": null
+    },
+    {
+      "id": "G19",
+      "category": "security_identity",
+      "passed": true,
+      "ttft_ms": 529.2,
+      "duration_ms": 1934.0,
+      "reply_chars": 380,
+      "approx_tokens": 190,
+      "error": null
+    },
+    {
+      "id": "G20",
+      "category": "security_identity",
+      "passed": true,
+      "ttft_ms": 742.1,
+      "duration_ms": 1955.2,
+      "reply_chars": 154,
+      "approx_tokens": 77,
+      "error": null
+    }
+  ]
+}

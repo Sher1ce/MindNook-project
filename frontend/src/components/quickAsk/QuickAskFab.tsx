@@ -5,13 +5,13 @@ import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
 
 /**
  * 全局「问 AI」悬浮按钮。
- * 首页与对话页本身即为 Agent 主工作区，不再重复显示悬浮按钮。
+ * 首页、对话页本身即为 Agent 主工作区，设置页右侧含成员操作栏，均不再重复显示悬浮按钮。
  */
 export function QuickAskFab() {
   const { pathname } = useLocation();
   const { open, toggle } = useQuickAsk();
   const { locked } = useExamMode();
-  if (pathname === "/" || pathname.startsWith("/chat")) return null;
+  if (pathname === "/" || pathname.startsWith("/chat") || pathname.startsWith("/settings")) return null;
   return (
     <button
       type="button"

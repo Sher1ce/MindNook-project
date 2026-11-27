@@ -72,6 +72,7 @@ from .ai_contract import (
     validation_message,
 )
 from . import agent_actions, ai_tool_docs, ai_tool_math, ai_tool_subjects, chat_images, viz_templates, workspace
+from .ai_tool_code import TOOL_DEFINITIONS as CODE_TOOLS
 from .ai_tool_docs import ChunkScope, document_versions
 from .ai_tool_paths import get_learning_path
 from .auth_context import bind_user_context, current_user_id
@@ -446,6 +447,7 @@ TOOLS: dict[str, Tool] = {
     **{definition[0]: Tool(*definition) for definition in (
         *ai_tool_docs.TOOL_DEFINITIONS,
         ai_tool_math.TOOL_DEFINITION,
+        *CODE_TOOLS,
         *ai_tool_subjects.TOOL_DEFINITIONS,
         *agent_actions.TOOL_DEFINITIONS,
         *chat_images.TOOL_DEFINITIONS,
@@ -454,7 +456,7 @@ TOOLS: dict[str, Tool] = {
     )},
 }
 
-_SCOPED_TOOLS = {"search_chunks", "get_wisdom_status", "get_paper_summary",
+_SCOPED_TOOLS = {"search_chunks", "get_wisdom_status", "get_paper_summary", "get_topic_snapshot",
                  *(definition[0] for definition in ai_tool_docs.TOOL_DEFINITIONS)}
 
 def specs() -> list[dict]:
@@ -496,7 +498,7 @@ def _execute(tool: Tool, args: StrictArgs, user_id: str, session_factory=None,
     factory = session_factory or _session_factory()
     with bind_user_context(user_id), factory() as session:
         try:
-            if tool.name == "verify_math":
+            if tool.name in {"verify_math", "run_code_sandbox"}:
                 return tool.handler(session, user_id, args, deadline=deadline)
             if tool.name in _SCOPED_TOOLS and chunk_scope is not None:
                 return tool.handler(session, user_id, args, scope=chunk_scope)

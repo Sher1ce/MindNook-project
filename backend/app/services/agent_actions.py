@@ -24,6 +24,7 @@ from ..wisdom_models import WisdomNode
 from . import exam_guard, exam_mode
 from .ai_contract import CODE_FORBIDDEN, CODE_INVALID_ARGS, ToolError, ToolOutput
 from .chat_save import _sync_workspace
+from .memory_lifecycle import add_or_reuse_memory
 from .wisdom_memory_md import sync_memory_markdown
 from .wisdom_observations import emit_domain_signal, record_observation
 
@@ -383,18 +384,25 @@ def remember_learner_memory(db: Session, user_id: str, args: RememberMemoryArgs)
         raise ToolError(CODE_FORBIDDEN, "考试进行中，暂不支持该动作")
     if args.subject_id and not db.scalar(select(Subject.id).where(Subject.id == args.subject_id, Subject.user_id == user_id)):
         raise ToolError(CODE_INVALID_ARGS, "未找到指定学科")
-    memory = db.scalar(select(LearnerMemory).where(
-        LearnerMemory.user_id == user_id, LearnerMemory.tier == args.tier, LearnerMemory.title == args.title,
-    ).order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id).limit(1))
-    if memory is None:
-        memory = LearnerMemory(user_id=user_id, tier=args.tier, title=args.title, source_ref="chat_memory")
-        db.add(memory)
-    memory.summary = args.summary
-    memory.status = "active"
-    if "subject_id" in args.model_fields_set:
-        memory.subject_id = args.subject_id
-    if "error_tag" in args.model_fields_set:
-        memory.error_tag = (args.error_tag or "").strip()[:40] or None
+    if args.tier == "core":
+        memory = add_or_reuse_memory(db, LearnerMemory(
+            user_id=user_id, tier=args.tier, title=args.title, summary=args.summary, status="active",
+            subject_id=args.subject_id, error_tag=(args.error_tag or "").strip()[:40] or None,
+            source_ref="chat_memory",
+        ), args.model_fields_set)
+    else:
+        memory = db.scalar(select(LearnerMemory).where(
+            LearnerMemory.user_id == user_id, LearnerMemory.tier == args.tier, LearnerMemory.title == args.title,
+        ).order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id).limit(1))
+        if memory is None:
+            memory = LearnerMemory(user_id=user_id, tier=args.tier, title=args.title, source_ref="chat_memory")
+            db.add(memory)
+        memory.summary = args.summary
+        memory.status = "active"
+        if "subject_id" in args.model_fields_set:
+            memory.subject_id = args.subject_id
+        if "error_tag" in args.model_fields_set:
+            memory.error_tag = (args.error_tag or "").strip()[:40] or None
     db.flush()
     memory_id = memory.id
     record_observation(db, user_id, memory_id=memory_id, origin_kind="chat_memory",

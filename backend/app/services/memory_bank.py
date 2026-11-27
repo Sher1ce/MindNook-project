@@ -25,6 +25,7 @@ from ..memory_models import (
 from ..models import Chapter, ChatMessage, ChatSession, Document, KnowledgePoint, Question, QuizAttempt, Subject, now
 from ..schemas.ai_assistant import QueryLearnerMemoryArgs
 from .ai_contract import CODE_FORBIDDEN, ToolError, ToolOutput, iso_utc, safe_error_code
+from .memory_lifecycle import add_or_reuse_memory, supersede_conflicting_core_preferences
 
 __all__ = [
     "ArchiveSessionIn", "ConsolidateIn", "ConsolidateOut", "MemoryCreateIn",
@@ -85,9 +86,8 @@ def create_memory(db: Session, body: MemoryCreateIn, user_id: str | None = None)
         knowledge_point_id=body.knowledge_point_id, question_id=body.question_id,
         session_id=body.session_id,
     )
-    subject_id = body.subject_id or (refs["chapter"].subject_id if "chapter" in refs else None)
-    if subject_id is None and "point" in refs:
-        subject_id = refs["point"].subject_id
+    scope_ref = refs.get("chapter") or refs.get("point")
+    subject_id = body.subject_id or (scope_ref.subject_id if scope_ref is not None else None)
     chapter_id = body.chapter_id or (refs["question"].chapter_id if "question" in refs else None)
     row = LearnerMemory(
         user_id=uid, tier=body.tier, event_kind=body.event_kind, subject_id=subject_id,
@@ -100,9 +100,7 @@ def create_memory(db: Session, body: MemoryCreateIn, user_id: str | None = None)
         attempt_count=body.attempt_count, occurrence_count=body.occurrence_count,
         source_ref=body.source_ref, detail=body.detail or {},
     )
-    db.add(row)
-    db.flush()
-    return row
+    return add_or_reuse_memory(db, row, body.model_fields_set, match_title=bool(body.title))
 
 def list_memories(
     db: Session, *, user_id: str | None = None, tier: str | None = None,
@@ -170,6 +168,8 @@ def update_memory(db: Session, memory_id: str, body: MemoryUpdateIn, user_id: st
         setattr(row, field, value)
     row.updated_at = now()
     db.flush()
+    if changes.keys() & {"title", "summary", "status"}:
+        supersede_conflicting_core_preferences(db, row)
     return row
 
 def delete_memory(db: Session, memory_id: str, user_id: str | None = None) -> None:

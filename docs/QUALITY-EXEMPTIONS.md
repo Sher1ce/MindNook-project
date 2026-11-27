@@ -25,10 +25,6 @@ Ruff 使用项目 `.venv` Python 执行 `-m ruff check backend`，仅选择 E4/E
 <!-- quality-exemptions:start -->
 | Path | Baseline | Maximum | Owner | Review | Reason | Plan |
 | --- | ---: | ---: | --- | --- | --- | --- |
-| backend/app/router_learning.py | 730 | 730 | Codex / Lead | 2026-12-12 | 存量学习接口 | 按学习用例拆分路由 |
-| backend/app/services/archive.py | 691 | 691 | Codex / Lead | 2026-12-12 | 存量归档服务 | 分离导入与归档编排 |
-| backend/app/services/paper_compare.py | 673 | 673 | Codex / Lead | 2026-12-12 | 存量论文对比 | 分离解析与对比编排 |
-| backend/app/services/teaching.py | 1080 | 1080 | Codex / Lead | 2026-12-12 | 存量教学服务 | 分离缓存校验与教学编排 |
 | scripts/acceptance_e2e.py | 1049 | 1049 | Codex / Lead | 2026-12-12 | 存量验收脚本 | 拆分验收场景与公共辅助 |
 | scripts/backup_restore.py | 614 | 614 | Codex / Lead | 2026-12-12 | 存量备份工具 | 分离校验与恢复操作 |
 | scripts/teaching_eval.py | 681 | 681 | Codex / Lead | 2026-12-12 | 存量教学评测 | 按评测指标拆分 |
