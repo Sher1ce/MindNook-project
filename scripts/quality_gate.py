@@ -65,6 +65,7 @@ def source_counts(root: Path) -> dict[str, int]:
             directory for directory in dirs
             if directory not in SKIP_DIRS
             and not directory.endswith(".egg-info")
+            and not directory.startswith(".pytest-")
             and not (relative == Path(".") and directory in SKIP_ROOT_DIRS)
             and (relative / directory).as_posix() != "tests/artifacts"
             and not (Path(base) / directory).is_symlink()

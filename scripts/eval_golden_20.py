@@ -293,6 +293,33 @@ def run_live(limit: int = 20) -> dict[str, Any]:
     }
 
 
+def _find_previous_run(mode: str) -> Path | None:
+    if not RUNS_DIR.is_dir():
+        return None
+    candidates = sorted(RUNS_DIR.glob(f"golden20-{mode}-*.json"))
+    return candidates[-1] if candidates else None
+
+
+def _compute_diff(current: dict[str, Any], prev_path: Path) -> dict[str, Any]:
+    prev = json.loads(prev_path.read_text(encoding="utf-8"))
+    prev_map = {row["id"]: bool(row.get("passed")) for row in prev.get("results", []) if "id" in row}
+    curr_map = {row["id"]: bool(row.get("passed")) for row in current.get("results", []) if "id" in row}
+    regressions = sorted(cid for cid, ok in curr_map.items() if not ok and prev_map.get(cid) is True)
+    improvements = sorted(cid for cid, ok in curr_map.items() if ok and prev_map.get(cid) is False)
+    diff: dict[str, Any] = {
+        "previous_file": prev_path.name,
+        "previous_passed": prev.get("passed"),
+        "previous_total": prev.get("total"),
+        "regressions": regressions,
+        "improvements": improvements,
+    }
+    if "avg_ttft_ms" in current and "avg_ttft_ms" in prev:
+        diff["ttft_delta_ms"] = round(float(current["avg_ttft_ms"]) - float(prev["avg_ttft_ms"]), 1)
+    elif "duration_ms" in current and "duration_ms" in prev:
+        diff["duration_delta_ms"] = round(float(current["duration_ms"]) - float(prev["duration_ms"]), 2)
+    return diff
+
+
 def _save_report(payload: dict[str, Any]) -> Path:
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -308,9 +335,16 @@ def main() -> int:
     group.add_argument("--live", action="store_true", help="调用已配置的真实大模型测质量与 TTFT 延迟")
     parser.add_argument("--limit", type=int, default=20, help="--live 模式下最多执行的题数（默认 20）")
     parser.add_argument("--save", action="store_true", help="将评测结果保存到 docs/ops/eval_runs/")
+    parser.add_argument("--diff-last", action="store_true", help="与最近一次同模式基线对比，发现退化返回非零")
     args = parser.parse_args()
 
+    mode = "live" if args.live else "mock"
+    prev_run = _find_previous_run(mode) if args.diff_last else None
     payload = run_live(limit=args.limit) if args.live else run_mock()
+    diff_info: dict[str, Any] | None = None
+    if prev_run is not None and "error" not in payload:
+        diff_info = _compute_diff(payload, prev_run)
+        payload["diff"] = diff_info
     if args.save:
         saved = _save_report(payload)
         print(f"Saved report -> {saved}")
@@ -322,6 +356,16 @@ def main() -> int:
         extra = row.get("detail") or f"ttft={row.get('ttft_ms')}ms chars={row.get('reply_chars')}"
         print(f"[{mark}] {row['id']} ({row['category']}): {extra}")
     print(f"SUMMARY ({payload['mode']}): {payload['passed']}/{payload['total']} passed in {payload.get('duration_ms', payload.get('avg_duration_ms'))}ms")
+    if diff_info is not None:
+        print(
+            f"[DIFF vs {diff_info['previous_file']}] "
+            f"prev={diff_info['previous_passed']}/{diff_info['previous_total']} -> curr={payload['passed']}/{payload['total']} | "
+            f"regressions={diff_info['regressions']} | improvements={diff_info['improvements']}"
+        )
+        if diff_info["regressions"]:
+            return 1
+    elif args.diff_last:
+        print("[DIFF] 未找到同模式历史基线，跳过对比。")
     return 0 if payload["failed"] == 0 else 1
 
 

@@ -1,61 +1,25 @@
 import csv
 import io
 import json
-import shutil
-import subprocess
-import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from pathlib import Path
 from threading import Barrier, BoundedSemaphore, Event
 
 import httpx
 import pytest
-from bs4 import BeautifulSoup
-from fastapi import HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app import db
 from app.config import get_settings
-from app.llm import FakeLLM, LLMError, LLMNotConfigured
+from app.llm import FakeLLM, LLMError
 from app.models import Chunk, Document, PaperAnalysis, PaperComparison, Subject
 from app.paper_compare_schemas import ComparisonNoteIn, PaperCompareIn
 from app.services import documents, paper_compare, papers
-from app.services.limits import ResourceLimitError
 from app.services.retrieval import retrieve
 
-
-@pytest.fixture
-def sources(client, db_session):
-    result = []
-    for index in range(6):
-        document = Document(title=f"论文 {index}", source_type="pdf", status="ready",
-                            source_url=f"https://papers.example/paper{index}.pdf")
-        db_session.add(document)
-        db_session.flush()
-        db_session.add(Chunk(document_id=document.id, ordinal=0, locator="p.1",
-                             text=f"论文 {index} 研究使用图神经网络预测细胞状态，样本来自不同实验。" * 8))
-        record = PaperAnalysis(document_id=document.id, title=document.title, source_url=document.source_url,
-                               result={"research_question": "细胞状态预测", "methods": "图神经网络",
-                                       "data_and_experiments": "原文未说明", "main_findings": ["研究结论"],
-                                       "limitations": ["样本有限"], "reproducibility": ["原文未说明"],
-                                       "glossary": [], "key_formulas": []})
-        db_session.add(record)
-        db_session.flush()
-        result.append({"analysis_id": record.id, "document_id": document.id})
-    db_session.commit()
-    return result
-
-
-def post_compare(client, sources, count=2, **extra):
-    return client.post("/api/papers/compare", json={
-        "sources": [{"analysis_id": item["analysis_id"]} for item in sources[:count]], **extra})
-
-
-def assert_empty(db_session):
-    assert db_session.scalar(select(func.count()).select_from(PaperComparison)) == 0
-    assert db_session.scalar(select(func.count()).select_from(Document).where(Document.source_type == "text")) == 0
+from paper_compare_fixtures import assert_empty, post_compare, render_export_markdown
+from paper_compare_fixtures import sources as sources
 
 
 @pytest.mark.parametrize("count", [2, 3, 4, 5])
@@ -84,25 +48,6 @@ def test_compare_sizes_reload_and_save_default(client, sources, count, db_sessio
     assert all(heading in content for heading in ("研究问题", "方法", "数据", "指标", "结论", "局限"))
     assert retrieve(db_session, "图神经网络", [note["id"]])
     assert db_session.get(PaperComparison, result["id"]).source_analysis_ids == [item["analysis_id"] for item in sources[:count]]
-
-
-@pytest.mark.parametrize("body", [
-    {}, {"sources": []}, {"sources": [{"analysis_id": "a"}]},
-    {"sources": [{"analysis_id": str(index)} for index in range(6)]},
-    {"sources": [{}, {"analysis_id": "a"}]},
-    {"sources": [{"analysis_id": "a", "document_id": "d"}, {"analysis_id": "b"}]},
-    {"sources": [{"analysis_id": " "}, {"analysis_id": "b"}]},
-    {"sources": [{"url": "file:///secret"}, {"analysis_id": "b"}]},
-    {"sources": [{"url": "https://["}, {"analysis_id": "b"}]},
-    {"sources": [{"analysis_id": "a"}, {"analysis_id": "b"}], "document_ids": ["c"]},
-    {"document_ids": ["a", "b"], "title": " "},
-    {"document_ids": ["a", "b"], "title": "a" * 201},
-    {"paper_analysis_ids": []},
-])
-def test_invalid_inputs_are_chinese_and_no_writes(client, body, db_session):
-    result = client.post("/api/papers/compare", json=body)
-    assert result.status_code == 422 and "请求参数" in result.json()["detail"]
-    assert_empty(db_session)
 
 
 @pytest.mark.parametrize("form", ["paper_analysis_ids", "analysis_ids", "document_ids", "mixed", "alias"])
@@ -166,272 +111,6 @@ def test_missing_fields_keep_other_fields(client, sources, db_session):
     assert result["papers"][0]["analysis_snapshot"] == {"methods": "图神经网络"}
 
 
-@pytest.mark.parametrize("failure,status,phrase", [
-    (LLMError("secret upstream error"), 502, "生成失败"),
-    (LLMNotConfigured("secret key"), 503, "未配置"),
-    (TimeoutError("slow"), 504, "超时"),
-    (ResourceLimitError("too big"), 503, "资源不足"),
-    (MemoryError("no memory"), 503, "资源不足"),
-    ("{}", 502, "校验失败"),
-])
-def test_model_failures_are_atomic(client, sources, monkeypatch, db_session, failure, status, phrase):
-    def broken(*args, **kwargs):
-        if isinstance(failure, Exception):
-            raise failure
-        return failure
-
-    monkeypatch.setattr(FakeLLM, "chat", broken)
-    response = post_compare(client, sources)
-    assert response.status_code == status, response.text
-    assert phrase in response.json()["detail"] and "secret" not in response.text
-    assert_empty(db_session)
-    assert db_session.scalar(select(func.count()).select_from(PaperAnalysis)) == 6
-
-
-@pytest.mark.parametrize("fault", ["quote", "ref", "locator_and_quote", "missing_field", "duplicate_field", "field_order", "claim_ref", "claim_coverage", "claim_one_ref", "scenario_reported", "inline_ref"])
-def test_invalid_evidence_and_review_never_persist(client, sources, db_session, monkeypatch, fault):
-    original = FakeLLM.chat
-
-    def forge(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        extraction = "字段抽取" in messages[0]["content"]
-        if extraction and fault in {"quote", "ref", "locator_and_quote"}:
-            evidence = result["fields"][0]["evidence"][0]
-            if fault == "ref":
-                evidence["ref_no"] = 5
-            else:
-                evidence["quote"] = "伪造数据"
-                if fault == "locator_and_quote":
-                    evidence["locator"] = "伪造位置"
-        elif extraction and fault == "missing_field":
-            result["fields"].pop()
-        elif extraction and fault == "duplicate_field":
-            result["fields"][-1] = deepcopy(result["fields"][0])
-        elif extraction and fault == "field_order":
-            result["fields"].reverse()
-        elif not extraction:
-            claim = result["differences"][0]
-            if fault == "claim_ref":
-                claim["ref_nos"] = [1, 5]
-            elif fault == "claim_coverage":
-                claim["evidence"] = claim["evidence"][:1]
-            elif fault == "claim_one_ref":
-                claim["ref_nos"] = [1]
-                claim["evidence"] = claim["evidence"][:1]
-            elif fault == "scenario_reported":
-                result["applicability"][0]["kind"] = "reported"
-            elif fault == "inline_ref":
-                claim["text"] += "[P99]"
-        return json.dumps(result, ensure_ascii=False)
-
-    monkeypatch.setattr(FakeLLM, "chat", forge)
-    response = post_compare(client, sources)
-    assert response.status_code == 502, response.text
-    assert_empty(db_session)
-
-
-@pytest.mark.parametrize("stage", ["extract", "review"])
-@pytest.mark.parametrize("variation", ["locator", "other_locator", "whitespace", "nfkc", "case"])
-def test_evidence_normalization_and_locator_recovery(client, sources, db_session, monkeypatch, stage, variation):
-    original = FakeLLM.chat
-    for source in sources[:2]:
-        chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == source["document_id"]))
-        chunk.text = "Attention MODEL uses Ｆｕｌｌｗｉｄｔｈ tokens and original evidence.\n" * 5
-        db_session.add(Chunk(document_id=source["document_id"], ordinal=1, locator="p.2",
-                             text="A different source with unrelated content." * 3))
-    db_session.commit()
-
-    def vary(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        extraction = "字段抽取" in messages[0]["content"]
-        if extraction != (stage == "extract"):
-            return json.dumps(result)
-        claims = result["fields"] if extraction else [claim for section in result.values() for claim in section]
-        for claim in claims:
-            for item in claim["evidence"]:
-                if variation == "locator":
-                    item["locator"] = "伪造位置"
-                elif variation == "other_locator":
-                    # Even an existing locator must not override the quote's real source.
-                    with db.SessionLocal() as session:
-                        other = session.scalar(select(Chunk).where(
-                            Chunk.document_id == sources[item["ref_no"] - 1]["document_id"], Chunk.ordinal == 1))
-                        item["locator"] = f"p.2 [chunk:{other.id}]"
-                elif variation == "whitespace":
-                    item["quote"] = " \n\t".join(item["quote"])
-                elif variation == "nfkc":
-                    item["quote"] = unicodedata.normalize("NFKC", item["quote"])
-                else:
-                    item["quote"] = item["quote"].upper()
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", vary)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    result = response.json()
-    expected = {}
-    for number, source in enumerate(sources[:2], 1):
-        chunk = db_session.scalar(select(Chunk).where(
-            Chunk.document_id == source["document_id"], Chunk.ordinal == 0))
-        expected[number] = (f"p.1 [chunk:{chunk.id}]", paper_compare._norm_quote(chunk.text))
-    cells = [cell for row in result["rows"] for cell in row["cells"]]
-    claims = [claim for section in result["review"].values() for claim in section]
-    for item in [item for cell in cells + claims for item in cell["evidence"]]:
-        locator, source_text = expected[item["ref_no"]]
-        assert item["locator"] == locator
-        assert paper_compare._norm_quote(item["quote"]) in source_text
-    stored = db_session.get(PaperComparison, result["id"])
-    assert stored.result["rows"] == result["rows"]
-    assert stored.result["review"] == result["review"]
-    export = client.get(f"/api/papers/comparisons/{result['id']}/export")
-    assert export.status_code == 200
-    assert "伪造位置" not in export.text
-
-
-@pytest.mark.parametrize("stage", ["extract", "review"])
-@pytest.mark.parametrize("fault", ["whitespace_only", "other_paper", "joined_sources", "paraphrase", "punctuation", "unextracted"])
-def test_evidence_requires_contiguous_text_of_the_cited_paper(client, sources, db_session, monkeypatch, stage, fault):
-    original = FakeLLM.chat
-    texts = ["Alpha paper reports exactly 28.4 BLEU. ", "Beta paper reports exactly 93.2 F1. "]
-    for source, text_value in zip(sources[:2], texts):
-        chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == source["document_id"]))
-        chunk.text = text_value + "Additional separate evidence outside the extracted quote. " * 4
-        db_session.add(Chunk(document_id=source["document_id"], ordinal=1, locator="p.2",
-                             text="Another separate source reports 41.8 BLEU. " * 3))
-    db_session.commit()
-
-    def forge(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        extraction = "字段抽取" in messages[0]["content"]
-        if extraction != (stage == "extract"):
-            return json.dumps(result)
-        claim = result["fields"][0] if extraction else result["differences"][0]
-        item = claim["evidence"][0]
-        if fault == "whitespace_only":
-            item["quote"] = " \n\t\u3000"
-        elif fault == "other_paper":
-            item["quote"] = texts[2 - item["ref_no"]].strip()
-        elif fault == "joined_sources":
-            item["quote"] = texts[item["ref_no"] - 1] + "Another separate source reports 41.8 BLEU."
-        elif fault == "paraphrase":
-            item["quote"] = "The paper achieves a perfect 100 percent score."
-        elif fault == "punctuation":
-            item["quote"] = texts[item["ref_no"] - 1].replace(".", ",")
-        else:
-            item["quote"] = "Additional separate evidence outside the extracted quote."
-        return json.dumps(result)
-
-    # Valid source text may be extracted, but review must reuse the exact normalized evidence it received.
-    monkeypatch.setattr(FakeLLM, "chat", forge)
-    response = post_compare(client, sources)
-    if stage == "extract" and fault == "unextracted":
-        assert response.status_code == 201, response.text
-    else:
-        assert response.status_code == 502, response.text
-        assert_empty(db_session)
-
-
-def test_single_format_repair_shared_across_stages(client, sources, monkeypatch):
-    original = FakeLLM.chat
-    calls = []
-
-    def repairable(self, messages, **kwargs):
-        calls.append(messages)
-        return "{}" if len(calls) == 1 else original(self, messages, **kwargs)
-
-    monkeypatch.setattr(FakeLLM, "chat", repairable)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    assert len(calls) == 4 and len(calls[1]) == 4
-    assert "fields" in calls[1][-1]["content"]
-
-
-def test_repair_receives_specific_metric_context_error(client, sources, monkeypatch):
-    original = FakeLLM.chat
-    calls = []
-
-    def repairable(self, messages, **kwargs):
-        calls.append(deepcopy(messages))
-        result = json.loads(original(self, messages, **kwargs))
-        if len(calls) == 1:
-            result["fields"][3]["metric_context"] = {
-                "metric": "accuracy", "dataset": "test", "split": None, "task": "classification",
-                "unit": "%", "direction": "higher", "setting": "test"}
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", repairable)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    assert len(calls) == 4
-    repair_message = calls[1][-1]["content"]
-    assert "fields.3.metric_context.split" in repair_message
-    assert "metric_context 不完整时整个对象设为 null" in repair_message
-    assert all(cell["metric_context"] is None for cell in response.json()["rows"][3]["cells"])
-
-
-def test_all_fields_missing_requests_supplement(client, sources, monkeypatch, db_session):
-    def empty(self, messages, **kwargs):
-        payload = json.loads(messages[1]["content"])
-        return json.dumps({"fields": [{"key": key, "ref_no": payload["ref_no"], "text": "原文未说明",
-                                        "status": "missing", "evidence": []} for key, _ in paper_compare.FIELDS]})
-
-    monkeypatch.setattr(FakeLLM, "chat", empty)
-    response = post_compare(client, sources)
-    assert response.status_code == 422 and "补充" in response.json()["detail"]
-    assert_empty(db_session)
-
-
-@pytest.mark.parametrize("state", ["deleted", "not_ready", "no_chunks", "short"])
-def test_unusable_original_requests_supplement(client, sources, db_session, state):
-    document = db_session.get(Document, sources[0]["document_id"])
-    if state == "deleted":
-        db_session.delete(document)
-    elif state == "not_ready":
-        document.status = "failed"
-    else:
-        chunks = db_session.scalars(select(Chunk).where(Chunk.document_id == document.id)).all()
-        for chunk in chunks:
-            if state == "short":
-                chunk.text = "摘要"
-            else:
-                db_session.delete(chunk)
-    db_session.commit()
-    response = post_compare(client, sources)
-    assert response.status_code == 422 and any(word in response.json()["detail"] for word in ("补充", "重新导入"))
-    assert_empty(db_session)
-
-
-@pytest.mark.parametrize("different", [False, True])
-def test_metric_context_controls_comparability(client, sources, db_session, monkeypatch, different):
-    original = FakeLLM.chat
-    contexts = []
-    for index in range(2):
-        context = {"metric": "accuracy", "dataset": f"dataset{index if different else 0}", "split": "test", "task": "classification",
-                   "unit": "%", "direction": "higher", "setting": "seed42", "value": str(90 + index)}
-        contexts.append(context)
-        chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == sources[index]["document_id"]))
-        chunk.text += " " + "; ".join(f"{key}: {value}" for key, value in context.items()) + f"; accuracy {context['value']}%"
-    db_session.commit()
-
-    def with_metrics(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            payload = json.loads(messages[1]["content"])
-            context = contexts[payload["ref_no"] - 1]
-            result["fields"][3].update(text=f"accuracy {context['value']}% " + " ".join(context.values()), status="reported",
-                metric_context=context, evidence=[{"ref_no": payload["ref_no"], "locator": payload["sources"][0]["locator"],
-                    "quote": "; ".join(f"{key}: {value}" for key, value in context.items()) + f"; accuracy {context['value']}%"}])
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", with_metrics)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    cells = response.json()["rows"][3]["cells"]
-    assert all(cell["comparability"] == ("not_comparable" if different else "comparable") for cell in cells)
-    if different:
-        assert all("不可直接比较" in cell["reason"] for cell in cells)
-
-
 def test_list_pagination_subject_filter_and_candidates(client, sources):
     subject = client.post("/api/subjects", json={"name": "对比"}).json()["id"]
     first = post_compare(client, sources, subject_id=subject, save_as_note=False).json()
@@ -444,12 +123,6 @@ def test_list_pagination_subject_filter_and_candidates(client, sources):
     candidates = client.get("/api/papers", params=[("document_ids", item["document_id"]) for item in sources[:2]]).json()
     assert candidates["total"] == 2 and len(candidates["items"]) == 2
     assert client.get("/api/papers", params={"limit": 1, "offset": 1}).json()["total"] == 6
-
-
-@pytest.mark.parametrize("path", ["/api/papers", "/api/papers/comparisons"])
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
-def test_pagination_validation(client, path, params):
-    assert client.get(path, params=params).status_code == 422
 
 
 def test_note_save_replay_conflict_delete_and_resave(client, sources, db_session, monkeypatch):
@@ -759,43 +432,6 @@ def test_busy_and_overall_deadline_are_chinese(client, sources, db_session, monk
     assert_empty(db_session)
 
 
-def test_review_cannot_rank_incomplete_metrics(client, sources, db_session, monkeypatch):
-    original = FakeLLM.chat
-
-    def ranking(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "多篇论文综述" in messages[0]["content"]:
-            result["differences"][0]["text"] = "论文一的准确率高于论文二，因此论文一的方法更好。"
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", ranking)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    claim = response.json()["review"]["differences"][0]
-    assert claim["verification"] == "pending" and claim["kind"] == "inferred"
-    assert "高于" not in claim["text"] and "更好" not in response.json()["review_md"]
-
-
-@pytest.mark.parametrize("bad_context", ["invented", "metric_name"])
-def test_metric_context_must_be_in_evidence(client, sources, db_session, monkeypatch, bad_context):
-    original = FakeLLM.chat
-
-    def forge(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            field = result["fields"][3]
-            field.update(text="accuracy 90%", status="reported", evidence=result["fields"][0]["evidence"],
-                         metric_context={key: "forged" for key in ("metric", "dataset", "split", "task", "unit", "direction", "setting")})
-            if bad_context == "metric_name":
-                field["metric_context"].pop("metric")
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", forge)
-    response = post_compare(client, sources)
-    assert response.status_code == 502
-    assert_empty(db_session)
-
-
 def test_control_characters_in_legacy_chunks_fit_budget(client, sources, db_session):
     chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == sources[0]["document_id"]))
     chunk.text = "\\\u0000\u0001" * 4000
@@ -819,148 +455,6 @@ def test_missing_single_analysis_receives_overall_deadline(client, sources, db_s
     response = client.post("/api/papers/compare", json={"document_ids": [item["document_id"] for item in sources[:2]]})
     assert response.status_code == 201, response.text
     assert len(deadlines) == 1 and deadlines[0] is not None
-
-
-def test_one_shared_repair_is_not_restarted_for_next_paper(client, sources, db_session, monkeypatch):
-    original = FakeLLM.chat
-    calls = []
-
-    def faulty(self, messages, **kwargs):
-        calls.append(messages)
-        if len(messages) == 2:
-            return "{}"
-        return original(self, messages, **kwargs)
-
-    monkeypatch.setattr(FakeLLM, "chat", faulty)
-    response = post_compare(client, sources)
-    assert response.status_code == 502 and len(calls) == 3
-    assert_empty(db_session)
-
-
-@pytest.fixture
-def verified_metrics(sources, db_session, monkeypatch):
-    contexts = [{"metric": "accuracy", "dataset": "cells", "split": "test", "task": "classification",
-                 "unit": "%", "direction": "higher", "setting": "seed42", "value": str(90 + index)}
-                for index in range(2)]
-    quotes = []
-    for source, context in zip(sources, contexts):
-        quote = "; ".join(f"{key}: {value}" for key, value in context.items()) + f"; accuracy {context['value']}%"
-        quotes.append(quote)
-        db_session.scalar(select(Chunk).where(Chunk.document_id == source["document_id"])).text = quote
-    db_session.commit()
-    original = FakeLLM.chat
-
-    def grounded(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            payload = json.loads(messages[1]["content"])
-            index = payload["ref_no"] - 1
-            result["fields"][3].update(text=f"accuracy {contexts[index]['value']}%", status="reported",
-                metric_context=contexts[index], evidence=[{"ref_no": index + 1,
-                    "locator": payload["sources"][0]["locator"], "quote": quotes[index]}])
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", grounded)
-    return contexts, quotes, grounded
-
-
-@pytest.mark.parametrize("fault", ["shell", "absent_value", "no_context"])
-def test_metric_shell_and_unreported_values_cannot_publish(client, sources, db_session, monkeypatch, fault):
-    original = FakeLLM.chat
-
-    def forge(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            field = result["fields"][3]
-            field.update(text="accuracy 100%", status="reported", evidence=result["fields"][0]["evidence"])
-            if fault != "no_context":
-                field["metric_context"] = {key: "研究" for key in
-                    ("metric", "dataset", "split", "task", "unit", "direction", "setting")}
-                if fault == "absent_value":
-                    field["metric_context"].update(unit="%", direction="higher", value="100")
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", forge)
-    response = post_compare(client, sources)
-    assert response.status_code == 502, response.text
-    assert_empty(db_session)
-
-
-@pytest.mark.parametrize("fault", ["value", "unit", "direction", "dataset", "split", "task", "setting", "other_metric"])
-def test_metric_roles_and_measurement_must_match_evidence(client, sources, verified_metrics, db_session, monkeypatch, fault):
-    _, _, grounded = verified_metrics
-
-    def forge(self, messages, **kwargs):
-        result = json.loads(grounded(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            field = result["fields"][3]
-            if fault == "other_metric":
-                field["metric_context"]["metric"] = "classification"
-                field["text"] = field["text"].replace("accuracy", "classification")
-            else:
-                field["metric_context"][fault] = {"value": "100", "unit": "研究", "direction": "研究"}.get(fault, "accuracy")
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", forge)
-    response = post_compare(client, sources)
-    assert response.status_code == 502, response.text
-    assert_empty(db_session)
-
-
-def test_legacy_metric_context_without_measurement_remains_unknown(client, sources, verified_metrics, monkeypatch):
-    _, _, grounded = verified_metrics
-
-    def legacy(self, messages, **kwargs):
-        result = json.loads(grounded(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            result["fields"][3]["metric_context"].pop("value")
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", legacy)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    assert all(cell["comparability"] == "unknown" for cell in response.json()["rows"][3]["cells"])
-
-
-@pytest.mark.parametrize("text_value", ["论文一准确率是论文二的两倍。", "P1 accuracy > P2 accuracy", "甲的效果遥遥领先乙", "A / B = 2"])
-@pytest.mark.parametrize("complete", [False, True])
-def test_free_comparisons_become_pending_evidence_without_publishing_claim(client, sources, verified_metrics,
-                                                                        db_session, monkeypatch, text_value, complete):
-    _, _, grounded = verified_metrics
-
-    def compare_claim(self, messages, **kwargs):
-        result = json.loads(grounded(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"] and not complete:
-            result["fields"][3]["metric_context"] = None
-        elif "多篇论文综述" in messages[0]["content"]:
-            result["differences"][0].update(text=text_value, kind="reported", verification="verified")
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", compare_claim)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    result = response.json()
-    claim = result["review"]["differences"][0]
-    assert claim["verification"] == "pending" and claim["kind"] == "inferred" and claim["evidence"]
-    assert text_value not in result["review_md"] and "待人工核实" in claim["text"]
-    assert text_value not in json.dumps(db_session.get(PaperComparison, result["id"]).result, ensure_ascii=False)
-
-
-def test_single_ref_cannot_hide_cross_paper_claim_in_applicability(client, sources, monkeypatch):
-    original = FakeLLM.chat
-
-    def incomplete_refs(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "多篇论文综述" in messages[0]["content"]:
-            claim = result["applicability"][0]
-            claim.update(text="论文一的准确率是论文二的两倍。", ref_nos=[1], evidence=claim["evidence"][:1])
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", incomplete_refs)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    claim = response.json()["review"]["applicability"][0]
-    assert claim["verification"] == "pending" and "两倍" not in claim["text"]
 
 
 @pytest.mark.parametrize("mutation", ["rebuild", "text", "locator", "analysis", "legacy"])
@@ -1011,54 +505,6 @@ def test_history_marks_changed_evidence_stale_on_detail_export_and_note(client, 
     assert record.result == original
 
 
-@pytest.mark.parametrize("quote", ["甲" * 179 + "e\u0301" + "乙" * 80, "甲" * 179 + "👩‍🔬" + "乙" * 80, "证据" * 300])
-def test_synthesis_receives_complete_valid_long_evidence(client, sources, db_session, monkeypatch, quote):
-    for source in sources[:2]:
-        db_session.scalar(select(Chunk).where(Chunk.document_id == source["document_id"])).text = quote
-    db_session.commit()
-    original = FakeLLM.chat
-    seen = []
-
-    def copy_complete(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        if "字段抽取" in messages[0]["content"]:
-            for field in result["fields"]:
-                for item in field["evidence"]:
-                    item["quote"] = quote
-        else:
-            payload = json.loads(messages[1]["content"])
-            for field in payload["fields"]:
-                for item in field["evidence"]:
-                    assert item["quote"] == quote
-                    assert paper_compare._norm_quote(item["quote"]) in paper_compare._norm_quote(quote)
-                    seen.append(item)
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", copy_complete)
-    response = post_compare(client, sources)
-    assert response.status_code == 201, response.text
-    assert seen and all(item["quote"] == quote for item in response.json()["review"]["differences"][0]["evidence"])
-
-
-@pytest.mark.parametrize("encoded", ["&#91;P99&#93;", "&#x5b;p99&#x5d;", "＆＃９１；Ｐ９９＆＃９３；", "［ｐ９９］", "[p99]", "&#91;99&#93;", "&amp;#91;P99&amp;#93;"])
-@pytest.mark.parametrize("stage", ["extract", "review"])
-def test_encoded_inline_reference_is_rejected(client, sources, db_session, monkeypatch, encoded, stage):
-    original = FakeLLM.chat
-
-    def inject(self, messages, **kwargs):
-        result = json.loads(original(self, messages, **kwargs))
-        extraction = "字段抽取" in messages[0]["content"]
-        if extraction == (stage == "extract"):
-            target = result["fields"][0] if extraction else result["differences"][0]
-            target["text"] += encoded
-        return json.dumps(result)
-
-    monkeypatch.setattr(FakeLLM, "chat", inject)
-    response = post_compare(client, sources)
-    assert response.status_code == 502, response.text
-    assert_empty(db_session)
-
-
 def test_csv_preserves_inference_comparability_reason_and_evidence(client, sources, db_session):
     result = post_compare(client, sources).json()
     record = db_session.get(PaperComparison, result["id"])
@@ -1091,24 +537,7 @@ def test_export_renders_free_text_as_text_in_target_markdown_parser(client, sour
     monkeypatch.setattr(FakeLLM, "chat", markup)
     result = post_compare(client, sources).json()
     markdown = client.get(f"/api/papers/comparisons/{result['id']}/export").text
-    script = r'''
-import {createRequire} from 'node:module';
-import {pathToFileURL} from 'node:url';
-const req = createRequire(process.cwd() + '/frontend/package.json');
-const React = req('react');
-const {renderToStaticMarkup} = req('react-dom/server');
-const {default: Markdown} = await import(pathToFileURL(req.resolve('react-markdown')));
-const {default: gfm} = await import(pathToFileURL(req.resolve('remark-gfm')));
-let input = '';
-process.stdin.setEncoding('utf8');
-for await (const part of process.stdin) input += part;
-process.stdout.write(renderToStaticMarkup(React.createElement(Markdown, {children: input, remarkPlugins: [gfm]})));
-'''
-    rendered = subprocess.run([shutil.which("node"), "--input-type=module", "-e", script], input=markdown,
-                              cwd=Path(__file__).resolve().parents[1], capture_output=True,
-                              text=True, encoding="utf-8", timeout=30)
-    assert rendered.returncode == 0, rendered.stderr
-    soup = BeautifulSoup(rendered.stdout, "html.parser")
+    soup = render_export_markdown(markdown)
     assert soup.find("img") is None
     assert not soup.find("a", href="https://bad.example/")
     assert len(soup.find_all("h1")) == 1 and "injected" not in soup.h1.get_text()
