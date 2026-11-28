@@ -470,6 +470,7 @@ export function Sidebar(props: NavigationProps) {
   useEffect(() => { setOpen(false); }, [location.key]);
   useEffect(() => {
     if (!open) return;
+    const button = trigger.current;
     const panel = dialog.current;
     const overflow = document.body.style.overflow;
     const desktop = window.matchMedia("(min-width: 768px)");
@@ -482,7 +483,7 @@ export function Sidebar(props: NavigationProps) {
       desktop.removeEventListener("change", onResize);
       panel?.close();
       document.body.style.overflow = overflow;
-      trigger.current?.focus({ preventScroll: true });
+      button?.focus({ preventScroll: true });
     };
   }, [open]);
 

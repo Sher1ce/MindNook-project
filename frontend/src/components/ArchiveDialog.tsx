@@ -6,7 +6,7 @@ import { MarkdownAnswer } from "./MarkdownAnswer";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 
-export const archiveActive = (job: ArchiveJob) => job.status === "queued" || job.status === "running";
+export const archiveActive = (job: Pick<ArchiveJob, "status">) => job.status === "queued" || job.status === "running";
 export const archiveStatus = { queued: "排队中", running: "归档中", ready: "归档完成", failed: "归档失败" };
 export const archiveDuration = (ms: number) => `${Math.floor(Math.max(0, ms) / 60000)} 分 ${Math.floor(Math.max(0, ms) / 1000) % 60} 秒`;
 const elapsedTime = (job: ArchiveJob) => archiveActive(job)
@@ -51,8 +51,9 @@ export function ArchiveDialog({ initialJob, onClose, onChanged }: {
     const timer = setInterval(() => setElapsed(elapsedTime(job)), 1000);
     return () => clearInterval(timer);
   }, [job]);
+  const { id: jobId, status: jobStatus } = job;
   useEffect(() => {
-    if (!archiveActive(job)) return;
+    if (!archiveActive({ status: jobStatus })) return;
     let active = true;
     let pending = false;
     const timer = setInterval(() => void poll(), 1500);
@@ -60,7 +61,7 @@ export function ArchiveDialog({ initialJob, onClose, onChanged }: {
       if (pending) return;
       pending = true;
       try {
-        const next = await api.getArchiveJob(job.id);
+        const next = await api.getArchiveJob(jobId);
         if (!active) return;
         setJob(next); setPollError("");
         if (!archiveActive(next)) { clearInterval(timer); changed.current(next); }
@@ -69,7 +70,7 @@ export function ArchiveDialog({ initialJob, onClose, onChanged }: {
       } finally { pending = false; }
     }
     return () => { active = false; clearInterval(timer); };
-  }, [job.id, job.status]);
+  }, [jobId, jobStatus]);
   async function retry() {
     setRetrying(true);
     try {

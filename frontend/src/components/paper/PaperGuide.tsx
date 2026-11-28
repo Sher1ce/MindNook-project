@@ -21,7 +21,6 @@ import { Button } from "../Button";
 import { Card } from "../Card";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { ProgressBar } from "../ProgressBar";
-import { Spinner } from "../Spinner";
 
 type ProbeState = "probing" | "available" | "off" | "error";
 
@@ -271,7 +270,6 @@ export function PaperGuide({
     );
   }
 
-  const currentStage = guide ? guide.stages.find(stage => stage.stage === guide.current_stage) : null;
   const anyPassed = guide ? guide.stages.some(stage => stage.passed) : false;
 
   return (

@@ -14,10 +14,13 @@ from test_documents import pdf_bytes
 RECOVERED = "Quadratic polynomial recovery with sufficient text for indexing."
 
 
-def _upload_pdf(client, *blank_pages):
+def _upload_pdf(client, *page_specs):
     writer = PdfWriter()
-    for blank in blank_pages:
-        writer.append(PdfReader(BytesIO(pdf_bytes(blank))))
+    for spec in page_specs:
+        reader = PdfReader(BytesIO(pdf_bytes(spec is True)))
+        if isinstance(spec, str):
+            reader.pages[0]["/Contents"].set_data(f"BT /F1 12 Tf 72 720 Td ({spec}) Tj ET".encode("ascii"))
+        writer.append(reader)
     output = BytesIO()
     writer.write(output)
     response = client.post("/api/documents/upload", files={
@@ -178,6 +181,8 @@ def test_failed_vision_degrades_and_single_page_can_recover(client, monkeypatch)
     assert first.status_code == 200, first.text
     assert first.json()["remaining_weak_pages"] == [1]
     assert first.json()["chunks_updated"] == 0
+    assert first.json()["warnings"] == client.get(url).json()["warnings"]
+    assert "1/1" in first.json()["warnings"][0]
     second = client.post(url + "/repair-weak-pages", json={"use_vision": True})
     assert second.status_code == 200, second.text
     assert second.json()["repaired_pages"] == [1]
@@ -194,6 +199,18 @@ def test_endpoints_enforce_ownership(client, weak_document, monkeypatch):
     assert client.post(url + "/repair-weak-pages", json={}).status_code == 404
 
 
+def test_targeted_unresolved_page_warns_below_document_threshold(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "pdf_ocr_fallback", False)
+    url, _ = _upload_pdf(client, True, *([False] * 6))
+    response = client.post(url + "/repair-weak-pages", json={"page_numbers": [1]})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["remaining_weak_pages"] == [1]
+    assert result["repaired_pages"] == []
+    assert "1/7" in result["warnings"][0]
+    assert client.get(url).json()["warnings"] == result["warnings"]
+
+
 def test_repair_keeps_the_tail_of_a_legacy_chunk_that_spans_pages(client, db_session, monkeypatch):
     monkeypatch.setattr(get_settings(), "pdf_ocr_fallback", False)
     url, original = _upload_pdf(client, False, False)
@@ -206,3 +223,58 @@ def test_repair_keeps_the_tail_of_a_legacy_chunk_that_spans_pages(client, db_ses
     assert result.status_code == 200, result.text
     assert result.json()["repaired_pages"] == [1]
     assert client.get(url + "/content").json()["text"] == repaired_text + "\n\n" + second
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_crosspage_repair_indexes_second_page_once(client, db_session, monkeypatch, damaged):
+    monkeypatch.setattr(get_settings(), "pdf_ocr_fallback", False)
+    url, original = _upload_pdf(client, False, RECOVERED)
+    document = db_session.get(Document, original["id"])
+    chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == document.id))
+    first, second = chunk.text.split("\n\n")
+    assert "".join(second.split()) == "".join(RECOVERED.split())
+    original_id = chunk.id
+    chunk.locator = "p.1"
+    if damaged:
+        chunk.text = first + "\n\nQuadratic ⟦PUA:E000⟧"
+    indexed_text = chunk.text
+    db_session.execute(text("DELETE FROM chunk_fts WHERE chunk_id=:id"), {"id": original_id})
+    curation_changes._fts(db_session, chunk)
+    db_session.commit()
+
+    assert document_repair.identify_weak_pdf_pages(db_session, document) == ([2] if damaged else [])
+    if damaged:
+        with monkeypatch.context() as patch:
+            patch.setattr(document_repair, "_recover_page", lambda *args: (second, "⟦PUA:E000⟧", "pdf_layout"))
+            failed = client.post(url + "/repair-weak-pages", json={"page_numbers": [2]}).json()
+            assert failed["repaired_pages"] == []
+            assert failed["remaining_weak_pages"] == [2]
+            assert "1/2" in failed["warnings"][0]
+            assert client.get(url).json()["warnings"] == failed["warnings"]
+        # The real PDF has the complete native text, so the damaged imported tail is replaced.
+        response = client.post(url + "/repair-weak-pages", json={"page_numbers": [2]})
+        assert response.status_code == 200, response.text
+        repaired = response.json()
+        assert repaired["repaired_pages"] == [2]
+        assert repaired["remaining_weak_pages"] == []
+    for request in ({}, {"page_numbers": [2]}):
+        response = client.post(url + "/repair-weak-pages", json=request)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["remaining_weak_pages"] == []
+        assert result["repaired_pages"] == []
+        assert result["chunks_updated"] == 0
+
+    db_session.expire_all()
+    active = document_repair._active_chunks(db_session, document)
+    rows = db_session.execute(text(
+        "SELECT chunk_id, text FROM chunk_fts WHERE document_id=:id"
+    ), {"id": document.id}).all()
+    assert sorted(rows) == sorted((item.id, item.text) for item in active)
+    assert sum(body.count(second) for _, body in rows) == 1
+    if damaged:
+        assert [item.text for item in active] == [first, second]
+        assert original_id not in [item.id for item in active]
+        assert document.content_clean == first + "\n\n" + second
+    else:
+        assert rows == [(original_id, indexed_text)]

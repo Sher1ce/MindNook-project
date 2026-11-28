@@ -133,7 +133,8 @@ export function useLearningTeach({
       live = false;
       teachGeneration.current += 1;
     };
-  }, [session, activeBlockId, teachNonce, depth, style]);
+  }, [session, activeBlockId, teachNonce, depth, style, teachGeneration, setTeach,
+    setTeachLoading, setLectureRead, setTeachError, setTeachUnavailable, setTeachSource]);
 
   useEffect(() => {
     const marker = lectureEnd.current;
@@ -147,7 +148,7 @@ export function useLearningTeach({
     });
     observer.observe(marker);
     return () => observer.disconnect();
-  }, [teach, teachLoading, finished]);
+  }, [teach, teachLoading, finished, lectureEnd, teachGeneration, setLectureRead]);
 
   const checkpointGeneration = loadGeneration.current;
   const updateCheckpoint = useCallback((key: string, patch: Partial<CheckpointState>) => {
@@ -162,7 +163,7 @@ export function useLearningTeach({
         },
       };
     });
-  }, [activeBlockId, checkpointGeneration]);
+  }, [activeBlockId, checkpointGeneration, loadGeneration, setCheckpointStates]);
 
   function changeStyle(value: LearningStyle) {
     if (value === style) return;

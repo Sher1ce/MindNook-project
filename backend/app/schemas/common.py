@@ -82,6 +82,7 @@ class LLMConfigOut(Output):
     api_key_masked: str
     base_url: str
     model: str
+    fast_model: str = ""
     vision_enabled: bool
     vision_model: str
     tavily_configured: bool
@@ -96,6 +97,7 @@ class LLMConfigIn(BaseModel):
     clear_api_key: bool = False
     base_url: str = Field(default="https://api.deepseek.com", min_length=1, max_length=300)
     model: str = Field(default="deepseek-chat", min_length=1, max_length=120)
+    fast_model: str = Field(default="", max_length=120)
     vision_enabled: bool = False
     tavily_api_key: str | None = Field(default=None, max_length=300)
     clear_tavily_key: bool = False
@@ -114,6 +116,14 @@ class LLMConfigIn(BaseModel):
         cleaned = value.strip()
         if not cleaned or any(ch in cleaned for ch in ("\r", "\n")):
             raise ValueError("模型名称不能为空")
+        return cleaned
+
+    @field_validator("fast_model")
+    @classmethod
+    def validate_fast_model(cls, value: str) -> str:
+        cleaned = value.strip()
+        if any(ch in cleaned for ch in ("\r", "\n")):
+            raise ValueError("轻量快模型名称不能包含换行符")
         return cleaned
 
     @field_validator("api_key", "tavily_api_key")

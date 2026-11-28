@@ -1,9 +1,26 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
-import { checkDocumentImport, id, json, remove, request } from "./core";
+import { ApiError, checkDocumentImport, id, json, remove, request } from "./core";
 import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
+
+export async function documentPageImageBlob(documentId: string, pageNumber: number): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/documents/${id(documentId)}/pages/${pageNumber}/image`, {
+      credentials: "same-origin",
+    });
+  } catch (cause) {
+    throw new ApiError("加载 PDF 原图失败，请检查后端服务是否已启动。", 0, { cause });
+  }
+  if (!response.ok) {
+    const error: { detail?: unknown } | null = await response.json().catch(() => null);
+    const detail = typeof error?.detail === "string" ? error.detail : `请求失败（${response.status}）`;
+    throw new ApiError(`加载 PDF 原图失败：${detail}`, response.status);
+  }
+  return response.blob();
+}
 
 export const archiveMarkdownUrl = (key: string) => `/api/archive/jobs/${id(key)}/markdown`;
 
@@ -97,6 +114,9 @@ export const documentsApi = {
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
   reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
+  documentWeakPages: (documentId: string) =>
+    request<{ document_id: string; weak_pages: number[]; warnings: string[] }>(`/documents/${id(documentId)}/weak-pages`),
+  documentPageImageBlob,
   repairWeakPages: (documentId: string, body?: { page_numbers?: number[]; max_pages?: number; use_vision?: boolean }) =>
     request<{ document_id: string; repaired_pages: number[]; remaining_weak_pages: number[]; warnings: string[]; chunks_updated: number }>(
       `/documents/${id(documentId)}/repair-weak-pages`, json("POST", body ?? { max_pages: 10, use_vision: false }),

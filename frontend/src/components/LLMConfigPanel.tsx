@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../api/client";
 import type { LLMConfig } from "../api/types";
 import { Button } from "./Button";
@@ -13,6 +13,7 @@ const PRESETS = [
 
 export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const toast = useToast();
+  const fastModelId = useId();
   const [config, setConfig] = useState<LLMConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -20,6 +21,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("https://api.deepseek.com");
   const [model, setModel] = useState("deepseek-chat");
+  const [fastModel, setFastModel] = useState("");
   const [visionEnabled, setVisionEnabled] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [tavilyKey, setTavilyKey] = useState("");
@@ -32,6 +34,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
         setConfig(data);
         setBaseUrl(data.base_url || "https://api.deepseek.com");
         setModel(data.model || "deepseek-chat");
+        setFastModel(data.fast_model ?? "");
         setVisionEnabled(Boolean(data.vision_enabled));
       })
       .catch((error) => {
@@ -53,6 +56,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
         clear_api_key: Boolean(options?.clearApiKey),
         base_url: baseUrl.trim() || "https://api.deepseek.com",
         model: model.trim() || "deepseek-chat",
+        fast_model: fastModel.trim(),
         vision_enabled: visionEnabled,
         tavily_api_key: options?.clearTavilyKey ? null : tavilyKey.trim() || null,
         clear_tavily_key: Boolean(options?.clearTavilyKey),
@@ -62,6 +66,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       setTavilyKey("");
       setBaseUrl(updated.base_url);
       setModel(updated.model);
+      setFastModel(updated.fast_model ?? "");
       setVisionEnabled(updated.vision_enabled);
       toast("模型与密钥配置已保存并立即生效。", "success");
       onSaved?.();
@@ -88,6 +93,10 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
           <div className="flex items-center justify-between gap-3 py-2.5">
             <dt className="font-medium text-text">当前主模型</dt>
             <dd className="text-muted">{config.model || "未指定"}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="shrink-0 font-medium text-text">轻量快模型</dt>
+            <dd className="min-w-0 break-words text-right text-muted">{config.fast_model || "复用主模型"}</dd>
           </div>
           <div className="flex items-center justify-between gap-3 py-2.5">
             <dt className="font-medium text-text">识图能力</dt>
@@ -188,6 +197,28 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             placeholder="deepseek-chat"
             className="h-9 w-full text-sm"
           />
+        </div>
+
+        <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-start">
+          <label htmlFor={fastModelId} className="text-sm font-medium text-text sm:pt-2">
+            轻量快模型（可选）
+          </label>
+          <div>
+            <input
+              id={fastModelId}
+              type="text"
+              maxLength={120}
+              aria-describedby={`${fastModelId}-hint`}
+              disabled={loading || saving}
+              value={fastModel}
+              onChange={(event) => setFastModel(event.target.value)}
+              placeholder="留空则默认复用主模型"
+              className="h-9 w-full text-sm"
+            />
+            <p id={`${fastModelId}-hint`} className="mt-1 text-sm text-muted">
+              用于资料分类、联网改写与归档分段压缩提速；留空自动使用主模型
+            </p>
+          </div>
         </div>
 
         <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-start">

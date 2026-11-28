@@ -60,11 +60,11 @@ ok(!entry.includes('data-exam-timer'), '未生成题目时不出现计时器');
 ok(!entry.includes('data-exam-mode'), '未生成题目时不进入考试模式');
 
 // 4) 问答锁定：QuickAsk FAB 与面板都不可用；未锁定时恢复。
-const fabLocked = surface(h(lib.QuickAskFab), { locked: true });
+const fabLocked = surface(h(lib.QuickAskFab), { route: '/practice?tab=quiz', locked: true });
 ok(fabLocked.includes('disabled=""'), '锁定后 FAB 必须禁用');
 ok(fabLocked.includes('测验进行中，已锁定问答'), '锁定后 FAB 需给出原因');
 ok(fabLocked.includes('已锁定问答'), '锁定后 FAB 文案需可见');
-const fabFree = surface(h(lib.QuickAskFab));
+const fabFree = surface(h(lib.QuickAskFab), { route: '/practice?tab=quiz' });
 ok(!fabFree.includes('disabled=""'), '解锁后 FAB 可点击');
 ok(fabFree.includes('打开问 AI 面板'), '解锁后 FAB 恢复原语义');
 const panelLocked = surface(h(lib.QuickAskPanel), { locked: true });

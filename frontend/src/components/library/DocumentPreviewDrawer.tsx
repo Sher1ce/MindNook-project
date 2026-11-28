@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, ExternalLink, FolderInput, GraduationCap, Pencil, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { api, documentContent } from "../../api/client";
@@ -8,6 +8,7 @@ import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
 import { DocumentProfileEditor } from "./DocumentProfileEditor";
+import { PdfWeakPagePanel } from "./PdfWeakPagePanel";
 
 interface DocumentPreviewDrawerProps {
   document: Document | null;
@@ -46,21 +47,26 @@ export function DocumentPreviewDrawer({
   const [titleDraft, setTitleDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [contentRevision, setContentRevision] = useState(0);
 
-  const requestClose = () => {
+  const requestClose = useCallback(() => {
     if (closing) return;
     setClosing(true);
     window.setTimeout(() => {
       setClosing(false);
       onClose();
     }, 260);
-  };
+  }, [closing, onClose]);
 
   useEffect(() => {
     if (!document) return;
     setClosing(false);
     setEditingTitle(false);
     setTitleDraft(document.title);
+  }, [document]);
+
+  useEffect(() => {
+    if (!document) return;
     setContent("");
     setError("");
     setLoading(true);
@@ -79,7 +85,7 @@ export function DocumentPreviewDrawer({
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [document]);
+  }, [document, contentRevision]);
 
   useEffect(() => {
     if (!document) return;
@@ -88,7 +94,7 @@ export function DocumentPreviewDrawer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [document, closing]);
+  }, [document, requestClose]);
 
   if (!document) return null;
 
@@ -206,6 +212,17 @@ export function DocumentPreviewDrawer({
 
         {/* 正文预览区 */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+          {document.source_type === "pdf" && document.status !== "processing" && (
+            <PdfWeakPagePanel
+              key={document.id}
+              documentId={document.id}
+              hasWarnings={Boolean(document.warnings?.length)}
+              onRepaired={() => {
+                setContentRevision((revision) => revision + 1);
+                return onUpdated();
+              }}
+            />
+          )}
           {loading ? (
             <Skeleton rows={6} rowClassName="h-5" label="加载正文中…" />
           ) : error ? (

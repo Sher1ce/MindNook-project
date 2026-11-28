@@ -33,6 +33,7 @@ def _llm_config_out() -> LLMConfigOut:
         api_key_masked=mask_secret(key) if can_edit else "",
         base_url=settings.deepseek_base_url,
         model=settings.deepseek_model,
+        fast_model=settings.deepseek_fast_model.strip(),
         vision_enabled=bool(vision_model),
         vision_model=vision_model,
         tavily_configured=bool(tavily),
@@ -71,6 +72,7 @@ def update_llm_config(body: LLMConfigIn):
             "DEEPSEEK_API_KEY": api_key,
             "DEEPSEEK_BASE_URL": body.base_url,
             "DEEPSEEK_MODEL": body.model,
+            "DEEPSEEK_FAST_MODEL": body.fast_model,
             "VISION_MODEL": body.model if body.vision_enabled else "",
             "TAVILY_API_KEY": tavily_key,
         })

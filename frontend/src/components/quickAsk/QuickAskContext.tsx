@@ -113,14 +113,14 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (!open) setTarget(null); }, [open]);
   const registry = useRef(new Map<string, RegistryEntry>());
   const order = useRef(0);
-  const [revision, setRevision] = useState(0);
+  const [registrations, setRegistrations] = useState<RegistryEntry[]>([]);
 
   const register = useCallback((id: string, value: QuickAskRegistration | null, priority = 1) => {
     const current = registry.current.get(id);
     if (!value) {
       if (!current) return;
       registry.current.delete(id);
-      setRevision((value) => value + 1);
+      setRegistrations([...registry.current.values()]);
       return;
     }
     if (current && current.route === route && current.priority === priority && JSON.stringify(current.value) === JSON.stringify(value)) return;
@@ -130,12 +130,12 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
       priority,
       order: current?.order ?? ++order.current,
     });
-    setRevision((value) => value + 1);
+    setRegistrations([...registry.current.values()]);
   }, [route]);
 
   const context = useMemo<QuickAskState>(() => {
     const merged: QuickAskState = { ...base };
-    const entries = [...registry.current.values()]
+    const entries = registrations
       .filter((entry) => entry.route === route)
       .sort((a, b) => a.priority - b.priority || a.order - b.order);
     for (const { value: winner } of entries) {
@@ -148,8 +148,7 @@ export function QuickAskProvider({ children }: { children: ReactNode }) {
       }
     }
     return target?.route === route ? { ...base, ...target.value } : merged;
-    // revision 让 Map 的变更参与 memo。
-  }, [base, route, revision, target]);
+  }, [base, route, registrations, target]);
 
   const toggle = useCallback(() => {
     if (examLocked) return;

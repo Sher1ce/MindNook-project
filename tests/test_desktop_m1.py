@@ -6,6 +6,7 @@ import pytest
 
 from app import config
 from app.config import get_settings, mask_secret, resolve_bundle_dir, resolve_runtime_root, write_env_updates
+from app.llm import get_fast_llm
 import desktop_main
 from scripts import build_desktop
 
@@ -158,6 +159,47 @@ def test_llm_config_endpoints_and_single_key_vision(client, tmp_path, monkeypatc
         "vision_enabled": False,
     })
     assert invalid.status_code == 422
+
+
+@pytest.mark.parametrize("use_runtime_env", [False, True])
+def test_llm_config_fast_model_save_and_clear(client, tmp_path, monkeypatch, use_runtime_env):
+    env_file = tmp_path / ".env"
+    runtime_env = tmp_path / "data" / "runtime.env"
+    env_file.write_text("DEEPSEEK_FAST_MODEL=legacy-fast\n", encoding="utf-8")
+    if use_runtime_env:
+        runtime_env.parent.mkdir()
+        runtime_env.touch()
+    monkeypatch.setattr(config, "BUNDLE_DIR", tmp_path)
+    monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(config, "ENV_FILE", env_file)
+    monkeypatch.setattr(config, "DATA_ENV_FILE", runtime_env)
+    for key in config.MANAGED_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("TESTING")
+    get_settings.cache_clear()
+
+    path = "/api/system/llm-config"
+    body = {"api_key": "offline-key", "model": "main-model"}
+    target = runtime_env if use_runtime_env else env_file
+    try:
+        for fast_model, stored in (("  custom-fast  ", "custom-fast"), ("", "")):
+            saved = client.put(path, json={**body, "fast_model": fast_model})
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["fast_model"] == stored
+            assert f"DEEPSEEK_FAST_MODEL={stored}" in target.read_text(encoding="utf-8").splitlines()
+
+            get_settings.cache_clear()
+            loaded = client.get(path)
+            assert loaded.status_code == 200, loaded.text
+            assert loaded.json()["fast_model"] == stored
+            assert get_fast_llm().model == (stored or body["model"])
+
+        before = target.read_bytes()
+        invalid = client.put(path, json={**body, "fast_model": "model\nEXTRA=1"})
+        assert invalid.status_code == 422, invalid.text
+        assert target.read_bytes() == before
+    finally:
+        get_settings.cache_clear()
 
 
 def test_desktop_port_and_packaging_command():

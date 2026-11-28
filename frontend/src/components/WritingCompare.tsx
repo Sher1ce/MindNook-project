@@ -13,20 +13,22 @@ export function WritingCompare({ items, onClose }: { items: WritingSubmission[];
   const ordered = [...items].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
   const previous = ordered.at(-2);
   const latest = ordered.at(-1);
+  const previousId = previous?.id;
+  const latestId = latest?.id;
   const [reports, setReports] = useState<[WritingReport, WritingReport] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!previous || !latest) return;
+    if (previousId === undefined || latestId === undefined) return;
     let active = true;
     setLoading(true); setError(""); setReports(null);
-    Promise.all([api.getWritingSubmission(previous.id), api.getWritingSubmission(latest.id)]).then(data => {
+    Promise.all([api.getWritingSubmission(previousId), api.getWritingSubmission(latestId)]).then(data => {
       if (active) setReports(data);
     }).catch((err: unknown) => { if (active) { toast(err); setError(err instanceof Error ? err.message : "报告加载失败"); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [previous?.id, latest?.id, retry, toast]);
+  }, [previousId, latestId, retry, toast]);
   const before = reports?.[0].sentence_fixes ?? [];
   const after = reports?.[1].sentence_fixes ?? [];
   const beforeOriginals = new Set(before.map(fix => fix.original));

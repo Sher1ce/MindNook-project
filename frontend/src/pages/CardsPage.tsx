@@ -25,32 +25,33 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const form = useRef<HTMLDivElement>(null);
-  const generation = useRef(0);
+  const generation = useRef({ value: 0 });
   const load = useCallback(async () => {
-    const current = ++generation.current;
+    const current = ++generation.current.value;
     setLoading(true);
     try {
       const data = await api.cards(filter);
-      if (current === generation.current) {
+      if (current === generation.current.value) {
         setCards(data);
         setFailed(false);
       }
     } catch (error) {
-      if (current === generation.current) {
+      if (current === generation.current.value) {
         toast(error);
         setFailed(true);
       }
     } finally {
-      if (current === generation.current) setLoading(false);
+      if (current === generation.current.value) setLoading(false);
     }
   }, [filter, toast]);
   useEffect(() => {
     api.documents().then(setDocuments).catch(toast);
   }, [toast]);
   useEffect(() => {
+    const current = generation.current;
     void load();
     return () => {
-      generation.current++;
+      current.value++;
     };
   }, [load]);
   async function generate() {

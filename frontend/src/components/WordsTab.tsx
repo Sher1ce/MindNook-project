@@ -24,10 +24,10 @@ export function WordsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const sequence = useRef({ value: 0 });
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() => "Notification" in window ? Notification.permission : "unsupported");
   const [enabled, setEnabled] = useState(() => { try { return localStorage.getItem("words_notify") === "1"; } catch { return false; } });
   const [requesting, setRequesting] = useState(false);
-  const sequence = useRef(0);
   const members = useMemo(() => new Set(words.map((word) => word.word)), [words]);
   const changed = useCallback(() => setRevision((old) => old + 1), []);
   const applyExamples = useCallback((word: string, examples: WordExample[]) => {
@@ -38,14 +38,15 @@ export function WordsTab() {
     try { window.speechSynthesis?.cancel(); } catch { /* 浏览器不支持时忽略 */ }
   }, [tab]);
   useEffect(() => {
-    const token = ++sequence.current;
+    const current = sequence.current;
+    const token = ++current.value;
     setLoading(true);
     Promise.all([api.listWordbook(), api.wordbookStats()]).then(([book, totals]) => {
-      if (token !== sequence.current) return;
+      if (token !== current.value) return;
       setWords(book); setStats(totals); setError("");
-    }).catch((error: unknown) => { if (token === sequence.current) setError(error instanceof Error ? error.message : "加载失败"); })
-      .finally(() => { if (token === sequence.current) setLoading(false); });
-    return () => { ++sequence.current; };
+    }).catch((error: unknown) => { if (token === current.value) setError(error instanceof Error ? error.message : "加载失败"); })
+      .finally(() => { if (token === current.value) setLoading(false); });
+    return () => { ++current.value; };
   }, [revision]);
   useEffect(() => {
     if (!stats || !enabled) return;

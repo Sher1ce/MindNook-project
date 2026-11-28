@@ -44,6 +44,7 @@ export interface LLMConfig {
   api_key_masked: string;
   base_url: string;
   model: string;
+  fast_model?: string;
   vision_enabled: boolean;
   vision_model: string;
   tavily_configured: boolean;
@@ -56,6 +57,7 @@ export interface LLMConfigUpdate {
   clear_api_key?: boolean;
   base_url: string;
   model: string;
+  fast_model?: string;
   vision_enabled: boolean;
   tavily_api_key?: string | null;
   clear_tavily_key?: boolean;

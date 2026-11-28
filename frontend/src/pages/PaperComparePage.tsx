@@ -19,7 +19,8 @@ const reviewSections = [["differences", "差异"], ["consensus", "共识"], ["ap
 
 export function PaperComparePage() {
   const [params] = useSearchParams();
-  const key = params.get("comparison") ?? params.getAll("analysis").join(",");
+  const comparisonId = params.get("comparison");
+  const key = JSON.stringify([comparisonId, comparisonId ? [] : params.getAll("analysis")]);
   return <PaperCompareResult key={key} />;
 }
 
@@ -64,7 +65,8 @@ function PaperCompareResult() {
       setMissingAnalysis(!comparisonId && err instanceof ApiError && [404, 422].includes(err.status));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  // The keyed parent fixes the request sources for this result instance.
+    // The parent remounts this result when its request inputs change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retry, navigate, toast]);
 
   useEffect(() => {

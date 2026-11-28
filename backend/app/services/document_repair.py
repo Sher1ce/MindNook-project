@@ -25,7 +25,7 @@ from .pdf_layout import rebuild_lines
 
 logger = logging.getLogger(__name__)
 _PAGE_LOCATOR = re.compile(r"p\.([1-9][0-9]{0,8})(?:#[0-9]+)?")
-_UNKNOWN_GLYPH = re.compile(r"⟦PUA:[^⟧]*⟧|\[无法辨认\]|⟦\?⟧")
+_UNKNOWN_GLYPH = re.compile(r"⟦PUA:[^⟧]*⟧|\[无法辨认\]|⟦\?⟧|" + pdf_quality.PUA.pattern)
 _RENDER_LOCK = pdf_quality.RENDER_LOCK
 _MIN_PAGE_CHARS = 30
 _VISION_BUDGET = 2
@@ -144,14 +144,94 @@ def _char_count(body: str) -> int:
 
 
 def _weak(body: str) -> bool:
-    return _char_count(body) < _MIN_PAGE_CHARS or "⟦PUA:" in body
+    return _char_count(body) < _MIN_PAGE_CHARS or bool(_UNKNOWN_GLYPH.search(body))
+
+
+def _native_text(page) -> str | None:
+    try:
+        lines = rebuild_lines(page.chars, page.edges)
+        return text_clean.clean_text(clean_text("\n".join(line["text"] for line in lines)))[0]
+    except Exception:
+        logger.warning("PDF 页边界核对失败 page=%s", page.page_number)
+        return None
+
+
+def _split_page(body: str, native: str, *, allow_partial: bool = True) -> tuple[str, str] | None:
+    normalized = "".join(native.split())
+    # Keep internal paragraph separators when the full native page matches.
+    for count in (native.count("\n\n"), 0):
+        parts = body.split("\n\n", count + 1)
+        first = "\n\n".join(parts[:count + 1])
+        if "".join(first.split()) == normalized:
+            return first, parts[-1] if len(parts) > count + 1 else ""
+    # A short or damaged stored fragment can still be anchored to the native prefix.
+    first, _, tail = body.partition("\n\n")
+    prefix = "".join(_UNKNOWN_GLYPH.sub("", first).split())
+    if allow_partial and prefix and normalized.startswith(prefix) and _weak(first):
+        return first, tail
+    return None
+
+
+def _anchor_spill(body: str, pages, start: int, stop: int) -> tuple[str, str] | None:
+    for number in range(start, stop):
+        native = _native_text(pages[number - 1])
+        if native == "":
+            continue
+        if native is None or _weak(native):
+            break
+        matches = []
+        for boundary in re.finditer("\n\n", body):
+            tail = body[boundary.end():]
+            if _split_page(tail, native, allow_partial=False):
+                matches.append((body[:boundary.start()], tail))
+                if len(matches) > 1:
+                    return None
+        return matches[0] if matches else None
+    return None
+
+
+def _page_layout(pages, by_page: dict[int, list[Chunk]]) -> tuple[dict[int, str], dict[int, int], set[int]]:
+    page_text = {number: _join_chunks(group) for number, group in by_page.items()}
+    origins = {}
+    blocked = set()
+    starts = sorted(number for number in by_page if number <= len(pages))
+    for number, stop in zip(starts, [*starts[1:], len(pages) + 1]):
+        body = page_text[number]
+        if "\n\n" not in body or number == len(pages):
+            continue
+        native = _native_text(pages[number - 1])
+        split = _split_page(body, native) if native else None
+        if split is None:
+            # A later native page may prove coverage without proving the earlier edit boundary.
+            blocked.update(range(number, min(stop + 1, len(pages) + 1)))
+            split = _anchor_spill(body, pages, number + 1, stop)
+        if split is None:
+            continue
+        first, spill = split
+        attributed = {}
+        for following in range(number + 1, stop):
+            if not spill:
+                break
+            native = _native_text(pages[following - 1])
+            if native == "":
+                continue
+            split = _split_page(spill, native) if native else None
+            if split is None:
+                break
+            attributed[following], spill = split
+        if spill:
+            blocked.update(range(number, min(stop + 1, len(pages) + 1)))
+        page_text.update(attributed)
+        page_text[number] = first
+        origins.update(dict.fromkeys(attributed, number))
+    return page_text, origins, blocked
 
 
 def identify_weak_pdf_pages(db: Session, document: Document) -> list[int]:
-    with _open_pdf(pdf_upload_path(document)) as pages:
-        total = len(pages)
     by_page = _group_chunks(_active_chunks(db, document))
-    return [number for number in range(1, total + 1) if _weak(_join_chunks(by_page.get(number, [])))]
+    with _open_pdf(pdf_upload_path(document)) as pages:
+        page_text, _, _ = _page_layout(pages, by_page)
+        return [number for number in range(1, len(pages) + 1) if _weak(page_text.get(number, ""))]
 
 
 def _vision_text(path: Path, number: int) -> str:
@@ -208,18 +288,6 @@ def _recover_page(path: Path, number: int, page) -> tuple[str, str, str]:
         return "", "", "pdf_layout"
 
 
-def _separate_spill(old_body: str, native: str, previous: list[Chunk]) -> tuple[str, str] | None:
-    # Legacy chunks can cross page boundaries. The layout parser joins lines with
-    # single newlines, while the chunker joins pages with a blank line.
-    first, separator, spill = old_body.partition("\n\n")
-    if separator and first == native:
-        return first, spill
-    if separator and previous and all(chunk.source in {None, "pdf_layout"} for chunk in previous):
-        if "".join(old_body.split()) != "".join(native.split()):
-            return None
-    return old_body, ""
-
-
 def _summarize(page_text: dict[int, str], total: int) -> tuple[list[int], list[str]]:
     weak = []
     pages = []
@@ -231,6 +299,8 @@ def _summarize(page_text: dict[int, str], total: int) -> tuple[list[int], list[s
             weak.append(number)
         if _char_count(body) < _MIN_PAGE_CHARS:
             warnings.append("解析质量警告：该页未提取到文字或提取文字过少")
+        elif _weak(body) and not quality["pua_count"]:
+            warnings.append("解析质量警告：该页有未辨认符号")
         pages.append(ParsedPage(body, f"p.{number}", warnings))
     return weak, pdf_quality.summarize_document_warnings(pages)
 
@@ -276,14 +346,15 @@ def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
     chunks = _active_chunks(db, document)
     chunk_ids = [chunk.id for chunk in chunks]
     by_page = _group_chunks(chunks)
-    page_text = {number: _join_chunks(group) for number, group in by_page.items()}
     settings = get_settings()
     vision_left = _VISION_BUDGET if use_vision and settings.vision_model.strip() else 0
     recovered_pages = {}
+    repaired = set()
     raw_delta = 0
     clean_delta = 0
     with _open_pdf(path) as pages:
         total = len(pages)
+        page_text, origins, blocked = _page_layout(pages, by_page)
         if page_numbers is None:
             targets = [number for number in range(1, total + 1) if _weak(page_text.get(number, ""))]
         else:
@@ -291,36 +362,41 @@ def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
             for number in targets:
                 _validate_page(number, total)
         for number in targets[:max_pages]:
+            old_body = page_text.get(number, "")
+            if number in blocked or (number in origins and not _weak(old_body)):
+                continue
             native, candidate, source = _recover_page(path, number, pages[number - 1])
             if vision_left and _weak(candidate):
                 vision_left -= 1
                 vision = _vision_text(path, number)
                 if _improves(vision, candidate):
                     candidate, source = vision, "vision"
-            previous = by_page.get(number, [])
             native_clean = text_clean.clean_text(native)[0]
-            layout = _separate_spill(page_text.get(number, ""), native_clean, previous)
-            if layout is None:
-                continue
-            old_body, spill = layout
             locator = f"p.{number}"
             cleaned, _ = text_clean.clean_pages([ParsedPage(candidate, locator, source=source)])
             if not cleaned or not _improves(cleaned[0].text, old_body):
                 continue
             raw_delta += len(candidate) - (len(native) if native_clean == old_body else len(old_body))
             clean_delta += len(cleaned[0].text) - len(old_body)
-            if spill:
-                cleaned[0].text += "\n\n" + spill
             page_text[number] = cleaned[0].text
             recovered_pages[number] = chunk_pages(cleaned)
+            repaired.add(number)
+
+    changed_origins = {origins.get(number, number) for number in repaired}
+    for number in changed_origins | {page for page, origin in origins.items() if origin in changed_origins}:
+        if number not in recovered_pages:
+            existing = by_page[origins.get(number, number)][0]
+            recovered_pages[number] = chunk_pages([ParsedPage(page_text[number], f"p.{number}", source=existing.source)])
 
     remaining, warnings = _summarize(page_text, total)
+    if not warnings and page_numbers is not None and set(targets[:max_pages]).intersection(remaining):
+        warnings = [f"共 {len(remaining)}/{total} 页仍有缺字或异常符号，可核对原 PDF 或补识"]
     pieces = [piece for group in recovered_pages.values() for piece in group]
     vectors = documents.embeddings.embed([piece.text for piece in pieces]) if pieces else None
     vectors = iter(vectors or [None] * len(pieces))
     replacements = {}
     for number, group in recovered_pages.items():
-        existing = by_page.get(number, [])
+        existing = by_page.get(origins.get(number, number), [])
         replacements[number] = [
             Chunk(id=new_id(), user_id=user_id, document_id=document_id, text=piece.text,
                   ordinal=piece.ordinal, locator=f"p.{number}#{piece.ordinal}", heading=piece.heading,
@@ -348,5 +424,5 @@ def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
             document.updated_at = now()
             bump_wisdom_revision(db, document_id, user_id=user_id)
         document.warnings = warnings
-    return {"document_id": document_id, "repaired_pages": sorted(replacements),
+    return {"document_id": document_id, "repaired_pages": sorted(repaired),
             "remaining_weak_pages": remaining, "warnings": warnings, "chunks_updated": len(pieces)}

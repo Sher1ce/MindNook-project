@@ -23,26 +23,27 @@ export function useSubjectResource<T>(
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const generation = useRef(0);
+  const generation = useRef({ value: 0 });
   const reload = useCallback(async () => {
-    const current = ++generation.current;
+    const current = ++generation.current.value;
     setLoading(true);
     setError("");
     try {
       const result = await fetchData(id);
-      if (current === generation.current) setData(result);
+      if (current === generation.current.value) setData(result);
     } catch (cause) {
-      if (current === generation.current)
+      if (current === generation.current.value)
         setError(cause instanceof Error ? cause.message : "加载失败，请重试。");
     } finally {
-      if (current === generation.current) setLoading(false);
+      if (current === generation.current.value) setLoading(false);
     }
   }, [id, fetchData]);
   useEffect(() => {
+    const current = generation.current;
     setData(null);
     void reload();
     return () => {
-      generation.current++;
+      current.value++;
     };
   }, [reload]);
   return { data, loading, error, reload };

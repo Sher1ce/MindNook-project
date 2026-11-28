@@ -26,6 +26,8 @@ export function CourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
+  // A new course route starts with a fresh request sequence and version floor.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const requests = useMemo(() => new CourseRequestGate(), [courseId]);
   useQuickAskRegister({ course_id: courseId, ...(course?.id === courseId ? { label: course.title, subject_id: course.subject_id ?? undefined } : {}) });
 

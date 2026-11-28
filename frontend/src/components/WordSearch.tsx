@@ -74,19 +74,20 @@ export function WordSearch({ revision, members, onChanged, onExamples }: { revis
   const [retry, setRetry] = useState(0);
   const [adding, setAdding] = useState<Set<string>>(new Set());
   const [added, setAdded] = useState<Set<string>>(new Set());
-  const sequence = useRef(0);
+  const sequence = useRef({ value: 0 });
   const timer = useRef<ReturnType<typeof setTimeout>>();
   async function search(query: string, token: number) {
     if (!query) { setResults([]); setLoading(false); return; }
-    try { const data = await api.searchWords(query); if (token === sequence.current) { setResults(data.local); setError(""); } }
-    catch (error) { if (token === sequence.current) setError(error instanceof Error ? error.message : "搜索失败"); }
-    finally { if (token === sequence.current) setLoading(false); }
+    try { const data = await api.searchWords(query); if (token === sequence.current.value) { setResults(data.local); setError(""); } }
+    catch (error) { if (token === sequence.current.value) setError(error instanceof Error ? error.message : "搜索失败"); }
+    finally { if (token === sequence.current.value) setLoading(false); }
   }
   useEffect(() => {
-    const token = ++sequence.current;
+    const current = sequence.current;
+    const token = ++current.value;
     setLoading(Boolean(q.trim())); setError("");
     timer.current = setTimeout(() => void search(q.trim(), token), 300);
-    return () => { clearTimeout(timer.current); ++sequence.current; };
+    return () => { clearTimeout(timer.current); ++current.value; };
   }, [q, retry, revision]);
   async function add(word: string) {
     if (adding.has(word)) return;
@@ -98,8 +99,8 @@ export function WordSearch({ revision, members, onChanged, onExamples }: { revis
   // Newly added entries stay disabled while the parent refreshes membership.
   useEffect(() => { setAdded(new Set()); }, [members]);
   return <section aria-label="搜索单词" id="word-search" className="mb-6">
-    <form className="flex gap-3" onSubmit={(event) => { event.preventDefault(); clearTimeout(timer.current); const token = ++sequence.current; setLoading(Boolean(q.trim())); setError(""); void search(q.trim(), token); }}>
-      <input aria-label="搜索单词" className="min-w-0 flex-1" placeholder="输入英文单词或中文释义，回车搜索" value={q} onChange={(event) => { ++sequence.current; setQ(event.target.value); setSelected(null); }} />
+    <form className="flex gap-3" onSubmit={(event) => { event.preventDefault(); clearTimeout(timer.current); const token = ++sequence.current.value; setLoading(Boolean(q.trim())); setError(""); void search(q.trim(), token); }}>
+      <input aria-label="搜索单词" className="min-w-0 flex-1" placeholder="输入英文单词或中文释义，回车搜索" value={q} onChange={(event) => { ++sequence.current.value; setQ(event.target.value); setSelected(null); }} />
       <Button type="submit">搜索</Button>
     </form>
     {loading ? <div className="mt-4"><Skeleton /></div> : error ? <div className="mt-4" role="alert"><p className="mb-2 text-sm text-negative">{error}</p><Button variant="secondary" onClick={() => setRetry((n) => n + 1)}>重试搜索</Button></div> : q.trim() && <div className="stagger-list mt-4 space-y-3">

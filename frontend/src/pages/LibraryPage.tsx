@@ -60,7 +60,6 @@ export function LibraryPage() {
   const [classifiedDocuments, setClassifiedDocuments] = useState<Document[]>([]);
   const [resolvedClassifications, setResolvedClassifications] = useState<string[]>([]);
   const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
-  const visibleDocuments = (docs: Document[]) => docs.filter((doc) => !chapterId || doc.chapter_id === chapterId);
   const [subjects, setSubjects] = useState<CategorizedSubject[]>([]);
   // 分类筛选：当前分类子树下的学科；资料/课程卡片都按它聚合。
   const categoryScope = activeCategory ? new Set(categorySubjectIds(activeCategory, subjects)) : null;
@@ -156,7 +155,7 @@ export function LibraryPage() {
     1,
   );
   const fileRef = useRef<HTMLInputElement>(null);
-  const generation = useRef(0);
+  const generation = useRef({ value: 0 });
   const loadSubjects = useCallback(async () => {
     try {
       setSubjects(await api.listSubjects());
@@ -182,27 +181,28 @@ export function LibraryPage() {
   const load = useCallback(async (silent = false) => {
     // 分类筛选依赖分类树与学科归属，两者就绪前不发起半截请求。
     if (categoryId && (!categoriesLoaded || !subjectsLoaded)) return;
-    const current = ++generation.current;
+    const current = ++generation.current.value;
     if (!silent) setLoading(true);
     try {
       const docs = categoryId
         ? await documentsForSubjects(categoryScopeKey, q, tag)
         : await api.listDocuments({ q, tag, subjectId });
-      if (current !== generation.current) return;
+      if (current !== generation.current.value) return;
       setDocuments([...docs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
       setFailed(false);
     } catch (error) {
-      if (current === generation.current && !silent) { toast(error); setFailed(true); }
+      if (current === generation.current.value && !silent) { toast(error); setFailed(true); }
     } finally {
-      if (current === generation.current && !silent) setLoading(false);
+      if (current === generation.current.value && !silent) setLoading(false);
     }
   }, [q, tag, subjectId, categoryId, categoryScopeKey, categoriesLoaded, subjectsLoaded, toast]);
   useEffect(() => {
+    const current = generation.current;
     const timer = setTimeout(() => void load(), 250);
     return () => {
       clearTimeout(timer);
-      generation.current++;
+      current.value++;
     };
   }, [load, refreshVersion]);
   const hasProcessing = documents.some((d) => d.status === "processing");
@@ -214,12 +214,7 @@ export function LibraryPage() {
     const timer = setInterval(() => void load(true), 2500);
     return () => clearInterval(timer);
   }, [hasProcessing, load, reloadCategories, loadSubjects]);
-  // 分类被删除或深链接失效时回到「全部资料」，避免主区一直空着。
-  useEffect(() => {
-    if (!categoryId || !categoriesLoaded) return;
-    if (!findCategory(categories, categoryId)) filter("category", "");
-  }, [categoryId, categoriesLoaded, categories]);
-  function filter(key: string, value: string) {
+  const filter = useCallback((key: string, value: string) => {
     if (key === "subject") setCreatingChapter(false);
     setParams(
       (old) => {
@@ -239,7 +234,12 @@ export function LibraryPage() {
       },
       { replace: true },
     );
-  }
+  }, [setParams]);
+  // 分类被删除或深链接失效时回到「全部资料」，避免主区一直空着。
+  useEffect(() => {
+    if (!categoryId || !categoriesLoaded) return;
+    if (!findCategory(categories, categoryId)) filter("category", "");
+  }, [categoryId, categoriesLoaded, categories, filter]);
   function setLibraryParam(key: string, value: string) {
     setParams((old) => {
       const next = new URLSearchParams(old);
@@ -333,7 +333,7 @@ export function LibraryPage() {
   /* ---------------- 分组列表：学科 → 讲次 → 资料 ---------------- */
   // 异常判定要靠「被知识点引用的资料」与「标题主干重复」，两者都从现有接口推导，不新增后端字段。
   // 章节筛选是前端做的（服务端只知道 q/tag/学科），分组必须基于同一份可见集合。
-  const visibleDocs = useMemo(() => visibleDocuments(documents), [documents, chapterId]);
+  const visibleDocs = useMemo(() => documents.filter((doc) => !chapterId || doc.chapter_id === chapterId), [documents, chapterId]);
   const { filters, groups, docCounts, types, defaultSubject, shownCount } = useDocumentGrouping({
     documents, visibleDocs, knowledgePoints, courses, scopes, statusFilter, typeFilter, anomalies, sort,
   });

@@ -39,6 +39,8 @@ export function LessonPage() {
   const [generatingNote, setGeneratingNote] = useState(false);
   const [notePromptDismissed, setNotePromptDismissed] = useState(false);
 
+  // A new lesson route starts with a fresh request sequence and version floor.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const requests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
 
   // 课程上课页：course_id / lesson_id 由路由上下文提供，这里补展示标题。
