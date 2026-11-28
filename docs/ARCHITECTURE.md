@@ -273,6 +273,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/category_migration.py` | 资 | service | 只读分类建议、幂等应用与持久快照的保守反向回滚 |
 | `backend/app/services/chapters.py` | 资 | service | 章节规范化/验证/移除及从文档知识点推断章节 |
 | `backend/app/services/chat_context.py` | 聊 | service | 所有权校验后的页面上下文，仅进入 user 消息 |
+| `backend/app/services/chat_router_helpers.py` | 聊 | service | 对话请求校验、上下文装配与 SSE 序列化辅助函数（从 router_chat.py 拆分） |
 | `backend/app/services/chat_save.py` | 聊 | service | 幂等保存消息为笔记/材料/知识点并保留来源 |
 | `backend/app/services/chunking.py` | 入 | service | 按页/章节分块，保留定位、顺序与重叠 |
 | `backend/app/services/classify.py` | 入 | service | 以现有候选校验 LLM 分类建议/置信度 |
@@ -395,6 +396,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/wisdom_policy.py` | shared | service | S1 确定性教学主动作策略签发、降级教学模板渲染与 8 KiB / 1800 tokens 受控教学简报序列化 |
 | `backend/app/services/wisdom_micro_checks.py` | shared | service | S1 对话内嵌单步微检验生命周期：离线出题冻结、幂等本地判分、chat_micro 证据桥接与防泄题提示/跳过 |
 | `backend/app/services/wisdom_router.py` | shared | service | S1 WisdomRouter 四步确定性路由：三态范围交集、1-hop 图传播、节点/资料联合打分、多查询 RRF 融合与简报装配 |
+| `backend/app/services/wisdom_router_helpers.py` | shared | service | WisdomRouter 范围交集、图传播加权与简报装配辅助函数（从 wisdom_router.py 拆分） |
 | `backend/app/services/wisdom_graph_algo.py` | 知 | service | S1-B 纯算法引擎：shared_weakness 方向性对照估计、1-hop 有界图传播、5 态诊断转移、教法后测排序与非传递完全连接聚类 |
 | `backend/app/services/wisdom_links.py` | 知 | service | S1-B 跨专题有向关联边（prerequisite/exam_combo/shared_weakness）重算、90 天样本统计与图边查询 |
 | `backend/app/services/wisdom_diagnosis.py` | 知 | service | S1-B 5 态多轮诊断状态机持久化服务：version CAS 乐观锁、跨重启恢复、防提示推进与反证重开 |

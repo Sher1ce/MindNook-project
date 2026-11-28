@@ -435,3 +435,48 @@ def test_subskill_clustering_merge_revert_and_exam_guard_on_all_s1b_endpoints(cl
         resp = client.get(url) if method == "GET" else client.post(url, json=payload)
         assert resp.status_code == 409, f"{method} {url} -> {resp.status_code}: {resp.text}"
         assert resp.json()["detail"]["code"] == "EXAM_ACTIVE"
+
+
+def test_disjoint_document_pins_keep_retrieval_strictly_empty(client, db_session, document, monkeypatch):
+    other = client.post("/api/documents/text", json={"title": "其他", "text": "无关资料"})
+    assert other.status_code == 200, other.text
+
+    calls = []
+
+    def single(db, query, document_ids, **options):
+        calls.append((query, document_ids, options))
+        return []
+
+    def batch(*args, **kwargs):
+        pytest.fail("空资料范围不得使用批量检索")
+
+    monkeypatch.setattr(wisdom_router, "retrieve", single)
+    monkeypatch.setattr(wisdom_router, "retrieve_many", batch)
+    question = "先给个提示"
+    route = wisdom_router.route_wisdom(
+        db_session, "local", question,
+        explicit_doc_ids=[document["id"]], session_doc_ids=[other.json()["id"]],
+    )
+
+    assert route.scope_kind == "empty"
+    assert route.degraded and "交集为空" in route.degraded_reply
+    assert route.matched_document_ids == route.selected_node_ids == route.hits == []
+    assert calls == [(question, [], {
+        "user_id": "local", "strict_document_scope": True, "safe_chunks_only": True,
+    })]
+
+
+def test_hit_ranking_breaks_ties_and_caps_each_document():
+    from app.models import Chunk
+    from app.services.retrieval import Hit
+    from app.services.wisdom_router_helpers import rank_hits
+
+    hits = [
+        Hit(Chunk(id=chunk_id, document_id=doc_id, ordinal=ordinal), doc_id)
+        for chunk_id, doc_id, ordinal in [
+            ("late", "a", 2), ("b", "a", 0), ("a", "a", 0), ("other", "b", 1),
+        ]
+    ]
+    result = rank_hits([[hit] for hit in hits], {}, {}, has_target=False)
+
+    assert [hit.chunk.id for hit in result] == ["a", "other", "b"]

@@ -1,13 +1,7 @@
 import hashlib
-import json
 import logging
-import re
-from contextlib import closing
 from contextvars import copy_context
-from datetime import timezone
-from urllib.parse import urlparse
 
-import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import delete, func, select, tuple_, update
@@ -15,13 +9,15 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .llm import FakeLLM, LLMError, get_llm
-from .models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, LearningEvent, now
+from .llm import FakeLLM, get_llm
+from .models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, now
 from .schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
 from .schemas.agent_actions import (
     ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
 )
 from .services import agent_actions, chat_images, prompts, research, websearch, wisdom_router
+from .services import chat_router_helpers as chat_helpers
+from .services.chat_router_helpers import _DEFAULT_SESSION_TITLES, _clean_title, _fallback_session_title, _sse
 from .services.auth_context import current_user_id
 from .services.auth_service import check_and_reserve_chat_quota
 from .services.coverage import coverage
@@ -41,10 +37,6 @@ router = APIRouter(prefix="/chat", tags=["对话"])
 logger = logging.getLogger(__name__)
 
 
-def _sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
 def _bind_assistant_artifacts(
     db: Session, user_id: str, assistant: ChatMessage, plan: research.Plan,
 ) -> tuple[list[dict], list[dict]]:
@@ -59,27 +51,7 @@ def _bind_assistant_artifacts(
 
 
 def web_sources(results: list[dict]) -> list[dict]:
-    sources = []
-    fetched_at = now().replace(tzinfo=timezone.utc).isoformat()
-    for result in results[:5]:
-        url = result.get("url")
-        if not isinstance(url, str) or any(char.isspace() or ord(char) < 32 for char in url):
-            continue
-        try:
-            parsed = urlparse(url)
-            if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
-                continue
-            parsed.port  # 拒绝格式错误的端口。
-        except ValueError:
-            continue
-        title, snippet = result.get("title", ""), result.get("snippet", "")
-        sources.append({
-            "index": len(sources) + 1,
-            "title": title[:200] if isinstance(title, str) else "",
-            "url": url, "domain": parsed.netloc, "fetched_at": fetched_at,
-            "snippet": snippet[:500] if isinstance(snippet, str) else "",
-        })
-    return sources
+    return chat_helpers.serialize_web_sources(results, now())
 
 
 def _session_message_count(db: Session, session: ChatSession) -> int:
@@ -134,18 +106,7 @@ def list_messages(session_id: str, db: Session = Depends(get_db)):
     messages = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
     ).order_by(ChatMessage.created_at, ChatMessage.id)).all()
-    keys = {save_key(session.user_id, message.id, target): (message.id, target)
-            for message in messages for target in ("note", "knowledge_point")}
-    saved = db.scalars(select(LearningEvent.idempotency_key).where(
-        LearningEvent.user_id == session.user_id, LearningEvent.idempotency_key.in_(keys),
-    )).all() if keys else []
-    targets = {}
-    for key in saved:
-        message_id, target = keys[key]
-        targets.setdefault(message_id, []).append(target)
-    return [MessageOut.model_validate(message).model_copy(update={
-        "saved_targets": targets.get(message.id, []),
-    }) for message in messages]
+    return chat_helpers.serialize_messages(db, session, messages, save_key)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/save", response_model=ChatSaveOut)
@@ -162,47 +123,11 @@ def preview_chat_save(session_id: str, message_id: str, body: ChatSavePreviewIn,
     return preview
 
 
-_DEFAULT_SESSION_TITLES = {"新对话", "图片提问", "学习对话", "日常交流", "日常问候"}
-_GENERIC_HEADING = r"考查要点|考点|题意分析|题设条件|核心思路|解题思路|关键第一步|解题步骤|完整推导|答案|最终答案|总结|小结"
-
-
-def _clean_title(text: str) -> str:
-    return re.sub(r"^[\W_]+|[\W_]+$", "", " ".join(text.split()))
-
-
-def _fallback_session_title(question: str, answer: str) -> str:
-    cleaned = _clean_title(question)
-    if re.fullmatch(r"你好[呀啊哇嘛]?|您好|哈[喽啰]|嗨|在吗|早上好|晚上好|hi|hello|hey", cleaned, re.I):
-        return "日常交流"
-    fenced = False
-    for line in answer.splitlines():
-        line = line.strip()
-        if line.startswith(("```", "~~~")):
-            fenced = not fenced
-        heading = re.fullmatch(r"#{1,6}\s+(.+?)\s*#*|\*\*(.+?)\*\*", line)
-        if not fenced and heading:
-            title = _clean_title(heading.group(1) or heading.group(2))
-            title = re.sub(rf"^(?:{_GENERIC_HEADING})\s*[:：]\s*", "", title)
-            if title and not re.fullmatch(_GENERIC_HEADING, title) and title not in _DEFAULT_SESSION_TITLES:
-                return title[:24]
-    return cleaned[:20] if cleaned else "学习对话"
-
-
 def _generate_session_title(question: str, answer: str, llm) -> str:
-    titular = getattr(llm, "chat_once", None)
-    if callable(titular) and not isinstance(llm, FakeLLM):
-        try:
-            raw = titular([
-                {"role": "system", "content": "根据首轮问题和回答概括主题，仅输出 6–14 字中文标题，不要引号或标点。"},
-                {"role": "user", "content": json.dumps({"question": question, "answer": answer[:450]}, ensure_ascii=False)},
-            ], temperature=0.2, max_tokens=32, timeout=8)
-            title = _clean_title(raw) if isinstance(raw, str) and len(raw.strip().splitlines()) == 1 else ""
-            if (4 <= len(title) <= 18 and re.search(r"[\u4e00-\u9fff]", title)
-                    and re.fullmatch(r"[\w +＋·、-]+", title)):
-                return title
-        except Exception:
-            logger.debug("会话标题生成失败，使用本地标题", exc_info=True)
-    return _fallback_session_title(question, answer)
+    return chat_helpers.generate_session_title(
+        question, answer, llm, fallback=_fallback_session_title, clean_title=_clean_title,
+        fake_llm_type=FakeLLM, logger=logger,
+    )
 
 
 def _update_early_title(db: Session, session: ChatSession, question: str, answer: str, llm) -> None:
@@ -215,8 +140,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     session = owned(db, ChatSession, session_id)
     active_ctx = body.context or body.page_context
     context_block, _ = resolve_context(db, active_ctx)
-    # 显式传入空数组表示全库；省略该字段时继承会话范围。
-    identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
+    identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
     validate_documents(db, identifiers)
     check_and_reserve_chat_quota(db)
     mode_used = research.resolve_mode(body.mode, identifiers)
@@ -225,7 +149,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         session.user_id,
         body.content,
         session_id=session_id,
-        explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
+        explicit_doc_ids=explicit_doc_ids,
         session_doc_ids=session.document_ids,
         page_context=context_block,
         allow_answer_reveal=True,
@@ -242,17 +166,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             web_search_skipped_reason=skipped_reason,
             web_search_local_coverage=0.0,
         )
-        wisdom_payload = {
-            "action": w_route.decision.action,
-            "reason_code": w_route.decision.reason_code,
-            "stage": w_route.stage,
-            "subject_id": w_route.subject_id,
-            "matched_document_ids": w_route.matched_document_ids,
-            "degraded": w_route.degraded,
-            "degraded_reason": w_route.degraded_reason,
-            "micro_check": None,
-            "diagnosis": w_route.diagnosis,
-        }
+        wisdom_payload = chat_helpers.wisdom_payload(w_route, w_route.decision.action, w_route.decision.reason_code)
         staged_images = chat_images.stage_chat_images(body.images, user_id=session.user_id)
         user = ChatMessage(session_id=session_id, role="user", content=body.content,
                            images_json=chat_images.image_urls(staged_images))
@@ -262,13 +176,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         db.add_all([user, assistant])
         session.updated_at = now()
         db.commit()
-        return ChatOut(
-            user_message=MessageOut.model_validate(user),
-            assistant_message=MessageOut.model_validate(assistant),
-            mode_used=mode_used,
-            wisdom=wisdom_payload,
-            **web_status,
-        )
+        return chat_helpers.chat_out(user, assistant, mode_used, wisdom_payload, web_status)
 
     llm = get_llm()
     if w_route.wisdom_active:
@@ -304,17 +212,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             else:
                 eff_action = "DIRECT_EXPLAIN"
                 eff_reason = "no_valid_probe_degraded"
-        wisdom_payload = {
-            "action": eff_action,
-            "reason_code": eff_reason,
-            "stage": w_route.stage,
-            "subject_id": w_route.subject_id,
-            "matched_document_ids": w_route.matched_document_ids,
-            "degraded": w_route.degraded,
-            "degraded_reason": w_route.degraded_reason,
-            "micro_check": mc_public.model_dump(mode="json") if mc_public is not None else None,
-            "diagnosis": w_route.diagnosis,
-        }
+        wisdom_payload = chat_helpers.wisdom_payload(w_route, eff_action, eff_reason, mc_public)
     else:
         hits = retrieve(db, body.content, identifiers)
     settings = get_settings()
@@ -335,32 +233,16 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             except websearch.WebSearchError as exc:
                 skipped_reason = "timeout" if exc.timed_out else "error"
     web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
-    history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
-    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-    if w_route.wisdom_active:
-        sys_msg = prompts.wisdom_chat_system(
-            mode_used,
-            hits,
-            w_route.brief.text,
-            f"action={w_route.decision.action} ({w_route.decision.reason_code})",
-        )
-    else:
-        sys_msg = prompts.chat_system(mode_used, hits) + prompt_context(db)
-    messages = [{"role": "system", "content": sys_msg}]
-    if sources:
-        messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
-    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
-    if sources:
-        # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
-        messages.append({"role": "user", "content": prompts.web_context(sources)})
+    messages = chat_helpers.prepare_prompt_messages(
+        db, session, mode_used, hits, w_route, sources, prompt_context, prompts,
+    )
     staged_images = chat_images.stage_chat_images(list(body.images or []), user_id=session.user_id)
     user_text = prepend_context(body.content or "请帮我分析图片里的内容", context_block)
     messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(user_text, staged_images)})
     plan = research.Plan(
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
         mode=mode_used, web_search=body.web_search, hits=hits, sources=sources, llm=llm, messages=messages,
-        wisdom_route=w_route, explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
+        wisdom_route=w_route, explicit_doc_ids=explicit_doc_ids,
         images=list(body.images or []), staged_images=staged_images,
     )
     for _ in research.prepare_agent(db, plan, user_id=session.user_id, stream=False, direct_short_questions=True):
@@ -375,11 +257,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     content = "".join(chunks)
     guard_output(db)
     available = research.local_citation_map(plan)
-    # 同时移除无效正文编号，使正文引用与返回的引用列表一致。
-    content = re.sub(r"\[(\d+)\]", lambda match: match.group() if int(match[1]) in available else "", content)
-    if body.web_search == "fallback":
-        available_web = {source["index"] for source in sources}
-        content = re.sub(r"\[W(\d+)\]", lambda match: match.group() if int(match[1]) in available_web else "", content)
+    content = chat_helpers.strip_invalid_citations(content, available, sources, body.web_search)
     citations = research.cited_local(available, content)
     user = ChatMessage(
         session_id=session_id,
@@ -402,13 +280,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     _bind_assistant_artifacts(db, session.user_id, assistant, plan)
     session.updated_at = now()
     db.commit()
-    return ChatOut(
-        user_message=MessageOut.model_validate(user),
-        assistant_message=MessageOut.model_validate(assistant),
-        mode_used=mode_used,
-        wisdom=wisdom_payload,
-        **web_status,
-    )
+    return chat_helpers.chat_out(user, assistant, mode_used, wisdom_payload, web_status)
 
 
 @router.post("/sessions/{session_id}/messages/stream")
@@ -417,8 +289,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     session = owned(db, ChatSession, session_id)
     active_ctx = body.context or body.page_context
     context_block, context_used = resolve_context(db, active_ctx)
-    # 显式传入空数组表示全库；省略该字段时继承会话范围（与非流式接口一致）。
-    identifiers = body.document_ids if "document_ids" in body.model_fields_set else session.document_ids
+    identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
     validate_documents(db, identifiers)
     check_and_reserve_chat_quota(db)
     plan = research.Plan(
@@ -426,7 +297,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         web_search=body.web_search,
         mode=research.resolve_mode(body.mode, identifiers),
         page_context=context_block, context_used=context_used,
-        explicit_doc_ids=body.document_ids if "document_ids" in body.model_fields_set else None,
+        explicit_doc_ids=explicit_doc_ids,
         session_doc_ids=session.document_ids,
         images=list(body.images or []),
     )
@@ -435,96 +306,13 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     bind = db.get_bind()
     user_id = session.user_id
 
-    def generate(stream_db):
-        try:
-            with closing(research.run(stream_db, plan)) as stages:
-                for stage in stages:
-                    guard_output(stream_db)
-                    yield _sse("stage", stage)
-            if plan.wisdom_event is not None:
-                guard_output(stream_db)
-                yield _sse("wisdom", plan.wisdom_event)
-            with closing(research.prepare_agent(stream_db, plan, user_id=user_id, stream=True)) as stages:
-                for stage in stages:
-                    guard_output(stream_db)
-                    yield _sse("stage", stage)
-            parts = []
-            guard_output(stream_db)
-            with closing(research.stream_answer(plan)) as answer:
-                for delta in answer:
-                    guard_output(stream_db)
-                    parts.append(delta)
-                    yield _sse("delta", {"text": delta})
-            content = "".join(parts)
-            if not content.strip():
-                raise LLMError("模型返回了空内容，请重试")
-            citations, web_citations = research.citations(plan, content)
-            guard_output(stream_db)
-            yield _sse("citations", {"citations": citations, "web_citations": web_citations})
-            plan.usage_today = research.usage_today(stream_db)
-            metadata = research.meta(plan)
-            guard_output(stream_db)
-            yield _sse("meta", metadata)
-            session = owned(stream_db, ChatSession, session_id)
-            _update_early_title(stream_db, session, body.content, content, plan.llm)
-            research.guard_chat_persist(stream_db)
-            if plan.images and plan.wisdom_route and plan.wisdom_route.scope_kind == "empty":
-                plan.staged_images = chat_images.stage_chat_images(plan.images, user_id=user_id)
-            user = ChatMessage(
-                session_id=session_id,
-                role="user",
-                content=body.content,
-                images_json=chat_images.image_urls(plan.staged_images),
-                page_context_json=active_ctx.model_dump(mode="json") if active_ctx else None,
-            )
-            assistant = ChatMessage(
-                session_id=session_id, role="assistant", content=content,
-                citations=citations, web_citations=web_citations,
-                web_search_used=bool(plan.sources), web_search_query=plan.search_query,
-                web_search_local_coverage=round(plan.coverage_score, 4),
-                # SSE meta 提供细分原因，消息历史使用既有响应枚举。
-                web_search_skipped_reason="off" if plan.skip_reason == "not_needed" else plan.skip_reason,
-            )
-            stream_db.add_all([user, assistant])
-            stream_db.flush()
-            drills, actions = _bind_assistant_artifacts(stream_db, session.user_id, assistant, plan)
-            session.updated_at = now()
-            stream_db.commit()
-            if drills:
-                yield _sse("drills", {"message_id": assistant.id, "items": drills})
-            if actions:
-                yield _sse("actions", {"message_id": assistant.id, "items": actions})
-            yield _sse("done", {"message_id": assistant.id, "user_message_id": user.id, "session_title": session.title})
-        except Exception as exc:
-            stream_db.rollback()
-            logger.exception("研究助理流式回答失败")
-            detail = str(exc) if isinstance(exc, LLMError) and str(exc) else "研究助理处理失败，请稍后重试"
-            yield _sse("error", {"detail": detail})
-        finally:
-            stream_db.rollback()
-
-    def events():
-        # FastAPI 依赖会在开始发送流之前退出，流必须持有自己的数据库会话。
-        with Session(bind, expire_on_commit=False) as stream_db:
-            yield from generate(stream_db)
-
-    async def connected_events():
-        iterator = events()
-        end = object()
-        try:
-            while not await request.is_disconnected():
-                event = await anyio.to_thread.run_sync(context.run, next, iterator, end)
-                await anyio.lowlevel.checkpoint()
-                if event is end or await request.is_disconnected():
-                    break
-                yield event
-        finally:
-            # 等待当前同步步骤退出后再关闭，避免跨线程关闭正在运行的生成器。
-            with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(context.run, iterator.close)
-
+    events = chat_helpers.stream_events(
+        bind, plan, body.content, active_ctx, user_id, emit=_sse, guard_output=guard_output,
+        owned=owned, update_title=_update_early_title, bind_artifacts=_bind_assistant_artifacts,
+        clock=now, logger=logger,
+    )
     return StreamingResponse(
-        connected_events(), media_type="text/event-stream",
+        chat_helpers.connected_events(request, context, events), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 

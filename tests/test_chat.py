@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.config import get_settings
@@ -83,3 +85,37 @@ def test_llm_retries(monkeypatch, succeeds):
     assert len(attempts) == 3 and sleeps == [1, 3]
     assert instance.client.timeout == 60 and instance.client.max_retries == 0
     instance.client.close()
+
+
+def test_whitespace_only_stream_emits_error_and_does_not_save_messages(client, monkeypatch):
+    from app.services import research
+
+    def blank_answer(plan):
+        yield " \n\t"
+
+    monkeypatch.setattr(research, "stream_answer", blank_answer)
+    session = client.post("/api/chat/sessions", json={}).json()
+    path = f"/api/chat/sessions/{session['id']}/messages"
+
+    response = client.post(f"{path}/stream", json={"content": "请讲解导数"})
+    assert response.status_code == 200, response.text
+    events = response.text.strip().split("\n\n")
+    assert "event: delta\ndata: " + json.dumps({"text": " \n\t"}) in events
+    assert events[-1].splitlines()[0] == "event: error"
+    assert json.loads(events[-1].splitlines()[1].removeprefix("data: ")) == {
+        "detail": "模型返回了空内容，请重试",
+    }
+    assert not any(event.startswith(("event: meta\n", "event: done\n")) for event in events)
+    assert client.get(path).json() == []
+
+
+@pytest.mark.parametrize("web_search, expected", [
+    ("off", "引用[1][W1][W9]"),
+    ("fallback", "引用[1][W1]"),
+])
+def test_citation_cleanup_keeps_local_and_web_indices_separate(web_search, expected):
+    from app.services.chat_router_helpers import strip_invalid_citations
+
+    assert strip_invalid_citations(
+        "引用[1][9][W1][W9]", {1: {}}, [{"index": 1}], web_search,
+    ) == expected
