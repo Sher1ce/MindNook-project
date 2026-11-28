@@ -1,9 +1,4 @@
-"""AI 工具层第一批 5 个只读工具测试（Codex 裁决 §4 / §7）。
-
-覆盖：ToolResult 信封与 status、reason_code、字段契约、limit 边界、oneOf 互斥、
-越权（越权与不存在同为 forbidden）、P0 泄漏隔离（答案类资料 / 错题答案与原始作答 /
-错因自由文本）、空范围拒绝、超时、预算（会话 8 / 回合 5）、16KiB 截断与审计。
-"""
+"""AI 工具的响应契约、权限、泄漏隔离与执行预算测试。"""
 import json
 import logging
 import time
@@ -226,8 +221,6 @@ def test_search_knowledge_points_forbidden_scope(client, db_session):
             status="forbidden", code="FORBIDDEN")
 
 
-# ---- search_chunks ----
-
 def test_search_chunks_contract(client, db_session):
     subject = make_subject(db_session, "材料力学")
     document = client.post("/api/documents/text", json={
@@ -316,7 +309,12 @@ def test_search_chunks_truncation_and_version(client, db_session):
     assert body["source_versions"] == [version.id]
 
 
-# ---- get_mastery / get_mistakes ----
+def test_search_points_preserves_patched_projection_limit(client, db_session, monkeypatch):
+    point = make_point(db_session, "abcdef")
+    monkeypatch.setattr(ai_tools, "POINT_NAME_CHARS", 4)
+    body = success(client, "search_knowledge_points", {"query": "abcdef"})
+    item, = body["data"]["items"]
+    assert (item["id"], item["name"], body["truncated"]) == (point.id, "abc…", True)
 
 def test_get_mastery_contract_and_weak_reasons(client, db_session):
     subject = make_subject(db_session, "数学")
@@ -415,8 +413,6 @@ def test_get_mistakes_never_leaks_answers_or_free_text(client, db_session):
                      "REF_SENTINEL_88", "EXPLAIN_SENTINEL_66", "符号错误"):
         assert sentinel not in payload
 
-
-# ---- get_review_due ----
 
 def test_get_review_due_contract(client, db_session):
     subject = make_subject(db_session, "数学")

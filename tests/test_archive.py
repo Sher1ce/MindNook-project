@@ -21,6 +21,23 @@ HEADINGS = [
 ]
 
 
+def test_render_markdown_escapes_table_cells_and_reports_partial_coverage():
+    result = {
+        "overview": "first\r\nsecond", "outline": [], "exam_focus": [], "pitfalls": [],
+        "priorities": [], "truncated": True,
+        "knowledge_points": [{"name": "A|B\\C\nD", "importance": 2, "mastery": 25, "chapters": []}],
+        "stats": {"doc_count": 2, "chunk_count": 1, "question_count": 0, "wrong_count": 0},
+        "documents": [{"id": "a", "title": "Included"}, {"id": "b", "title": "Skipped"}],
+        "batches": [{"document_id": "a"}],
+    }
+    markdown = archive.render_markdown("Two\nLines", result)
+    assert markdown.startswith("# Two Lines · 学科归档\n")
+    assert "first second\n" in markdown
+    assert r"| A\|B\\C D | 2 | 25% | 未分章节 |" in markdown
+    assert "- Included（已归档）\n- Skipped（未纳入摘要）\n" in markdown
+    assert markdown.endswith("> 资料批次超过上限，仅归档前 1 批，其余资料未纳入本次摘要。\n")
+
+
 @pytest.fixture
 def subject(client):
     response = client.post("/api/subjects", json={"name": "高等数学"})

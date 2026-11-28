@@ -257,6 +257,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
 | `backend/app/services/ai_contract.py` | shared | service | ToolResult 信封/失败 reason_code/SafeErrorEnum/预算与体积契约，不读写业务表 |
 | `backend/app/services/ai_tools.py` | shared | service | AI 工具注册与执行入口，统一参数校验、权限投影、超时、预算、16KiB 截断与审计 |
+| `backend/app/services/ai_tools_helpers.py` | shared | service | AI 只读工具格式化、预算截断与参数解析辅助函数（从 ai_tools.py 拆分） |
 | `backend/app/services/ai_tool_docs.py` | shared | service | 按用户和服务端范围读资料与课程目录、活跃分段、引用版本；排除答案和受保护试卷 |
 | `backend/app/services/ai_tool_math.py` | shared | service | 白名单 AST 构造 SymPy 表达式；限时子进程执行，隔离不可用时返回 unknown |
 | `backend/app/services/ai_tool_paths.py` | shared | service | 校验学科与知识点归属，投影知域 DAG 先修路径和学习推荐，依赖有环时返回工具级不可用 |
