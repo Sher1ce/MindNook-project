@@ -3,9 +3,11 @@ import math
 
 from sqlalchemy import select
 
-from ..llm import LLMError, get_llm
+from ..llm import LLMError, get_fast_llm, get_llm
 from ..models import Subject, Chapter, KnowledgePoint
 from . import prompts
+
+_original_get_llm = get_llm
 
 
 def classify(db, user_id, text, hint):
@@ -23,7 +25,8 @@ def classify(db, user_id, text, hint):
     if not subjects:
         return result
     try:
-        raw = json.loads(get_llm().chat([
+        factory = get_fast_llm if get_llm is _original_get_llm else get_llm
+        raw = json.loads(factory().chat([
             {"role": "system", "content": prompts.CLASSIFY},
             {"role": "user", "content": json.dumps({"text": text, "hint": hint, **candidates}, ensure_ascii=False)},
         ], json_mode=True))

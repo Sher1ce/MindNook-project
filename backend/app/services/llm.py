@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass
 from functools import partial
 from inspect import Parameter, signature
+from queue import Empty, Queue
+from threading import Event
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -45,14 +47,22 @@ def resolve_plan_temperature(plan: "Plan") -> float:
     )
 
 
-def call_with_temperature(method, messages, *, temperature: float, **kwargs):
+def _accepts_keyword(method, name, *, allow_kwargs=True):
     try:
         parameters = signature(method).parameters.values()
     except (TypeError, ValueError):
         parameters = ()
     keyword_kinds = (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
-    if any(p.kind == Parameter.VAR_KEYWORD or (p.name == "temperature" and p.kind in keyword_kinds)
-           for p in parameters):
+    return any((allow_kwargs and p.kind == Parameter.VAR_KEYWORD) or (p.name == name and p.kind in keyword_kinds)
+               for p in parameters)
+
+
+def supports_delta_streaming(chat):
+    return _accepts_keyword(chat, "on_delta", allow_kwargs=False)
+
+
+def call_with_temperature(method, messages, *, temperature: float, **kwargs):
+    if _accepts_keyword(method, "temperature"):
         kwargs["temperature"] = temperature
     return method(messages, **kwargs)
 
@@ -89,7 +99,7 @@ def _reply(chunks, calls, reason):
     raise LLMError("工具模型返回了不完整的响应")
 
 
-def _stream_reply(stream, deadline):
+def _stream_reply(stream, deadline, on_delta=None):
     chunks, calls = [], {}
     reason = None
     with stream:
@@ -99,8 +109,12 @@ def _stream_reply(stream, deadline):
             if not event.choices:
                 continue
             choice = event.choices[0]
+            if on_delta is not None and (choice.delta.tool_calls or choice.finish_reason == "tool_calls"):
+                raise LLMError("最终回复中出现了意外的工具调用")
             if choice.delta.content:
                 chunks.append(choice.delta.content)
+                if on_delta is not None:
+                    on_delta(choice.delta.content)
             for part in choice.delta.tool_calls or ():
                 call = calls.setdefault(part.index, ["", "", ""])
                 if part.id:
@@ -115,8 +129,8 @@ def _stream_reply(stream, deadline):
 
 def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
                     timeout: float, stream: bool = False, allow_tools: bool = True,
-                    temperature: float | None = None) -> ToolReply:
-    """Send one request. Buffer text until the completion is known to be a final answer."""
+                    temperature: float | None = None, on_delta=None) -> ToolReply:
+    """Send one request and optionally emit text from the tool-disabled stream."""
     if allow_tools or temperature is None:
         temperature = resolve_chat_temperature(has_tools=allow_tools)
     deadline = monotonic() + timeout
@@ -128,7 +142,10 @@ def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
             max_tokens=8192, temperature=temperature, timeout=timeout, stream=stream,
         )
         if stream:
-            return _stream_reply(response, deadline)
+            bind = getattr(on_delta, "_bind_stream", None)
+            if callable(bind):
+                bind(response)
+            return _stream_reply(response, deadline, None if allow_tools else on_delta)
         choice = response.choices[0]
         message = choice.message
         calls = [ToolCall(call.id, call.function.name, call.function.arguments)
@@ -148,3 +165,52 @@ def tool_chat_for(llm):
     # Alternate providers and test doubles can opt in without changing the legacy contract.
     method = getattr(llm, "chat_with_tools", None)
     return method if callable(method) else None
+
+
+def iter_tool_text(request, executor, remaining):
+    """Relay a blocking provider callback to a deadline-aware caller iterator."""
+    updates = Queue()
+    closed = Event()
+    active_streams = []
+
+    def bind_stream(stream):
+        active_streams.append(stream)
+        if closed.is_set() and callable(getattr(stream, "close", None)):
+            stream.close()
+
+    def on_delta(text):
+        if closed.is_set():
+            raise LLMError("最终回复流已关闭")
+        updates.put(text)
+
+    on_delta._bind_stream = bind_stream
+    future = executor.submit(request, on_delta=on_delta)
+    complete = object()
+    future.add_done_callback(lambda _: updates.put(complete))
+    received = False
+    try:
+        while True:
+            try:
+                update = updates.get(timeout=remaining())
+            except Empty as exc:
+                raise TimeoutError from exc
+            remaining()
+            if update is complete:
+                reply = future.result()
+                if reply.calls or not reply.chunks:
+                    raise LLMError("工具模型返回了不完整的响应")
+                if not received:
+                    yield from reply.chunks
+                return
+            received = True
+            yield update
+    finally:
+        closed.set()
+        for stream in active_streams:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+        future.cancel()

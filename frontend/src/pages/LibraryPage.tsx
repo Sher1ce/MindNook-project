@@ -311,6 +311,17 @@ export function LibraryPage() {
       setBusy(false);
     }
   }
+  function repairWeakPages(doc: Document) {
+    return operate(async () => {
+      const { repaired_pages, remaining_weak_pages, warnings } = await api.repairWeakPages(doc.id);
+      const remaining = remaining_weak_pages.length;
+      const result = repaired_pages.length
+        ? `已补识 ${repaired_pages.length} 页（第 ${repaired_pages.join("、")} 页）`
+        : remaining ? "本次补识未修复任何页面" : "未发现需补识的缺字或空白弱页";
+      const cleared = !warnings.length && doc.warnings?.length ? "，解析警告已消除" : "";
+      toast(`${result}，剩余 ${remaining} 页弱页${cleared}`, "success");
+    });
+  }
   // 分类树进度徽章：分类节点取子树下学科知识点的掌握度；没有数据（或 0%）的节点不显示。
   const categoryProgress = useMemo(
     () => categoryMasteryPercents(categories, subjects, knowledgePoints),
@@ -546,6 +557,7 @@ export function LibraryPage() {
           onPreview={setPreviewing}
           onToggleSelect={toggleSelect} onSelectMany={selectMany} busy={busy}
           onAssistant={setAssisting}
+          onRepairWeakPages={(doc) => void repairWeakPages(doc)}
           onReparse={(doc) => void operate(() => api.reparse(doc.id))}
           onReindex={(doc) => void operate(() => api.reindex(doc.id))}
           onMove={setMoving} onDelete={setDeleting}

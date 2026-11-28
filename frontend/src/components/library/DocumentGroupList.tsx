@@ -15,6 +15,7 @@ function MinimalRow({
   onPreview,
   onToggle,
   onAssistant,
+  onRepairWeakPages,
   onReparse,
   onReindex,
   onMove,
@@ -29,6 +30,7 @@ function MinimalRow({
   onPreview: (doc: Document) => void;
   onToggle: (id: string, checked: boolean) => void;
   onAssistant?: (doc: Document) => void;
+  onRepairWeakPages?: (doc: Document) => void;
   onReparse: (doc: Document) => void;
   onReindex: (doc: Document) => void;
   onMove: (doc: Document) => void;
@@ -90,6 +92,9 @@ function MinimalRow({
 
         <div className="opacity-70 transition-opacity group-hover/row:opacity-100">
           <ActionMenu label={`「${doc.title}」操作`}>
+            {onRepairWeakPages && doc.source_type === "pdf" && !isProcessing && (
+              <button type="button" disabled={busy} onClick={() => onRepairWeakPages(doc)}>智能补识弱页</button>
+            )}
             <button type="button" disabled={busy} onClick={() => onPreview(doc)}>预览正文</button>
             {onAssistant && <button type="button" disabled={busy} onClick={() => onAssistant(doc)}>AI 整理与勘正</button>}
             <button type="button" disabled={busy} onClick={() => onMove(doc)}>移动到学科</button>
@@ -112,6 +117,7 @@ export function DocumentGroupList({
   onToggleSelect,
   busy,
   onAssistant,
+  onRepairWeakPages,
   onReparse,
   onReindex,
   onMove,
@@ -127,6 +133,7 @@ export function DocumentGroupList({
   onSelectMany?: (ids: string[], checked: boolean) => void;
   busy: boolean;
   onAssistant?: (doc: Document) => void;
+  onRepairWeakPages?: (doc: Document) => void;
   onReparse: (doc: Document) => void;
   onReindex: (doc: Document) => void;
   onMove: (doc: Document) => void;
@@ -156,6 +163,7 @@ export function DocumentGroupList({
           onPreview={onPreview}
           onToggle={onToggleSelect}
           onAssistant={onAssistant}
+          onRepairWeakPages={onRepairWeakPages}
           onReparse={onReparse}
           onReindex={onReindex}
           onMove={onMove}

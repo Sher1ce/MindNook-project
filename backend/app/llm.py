@@ -16,9 +16,9 @@ class LLMNotConfigured(LLMError):
 
 
 class LLMClient:
-    def __init__(self):
+    def __init__(self, model: str | None = None):
         settings = get_settings()
-        self.model = settings.deepseek_model
+        self.model = settings.deepseek_model if model is None else model
         self.client = OpenAI(
             base_url=settings.deepseek_base_url,
             api_key=settings.deepseek_api_key,
@@ -504,3 +504,12 @@ def get_llm():
     if not get_settings().deepseek_api_key.strip():
         raise LLMNotConfigured("未配置 DEEPSEEK_API_KEY，请在 .env 中填写后重启")
     return LLMClient()
+
+
+def get_fast_llm():
+    if os.environ.get("TESTING") == "1":
+        return FakeLLM()
+    settings = get_settings()
+    if not settings.deepseek_api_key.strip():
+        raise LLMNotConfigured("未配置 DEEPSEEK_API_KEY，请在 .env 中填写后重启")
+    return LLMClient(model=settings.deepseek_fast_model.strip() or settings.deepseek_model)

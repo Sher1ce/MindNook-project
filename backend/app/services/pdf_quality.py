@@ -4,9 +4,12 @@ import re
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import RLock
 
 from ..config import get_settings
 from . import ocr
+
+RENDER_LOCK = RLock()
 
 MATH_SYMBOLS = '√∫∑∏±×÷≤≥≠∞→∂π'
 PUA = re.compile(r'[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]')
@@ -176,11 +179,17 @@ def recover_page(page, lines, quality):
         return lines, warnings + ['解析质量警告：OCR 兜底已禁用，符号尚未核对'], 'pdf_layout'
     try:
         with TemporaryDirectory(prefix='study-pdf-') as directory:
-            rendered = page.to_image(resolution=200).original
-            path = Path(directory) / 'page.png'
-            rendered.save(path)
+            with RENDER_LOCK:
+                rendered = page.to_image(resolution=200).original
+                try:
+                    path = Path(directory) / 'page.png'
+                    rendered.save(path)
+                    page_w, page_h = rendered.width, rendered.height
+                finally:
+                    if callable(getattr(rendered, 'close', None)):
+                        rendered.close()
             items = ocr.extract_items(path)
-            merged, count = merge_ocr_lines(lines, items, page.width/rendered.width, page.height/rendered.height)
+            merged, count = merge_ocr_lines(lines, items, page.width/page_w, page.height/page_h)
         if not items or not count:
             return lines, warnings + ['解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF'], 'pdf_layout'
         warnings.append(f'OCR 兜底：补齐 {count} 个区域；数学公式仍需核对原 PDF')

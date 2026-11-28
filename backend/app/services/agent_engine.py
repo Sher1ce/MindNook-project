@@ -5,8 +5,9 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import closing
 from dataclasses import dataclass, field, replace
-from typing import Callable, Generator
+from typing import Callable, Generator, Iterator
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -22,7 +23,10 @@ from .ai_contract import (
     STATUS_OK, STATUS_UNAVAILABLE, ToolBudget, error_envelope, result_envelope, utc_now_iso,
 )
 from .ai_tool_router import select_tool_labels
-from .llm import ToolCall, call_with_temperature, latest_assistant_preview, resolve_chat_temperature, tool_chat_for
+from .llm import (
+    ToolCall, call_with_temperature, iter_tool_text, latest_assistant_preview, resolve_chat_temperature,
+    supports_delta_streaming, tool_chat_for,
+)
 from .wisdom_policy import FORBIDDEN_PRIVATE_KEYS, PolicyDecision
 
 MAX_CONTEXT_BYTES = 24 * 1024
@@ -70,7 +74,7 @@ class _FrozenTrace(dict):
 
 @dataclass(frozen=True)
 class AgentResult:
-    chunks: tuple[str, ...] = ()
+    chunks: tuple[str, ...] | Iterator[str] = ()
     citations: dict[int, dict] = field(default_factory=dict)
     degraded_reason: str | None = None
     drills: tuple[dict, ...] = ()
@@ -289,17 +293,19 @@ def _remaining(deadline: float) -> float:
     return remaining
 
 
-def _ask(chat, messages, tools, deadline, stream, *, allow_tools=True, temperature: float):
-    def request():
+def _ask(chat, messages, tools, deadline, stream, *, allow_tools=True, temperature: float, incremental=False):
+    def request(**kwargs):
         timeout = _remaining(deadline)
         try:
             return call_with_temperature(chat, messages, tools=tools, timeout=timeout, stream=stream,
-                                         allow_tools=allow_tools, temperature=temperature)
+                                         allow_tools=allow_tools, temperature=temperature, **kwargs)
         except (LLMError, TimeoutError):
             raise
         except Exception as exc:
             raise LLMError("工具模型调用失败") from exc
 
+    if incremental:
+        return iter_tool_text(request, _MODEL_WORKERS, lambda: _remaining(deadline))
     future = _MODEL_WORKERS.submit(request)
     try:
         reply = future.result(timeout=_remaining(deadline))
@@ -512,8 +518,39 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             has_sources=bool(document_ids or initial_citations),
             assistant_preview=latest_assistant_preview(messages),
         )
+    if citations and not restrict_reveal(decision):
+        refs = list(citations.values())[:3]
+        text = "本次只完成了部分检索。已找到的资料片段：\n" + "\n".join(
+            f"- {ref['quote']} [{ref['index']}]" for ref in refs
+        )
+    else:
+        text = "本次未能完成回答。可以缩小问题范围，或先告诉我你卡在哪一步。"
+
+    def ask_final(*, incremental=False):
+        return _ask(chat, final_messages, tools, deadline, stream, allow_tools=False,
+                    temperature=final_temperature, incremental=incremental)
+
+    if stream and has_results and not need_ocr and not restrict_reveal(decision) and supports_delta_streaming(chat):
+        def chunks():
+            exam_guard.guard_output(db)
+            emitted = False
+            try:
+                with closing(ask_final(incremental=True)) as answer:
+                    for delta in answer:
+                        exam_guard.guard_output(db)
+                        emitted = True
+                        yield delta
+            except (TimeoutError, LLMError) as exc:
+                if emitted:
+                    raise LLMError("最终回复流中断，请重试") from exc
+                exam_guard.guard_output(db)
+                yield text
+            exam_guard.guard_output(db)
+
+        return finish(chunks(), reason)
+
     try:
-        reply = _ask(chat, final_messages, tools, deadline, stream, allow_tools=False, temperature=final_temperature)
+        reply = ask_final()
     except TimeoutError:
         reason = "deadline"
     except LLMError:
@@ -525,13 +562,6 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             return finish(reply.chunks, reason)
 
     exam_guard.guard_output(db)
-    if citations and not restrict_reveal(decision):
-        refs = list(citations.values())[:3]
-        text = "本次只完成了部分检索。已找到的资料片段：\n" + "\n".join(
-            f"- {ref['quote']} [{ref['index']}]" for ref in refs
-        )
-    else:
-        text = "本次未能完成回答。可以缩小问题范围，或先告诉我你卡在哪一步。"
     return finish((text,), reason)
 
 

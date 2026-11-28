@@ -2,11 +2,12 @@
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from hashlib import sha256 as sha256
-from threading import Event, Thread
+from threading import BoundedSemaphore, Event, Thread
 from time import monotonic, perf_counter
 
 from fastapi import HTTPException
@@ -17,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from .. import db as database
 from ..curation_models import active_chunk
 from ..config import get_settings as get_settings
-from ..llm import get_llm
+from ..llm import get_fast_llm, get_llm
 from ..models import (
     ArchiveJob, Chapter, Chunk, Document, KnowledgePoint, KnowledgePointDocument,
     KnowledgePointQuestion, Question, ReviewItem, Subject, new_id, now,
@@ -52,6 +53,7 @@ CONFLICT = "该学科已有归档任务在进行中"
 LEASE_SECONDS = 120
 HEARTBEAT_SECONDS = 20
 JOB_TIMEOUT_SECONDS = 600
+_original_get_llm = get_llm
 
 def _expire_jobs(db, *conditions):
     # Test expiry in the UPDATE itself so a renewed lease cannot be reclaimed.
@@ -374,6 +376,33 @@ class _BatchLimit(ValueError):
     pass
 
 
+_BATCH_SLOTS = BoundedSemaphore(3)
+
+
+@contextmanager
+def _batch_summaries(source, llm, deadline):
+    # Batch payloads are plain data from the frozen snapshot.
+    inputs = tuple(_source_batches(source))
+
+    def summarize(payload):
+        wait = max(0.0, deadline - monotonic())
+        if not _BATCH_SLOTS.acquire(timeout=wait):
+            raise HTTPException(504, "归档处理超时，请重新归档")
+        try:
+            return _call(llm, prompts.ARCHIVE_BATCH, payload, _BatchSummary, retry=True, deadline=deadline)
+        finally:
+            _BATCH_SLOTS.release()
+
+    if len(inputs) < 2:
+        yield map(summarize, inputs)
+        return
+    pool = ThreadPoolExecutor(max_workers=min(3, len(inputs)))
+    try:
+        yield pool.map(summarize, inputs)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
 def _summarize(db, job, frozen, result, completed, *, reuse):
     sources = frozen["sources"]
     unchanged = set(frozen["unchanged_ids"]) if reuse else set()
@@ -394,7 +423,7 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
         for batch in baseline["batches"]:
             old_batches.setdefault(batch["document_id"], []).append(batch)
     manifest = {item["document_id"]: item for item in frozen["source_manifest"]}
-    llm = None
+    llm = fast_llm = None
     for index, source in enumerate(sources):
         identifier = source["document_id"]
         progress = max(job.progress, 10 + 60 * index // len(sources))
@@ -408,17 +437,21 @@ def _summarize(db, job, frozen, result, completed, *, reuse):
             # Only fully reduced documents enter completed. Failed documents are retried
             # on fallback, and previously successful documents contribute exactly once.
             batches = []
-            for batch in _source_batches(source):
-                _checkpoint(db, job.id, progress, "② 分段摘要", result)
-                if llm is None:
-                    llm = get_llm()
-                points = _call(llm, prompts.ARCHIVE_BATCH, batch, _BatchSummary, retry=True,
-                               deadline=db.info["archive_deadline"])
-                saved = {"document_id": identifier, **points}
-                batches.append(saved)
-                result["batches"].append(saved)
-                _checkpoint(db, job.id, progress, "② 分段摘要", result)
+            _checkpoint(db, job.id, progress, "② 分段摘要", result)
+            if fast_llm is None:
+                if get_llm is _original_get_llm:
+                    fast_llm = get_fast_llm()
+                else:
+                    llm = fast_llm = get_llm()
+            with _batch_summaries(source, fast_llm, db.info["archive_deadline"]) as summaries:
+                for points in summaries:
+                    saved = {"document_id": identifier, **points}
+                    batches.append(saved)
+                    result["batches"].append(saved)
+                    _checkpoint(db, job.id, progress, "② 分段摘要", result)
             _checkpoint(db, job.id, progress, "③ 文档归纳", result)
+            if llm is None:
+                llm = get_llm()
             summary = _call(llm, prompts.ARCHIVE_DOC,
                             {"document_id": identifier, "title": source["title"],
                              "batches": [batch["points"] for batch in batches]}, _DocumentSummary,

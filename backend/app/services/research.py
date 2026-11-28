@@ -14,7 +14,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..llm import get_llm
+from ..llm import get_fast_llm, get_llm
 from ..models import ChatMessage, Document, WebUsage
 from . import agent_engine, chat_images, llm as chat_llm, prompts, wisdom_router
 from . import websearch as websearch
@@ -179,13 +179,19 @@ def _is_non_search_followup(question: str, has_history: bool) -> bool:
     )
 
 
+_original_get_llm = get_llm
+
+
 def rewrite_queries(question: str, llm=None, recent_context: str = "") -> list[str]:
     """LLM 改写 1-2 个检索词；任何失败都退回原问题。"""
     query_input = {"question": question}
     if context := recent_context.strip():
         query_input["recent_context"] = context[:600]
     try:
-        raw = chat_llm.call_with_temperature((llm if llm is not None else get_llm()).chat, [
+        if llm is None:
+            factory = get_fast_llm if get_llm is _original_get_llm else get_llm
+            llm = factory()
+        raw = chat_llm.call_with_temperature(llm.chat, [
             {"role": "system", "content": prompts.RESEARCH_QUERY},
             {"role": "user", "content": json.dumps(query_input, ensure_ascii=False)},
         ], json_mode=True, temperature=chat_llm.resolve_chat_temperature(json_mode=True))
@@ -417,13 +423,14 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "budget_exceeded"
     else:
         yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
+        rewrite_llm = plan.llm if get_llm is not _original_get_llm else None
         if recent_ctx:
             try:
-                queries = rewrite_queries(plan.question, plan.llm, recent_context=recent_ctx)
+                queries = rewrite_queries(plan.question, rewrite_llm, recent_context=recent_ctx)
             except TypeError:
-                queries = rewrite_queries(plan.question, plan.llm)
+                queries = rewrite_queries(plan.question, rewrite_llm)
         else:
-            queries = rewrite_queries(plan.question, plan.llm)
+            queries = rewrite_queries(plan.question, rewrite_llm)
         plan.search_query = " | ".join(queries)
         yield from search_and_fetch(plan, queries, lambda: reserve_usage(db, plan.usage_limit), lambda: usage_today(db))
 

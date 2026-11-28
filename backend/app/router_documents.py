@@ -7,7 +7,8 @@ from mimetypes import guess_type
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -21,7 +22,7 @@ from .schemas import (
     DocumentDetail, DocumentMergeIn, DocumentMergeOut, DocumentOut, DocumentPatch,
     DocumentSummaryOut, DuplicateCandidatesOut, OK, SummarizeOut, TextIn, URLIn,
 )
-from .services import document_assistant, document_organizer
+from .services import document_assistant, document_organizer, document_repair
 from .services import documents as service
 from .services import ocr
 from .services import limits
@@ -32,6 +33,12 @@ from .services.parsing import ParseError, parse_pptx
 from .services.summarize import summarize_document
 
 router = APIRouter(prefix="/documents", tags=["文档"])
+
+
+class RepairWeakPagesIn(BaseModel):
+    page_numbers: list[int] | None = None
+    max_pages: int = Field(10, ge=1, le=20)
+    use_vision: bool = False
 
 
 @router.get("", response_model=list[DocumentOut])
@@ -297,6 +304,31 @@ def get_raw(document_id: str, db: Session = Depends(get_db)):
                                 "X-Content-Type-Options": "nosniff",
                             })
     return FileResponse(path, media_type=media_type or "application/octet-stream")
+
+
+@router.get("/{document_id}/weak-pages")
+def get_weak_pdf_pages(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    return {"document_id": document.id, "weak_pages": document_repair.identify_weak_pdf_pages(db, document),
+            "warnings": service.filter_actionable_warnings(document.warnings or [])}
+
+
+@router.get("/{document_id}/pages/{page_number}/image")
+def get_pdf_page_image(document_id: str, page_number: int, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    png = document_repair.render_pdf_page_png(document_repair.pdf_upload_path(document), page_number)
+    return Response(png, media_type="image/png", headers={
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/{document_id}/repair-weak-pages")
+def repair_weak_pdf_pages(document_id: str, body: RepairWeakPagesIn, db: Session = Depends(get_db)):
+    return document_repair.repair_pdf_weak_pages(
+        db, current_user_id(), document_id, page_numbers=body.page_numbers,
+        max_pages=body.max_pages, use_vision=body.use_vision,
+    )
 
 
 @router.patch("/{document_id}", response_model=DocumentOut)

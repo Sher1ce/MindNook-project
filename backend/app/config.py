@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
+    deepseek_fast_model: str = ""
     agent_max_steps: int = Field(default=6, ge=1)
     agent_max_tool_calls: int = Field(default=12, ge=1, le=12)
     agent_deadline_seconds: float = Field(default=45.0, gt=0, allow_inf_nan=False)

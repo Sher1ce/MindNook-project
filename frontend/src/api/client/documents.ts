@@ -97,6 +97,10 @@ export const documentsApi = {
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
   reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
+  repairWeakPages: (documentId: string, body?: { page_numbers?: number[]; max_pages?: number; use_vision?: boolean }) =>
+    request<{ document_id: string; repaired_pages: number[]; remaining_weak_pages: number[]; warnings: string[]; chunks_updated: number }>(
+      `/documents/${id(documentId)}/repair-weak-pages`, json("POST", body ?? { max_pages: 10, use_vision: false }),
+    ),
   duplicateCandidates: (subjectId?: string) =>
     request<DuplicateCandidates>(`/documents/duplicates/candidates${subjectId && subjectId !== "none" ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
   mergeDocuments: (body: { primary_id: string; duplicate_ids: string[]; new_title?: string }) =>
