@@ -1,7 +1,7 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ApiError, api, examApi } from "../api/client";
+import { ApiError, api, downloadBlob, examApi, onExamAnswersRevealed, type QuizExportFormat } from "../api/client";
 import type { Document, ExamEstimate, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
@@ -31,6 +31,99 @@ const quizPresets: { label: string; count: number; difficulty: QuizDifficulty; t
   { label: "考前模拟", count: 15, difficulty: "hard", types: typeLabels.map(({ value }) => value) },
 ];
 
+function showPrintableQuiz(preview: Window, html: string, title: string) {
+  const doc = preview.document;
+  doc.title = title;
+  doc.body.style.margin = "0";
+  const frame = doc.createElement("iframe");
+  frame.title = title;
+  frame.style.cssText = "display:block;width:100%;height:100vh;border:0";
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+  const policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${html.replace(/^<!doctype html>/i, "")}`;
+  frame.addEventListener("load", () => frame.contentWindow?.print(), { once: true });
+  doc.body.replaceChildren(frame);
+}
+
+function QuizExportBar({ quiz, busy, hasResult, checking, needsExamAccess, running }: {
+  quiz: Quiz; busy: boolean; hasResult: boolean; checking: boolean; needsExamAccess: boolean; running: boolean;
+}) {
+  const toast = useToast();
+  const [includeAnswers, setIncludeAnswers] = useState(false);
+  const [operation, setOperation] = useState<QuizExportFormat | "save" | null>(null);
+  const [examRevealed, setExamRevealed] = useState(false);
+  const [accessRefresh, setAccessRefresh] = useState(0);
+  const canIncludeAnswers = !running && !checking && (needsExamAccess ? examRevealed : hasResult);
+  useEffect(() => onExamAnswersRevealed((quizId) => {
+    if (quizId === quiz.id) setAccessRefresh((value) => value + 1);
+  }), [quiz.id]);
+  useEffect(() => {
+    setExamRevealed(false);
+    setIncludeAnswers(false);
+    if (!needsExamAccess || running || checking) return;
+    let active = true;
+    void examApi.currentExam(quiz.id).then((progress) => {
+      if (active) setExamRevealed(progress?.status === "submitted" && Boolean(progress.revealed_at));
+    }).catch((error) => { if (active) toast(error); });
+    return () => { active = false; };
+  }, [accessRefresh, needsExamAccess, running, checking, quiz.id, toast]);
+
+  async function run(action: QuizExportFormat | "save") {
+    const withAnswers = canIncludeAnswers && includeAnswers;
+    const preview = action === "html" ? window.open("", "_blank") : null;
+    if (action === "html" && !preview) {
+      toast("打印窗口被拦截，请允许本站打开弹窗后重试。");
+      return;
+    }
+    if (preview) preview.opener = null;
+    setOperation(action);
+    try {
+      if (preview) preview.document.body.textContent = "正在准备打印视图…";
+      if (action === "save") {
+        const saved = await api.saveQuizToWorkspace(quiz.id, { format: "docx", include_answers: withAnswers });
+        toast(`已保存至工作区：${saved.path}`, "success");
+      } else {
+        const file = await api.exportQuizBlob(quiz.id, action, withAnswers);
+        if (preview) {
+          const html = await file.blob.text();
+          if (!preview.closed) showPrintableQuiz(preview, html, quiz.title);
+        } else {
+          downloadBlob(file);
+        }
+      }
+    } catch (error) {
+      preview?.close();
+      toast(error);
+    } finally {
+      setOperation(null);
+    }
+  }
+
+  const actions = { docx: "导出 Word (.docx)", html: "打印 / 导出 PDF", md: "导出 Markdown", save: "保存到工作区" };
+  const disabled = busy || operation !== null;
+  return (
+    <Card className="mb-5 space-y-3 print:hidden">
+      <h2 className="break-words font-semibold">{quiz.title}</h2>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={includeAnswers && canIncludeAnswers} disabled={disabled || !canIncludeAnswers}
+            onChange={(event) => setIncludeAnswers(event.target.checked)} />
+          附带答案与解析
+        </label>
+        {!canIncludeAnswers && <span className="text-sm text-muted">
+          {needsExamAccess && !running ? "交卷并查看答案后可导出含答案版" : "提交后可导出含答案版"}
+        </span>}
+      </div>
+      <div role="group" aria-label="试卷导出" className="flex flex-wrap gap-2">
+        {(Object.keys(actions) as (keyof typeof actions)[]).map((value) => (
+          <Button key={value} variant="secondary" disabled={disabled} busy={operation === value}
+            onClick={() => void run(value)}>{actions[value]}</Button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; subjectId?: string } = {}) {
   const toast = useToast();
   const [params] = useSearchParams();
@@ -38,7 +131,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const requestedQuestion = params.get("question");
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
-  const [count, setCount] = useState(10);
+  const [count, setCount] = useState("10");
   const [types, setTypes] = useState<QuestionType[]>(["single_choice"]);
   const [difficulty, setDifficulty] = useState<QuizDifficulty>("medium");
   const [history, setHistory] = useState<QuizSummary[]>([]);
@@ -147,9 +240,16 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
     return () => { active = false; };
   }, [requestedQuiz, toast]);
   async function generate() {
+    const requestedCount = Number(count);
+    if (!count || !Number.isFinite(requestedCount)) {
+      toast("请输入 1 到 50 之间的题目数量。");
+      return;
+    }
+    const questionCount = Math.min(50, Math.max(1, Math.trunc(requestedCount)));
+    setCount(String(questionCount));
     setBusy(true);
     try {
-      const data = await api.generateQuiz(scope, count, types, difficulty);
+      const data = await api.generateQuiz(scope, questionCount, types, difficulty);
       setQuiz(data);
       setResult(null);
       setAnswers({});
@@ -229,6 +329,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
           <p className="mb-4 mt-1 text-sm text-muted">选择资料范围与题型，一键生成自测或模拟考卷</p>
           <form
             id="quiz-generation"
+            noValidate
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
@@ -238,7 +339,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
             <div role="group" aria-label="快捷出题预设" className="flex flex-wrap gap-2">
               {quizPresets.map((preset) => (
                 <Button key={preset.count} variant="secondary" disabled={busy} onClick={() => {
-                  setCount(preset.count);
+                  setCount(String(preset.count));
                   setDifficulty(preset.difficulty);
                   setTypes(preset.types);
                 }}>
@@ -246,17 +347,37 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                 </Button>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-5">
-              <label className="flex items-center text-sm">
-                题目数量
-                <select className="num ml-3 h-9 rounded-control border-control !py-0" value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
-                  {[5, 10, 15].map((n) => (
-                    <option key={n} value={n}>
-                      {n} 题
-                    </option>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-3 text-sm">
+                  题目数量
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    step={1}
+                    className="num h-9 w-20 rounded-control border-control"
+                    value={count}
+                    disabled={busy}
+                    onChange={(event) => setCount(event.target.value)}
+                  />
+                </label>
+                <div role="group" aria-label="常用题量" className="flex flex-wrap gap-1.5">
+                  {[5, 10, 15, 20, 30].map((amount) => (
+                    <Button
+                      key={amount}
+                      variant={count !== "" && Number(count) === amount ? "secondary" : "ghost"}
+                      aria-pressed={count !== "" && Number(count) === amount}
+                      aria-label={`${amount} 题`}
+                      className="num min-w-9 !px-2"
+                      disabled={busy}
+                      onClick={() => setCount(String(amount))}
+                    >
+                      {amount}
+                    </Button>
                   ))}
-                </select>
-              </label>
+                </div>
+              </div>
               <label className="flex items-center text-sm">
                 难度
                 <select
@@ -295,6 +416,9 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
         </Card>
       ) : (
         <>
+          <QuizExportBar key={quiz.id} quiz={quiz} busy={busy} hasResult={Boolean(result)}
+            checking={examEstimate === undefined && !result} needsExamAccess={serverExam || quiz.activity_kind === "summative"}
+            running={examRunning} />
           {result ? (
             <Card className="mb-5 text-center">
               <p className="text-sm text-muted">本次自测得分</p>

@@ -20,6 +20,7 @@ from . import embeddings, text_clean
 from .limits import check_bytes
 from .chunking import chunk_pages
 from .parsing import ParsedPage, ParseError, parse_file
+from .pdf_quality import filter_actionable_warnings, summarize_document_warnings
 
 STORAGE_ROOT = ROOT_DIR
 
@@ -81,6 +82,7 @@ class PreparedIndex:
     ``content_clean`` 与 ``clean_stats`` 随同一次解析落库，保证切片、检索与详情页
     读的是同一份清洗结果；``source_chars`` 保留原始层字符数（document.char_count
     语义不变）。
+    ``pages`` 保留原始分页，用于统计清洗后可能被丢弃的异常页。
     """
 
     pages: list[ParsedPage]
@@ -161,8 +163,8 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
            if key not in {"chunk_count", "folded_count", "subject_name", "raw_available", "chapter_name",
                           "classification", "stale", "warnings"}},
         **{**states[document.id],
-           "warnings": list(dict.fromkeys((document.warnings or []) +
-               states[document.id].get("warnings", [])))},
+           "warnings": filter_actionable_warnings((document.warnings or []) +
+               states[document.id].get("warnings", []))},
         chapter_name=chapters.get(document.chapter_id),
         raw_available=raw_path(document) is not None,
         subject_name=subjects.get(document.subject_id), chunk_count=counts[document.id][0],
@@ -287,14 +289,14 @@ def raw_pages(session: Session, document: Document) -> list[ParsedPage]:
 def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
     """原始层分页 → 清洗层 → 切片/向量；索引只基于清洗后的正文。"""
     source_chars = sum(len(page.text) for page in pages)
-    pages, clean_stats = text_clean.clean_pages(pages)
-    pieces = chunk_pages(pages)
+    clean_pages, clean_stats = text_clean.clean_pages(pages)
+    pieces = chunk_pages(clean_pages)
     if not pieces:
         raise ParseError("未提取到有效文字")
     vectors = embeddings.embed([piece.text for piece in pieces])
     if vectors and len(vectors) != len(pieces):
         raise ParseError("向量数量与文档片段不匹配")
-    content_clean = "\n\n".join(page.text for page in pages)
+    content_clean = "\n\n".join(page.text for page in clean_pages)
     return PreparedIndex(pages, pieces, vectors, content_clean, clean_stats, source_chars)
 
 
@@ -354,7 +356,7 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
                 "chunk_id": chunk.id, "document_id": document.id})
         # 字符数保持原始层口径（不改现有字段语义）；清洗前后对比见 clean_stats。
         document.char_count = prepared.source_chars
-        document.warnings = list(dict.fromkeys(warning for page in pages for warning in page.warnings))
+        document.warnings = summarize_document_warnings(pages)
         document.status = "ready"
         document.error = None
         document.updated_at = now()

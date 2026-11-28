@@ -1,17 +1,35 @@
 """教域：封卷后独立判分、租约 fencing、已判作答副作用原子落库。"""
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from functools import partial
 from types import SimpleNamespace
 
 from sqlalchemy import select, update
 
 from ..models import KnowledgePoint, Question, QuizAttempt, new_id, now
-from . import knowledge_evidence
-from .quiz import grade_question, record_wrongs
+from . import knowledge_evidence, quiz
+from .quiz import record_wrongs
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
 MAX_QUESTIONS_PER_PASS = 5
+
+
+def grade_question(*args, **kwargs):
+    # Keep the exam hook while resolving the shared grader at call time.
+    return quiz.grade_question(*args, **kwargs)
+
+
+def _grade_task(identifier, task):
+    question, answer = task
+    question_id = question["id"]
+    try:
+        grade = grade_question(SimpleNamespace(**question), answer, question["answer"])
+        return question_id, (grade.correct, round(100 * grade.credit, 2), grade.explanation)
+    except Exception:
+        logger.warning("考试判分暂不可用 attempt=%s question=%s", identifier, question_id, exc_info=True)
+        return question_id, None
 
 
 def grade_attempt(db, attempt):
@@ -31,24 +49,27 @@ def grade_attempt(db, attempt):
     snapshots = {q["id"]: q for q in attempt.question_snapshot}
     rows = [dict(r) for r in attempt.results]
     db.commit()  # No transaction/SQLite write lock during LLM calls.
-    processed = 0
+    local_tasks, llm_tasks = [], []
+    dispatch_deadline = stamp + timedelta(seconds=LEASE_SECONDS - 60)
     for result in rows:
         if result["grading_status"] != "pending":
             continue
         q = snapshots[result["question_id"]]
         if not (q.get("answer") or "").strip():
             continue
-        if processed >= MAX_QUESTIONS_PER_PASS or now() >= stamp + timedelta(seconds=LEASE_SECONDS - 60):
+        if len(local_tasks) + len(llm_tasks) >= MAX_QUESTIONS_PER_PASS or now() >= dispatch_deadline:
             break
-        processed += 1
-        try:
-            grade = grade_question(SimpleNamespace(**q), result["your_answer"], q["answer"])
-            result.update(grading_status="graded", correct=grade.correct, score=round(100 * grade.credit, 2),
-                          correct_answer=q["answer"], reference_answer=q["answer"],
-                          explanation=grade.explanation, source_quote=q.get("source_quote"),
-                          **{k: v for k, v in q.get("reference", {}).items() if k != "reference_answer"})
-        except Exception:
-            logger.warning("考试判分暂不可用 attempt=%s question=%s", identifier, q["id"], exc_info=True)
+        # Only detached grading inputs cross the worker boundary.
+        question = {field: q.get(field) for field in ("id", "type", "stem", "answer", "explanation", "source_quote")}
+        tasks = llm_tasks if question["type"] in quiz.SUBJECTIVE_TYPES and result["your_answer"].strip() else local_tasks
+        tasks.append((question, result["your_answer"]))
+    judge = partial(_grade_task, identifier)
+    grades = dict(map(judge, local_tasks))
+    if len(llm_tasks) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(llm_tasks))) as pool:
+            grades.update(pool.map(judge, llm_tasks))
+    else:
+        grades.update(map(judge, llm_tasks))
     # Acquire the write lock and re-check token/lease AFTER potentially slow grading.
     db.execute(update(QuizAttempt).where(QuizAttempt.id == identifier).values(id=identifier))
     db.refresh(attempt)
@@ -58,9 +79,16 @@ def grade_attempt(db, attempt):
     previous = {r["question_id"]: r for r in attempt.results}
     try:
         for result in rows:
-            if result["grading_status"] != "graded" or previous[result["question_id"]]["grading_status"] == "graded":
+            question_id = result["question_id"]
+            grade = grades.get(question_id)
+            if grade is None or previous[question_id]["grading_status"] != "pending":
                 continue
-            q = snapshots[result["question_id"]]
+            q = snapshots[question_id]
+            correct, score, explanation = grade
+            result.update(grading_status="graded", correct=correct, score=score,
+                          correct_answer=q["answer"], reference_answer=q["answer"],
+                          explanation=explanation, source_quote=q.get("source_quote"),
+                          **{k: v for k, v in q.get("reference", {}).items() if k != "reference_answer"})
             question = db.get(Question, q["id"])
             flags = attempt.draft_json.get("assistance", {}).get(q["id"], {})
             used_hint = flags.get("used_hint", False)

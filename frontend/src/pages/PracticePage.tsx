@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { BookmarkCheck, CalendarCheck, RotateCcw, Zap } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { PracticeEntryCards } from "../components/practice/PracticeEntryCards";
 import { Skeleton } from "../components/Skeleton";
@@ -269,66 +269,61 @@ function SuggestionWhenIdle() {
   return <LearningSuggestionCard />;
 }
 
-const EXTRA_PRACTICE_TABS = [
-  { value: "today", label: "今日任务", Icon: CalendarCheck },
-  { value: "good-questions", label: "好题库", Icon: BookmarkCheck },
-  { value: "cram", label: "考试救急", Icon: Zap },
-] as const;
+const questionTabs = [
+  { value: "review", label: "错题本" },
+  { value: "good-questions", label: "好题库" },
+];
+
+const planTabs = [
+  { value: "retest", label: "间隔复测" },
+  { value: "today", label: "今日任务" },
+];
 
 function PracticeNavigation({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
   return (
     <>
       <PageHeader
-        title="练习"
+        title="巩固自测"
+        description="检验掌握程度，复习错题和到期任务"
         primaryAction={tab !== "quiz" && <Button onClick={() => onSelect("quiz")}>开始考试自测</Button>}
       />
-      <div className="mb-4 flex flex-wrap items-center gap-y-1 border-b border-line">
-        <div
-          className="[&>[role=tablist]]:mb-0 [&>[role=tablist]]:gap-0 sm:[&>[role=tablist]]:flex
-            [&_.entry-card]:flex-row [&_.entry-card]:items-center [&_.entry-card]:rounded-none [&_.entry-card]:!border-x-0 [&_.entry-card]:!border-t-0 [&_.entry-card]:!border-b-2 [&_.entry-card]:!border-transparent [&_.entry-card]:bg-transparent [&_.entry-card]:px-3 [&_.entry-card]:py-2
-            [&_.entry-card:hover]:translate-y-0 [&_.entry-card:hover]:bg-surface [&_.entry-card[aria-selected=true]]:!border-accent [&_.entry-card[aria-selected=true]]:bg-active [&_.entry-card[aria-selected=true]]:shadow-none
-            [&_.entry-card>span:first-child]:justify-start [&_.entry-card>span:first-child>span:first-child]:text-sm
-            [&_.entry-card_span[aria-label]]:rounded-control [&_.entry-card_span[aria-label]]:bg-surface [&_.entry-card_span[aria-label]]:text-muted [&_.entry-card>span+span]:hidden"
-        >
-          <PracticeEntryCards tab={tab} onSelect={onSelect} />
-        </div>
-        <span aria-hidden="true" className="mx-1.5 hidden h-4 w-px bg-line sm:inline-block" />
-        <div role="tablist" aria-label="扩展练习分区" className="flex flex-wrap items-center">
-          {EXTRA_PRACTICE_TABS.map(({ value, label, Icon }) => {
-            const active = tab === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls="practice-content"
-                onClick={() => onSelect(value)}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition-colors ${
-                  active
-                    ? "border-accent bg-active font-medium text-text"
-                    : "border-transparent text-muted hover:bg-surface hover:text-text"
-                }`}
-              >
-                <Icon size={15} aria-hidden="true" className={active ? "text-accent" : "text-muted"} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <PracticeEntryCards tab={tab} onSelect={onSelect} />
     </>
   );
 }
 
-function R7PracticePage() {
+function PracticeSubnav({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
+  const inQuestions = questionTabs.some(({ value }) => value === tab);
+  const tabs = inQuestions ? questionTabs : planTabs;
+  if (!tabs.some(({ value }) => value === tab)) return null;
+  return (
+    <nav aria-label={inQuestions ? "错题与好题" : "复习计划"} className="mb-4 flex flex-wrap gap-1 border-b border-line">
+      {tabs.map(({ value, label }) => (
+        <button
+          key={value}
+          type="button"
+          aria-current={tab === value ? "page" : undefined}
+          onClick={() => onSelect(value)}
+          className={`min-h-10 border-b-2 px-3 text-sm transition-colors ${
+            tab === value ? "border-accent font-semibold text-text" : "border-transparent text-muted hover:bg-surface hover:text-text"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function R7PracticePage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "review";
   const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
   return <DailyPlanProvider>
     <PlanModeSync tab={tab} />
     <PracticeNavigation tab={tab} onSelect={select} />
-    <div id="practice-content" role="tabpanel" className="min-w-0">
+    <div id="practice-content" className="min-w-0">
+      <PracticeSubnav tab={tab} onSelect={select} />
       {tab === "quiz" ? <QuizPage embedded />
         : tab === "retest" ? <RetentionCard onReview={() => select("review")} />
         : tab === "today" ? <><DailyPlanPanel /><SuggestionWhenIdle /></>
@@ -341,13 +336,14 @@ function R7PracticePage() {
 
 /* ------------------------------ 旧实现（开关关闭时完全沿用） ------------------------------ */
 
-function LegacyPracticePage() {
+export function LegacyPracticePage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "review";
   const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
   return <>
     <PracticeNavigation tab={tab} onSelect={select} />
-    <div id="practice-content" role="tabpanel" className="min-w-0">
+    <div id="practice-content" className="min-w-0">
+      <PracticeSubnav tab={tab} onSelect={select} />
       {tab === "quiz" ? <QuizPage embedded /> : tab === "retest" ? <><RetentionCard onReview={() => select("review")} /><DailyPlanPanel /></> : tab === "today" ? <><RetentionCard /><DailyPlanPanel /><LearningSuggestionCard /><TodayPage embedded /></> : tab === "good-questions" ? <GoodQuestionsPage embedded /> : tab === "cram" ? <CramPage embedded /> : <ReviewPage embedded />}
     </div>
   </>;

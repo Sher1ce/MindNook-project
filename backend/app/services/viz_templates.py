@@ -7,12 +7,17 @@ from .ai_contract import ToolOutput
 
 _GUIDANCE = (
     "模板可改写、自创。沿用宿主暖白纸面变量与控件，禁止深色背景、LaTeX、外链与网络请求。"
-    "数学和物理图对齐具体方程，标轴、振幅、夹角、辅助线与图例；连续参数支持播放、滑动和数值定格。"
+    "数学和物理图对齐具体方程，标轴、振幅、夹角、辅助线与图例。"
+    '连续参数用 .param-group 组合 <input type="range" class="slider"> 和 .num-input，双向实时同步。'
+    "播放/暂停用 requestAnimationFrame 连续插值或渐进展开，禁止仅靠 setInterval 跳整数帧。"
+    "绘图用 ctx.clip() 或 SVG <clipPath> 严格裁剪到坐标网格视口内。"
     "代码演示同步高亮执行行、实际状态和每步因果。使用原生 SVG/Canvas/CSS/JS。"
 )
 _SKIN_CLASSES = {
     ".card": "纸面卡片容器",
     ".controls": "可换行控件区",
+    ".param-group": "标签、滑块和数值输入的横向分组",
+    ".slider": "与数值输入双向同步的滑块",
     ".btn": "基础按钮",
     ".btn-primary": "主按钮，与 .btn 一起使用",
     ".num-input": "精确数值输入，输入即暂停并定格",
@@ -112,8 +117,11 @@ _TEMPLATES = {
   <div>A₁ = 1.2，A₂ = 0.8，ω = π rad/s，φ₁ = 30°，φ₂ = 105°</div>
   <div class="controls" style="margin-top:8px">
     <button class="btn btn-primary" type="button" aria-pressed="false">播放</button>
-    <label>时间 <input type="range" min="-6" max="6" step="any" value="0" aria-label="时间滑块（秒）"></label>
-    <label>t（秒）<input class="num-input" type="number" step="any" value="0" aria-label="精确时间 t（秒）"></label>
+    <div class="param-group">
+      <span>t（秒）</span>
+      <input class="slider" type="range" min="-6" max="6" step="any" value="0" aria-label="时间滑块（秒）">
+      <input class="num-input" type="number" step="any" value="0" aria-label="精确时间 t（秒）">
+    </div>
     <output class="badge" aria-live="off"></output>
   </div>
   <div class="stage" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:8px">
@@ -290,56 +298,160 @@ _TEMPLATES = {
     "math_plot": """<!-- title: 指数函数的泰勒近似 -->
 <section class="card">
   <div class="controls">
-    <label>多项式阶数 <input type="range" min="0" max="8" value="1"></label>
-    <output class="badge" aria-live="polite"></output>
+    <button class="btn btn-primary" type="button" aria-pressed="false">播放</button>
+    <button class="btn" type="button">重置</button>
+    <div class="param-group">
+      <span>阶数 n</span>
+      <input class="slider" type="range" min="0" max="10" step="1" value="0" aria-label="阶数滑块">
+      <input class="num-input" type="number" min="0" max="10" step="1" value="0" aria-label="精确阶数">
+    </div>
+    <div class="param-group">
+      <span>展开点 x₀</span>
+      <input class="slider" type="range" min="-1.5" max="1.5" step="0.05" value="0" aria-label="展开点滑块">
+      <input class="num-input" type="number" min="-1.5" max="1.5" step="0.05" value="0" aria-label="精确展开点">
+    </div>
   </div>
   <div class="stage">
-    <canvas width="320" height="180" style="width:100%;max-width:320px;height:auto"
-      aria-label="指数函数与泰勒多项式在负二到二之间的曲线"></canvas>
-    <div>虚线 eˣ · 实线 Pₙ(x) · 展开点 x = 0</div>
+    <canvas width="400" height="200" style="display:block;width:100%;max-width:480px;height:auto"
+      aria-label="指数函数与泰勒近似在 −2 到 2 之间的曲线"></canvas>
   </div>
+  <div class="legend">虚线 eˣ · 实线泰勒近似 · 圆点为展开点 x₀</div>
+  <div class="step-note"><output class="badge" aria-live="off"></output></div>
 </section>
 <script>
 {
   const card = document.currentScript.previousElementSibling;
-  const slider = card.querySelector('input');
+  const [play, reset] = card.querySelectorAll('button');
+  const [degreeSlider, centerSlider] = card.querySelectorAll('.slider');
+  const [degreeInput, centerInput] = card.querySelectorAll('.num-input');
+  const output = card.querySelector('output');
   const ctx = card.querySelector('canvas').getContext('2d');
   const css = getComputedStyle(card);
-  function series(x, degree) {
-    let sum = 1, term = 1;
+  const color = name => css.getPropertyValue('--' + name).trim();
+  const left = 32, right = 375, top = 12, bottom = 172;
+  const px = x => left + (x + 2) * (right - left) / 4;
+  const py = y => bottom - (y + 1) * (bottom - top) / 9;
+  let progress = 0, center = 0, frame = null, last = null;
+
+  function series(x, degree, mix) {
+    const dx = x - center;
+    let sum = Math.exp(center), term = sum;
     for (let k = 1; k <= degree; k++) {
-      term *= x / k;
+      term *= dx / k;
       sum += term;
     }
-    return sum;
+    // Pₙ + mix · (Pₙ₊₁ − Pₙ)
+    return sum + mix * term * dx / (degree + 1);
   }
-  function plot(fn, color, dash) {
-    ctx.strokeStyle = color;
+  function plot(fn, ink, dash) {
+    ctx.strokeStyle = ink;
     ctx.setLineDash(dash);
     ctx.beginPath();
-    for (let px = 20; px <= 300; px++) {
-      const py = 145 - 17 * fn((px - 160) / 70);
-      if (px === 20) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    for (let i = 0; i <= 200; i++) {
+      const x = -2 + i / 50;
+      if (i === 0) ctx.moveTo(px(x), py(fn(x)));
+      else ctx.lineTo(px(x), py(fn(x)));
     }
     ctx.stroke();
   }
   function render() {
-    const degree = Number(slider.value);
-    card.querySelector('output').textContent = 'n = ' + degree;
-    ctx.clearRect(0, 0, 320, 180);
-    ctx.setLineDash([]);
-    ctx.strokeStyle = ctx.fillStyle = css.color;
+    const degree = Math.floor(progress), mix = progress - degree;
+    const approximation = x => series(x, degree, mix);
+    ctx.clearRect(0, 0, 400, 200);
+    ctx.strokeStyle = color('line');
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left, top, right - left, bottom - top);
     ctx.beginPath();
-    ctx.moveTo(15, 145); ctx.lineTo(306, 145);
-    ctx.moveTo(160, 10); ctx.lineTo(160, 165);
+    for (let x = -1; x <= 1; x++) {
+      ctx.moveTo(px(x), top); ctx.lineTo(px(x), bottom);
+    }
+    for (let y = 0; y <= 6; y += 2) {
+      ctx.moveTo(left, py(y)); ctx.lineTo(right, py(y));
+    }
     ctx.stroke();
-    ctx.fillText('x', 308, 145); ctx.fillText('y', 165, 12);
-    ctx.fillText('−2', 16, 160); ctx.fillText('2', 296, 160);
-    plot(Math.exp, css.getPropertyValue('--muted').trim() || 'dimgray', [4, 4]);
-    plot(x => series(x, degree), css.getPropertyValue('--accent').trim() || 'seagreen', []);
+    ctx.strokeStyle = ctx.fillStyle = color('muted');
+    ctx.font = '12px system-ui';
+    ctx.beginPath();
+    ctx.moveTo(left, py(0)); ctx.lineTo(right, py(0));
+    ctx.moveTo(px(0), top); ctx.lineTo(px(0), bottom);
+    ctx.stroke();
+    for (let x = -2; x <= 2; x++) ctx.fillText(String(x), px(x) - 5, 190);
+    for (let y = 0; y <= 8; y += 2) ctx.fillText(String(y), 12, py(y) + 4);
+    ctx.fillText('x', right + 8, py(0) + 4);
+    ctx.fillText('y', px(0) + 7, top + 12);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
+    ctx.lineWidth = 2;
+    plot(Math.exp, color('muted'), [5, 4]);
+    plot(approximation, color('accent'), []);
+    ctx.fillStyle = color('accent');
+    ctx.beginPath();
+    ctx.arc(px(center), py(Math.exp(center)), 3.5, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.restore();
+    const order = mix ? 'P' + degree + ' → P' + (degree + 1) + '（' + Math.floor(mix * 100) + '%）' : 'n = ' + degree;
+    output.textContent = order + ' · x = 2 处绝对误差 ' + Math.abs(Math.exp(2) - approximation(2)).toPrecision(3);
   }
-  slider.oninput = render;
+  function syncDegree() {
+    degreeInput.value = degreeSlider.value = Math.floor(progress);
+  }
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  function pause() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = last = null;
+    play.textContent = reduceMotion.matches ? '下一阶' : '播放';
+    play.setAttribute('aria-pressed', 'false');
+  }
+  function tick(stamp) {
+    if (last !== null) progress = Math.min(10, progress + Math.min(50, stamp - last) / 850);
+    last = stamp;
+    syncDegree();
+    render();
+    if (progress < 10) frame = requestAnimationFrame(tick);
+    else pause();
+  }
+  function pair(slider, input, update) {
+    slider.oninput = () => {
+      pause();
+      input.value = slider.value;
+      update(slider.valueAsNumber);
+      render();
+    };
+    input.oninput = () => {
+      pause();
+      if (!Number.isFinite(input.valueAsNumber)) return;
+      slider.value = input.value;
+      update(slider.valueAsNumber);
+      render();
+    };
+    input.onchange = () => { input.value = slider.value; };
+  }
+  pair(degreeSlider, degreeInput, value => { progress = value; });
+  pair(centerSlider, centerInput, value => { center = value; });
+  play.onclick = () => {
+    if (frame !== null) { pause(); return; }
+    if (reduceMotion.matches) {
+      progress = progress >= 10 ? 0 : Math.floor(progress) + 1;
+      syncDegree();
+      render();
+      return;
+    }
+    if (progress >= 10) progress = 0;
+    play.textContent = '暂停';
+    play.setAttribute('aria-pressed', 'true');
+    frame = requestAnimationFrame(tick);
+  };
+  reset.onclick = () => {
+    pause();
+    progress = center = 0;
+    syncDegree();
+    centerInput.value = centerSlider.value = 0;
+    render();
+  };
+  reduceMotion.addEventListener('change', pause);
+  pause();
   render();
 }
 </script>""",

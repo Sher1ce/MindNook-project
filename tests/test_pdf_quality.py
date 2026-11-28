@@ -82,13 +82,22 @@ def test_semantic_missing_symbol_detection(word, symbol):
 
 def test_vector_only_radical_risk_is_visible():
     quality = pdf_quality.inspect_page([], [dict(text='lim x=0; '*8)])
-    assert '√' in quality['missing_symbols'] and quality['warnings']
+    assert '√' in quality['missing_symbols']
+    assert quality['speculative_radical_only'] is True
+    assert not quality['warnings']
 
 
 def test_fragment_ratio_gate():
-    quality = pdf_quality.inspect_page([], [dict(text='a'), dict(text='b'), dict(text='正常正文')])
-    assert quality['single_char_line_ratio'] == 2/3
-    assert any('占比' in w for w in quality['warnings'])
+    small = pdf_quality.inspect_page([], [dict(text='a'), dict(text='b'), dict(text='正常正文')])
+    assert small['single_char_line_ratio'] == 2/3
+    assert not small['warnings']
+
+    broken = pdf_quality.inspect_page(
+        [],
+        [dict(text='a') for _ in range(9)] + [dict(text='abc') for _ in range(3)],
+    )
+    assert broken['single_char_line_ratio'] == 9/12
+    assert any('占比' in w for w in broken['warnings'])
 
 
 def test_ocr_bbox_replaces_only_overlapping_region():

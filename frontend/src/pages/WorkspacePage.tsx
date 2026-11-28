@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Download, Eye, FileText, FolderLock, Pencil, Plus, Printer, Save, Trash2, X } from "lucide-react";
-import { api } from "../api/client";
+import { api, downloadBlob } from "../api/client";
 import { Button } from "../components/Button";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { InteractiveCanvasCard } from "../components/InteractiveCanvasCard";
@@ -8,7 +8,9 @@ import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { PageHeader } from "../components/PageHeader";
 import { useToast } from "../components/Toast";
 
-export function WorkspacePage() {
+const isBinaryDocument = (path: string) => /\.(docx|pdf)$/i.test(path);
+
+export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {}) {
   const toast = useToast();
   const [files, setFiles] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -16,35 +18,44 @@ export function WorkspacePage() {
   const [content, setContent] = useState("");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [newPath, setNewPath] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameTarget, setRenameTarget] = useState("");
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const openRevision = useRef(0);
+  const binary = selected !== null && isBinaryDocument(selected);
+
+  const openFile = useCallback(async (path: string | null, revision = ++openRevision.current) => {
+    try {
+      const doc = path && !isBinaryDocument(path) ? await api.workspaceRead(path) : null;
+      if (revision !== openRevision.current) return;
+      setSelected(doc?.path ?? path);
+      setContent(doc?.content ?? "");
+      setDirty(false);
+      setRenaming(false);
+      if (path && isBinaryDocument(path)) setMode("preview");
+    } catch (err) {
+      if (revision === openRevision.current) toast(err);
+    }
+  }, [toast]);
 
   const loadFiles = useCallback(async (selectPath?: string) => {
+    const revision = ++openRevision.current;
     setLoading(true);
     try {
       const res = await api.workspaceFiles();
       setFiles(res.files);
       const target = selectPath ?? (selected && res.files.includes(selected) ? selected : res.files[0] ?? null);
-      if (target) {
-        const doc = await api.workspaceRead(target);
-        setSelected(doc.path);
-        setContent(doc.content);
-        setDirty(false);
-      } else {
-        setSelected(null);
-        setContent("");
-        setDirty(false);
-      }
+      if (revision === openRevision.current) await openFile(target, revision);
     } catch (err) {
       toast(err);
     } finally {
       setLoading(false);
     }
-  }, [selected, toast]);
+  }, [openFile, selected, toast]);
 
   useEffect(() => {
     void loadFiles();
@@ -52,20 +63,8 @@ export function WorkspacePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function openFile(path: string) {
-    try {
-      const doc = await api.workspaceRead(path);
-      setSelected(doc.path);
-      setContent(doc.content);
-      setDirty(false);
-      setRenaming(false);
-    } catch (err) {
-      toast(err);
-    }
-  }
-
   async function saveCurrent() {
-    if (!selected || saving) return;
+    if (!selected || binary || saving) return;
     setSaving(true);
     try {
       await api.workspaceWrite(selected, content);
@@ -106,7 +105,7 @@ export function WorkspacePage() {
   }
 
   async function renameCurrent() {
-    if (!selected || saving) return;
+    if (!selected || binary || saving) return;
     const raw = renameTarget.trim();
     if (!raw || raw === selected) {
       setRenaming(false);
@@ -155,24 +154,31 @@ export function WorkspacePage() {
       });
       return;
     }
-    const url = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob({ filename, blob: new Blob([content], { type: "text/markdown;charset=utf-8" }) });
+  }
+
+  async function downloadCurrent() {
+    if (!selected || downloading) return;
+    setDownloading(true);
+    try {
+      downloadBlob(await api.workspaceDownload(selected));
+    } catch (err) {
+      toast(err);
+    } finally {
+      setDownloading(false);
+    }
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6 print:max-w-none print:p-0">
-      <div className="print:hidden">
-        <PageHeader
-          title="学习工作区"
-          description="仅限专属工作区目录内安全读写学习笔记（支持 A4 打印排版与公式渲染）"
-        />
-      </div>
+    <div className={embedded ? "min-w-0" : "mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6 print:max-w-none print:p-0"}>
+      {!embedded && (
+        <div className="print:hidden">
+          <PageHeader
+            title="学习工作区"
+            description="仅限专属工作区目录内安全读写学习笔记（支持 A4 打印排版与公式渲染）"
+          />
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[270px_1fr] print:block">
         <aside className="space-y-3 rounded-card border border-line bg-card p-3.5 print:hidden">
@@ -230,13 +236,23 @@ export function WorkspacePage() {
           </div>
         </aside>
 
-        <section className="min-h-[520px] rounded-card border border-line bg-card p-5 print:border-0 print:bg-white print:p-0 print:shadow-none">
+        <section className="min-h-[520px] min-w-0 rounded-card border border-line bg-card p-5 print:border-0 print:bg-white print:p-0 print:shadow-none">
           {!selected ? (
             <div className="flex h-full min-h-[420px] flex-col items-center justify-center gap-3 text-center text-sm text-muted">
               <p>选择左侧笔记查看或编辑，支持直接排版打印。</p>
               <Button variant="secondary" className="!min-h-8 !px-3 text-xs" onClick={() => void createNewFile()}>
                 <Plus size={14} />
                 新建第一篇笔记
+              </Button>
+            </div>
+          ) : binary ? (
+            <div className="space-y-3">
+              <h2 className="break-words font-semibold text-text">{selected.split(/[\\/]/).pop()}</h2>
+              <p className="text-sm text-muted">{/\.docx$/i.test(selected) ? "Word 文档" : "PDF 文档"}</p>
+              <p className="text-sm text-muted">二进制文档不支持在线编辑，可直接下载到本地查看或打印。</p>
+              <Button busy={downloading} onClick={() => void downloadCurrent()}>
+                <Download size={14} aria-hidden="true" />
+                下载文件
               </Button>
             </div>
           ) : (
@@ -313,6 +329,15 @@ export function WorkspacePage() {
                   >
                     <Save size={14} />
                     {saving ? "保存中…" : "保存"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="!min-h-8 !px-2.5 text-xs"
+                    busy={downloading}
+                    onClick={() => void downloadCurrent()}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    下载
                   </Button>
                   <Button
                     variant="secondary"

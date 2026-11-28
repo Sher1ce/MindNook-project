@@ -1,8 +1,17 @@
 import { useState, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { UploadCloud } from "lucide-react";
+import { useToast } from "../Toast";
 
-export const documentFileAccept = ".pdf,.docx,.pptx,.md,.txt,.html,.htm,.png,.jpg,.jpeg,.webp,.bmp";
-export const documentFileFormats = "PDF、DOCX、PPTX、Markdown、TXT、HTML 或图片";
+export const documentFileAccept = ".pdf,.docx,.pptx,.ppt,.md,.txt,.html,.htm,.png,.jpg,.jpeg,.webp,.bmp";
+export const documentFileFormats = "PDF、Word（DOCX）、PPTX、Markdown、TXT、HTML 或图片。旧版 .ppt 需先另存为 .pptx 或 .pdf";
+
+export function excludeLegacyPpt(files: FileList | File[], toast: (message: string) => void): File[] {
+  return Array.from(files).filter((file) => {
+    if (!/\.ppt$/i.test(file.name)) return true;
+    toast(`检测到旧版 .ppt 文件（${file.name}），请先用 PowerPoint 或 WPS 另存为 .pptx 或 .pdf 后上传`);
+    return false;
+  });
+}
 
 /** 资料库拖拽 / 点击上传区：样式与交互保持原样，进度条由上层传入。 */
 export function LibraryUploadZone({
@@ -14,6 +23,12 @@ export function LibraryUploadZone({
   onFiles: (files: FileList | File[]) => void;
 }) {
   const [drag, setDrag] = useState(false);
+  const toast = useToast();
+
+  function forwardFiles(files: FileList) {
+    const accepted = excludeLegacyPpt(files, toast);
+    if (accepted.length) onFiles(accepted);
+  }
 
   function pick() {
     if (!busy) inputRef.current?.click();
@@ -44,7 +59,7 @@ export function LibraryUploadZone({
       onDrop={(event) => {
         event.preventDefault();
         setDrag(false);
-        if (!busy) onFiles(event.dataTransfer.files);
+        if (!busy) forwardFiles(event.dataTransfer.files);
       }}
       className={`upload-zone mb-5 flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-row border border-dashed px-4 py-3 transition-[background-color,border-color] duration-150 ${drag ? "border-accent bg-surface" : "border-control bg-canvas"} ${busy ? "opacity-60" : ""}`}
     >
@@ -60,7 +75,10 @@ export function LibraryUploadZone({
         accept={documentFileAccept}
         disabled={busy}
         className="hidden"
-        onChange={(event) => event.target.files && onFiles(event.target.files)}
+        onChange={(event) => {
+          if (event.currentTarget.files) forwardFiles(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
       />
       {progress !== null && (
         <div className="mx-auto mt-4 max-w-sm">

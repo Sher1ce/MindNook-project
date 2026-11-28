@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BookOpen, ChevronDown, ChevronRight, Plus, Search } from "lucide-react";
 import clsx from "clsx";
 import { api } from "../api/client";
@@ -13,6 +13,12 @@ import { Skeleton } from "../components/Skeleton";
 import { SubjectMergeDialog } from "../components/SubjectMergeDialog";
 import { useToast } from "../components/Toast";
 import { filterNotes, groupNotes, mistakeLinkCount, noteStatusMeta, relativeDay } from "../utils/notesView";
+
+const WorkspacePage = lazy(() => import("./WorkspacePage").then(({ WorkspacePage }) => ({ default: WorkspacePage })));
+const ARCHIVE_TABS = [
+  { key: "notes", label: "课程笔记" },
+  { key: "workspace", label: "工作区文件" },
+] as const;
 
 const STATUS_TABS: { key: "" | NoteStatus; label: string }[] = [
   { key: "", label: "全部" },
@@ -96,12 +102,12 @@ function GenerateDialog({ courses, notesByLesson, onClose, onDone }: {
   );
 }
 
-/**
- * 学习档案 = AI 笔记库（决策 §25）：学科 → 课程 → 讲次分层，行就是章节笔记。
- * 不再有「知识点」tab（知识点归掌握热力图）。
- */
 export function NotesArchivePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const tab = searchParams.get("tab") === "workspace" ? "workspace" : "notes";
+  const [workspaceMounted, setWorkspaceMounted] = useState(tab === "workspace");
+  useEffect(() => { if (tab === "workspace") setWorkspaceMounted(true); }, [tab]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -115,6 +121,7 @@ export function NotesArchivePage() {
   const [merging, setMerging] = useState(false);
 
   useEffect(() => {
+    if (tab !== "notes") return;
     let live = true;
     setLoading(true);
     setError("");
@@ -128,7 +135,7 @@ export function NotesArchivePage() {
       .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : "笔记加载失败，请重试。"); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [retry]);
+  }, [retry, tab]);
 
   const filtered = useMemo(() => filterNotes(notes, { q, status }), [notes, q, status]);
   const groups = useMemo(() => groupNotes(filtered, subjects, courses), [filtered, subjects, courses]);
@@ -140,10 +147,46 @@ export function NotesArchivePage() {
     setCollapsed((old) => (old.includes(key) ? old.filter((item) => item !== key) : [...old, key]));
   }, []);
 
+  const archiveHeader = (
+    <div className={tab === "workspace" ? "print:hidden" : undefined}>
+      <PageHeader
+        title="学习档案"
+        description={tab === "notes" ? "按课程整理的 AI 笔记草稿和定稿。" : "查看导出的试卷 Word/PDF、交互演示和本地暂存文件。"}
+        primaryAction={tab === "notes" && (
+          <Button onClick={() => setGenerating(true)}>
+            <Plus size={15} aria-hidden="true" />生成笔记
+          </Button>
+        )}
+      />
+      <nav aria-label="学习档案分栏" className="mb-4 grid w-full grid-cols-2 gap-1 rounded-control border border-line bg-ground p-1 sm:w-fit">
+        {ARCHIVE_TABS.map(({ key, label }) => {
+          const params = new URLSearchParams(searchParams);
+          params.set("tab", key);
+          return (
+            <Link key={key} to={{ search: `?${params.toString()}` }} aria-current={tab === key ? "page" : undefined}
+              className={clsx("flex min-h-10 items-center justify-center rounded-control border px-3 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-accent",
+                tab === key ? "border-line bg-active font-semibold text-text" : "border-transparent text-muted hover:bg-surface hover:text-text")}>
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+
   return (
     <>
-      <PageHeader title="学习档案" />
+      {archiveHeader}
 
+      {workspaceMounted && (
+        <div className={tab === "workspace" ? undefined : "hidden"} aria-hidden={tab !== "workspace"}>
+          <Suspense fallback={<Skeleton rows={4} />}>
+            <WorkspacePage embedded />
+          </Suspense>
+        </div>
+      )}
+
+      <div className={tab === "notes" ? undefined : "hidden"} aria-hidden={tab !== "notes"}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
           <Search size={16} className="absolute left-3 top-3 text-muted" aria-hidden="true" />
@@ -159,17 +202,10 @@ export function NotesArchivePage() {
             </button>
           ))}
         </div>
-        {notes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            {subjects.length > 0 && (
-              <Button variant="secondary" className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setMerging(true)}>
-                合成学科大笔记
-              </Button>
-            )}
-            <Button className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setGenerating(true)}>
-              <Plus size={15} aria-hidden="true" />生成笔记
-            </Button>
-          </div>
+        {notes.length > 0 && subjects.length > 0 && (
+          <Button variant="secondary" className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setMerging(true)}>
+            合成学科大笔记
+          </Button>
         )}
       </div>
 
@@ -184,7 +220,6 @@ export function NotesArchivePage() {
         <EmptyState
           title="还没有笔记"
           description="课后归纳的重点与错题复盘都会保存在这里，确认后可加入复习计划。"
-          action={<Button onClick={() => setGenerating(true)}><Plus size={16} aria-hidden="true" />生成第一份笔记</Button>}
         />
       ) : !groups.length ? (
         <EmptyState title="没有匹配的笔记" description="换一个关键词，或把状态筛选切回「全部」。" />
@@ -249,6 +284,7 @@ export function NotesArchivePage() {
       {merging && (
         <SubjectMergeDialog subjects={subjects} onClose={() => setMerging(false)} />
       )}
+      </div>
     </>
   );
 }

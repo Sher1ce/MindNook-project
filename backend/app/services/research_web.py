@@ -1,7 +1,9 @@
 """研究助理的联网检索、网页读取与来源整理。"""
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
+from time import monotonic
 from urllib.parse import urlparse
 
 from . import websearch
@@ -96,6 +98,30 @@ def _utc_iso(value) -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _fetch_pages(targets):
+    deadline = monotonic() + FETCH_TIMEOUT * 1.5
+
+    def fetch(url):
+        remaining = deadline - monotonic()
+        if remaining > 0:
+            return websearch.fetch_page(url, timeout=min(FETCH_TIMEOUT, remaining))
+        return None
+
+    executor = ThreadPoolExecutor(max_workers=len(targets), thread_name_prefix="research-fetch")
+    try:
+        futures = [executor.submit(fetch, result["url"]) for result in targets]
+        done, _ = wait(futures, timeout=max(0, deadline - monotonic()))
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    for result, future in zip(targets, futures):
+        if future not in done:
+            continue
+        try:
+            yield result, future.result()
+        except Exception as exc:
+            logger.info("研究助理抓取网页失败：%s", exc)
+
+
 def search_and_fetch(plan, queries, reserve, usage_today):
     """按联网额度检索并读取网页，逐步报告进度。"""
     search_error = None
@@ -148,15 +174,11 @@ def search_and_fetch(plan, queries, reserve, usage_today):
     else:
         plan.results = results
         pages = []
-        for index, result in enumerate(results[:MAX_PAGES]):
+        targets = results[:MAX_PAGES]
+        for index in range(len(targets)):
             yield {"stage": "fetch", "detail": f"正在阅读第 {index + 1} 页网页…",
-                   "page": index + 1, "total": min(len(results), MAX_PAGES)}
-            try:
-                page = websearch.fetch_page(result["url"], timeout=FETCH_TIMEOUT)
-            except Exception as exc:
-                # 单页失败（超时、SSRF 拒绝、解析异常）不阻塞其余页面与本地回答。
-                logger.info("研究助理抓取网页失败：%s", exc)
-                continue
+                   "page": index + 1, "total": len(targets)}
+        for result, page in _fetch_pages(targets):
             if not isinstance(page, dict) or not isinstance(page.get("text"), str):
                 continue
             plan.pages_read += 1

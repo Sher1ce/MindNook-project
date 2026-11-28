@@ -14,7 +14,7 @@ export type DocumentSort = "recent" | "title" | "chunks";
 export type AnomalyKind = "warning" | "unindexed" | "no-kp" | "duplicate" | "unconfirmed";
 
 export const anomalyMeta: { key: AnomalyKind; label: string; hint: string }[] = [
-  { key: "warning", label: "解析警告", hint: "该资料有解析质量警告（OCR 不确定、排版可疑等）" },
+  { key: "warning", label: "解析警告", hint: "存在可核对的解析异常，或需更新来源资料" },
   { key: "unindexed", label: "未建索引", hint: "片段数为 0 或索引已过期，检索不到内容" },
   { key: "no-kp", label: "未关联知识点", hint: "没有任何知识点引用这份资料" },
   { key: "duplicate", label: "疑似重复", hint: "同科目标题主干相同（按标题近似判断，非内容比对）" },
@@ -154,7 +154,7 @@ export function courseByDocument(courses: Course[]): Map<string, string> {
 
 export function anomaliesOf(doc: Document, context: DocumentContext): AnomalyKind[] {
   const flags: AnomalyKind[] = [];
-  if ((doc.warnings?.length ?? 0) > 0) flags.push("warning");
+  if (doc.status !== "failed" && doc.status !== "processing" && doc.warnings?.length) flags.push("warning");
   if (doc.chunk_count === 0 || doc.stale === true) flags.push("unindexed");
   if (!context.knowledgeDocIds.has(doc.id)) flags.push("no-kp");
   if (context.duplicateDocIds.has(doc.id)) flags.push("duplicate");

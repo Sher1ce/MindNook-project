@@ -1,8 +1,10 @@
 """学习工作区的 API。"""
 
+from pathlib import PurePosixPath
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
@@ -27,6 +29,15 @@ class WorkspaceRoute(APIRoute):
 
 router = APIRouter(prefix="/workspace", tags=["工作区"], route_class=WorkspaceRoute)
 
+_DOWNLOAD_TYPES = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pdf": "application/pdf",
+    ".md": "text/markdown",
+    ".txt": "text/plain",
+    ".json": "application/json",
+    ".html": "text/html",
+}
+
 
 @router.get("/files")
 def list_files(args: Annotated[workspace.ListFilesArgs, Query()]):
@@ -36,6 +47,22 @@ def list_files(args: Annotated[workspace.ListFilesArgs, Query()]):
 @router.get("/file")
 def read_file(args: Annotated[workspace.FilePathArgs, Query()]):
     return {"path": args.path, "content": workspace.read_file(args.path, user_id=current_user_id())}
+
+
+@router.get("/download")
+def download_file(args: Annotated[workspace.FilePathArgs, Query()]):
+    filename = PurePosixPath(args.path.replace("\\", "/")).name
+    suffix = PurePosixPath(filename).suffix.lower()
+    user_id = current_user_id()
+    if suffix in workspace.BINARY_ALLOWED_EXTS:
+        content = workspace.read_binary_file(args.path, user_id=user_id)
+    else:
+        content = workspace.read_file(args.path, user_id=user_id)
+    return Response(content, media_type=_DOWNLOAD_TYPES[suffix], headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.put("/file")

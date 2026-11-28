@@ -17,9 +17,9 @@ from ..wisdom_models import (
     DocumentProfile, WisdomMicroCheck, WisdomNode, WisdomNodePoint,
     WisdomNodeSkill, WisdomPolicyLog, WisdomProfileAnchor, WisdomSubskill,
 )
-from . import exam_mode
+from . import exam_mode, retrieval
 from .memory_lifecycle import is_urgent_active
-from .retrieval import Hit, retrieve
+from .retrieval import Hit, retrieve, retrieve_many
 from .wisdom_diagnosis import get_active_diagnosis, to_diagnosis_summary
 from .wisdom_graph_algo import PolicyOutcomeRecord, propagate_one_hop, rank_pedagogical_actions
 from .wisdom_links import get_active_graph_edges
@@ -450,12 +450,13 @@ def route_wisdom(
         rrf_scores: dict[str, float] = {}
         hit_by_chunk: dict[str, Hit] = {}
         scope_ids = matched_document_ids if scope_kind == "restricted" else (matched_document_ids or None)
-        for q_text in queries[:3]:
-            q_hits = retrieve(
-                db, q_text, scope_ids, k=8, user_id=uid,
-                subject_id=resolved_subject_id if not scope_ids else None,
-                strict_document_scope=(scope_kind == "restricted"), safe_chunks_only=safe_only,
-            )
+        options = dict(k=8, user_id=uid, subject_id=resolved_subject_id if not scope_ids else None,
+                       strict_document_scope=(scope_kind == "restricted"), safe_chunks_only=safe_only)
+        if retrieve is retrieval.retrieve:
+            query_hits = retrieve_many(db, queries[:3], scope_ids, **options)
+        else:
+            query_hits = [retrieve(db, query, scope_ids, **options) for query in queries[:3]]
+        for q_hits in query_hits:
             for rank, h in enumerate(q_hits, start=1):
                 rrf_scores[h.chunk.id] = rrf_scores.get(h.chunk.id, 0.0) + 1.0 / (60.0 + rank)
                 hit_by_chunk.setdefault(h.chunk.id, h)

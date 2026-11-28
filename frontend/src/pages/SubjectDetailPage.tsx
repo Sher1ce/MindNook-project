@@ -14,7 +14,7 @@ import { Modal } from "../components/Modal";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { LearningReportPanel } from "../components/learning/LearningReportPanel";
-import { documentFileAccept, documentFileFormats } from "../components/library/LibraryUploadZone";
+import { documentFileAccept, documentFileFormats, excludeLegacyPpt } from "../components/library/LibraryUploadZone";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { useSubjectData } from "./subject/useSubjectData";
 import { ResourceState } from "./subject/ResourceState";
@@ -230,8 +230,8 @@ export function SubjectDetailPage() {
         multiple
         disabled={!!busy}
         onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          event.target.value = "";
+          const files = excludeLegacyPpt(event.currentTarget.files ?? [], toast);
+          event.currentTarget.value = "";
           if (files.length) void uploadFiles(files);
         }}
       />

@@ -81,7 +81,11 @@ function MinimalRow({
       <div className="flex shrink-0 items-center gap-2">
         {isFailed && <Badge tone="negative">解析失败</Badge>}
         {isProcessing && <Badge tone="warning">处理中</Badge>}
-        {!isFailed && !isProcessing && hasWarning && <Badge tone="warning">解析警告</Badge>}
+        {hasWarning && (
+          <span title={doc.warnings?.slice(0, 2).join("；") || "存在可核对的解析异常"}>
+            <Badge tone="warning">解析警告</Badge>
+          </span>
+        )}
         {!isFailed && !isProcessing && hasDuplicate && <Badge tone="warning">可合并</Badge>}
 
         <div className="opacity-70 transition-opacity group-hover/row:opacity-100">

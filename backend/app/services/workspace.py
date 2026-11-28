@@ -15,7 +15,10 @@ from ..config import ROOT_DIR, get_settings
 from .auth_context import current_user_id, safe_user_slug
 
 ALLOWED_EXTS = {".md", ".txt", ".json", ".html"}
+BINARY_ALLOWED_EXTS = {".docx", ".pdf"}
 MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_BINARY_BYTES = 10 * 1024 * 1024
+_LISTED_EXTS = ALLOWED_EXTS | BINARY_ALLOWED_EXTS
 _TRASH = ".trash"
 _LOCK = Lock()
 _HIDDEN_ATTRIBUTES = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
@@ -132,10 +135,10 @@ def _resolve_safe_path(rel_path: str, *, allow_root: bool = False, user_id: str 
         return _checked_path(_workspace_root(user_id), parts)
 
 
-def _file_path(root: Path, path: str) -> Path:
+def _file_path(root: Path, path: str, extensions: set[str] = ALLOWED_EXTS) -> Path:
     parts = _relative_parts(path, allow_root=False)
-    if PurePosixPath(parts[-1]).suffix.lower() not in ALLOWED_EXTS:
-        raise WorkspaceError("工作区仅支持 .md、.txt、.json、.html 文件")
+    if PurePosixPath(parts[-1]).suffix.lower() not in extensions:
+        raise WorkspaceError(f"工作区仅支持 {'、'.join(sorted(extensions))} 文件")
     target = _checked_path(root, parts)
     info = _entry(target)
     if info is not None and not stat.S_ISREG(info.st_mode):
@@ -166,7 +169,7 @@ def list_files(subdir: str = "", user_id: str | None = None) -> list[str]:
                     continue
                 if stat.S_ISDIR(info.st_mode):
                     pending.append(safe_child)
-                elif child.suffix.lower() in ALLOWED_EXTS and safe_child.suffix.lower() in ALLOWED_EXTS:
+                elif safe_child.suffix.lower() in _LISTED_EXTS:
                     files.append(rel.as_posix())
         return sorted(files)
 
@@ -176,30 +179,50 @@ def _open_readonly(path: str, flags: int) -> int:
 
 
 def read_file(path: str, user_id: str | None = None) -> str:
+    parts = _relative_parts(path, allow_root=False)
+    if PurePosixPath(parts[-1]).suffix.lower() in BINARY_ALLOWED_EXTS:
+        raise WorkspaceError("该文件为二进制文档，请点击下载查看", 400)
+    with _filesystem_errors():
+        return _read_bytes(path, ALLOWED_EXTS, MAX_FILE_BYTES, user_id).decode("utf-8")
+
+
+def read_binary_file(path: str, *, user_id: str | None = None) -> bytes:
+    return _read_bytes(path, BINARY_ALLOWED_EXTS, MAX_BINARY_BYTES, user_id)
+
+
+def _read_bytes(path: str, extensions: set[str], limit: int, user_id: str | None) -> bytes:
     with _LOCK, _filesystem_errors():
         root = _workspace_root(user_id)
-        target = _file_path(root, path)
+        target = _file_path(root, path, extensions)
         with open(target, "rb", opener=_open_readonly) as file:
             info = os.fstat(file.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise WorkspaceError("工作区只支持没有硬链接的普通文件")
-            if not os.path.samestat(info, _file_path(root, path).lstat()):
+            if not os.path.samestat(info, _file_path(root, path, extensions).lstat()):
                 raise WorkspaceError("读取期间工作区文件已变更")
-            data = file.read(MAX_FILE_BYTES + 1)
-        if len(data) > MAX_FILE_BYTES:
-            raise WorkspaceError("工作区文件不能超过 2 MiB")
-        return data.decode("utf-8")
+            data = file.read(limit + 1)
+        if len(data) > limit:
+            raise WorkspaceError(f"工作区文件不能超过 {limit // (1024 * 1024)} MiB")
+        return data
 
 
 def write_file(path: str, content: str, user_id: str | None = None) -> None:
+    with _filesystem_errors():
+        _write_bytes(path, content.encode("utf-8"), ALLOWED_EXTS, MAX_FILE_BYTES, user_id)
+
+
+def write_binary_file(path: str, data: bytes, *, user_id: str | None = None) -> None:
+    _write_bytes(path, data, BINARY_ALLOWED_EXTS, MAX_BINARY_BYTES, user_id)
+
+
+def _write_bytes(path: str, data: bytes, extensions: set[str], limit: int, user_id: str | None) -> None:
     with _LOCK, _filesystem_errors():
         root = _workspace_root(user_id)
-        target = _file_path(root, path)
-        data = content.encode("utf-8")
-        if len(data) > MAX_FILE_BYTES:
-            raise WorkspaceError("工作区文件不能超过 2 MiB")
+        target = _file_path(root, path, extensions)
+        if len(data) > limit:
+            raise WorkspaceError(f"工作区文件不能超过 {limit // (1024 * 1024)} MiB")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target = _file_path(root, path)
+        target = _file_path(root, path, extensions)
         temporary = None
         try:
             with NamedTemporaryFile(
@@ -207,7 +230,7 @@ def write_file(path: str, content: str, user_id: str | None = None) -> None:
             ) as file:
                 temporary = Path(file.name)
                 file.write(data)
-            if _file_path(root, path) != target:
+            if _file_path(root, path, extensions) != target:
                 raise WorkspaceError("写入期间工作区路径已变更")
             temporary.replace(target)
             temporary = None
@@ -219,7 +242,7 @@ def write_file(path: str, content: str, user_id: str | None = None) -> None:
 def delete_file(path: str, user_id: str | None = None) -> None:
     with _LOCK, _filesystem_errors():
         root = _workspace_root(user_id)
-        target = _file_path(root, path)
+        target = _file_path(root, path, _LISTED_EXTS)
         if _entry(target) is None:
             raise WorkspaceError("工作区文件不存在", 404)
         trash = _checked_path(root, (_TRASH,), internal=True)
@@ -229,7 +252,7 @@ def delete_file(path: str, user_id: str | None = None) -> None:
         backup = Path(mkdtemp(prefix=f"{timestamp}-", dir=trash))
         try:
             destination = _checked_path(root, (_TRASH, backup.name, target.name), internal=True)
-            _file_path(root, path).rename(destination)
+            _file_path(root, path, _LISTED_EXTS).rename(destination)
         except (WorkspaceError, OSError):
             backup.rmdir()
             raise

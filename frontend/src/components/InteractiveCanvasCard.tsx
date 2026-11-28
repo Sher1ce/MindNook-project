@@ -7,7 +7,7 @@ import { useToast } from "./Toast";
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
 const SKIN = `:root{color-scheme:light;--bg:#ffffff;--surface:#fafaf8;--accent:#3d6b4f;--accent-soft:#eaf3ee;--text:#1f2937;--muted:#6b7280;--line:#e8e8e4;--warn:#d97706;--danger:#dc2626}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:transparent;color:var(--text);font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;overflow:hidden}
+html,body{margin:0;padding:0;background:transparent;color:var(--text);font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
 body{padding:12px 14px}
 .card{background:transparent;border:0;border-radius:10px;padding:0}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px 0}
@@ -18,6 +18,8 @@ body{padding:12px 14px}
 .btn-primary:hover{background:#2f553e;color:#fff}
 .num-input{width:76px;height:30px;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font:13px/1.4 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;outline:none}
 .num-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.param-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+.param-group .slider{flex:1 1 5.5rem;min-width:3rem;max-width:9rem;margin:0}
 .seg{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--surface);gap:2px}
 .seg button{border:0;background:transparent;color:var(--muted);padding:3px 9px;border-radius:6px;font:12px/1.3 inherit;cursor:pointer}
 .seg button.active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.05)}
@@ -30,14 +32,95 @@ body{padding:12px 14px}
 .code-pane{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 0;font:12.5px/1.6 ui-monospace,"Cascadia Code",Consolas,monospace;overflow-x:auto}
 .code-line{padding:1px 10px;border-left:3px solid transparent;white-space:pre;color:var(--muted)}
 .code-line.active{background:var(--accent-soft);border-left-color:var(--accent);color:var(--text);font-weight:600}
-input[type="range"]{accent-color:var(--accent);cursor:pointer}`;
+input[type="range"],.slider{appearance:none;accent-color:var(--accent);height:28px;min-width:0;max-width:100%;background:transparent;vertical-align:middle;cursor:grab}
+input[type="range"]:active{cursor:grabbing}
+input[type="range"]:disabled{opacity:.45;cursor:not-allowed}
+input[type="range"]::-webkit-slider-runnable-track{height:5px;border-radius:999px;background:var(--line)}
+input[type="range"]::-moz-range-track{height:5px;border-radius:999px;background:var(--line)}
+input[type="range"]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;margin-top:-5px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+input[type="range"]::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+input[type="range"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+@media (hover:hover) and (pointer:fine){
+  input[type="range"]:enabled:hover::-webkit-slider-thumb{box-shadow:0 0 0 4px var(--accent-soft)}
+  input[type="range"]:enabled:hover::-moz-range-thumb{box-shadow:0 0 0 4px var(--accent-soft)}
+}`;
 
-const SCRIPT = (id: string) => `<script>(function(){var id=${JSON.stringify(id)};function h(){var b=document.body,e=document.documentElement;return Math.ceil(Math.max(b?b.scrollHeight:0,e?e.scrollHeight:0))+8;}
-function send(){try{window.parent.postMessage({type:"mindnook-viz-height",id:id,height:h()},"*")}catch(_){}}
+const SCRIPT = (id: string) => `<script>(function(){var id=${JSON.stringify(id)};
+var pending=false, lastHeight=0;
+function h(){
+  var b=document.body,e=document.documentElement;
+  // The root's viewport-height floor would add padding again after each resize.
+  var rootHeight=e&&e.scrollHeight>e.clientHeight?e.scrollHeight:0;
+  var bodyHeight=b?b.scrollHeight:0;
+  if(document.scrollingElement===b&&bodyHeight<=window.innerHeight)bodyHeight=0;
+  return Math.max(bodyHeight,rootHeight,Math.ceil(b?b.getBoundingClientRect().height:0))+16;
+}
+function send(){
+  if(pending)return;
+  pending=true;
+  requestAnimationFrame(function(){
+    pending=false;
+    var height=h();
+    if(height===lastHeight)return;
+    lastHeight=height;
+    try{window.parent.postMessage({type:"mindnook-viz-height",id:id,height:height},"*")}catch(_){}
+  });
+}
+function bound(input,name){
+  var value=input.getAttribute(name);
+  return value!==null&&value.trim()!==""&&Number.isFinite(Number(value))?Number(value):null;
+}
+function addSliders(){
+  var unpaired=Array.from(document.querySelectorAll('.card input[type="number"]')).filter(function(input){
+    var containers=[input.closest("label"),input.closest(".param-group"),input.parentElement];
+    return !containers.some(function(node){return node&&node.querySelector('input[type="range"]');});
+  });
+  unpaired.forEach(function(input){
+    var slider=document.createElement("input");
+    slider.type="range";
+    slider.className="slider";
+    var label=input.labels&&input.labels[0];
+    var name=input.getAttribute("aria-label")||(label&&label.textContent.trim())||input.name||"数值";
+    slider.setAttribute("aria-label",name+"滑块");
+    var labelledBy=input.getAttribute("aria-labelledby");
+    if(labelledBy)slider.setAttribute("aria-labelledby",labelledBy);
+    input.classList.add("num-input");
+    function sync(){
+      var value=input.valueAsNumber;
+      var current=Number.isFinite(value)?value:0;
+      var lower=bound(input,"min"),upper=bound(input,"max"),step=bound(input,"step");
+      var integer=Number.isInteger(current)&&(step===null||Number.isInteger(step));
+      var effStep=step>0?step:integer?1:0.05;
+      var rawLower=integer?Math.min(0,current):current-3;
+      var alignedLower=step>0?Number((current-Math.max(0,Math.ceil((current-rawLower)/step))*step).toFixed(6)):rawLower;
+      slider.min=lower??Math.min(alignedLower,upper??Infinity);
+      slider.max=upper??Math.max(integer?Math.max(12,current*2):current+3,lower??-Infinity);
+      slider.step=input.step==="any"?"any":effStep;
+      slider.disabled=input.matches(":disabled")||input.readOnly;
+      if(Number.isFinite(value))slider.value=input.value;
+    }
+    sync();
+    if(label&&label.contains(input))label.after(slider);
+    else input.after(slider);
+    ["input","change"].forEach(function(type){
+      input.addEventListener(type,sync);
+      slider.addEventListener(type,function(){
+        input.value=slider.value;
+        input.dispatchEvent(new Event(type,{bubbles:true}));
+      });
+    });
+  });
+}
 function err(m){try{window.parent.postMessage({type:"mindnook-viz-error",id:id,message:String(m)},"*")}catch(_){}}
 window.onerror=function(m){err(m)};
 window.addEventListener("unhandledrejection",function(e){err(e.reason&&e.reason.message||e.reason||"Unhandled rejection")});
-document.addEventListener("DOMContentLoaded",function(){send();setTimeout(send,80);setTimeout(send,240);if(window.ResizeObserver&&document.body){new ResizeObserver(send).observe(document.body);}});
+document.addEventListener("DOMContentLoaded",function(){
+  setTimeout(addSliders,0);
+  send();
+  if(window.ResizeObserver)new ResizeObserver(send).observe(document.body);
+  if(window.MutationObserver)new MutationObserver(send).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true});
+});
+window.addEventListener("resize",send);
 window.addEventListener("load",send);
 })();</script>`;
 
@@ -208,8 +291,7 @@ export function InteractiveCanvasCard({ source }: { source: string }) {
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             srcDoc={wrapped}
-            scrolling="no"
-            style={{ width: "100%", height, border: 0, display: "block", background: "transparent", transition: "height 220ms ease" }}
+            style={{ width: "100%", height, border: 0, display: "block", background: "transparent" }}
           />
         </div>
       )}

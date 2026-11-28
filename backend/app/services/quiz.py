@@ -3,9 +3,10 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, field_validator
 from sqlalchemy import case
 from sqlalchemy.dialects.sqlite import insert
 
@@ -21,11 +22,19 @@ logger = logging.getLogger(__name__)
 
 SUBJECTIVE_TYPES = {"short_answer", "calculation"}
 
+
+def _decode_model_json(content: str):
+    if not isinstance(content, str):
+        raise TypeError("模型响应必须是字符串")
+    content = content.strip()
+    if content.startswith(("```json\n", "```\n")) and content.endswith("```"):
+        content = content.split("\n", 1)[1][:-3]
+    return json.loads(content)
+
+
 def parse_items(content: str) -> list:
     """模型开启 json_object 后会把数组包一层对象，这里两种形态都接受。"""
-    import json as _json
-
-    data = _json.loads(content)
+    data = _decode_model_json(content)
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -60,29 +69,53 @@ def quote_matches(quote: str, text: str) -> bool:
 
 
 def generate_json(llm, prompt: str, payload: dict, hits, item_type):
+    hits = list(hits)
+    sources = _source_texts(hits)
+    adapter = TypeAdapter(list[item_type])
     messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": prompts.generation_message(payload, hits)}]
+    chat = getattr(llm, "chat_once", None) or llm.chat
     for attempt in range(2):
-        content = llm.chat(messages, json_mode=True, max_tokens=6000)
+        content = chat(messages, json_mode=True, max_tokens=6000)
         try:
-            items = TypeAdapter(list[item_type]).validate_python(parse_items(content))
-            if not items:
-                raise ValueError("生成内容为空")
-            sources = {}
-            for hit in hits:
-                sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
-            for item in items:
-                if not any(quote_matches(item.source_quote, text)
-                           for text in sources.get(item.source_document_id, [])):
-                    raise ValueError("生成内容的原文引用不匹配")
-                if isinstance(item, GeneratedQuestion) and item.type not in payload["types"]:
-                    raise ValueError("生成题型不符合请求")
-            return items[:payload["count"]]
-        except (ValidationError, ValueError, TypeError) as exc:
+            return _validate_items(adapter, parse_items(content), sources, payload)
+        except (ValueError, TypeError) as exc:
             logger.warning("quiz_generation_failed attempt=%s error=%s", attempt + 1, type(exc).__name__)
             if attempt == 1:
-                raise HTTPException(502, "模型返回的 JSON 格式或原文引用不正确，请重试")
-            messages.extend([{"role": "assistant", "content": content}, prompts.retry_message()])
+                raise HTTPException(502, "模型返回的 JSON 格式或原文引用不正确，请重试") from exc
+            messages = [*messages, prompts.retry_message()]
+
+
+def _source_texts(hits):
+    sources = {}
+    for hit in hits:
+        sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
+    return sources
+
+
+def _normalize_item_fields(raw):
+    if not isinstance(raw, dict):
+        return raw
+    item = dict(raw)
+    for field in ("type", "source_document_id"):
+        if isinstance(item.get(field), str):
+            item[field] = item[field].strip()
+    # JSON booleans are an unambiguous representation of a true/false answer.
+    if item.get("type") == "true_false" and isinstance(item.get("answer"), bool):
+        item["answer"] = str(item["answer"]).lower()
+    return item
+
+
+def _validate_items(adapter, raw_items, sources, payload):
+    items = adapter.validate_python([_normalize_item_fields(item) for item in raw_items])
+    if not items:
+        raise ValueError("生成内容为空")
+    for item in items:
+        if not any(quote_matches(item.source_quote, text) for text in sources.get(item.source_document_id, [])):
+            raise ValueError("生成内容的原文引用不匹配")
+        if isinstance(item, GeneratedQuestion) and item.type not in payload["types"]:
+            raise ValueError("生成题型不符合请求")
+    return items[:payload["count"]]
 
 
 def generate_questions(payload: dict, hits):
@@ -91,22 +124,13 @@ def generate_questions(payload: dict, hits):
     # Materialize ORM-backed hits before bounded worker calls. The validator is
     # pure and checks the same schema, source ownership and requested types as
     # the legacy generator; neither path writes questions here.
-    sources = {}
-    for hit in hits:
-        sources.setdefault(hit.chunk.document_id, []).append(hit.chunk.text)
+    hits = list(hits)
+    sources = _source_texts(hits)
+    adapter = TypeAdapter(list[GeneratedQuestion])
 
     def validate(candidate):
-        items = TypeAdapter(list[GeneratedQuestion]).validate_python(
-            parse_items(json.dumps(candidate, ensure_ascii=False)))
-        if not items:
-            raise ValueError("生成内容为空")
-        for item in items:
-            if not any(quote_matches(item.source_quote, text)
-                       for text in sources.get(item.source_document_id, [])):
-                raise ValueError("生成内容的原文引用不匹配")
-            if item.type not in payload["types"]:
-                raise ValueError("生成题型不符合请求")
-        return [item.model_dump(mode="json") for item in items[:payload["count"]]]
+        items = _validate_items(adapter, parse_items(json.dumps(candidate, ensure_ascii=False)), sources, payload)
+        return [item.model_dump(mode="json") for item in items]
 
     safe_payload = whitelist(payload)
     original = safe_payload.get("original_question")
@@ -123,7 +147,7 @@ def generate_questions(payload: dict, hits):
         )
     except orchestrator.PipelineError as exc:
         raise HTTPException(502, "模型出题或审核失败，未保存，请重试") from exc
-    return TypeAdapter(list[GeneratedQuestion]).validate_python(result.value)
+    return adapter.validate_python(result.value)
 
 
 def generate_cards(payload: dict, hits):
@@ -138,8 +162,15 @@ class Grade:
 
 
 class ShortGrade(BaseModel):
-    verdict: str
+    verdict: Literal["对", "半对", "错"]
     feedback: str
+
+    @field_validator("verdict", "feedback", mode="before")
+    @classmethod
+    def strip_text(cls, value):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        raise ValueError("判分字段必须是非空字符串")
 
 
 def normalize(answer: str) -> str:
@@ -217,17 +248,21 @@ def grade_question(question, answer: str, reference_answer: str | None = None,
                "reference": question.answer if reference_answer is None else reference_answer,
                "source_quote": question.source_quote if reference_answer is None else None,
                "answer": answer}
-    content = get_llm().chat([
-        {"role": "system", "content": prompts.GRADE + "\nsource_quote 为空时不得在反馈中引用编号。"},
+    llm = get_llm()
+    chat = getattr(llm, "chat_once", None) or llm.chat
+    content = chat([
+        {"role": "system", "content": prompts.GRADE + (
+            "\nverdict 必须是对、半对、错之一，feedback 为简短非空字符串。source_quote 为空时不得引用编号。"
+        )},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ], json_mode=True)
     try:
-        result = ShortGrade.model_validate_json(content)
-        credit = {"对": 1.0, "半对": 0.5, "错": 0.0}[result.verdict]
-    except (ValidationError, KeyError) as exc:
+        result = ShortGrade.model_validate(_decode_model_json(content))
+    except (ValueError, TypeError) as exc:
         logger.warning("quiz_grade_format_invalid question_id=%s error=%s",
                        getattr(question, "id", None), type(exc).__name__)
         raise LLMError("模型判分格式不正确，请重试") from exc
+    credit = {"对": 1.0, "半对": 0.5, "错": 0.0}[result.verdict]
     return Grade(credit == 1, credit, result.feedback)
 
 

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +17,7 @@ from .services.quiz import SUBJECTIVE_TYPES, generate_questions, grade_question,
 from .services.knowledge import question_refs, record_quiz_errors
 from .services.retrieval import retrieve
 from .services.chapters import chapter_name
-from .services import exam_mode, exam_projection, idempotency
+from .services import exam_mode, exam_projection, idempotency, quiz_export, workspace
 from .services.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
 from .services.knowledge_evidence import record_question_evidence
 from .services.good_questions import auto_suggest_questions
@@ -191,6 +194,35 @@ def reconcile_exam(quiz_id: str, attempt_id: str, body: ExamSubmit, db: Session 
 @router.get("/{quiz_id}")
 def get_quiz(quiz_id: str, db: Session = Depends(get_db)):
     return quiz_out(db, owned(db, Quiz, quiz_id))
+
+
+class QuizWorkspaceExport(BaseModel):
+    format: quiz_export.ExportFormat
+    include_answers: bool = True
+    subdir: str = "quizzes"
+
+
+@router.get("/{quiz_id}/export")
+def export_quiz(quiz_id: str, format: quiz_export.ExportFormat, include_answers: bool = True,
+                download: bool = True, db: Session = Depends(get_db)):
+    data = quiz_export.export_quiz_data(db, quiz_id, include_answers=include_answers)
+    content, media_type = quiz_export.render_export(data, format, include_answers=include_answers)
+    filename = quote(quiz_export.quiz_filename(data, format, include_answers=include_answers), safe="")
+    disposition = "inline" if format == "html" and not download else "attachment"
+    return Response(content, media_type=media_type, headers={
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{filename}",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/{quiz_id}/save-to-workspace")
+def save_quiz_to_workspace(quiz_id: str, body: QuizWorkspaceExport, db: Session = Depends(get_db)):
+    data = quiz_export.export_quiz_data(db, quiz_id, include_answers=body.include_answers)
+    try:
+        return quiz_export.save_export(data, body.format, include_answers=body.include_answers, subdir=body.subdir)
+    except workspace.WorkspaceError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
 
 
 def variant_out(db, variant):

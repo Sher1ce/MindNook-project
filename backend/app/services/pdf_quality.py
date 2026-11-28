@@ -10,35 +10,34 @@ from . import ocr
 
 MATH_SYMBOLS = '√∫∑∏±×÷≤≥≠∞→∂π'
 PUA = re.compile(r'[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]')
+_PAGE_PREFIX = re.compile(r'^p\.\d+[:：]\s*')
+_LEGACY_RADICAL = '解析质量警告：可能缺失数学符号 √，需图像核对'
+_OCR_BUDGET = '本地 OCR 兜底已达单次预算上限'
 
 
 def inspect_page(chars, lines):
     text = '\n'.join(line['text'] for line in lines)
     missing = [symbol for words, symbol in [('根号|平方根|开方', '√'), ('积分', '∫'), ('求和', '∑'), ('连乘', '∏')]
                if re.search(words, text) and symbol not in text]
-    # MathType radicals can be vector paths with no text-layer evidence at all.
-    # Flag formula-dense pages conservatively instead of claiming zero radicals.
-    math_count = sum(text.count(s) for s in '=−+∞→') + len(re.findall(r'lim|sin|cos|ln', text))
-    if math_count >= 8 and '√' not in text and '√' not in missing:
-        missing.append('√')
     from .parsing import decode_symbol_pua
     pua_count = sum('⟦PUA:' in decode_symbol_pua(c.get('text', '')) for c in chars)
     pua_count = max(pua_count, len(PUA.findall(text)) + text.count('⟦PUA:'))
     nonempty = [line['text'].strip() for line in lines if line['text'].strip()]
     ratio = sum(len(line) <= 2 for line in nonempty) / max(1, len(nonempty))
+    # Vector-only radicals are possible on formula pages. Formula density alone
+    # is sufficient for an internal diagnostic, with no user-facing warning.
+    math_count = sum(text.count(s) for s in '=−+∞→') + len(re.findall(r'lim|sin|cos|ln', text))
+    speculative_radical_only = bool(nonempty and not missing and not pua_count
+                                   and math_count >= 8 and '√' not in text)
+    if speculative_radical_only:
+        missing.append('√')
     warnings = []
-    if missing:
-        warnings.append('解析质量警告：可能缺失数学符号 ' + ' '.join(missing) + '，需图像核对')
+    if missing and not speculative_radical_only:
+        warnings.append('解析质量警告：正文提及但未提取到数学符号 ' + ' '.join(missing) + '，需图像核对')
     if pua_count:
         warnings.append(f'解析质量警告：{pua_count} 个未知 PUA 符号已保留可见占位')
-    if ratio > 0.3:
-        warnings.append(f'解析质量警告：单/双字行占比 {ratio:.1%}，版面可能破碎')
-    speculative_radical_only = (
-        missing == ['√']
-        and not re.search('根号|平方根|开方', text)
-        and pua_count == 0
-        and bool(nonempty)
-    )
+    if len(nonempty) >= 12 and ratio > 0.55 and sum(map(len, nonempty)) / len(nonempty) < 6.0:
+        warnings.append(f'解析质量警告：版面严重破碎（单/双字行占比 {ratio:.1%}）')
     return dict(
         missing_symbols=missing,
         pua_count=pua_count,
@@ -46,6 +45,61 @@ def inspect_page(chars, lines):
         warnings=warnings,
         speculative_radical_only=speculative_radical_only,
     )
+
+
+def filter_actionable_warnings(warnings: list[str]) -> list[str]:
+    """Drop known legacy noise and preserve meaningful warnings in source order."""
+    actionable = []
+    for warning in warnings:
+        message = _PAGE_PREFIX.sub('', warning).strip()
+        if not message or message == _LEGACY_RADICAL or message.startswith((
+            '解析质量警告：单/双字行占比',
+            'OCR 兜底：补齐',
+            '解析质量警告：OCR 兜底已禁用',
+            '解析质量警告：OCR 兜底已执行，未恢复',
+        )):
+            continue
+        actionable.append(warning)
+    return list(dict.fromkeys(actionable))
+
+
+def summarize_document_warnings(pages: list) -> list[str]:
+    """Summarize unresolved issues by affected page, keeping document-wide states."""
+    affected = 0
+    intact = 0
+    reasons = set()
+    states = []
+    other = []
+    for page in pages:
+        page_reasons = set()
+        for warning in filter_actionable_warnings(page.warnings):
+            message = _PAGE_PREFIX.sub('', warning).strip()
+            if message.startswith('stale：'):
+                states.append(message)
+            elif _OCR_BUDGET in message:
+                states.append('本地 OCR 已达单次预算上限，可按章节拆分后补识')
+                page_reasons.add('OCR 未完成')
+            elif 'PUA' in message or '数学符号' in message:
+                page_reasons.add('符号缺失或异常')
+            elif '版面严重破碎' in message:
+                page_reasons.add('版面破碎')
+            elif 'OCR 兜底失败' in message or '未提取到文字' in message:
+                page_reasons.add('OCR 失败或缺字')
+            else:
+                other.append(warning)
+        affected += bool(page_reasons)
+        intact += bool(page.text.strip()) and not page_reasons
+        reasons.update(page_reasons)
+
+    total = len(pages)
+    warnings = []
+    if affected and (total < 5 or affected * 100 > total * 15 or intact * 100 < total * 85):
+        warnings.append(f'共 {affected}/{total} 页存在解析异常（{"、".join(sorted(reasons))}），可核对原 PDF 或补识')
+    elif not affected and other:
+        warnings.append(other[0])
+    if states:
+        warnings.append('；'.join(dict.fromkeys(states)))
+    return warnings
 
 
 def merge_ocr_lines(lines, items, scale_x=1, scale_y=1):
@@ -114,7 +168,8 @@ def merge_ocr_lines(lines, items, scale_x=1, scale_y=1):
 
 def recover_page(page, lines, quality):
     warnings = list(quality['warnings'])
-    needed = bool(quality['missing_symbols'] or quality['pua_count'] or not lines)
+    needed = not quality.get('speculative_radical_only') and bool(
+        quality['missing_symbols'] or quality['pua_count'] or not lines)
     if not needed:
         return lines, warnings, 'pdf_layout'
     if not get_settings().pdf_ocr_fallback:
@@ -130,7 +185,8 @@ def recover_page(page, lines, quality):
             return lines, warnings + ['解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF'], 'pdf_layout'
         warnings.append(f'OCR 兜底：补齐 {count} 个区域；数学公式仍需核对原 PDF')
         final = inspect_page([], merged)
-        warnings = list(dict.fromkeys(warnings + final['warnings']))
+        warnings = [warning for warning in warnings if not warning.startswith('解析质量警告：')]
+        warnings.extend(final['warnings'])
         return merged, warnings, 'ocr_fallback'
     except Exception:
         return lines, warnings + ['解析质量警告：OCR 兜底失败，已保留版面文本与符号占位，请核对原 PDF'], 'pdf_layout'

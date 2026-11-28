@@ -10,6 +10,7 @@ import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
+import { documentFileAccept, excludeLegacyPpt } from "../components/library/LibraryUploadZone";
 import { DocumentPreviewDrawer } from "../components/library/DocumentPreviewDrawer";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
@@ -262,10 +263,10 @@ export function LibraryPage() {
   }
   async function upload(files: FileList | File[]) {
     if (busy) return;
-    const list = Array.from(files);
+    const list = excludeLegacyPpt(files, toast);
     if (!list.length) return;
-    if (list.some((f) => !/\.(pdf|docx|pptx|md|txt)$/i.test(f.name) && !isSupportedImage(f))) {
-      toast("仅支持 PDF、Word（DOCX）、PPTX、Markdown、TXT 和 PNG / JPEG / WebP / BMP 图片");
+    if (list.some((f) => !/\.(pdf|docx|pptx|md|txt|html?)$/i.test(f.name) && !isSupportedImage(f))) {
+      toast("仅支持 PDF、Word（DOCX）、PPTX、Markdown、TXT、HTML 和 PNG / JPEG / WebP / BMP 图片");
       return;
     }
     for (const file of list.filter(isSupportedImage)) {
@@ -296,7 +297,6 @@ export function LibraryPage() {
       await loadSubjects();
     } finally {
       setBusy(false); setUploadState(null);
-      if (fileRef.current) fileRef.current.value = "";
     }
   }
   async function operate(action: () => Promise<unknown>) {
@@ -387,13 +387,15 @@ export function LibraryPage() {
     }, { replace: true });
   };
   const activeFilterCount = (statusFilter ? 1 : 0) + (typeFilter ? 1 : 0) + anomalies.length;
-  const scopeLabel = subjectId === "none"
-    ? "未分类资料"
-    : activeSubject?.name ?? activeCategory?.name ?? "全部资料";
+  const scopeLabel = subjectId === "none" ? "未分类资料" : activeSubject?.name ?? activeCategory?.name ?? "全部资料";
 
   return (
     <>
-      <input ref={fileRef} type="file" multiple accept=".pdf,.docx,.pptx,.md,.txt,image/png,image/jpeg,image/webp,image/bmp" className="hidden" onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); }} />
+      <input ref={fileRef} type="file" multiple accept={documentFileAccept} className="hidden" onChange={(event) => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = "";
+        if (files.length) void upload(files);
+      }} />
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader
         title="资料库"
@@ -411,15 +413,9 @@ export function LibraryPage() {
         </>}
       />
       <LibraryCategoryLayout
-        categories={categories}
-        loading={categoriesLoading}
-        error={categoriesError}
-        selectedId={activeCategory?.id ?? null}
-        subjects={subjects}
-        onSelect={(id) => filter("category", id ?? "")}
-        onRetry={reloadCategories}
-        onChanged={reloadAll}
-        progress={categoryProgress}
+        categories={categories} loading={categoriesLoading} error={categoriesError}
+        selectedId={activeCategory?.id ?? null} subjects={subjects} progress={categoryProgress}
+        onSelect={(id) => filter("category", id ?? "")} onRetry={reloadCategories} onChanged={reloadAll}
       >
       <div
         className="relative min-h-[360px]"
@@ -548,32 +544,24 @@ export function LibraryPage() {
           defaultSubject={defaultSubject ?? undefined}
           showSubjectTag={!subjectId}
           onPreview={setPreviewing}
-          onToggleSelect={toggleSelect}
-          onSelectMany={selectMany}
-          busy={busy}
+          onToggleSelect={toggleSelect} onSelectMany={selectMany} busy={busy}
           onAssistant={setAssisting}
           onReparse={(doc) => void operate(() => api.reparse(doc.id))}
           onReindex={(doc) => void operate(() => api.reindex(doc.id))}
-          onMove={setMoving}
-          onDelete={setDeleting}
+          onMove={setMoving} onDelete={setDeleting}
         />
       )}
       {busy && uploadState === null && (
-        <p role="status" className="my-3 text-sm text-muted">
-          <Spinner /> 操作中…
-        </p>
+        <p role="status" className="my-3 text-sm text-muted"><Spinner /> 操作中…</p>
       )}
       </div>
       </LibraryCategoryLayout>
       <DocumentPreviewDrawer
-        document={previewing}
-        subjects={subjects}
+        document={previewing} subjects={subjects}
         detailHref={previewing ? `/library/document/${encodeURIComponent(previewing.id)}` : "/library"}
-        detailState={detailState}
-        onClose={() => setPreviewing(null)}
+        detailState={detailState} onClose={() => setPreviewing(null)}
         onUpdated={async () => { refresh(); await loadSubjects(); }}
-        onMove={setMoving}
-        onAssistant={setAssisting}
+        onMove={setMoving} onAssistant={setAssisting}
         onReparse={(doc) => void operate(() => api.reparse(doc.id))}
         onReindex={(doc) => void operate(() => api.reindex(doc.id))}
         onDelete={(doc) => { setPreviewing(null); setDeleting(doc); }}

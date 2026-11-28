@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
-  FolderLock, FolderOpen, GraduationCap, Home, Layers, LogOut, Menu, MessageSquare, Package,
+  FolderOpen, GraduationCap, Home, Layers, LogOut, Menu, MessageSquare, Package,
   PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, Trash2, Wrench, X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -57,8 +57,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: "/knowledge/heatmap", label: "掌握热力图", Icon: Flame },
       { to: "/memories", label: "智慧库", Icon: Brain, match: (p) => p === "/memories" || p === "/wisdom" },
-      { to: "/notes/archive", label: "学习档案", Icon: Archive },
-      { to: "/workspace", label: "学习工作区", Icon: FolderLock },
+      { to: "/notes/archive", label: "学习档案", Icon: Archive, match: (p) => p === "/notes/archive" || p === "/workspace" },
       { to: "/library", label: "资料库", Icon: FolderOpen },
     ],
   },

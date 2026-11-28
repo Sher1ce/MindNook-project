@@ -12,7 +12,7 @@ from app.services.viz_templates import VizTemplateArgs, get_viz_template
 
 CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector", "wave_motion"}
 SKIN_CLASSES = {
-    ".card", ".controls", ".btn", ".btn-primary", ".badge", ".stage",
+    ".card", ".controls", ".param-group", ".slider", ".btn", ".btn-primary", ".badge", ".stage",
     ".num-input", ".seg", ".legend", ".step-note", ".code-pane",
 }
 

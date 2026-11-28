@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from posixpath import normpath
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
-from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from bs4 import BeautifulSoup
 from docx import Document
@@ -100,7 +101,6 @@ def parse_html(html: str) -> list[ParsedPage]:
     return [ParsedPage(text, "正文")] if text else []
 
 
-TEXTBOOK_SPECULATIVE_SKIP_PAGES = 15
 MAX_PDF_OCR_PAGES = 20
 MAX_PDF_OCR_SECONDS = 30.0
 
@@ -117,42 +117,32 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
                 if index > limits.MAX_PDF_PAGES:
                     raise ParseError("PDF 页数超过处理上限，请拆分后重试")
         with pdfplumber.open(str(path)) as pdf:
-            total_pages = len(pdf.pages)
             ocr_pages_used = 0
             ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
-            budget_warned = False
             ocr_enabled = bool(get_settings().pdf_ocr_fallback)
             for index, page in enumerate(pdf.pages, 1):
                 lines = rebuild_lines(page.chars, page.edges)
                 quality = inspect_page(page.chars, lines)
-                speculative_skip = (
-                    total_pages > TEXTBOOK_SPECULATIVE_SKIP_PAGES
-                    and bool(quality.get("speculative_radical_only"))
-                    and bool(lines)
-                )
                 needs_ocr = bool(quality["missing_symbols"] or quality["pua_count"] or not lines)
-                if speculative_skip or not needs_ocr:
+                if quality["speculative_radical_only"] or not needs_ocr:
                     warnings = list(quality["warnings"])
                     source = "pdf_layout"
                 elif ocr_enabled and (ocr_pages_used >= MAX_PDF_OCR_PAGES or time.monotonic() > ocr_deadline):
                     warnings = list(quality["warnings"])
-                    if not budget_warned:
-                        warnings.append(
-                            "PDF 页数较多，本地 OCR 兜底已达单次预算上限，其余页面已采用快速文字提取；如为纯扫描教材建议按章节拆分上传"
-                        )
-                        budget_warned = True
+                    warnings.append("本地 OCR 兜底已达单次预算上限，该页采用快速文字提取")
                     source = "pdf_layout"
                 else:
                     lines, warnings, source = recover_page(page, lines, quality)
                     if ocr_enabled:
                         ocr_pages_used += 1
                 text = clean_text('\n'.join(line['text'] for line in lines))
-                if text:
-                    pages.append(ParsedPage(text, f"p.{index}",
-                                            [f"p.{index}：{warning}" for warning in warnings], source))
+                if not text:
+                    warnings.append("解析质量警告：该页未提取到文字")
+                pages.append(ParsedPage(text, f"p.{index}",
+                                        [f"p.{index}：{warning}" for warning in warnings], source))
     except Exception as exc:  # 加密 / 损坏 / 不支持的 PDF
         raise ParseError(f"PDF 解析失败：{exc}") from exc
-    return pages
+    return pages if any(page.text for page in pages) else []
 
 
 _PPTX_SLIDE = re.compile(r"ppt/slides/slide([1-9][0-9]{0,8})\.xml")
@@ -161,6 +151,7 @@ _PPTX_MAX_ENTRIES = 2048
 _PPTX_MAX_EXPANDED = 64 * 1024 * 1024
 _PPTX_MAX_MEMBER = 16 * 1024 * 1024
 _PPTX_MAX_XML = 2 * 1024 * 1024
+_PPTX_MEDIA = re.compile(r"ppt/media/(?:[^/\\:%?#\x00-\x1f]+/)*[^/\\:%?#\x00-\x1f]+")
 
 
 class _PptxXmlBuilder(ET.TreeBuilder):
@@ -209,21 +200,68 @@ def _pptx_lines(root: ET.Element, *, notes: bool = False) -> list[str]:
     return lines
 
 
-def _pptx_notes_path(archive: ZipFile, slide: str, number: int, names: set[str]) -> str | None:
-    slide_path = PurePosixPath(slide)
-    rels = str(slide_path.parent / "_rels" / (slide_path.name + ".rels"))
-    if rels not in names:
+def _pptx_notes_path(rels: list[ET.Element] | None, number: int, names: set[str]) -> str | None:
+    if rels is None:
         if "ppt/presentation.xml" not in names:
             return f"ppt/notesSlides/notesSlide{number}.xml"
         return None
-    for rel in _pptx_xml(archive, rels).findall("{*}Relationship"):
+    for rel in rels:
         if not rel.get("Type", "").endswith("/notesSlide") or rel.get("TargetMode") == "External":
             continue
         target = rel.get("Target", "")
-        name = target.lstrip("/") if target.startswith("/") else normpath(f"{slide_path.parent}/{target}")
+        name = target.lstrip("/") if target.startswith("/") else normpath(f"ppt/slides/{target}")
         if _PPTX_NOTES.fullmatch(name):
             return name
     return None
+
+
+def _pptx_is_image(name: str) -> bool:
+    return (bool(_PPTX_MEDIA.fullmatch(name))
+            and not {".", ".."}.intersection(name.split("/"))
+            and ocr.is_image(name))
+
+
+def _pptx_images(archive: ZipFile, rels: list[ET.Element], names: set[str]):
+    seen = set()
+    max_bytes = min(_PPTX_MAX_MEMBER, ocr.MAX_IMAGE_BYTES)
+    for rel in rels:
+        if (rel.get("Type") not in {
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/image",
+        } or rel.get("TargetMode", "Internal") != "Internal"):
+            continue
+        target = rel.get("Target", "")
+        # The standard relative target climbs once from ppt/slides to ppt/media.
+        if target.startswith("../media/"):
+            name = "ppt/" + target[3:]
+        elif target.startswith("/ppt/media/"):
+            name = target[1:]
+        else:
+            continue
+        if name in names and name not in seen and _pptx_is_image(name):
+            seen.add(name)
+            entry = archive.getinfo(name)
+            if (0 < entry.file_size <= max_bytes and not entry.flag_bits & 1
+                    and entry.compress_type in {ZIP_STORED, ZIP_DEFLATED}):
+                yield entry
+
+
+def _pptx_image_text(archive: ZipFile, entry: ZipInfo, deadline: float) -> str:
+    try:
+        with archive.open(entry) as stream:
+            data = stream.read(entry.file_size + 1)
+        if len(data) != entry.file_size:
+            return ""
+        limits.check_image(data)
+        with TemporaryDirectory(prefix="pptx-ocr-") as directory:
+            path = Path(directory) / ("image" + PurePosixPath(entry.filename).suffix.lower())
+            path.write_bytes(data)
+            if time.monotonic() >= deadline:
+                return ""
+            return clean_text("\n".join(item["text"] for item in ocr.extract_items(path)))
+    except Exception:
+        # A damaged or unreadable image must not discard the other slide content.
+        return ""
 
 
 def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
@@ -232,20 +270,31 @@ def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
             entries = archive.infolist()
             if (len(entries) > _PPTX_MAX_ENTRIES
                     or sum(entry.file_size for entry in entries) > _PPTX_MAX_EXPANDED
-                    or any(entry.file_size > _PPTX_MAX_MEMBER for entry in entries)):
+                    or any(entry.file_size > _PPTX_MAX_MEMBER and not _pptx_is_image(entry.filename)
+                           for entry in entries)):
                 raise ParseError("PPTX 解压大小或条目数超过处理上限，请拆分后重试")
             names = set(archive.namelist())
             if len(names) != len(entries):
                 raise ParseError("PPTX 含有重复的 ZIP 条目，请重新另存后上传")
             slides = sorted((int(match[1]), name) for name in names if (match := _PPTX_SLIDE.fullmatch(name)))
             pages = []
+            ocr_images_used = 0
+            ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
             for number, name in slides:
                 lines = _pptx_lines(_pptx_xml(archive, name))
-                notes_path = _pptx_notes_path(archive, name, number, names)
-                if notes_path in names:
-                    notes = _pptx_lines(_pptx_xml(archive, notes_path), notes=True)
-                    if notes:
-                        lines.extend(["", "备注", *notes])
+                rels_path = f"ppt/slides/_rels/{PurePosixPath(name).name}.rels"
+                rels = _pptx_xml(archive, rels_path).findall("{*}Relationship") if rels_path in names else None
+                notes_path = _pptx_notes_path(rels, number, names)
+                notes = _pptx_lines(_pptx_xml(archive, notes_path), notes=True) if notes_path in names else []
+                if rels and sum(len("".join(line.split())) for line in lines) < 12:
+                    for image in _pptx_images(archive, rels, names):
+                        if ocr_images_used >= MAX_PDF_OCR_PAGES or time.monotonic() >= ocr_deadline:
+                            break
+                        ocr_images_used += 1
+                        if text := _pptx_image_text(archive, image, ocr_deadline):
+                            lines.append(text)
+                if notes:
+                    lines.extend(["", "备注", *notes])
                 if lines:
                     pages.append(ParsedPage("\n".join(lines).strip(), f"第{number}页", source="pptx"))
             if not pages:

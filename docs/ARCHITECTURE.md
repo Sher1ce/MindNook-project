@@ -339,6 +339,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/profile.py` | 知 | service | 档案/薄弱点/近期错题及教学上下文，旧 mastery 仍参与画像 |
 | `backend/app/services/prompts.py` | shared | service | 多域集中提示模板/上下文，后续按策略拥有者拆分 |
 | `backend/app/services/quiz.py` | 教 | service | 资料支撑题/卡生成、引文验证、判分和错题入复习队列 |
+| `backend/app/services/quiz_export.py` | 教 | service | 试卷 Word (.docx)、A4 可打印 HTML/PDF 与 Markdown 导出排版 |
 | `backend/app/services/exam_mode.py` | 教 | service | 开考幂等、草稿CAS、服务端截止与不可变惰性封卷 |
 | `backend/app/services/exam_projection.py` | 教 | service | 建议时长依据、考试题面与结果白名单投影 |
 | `backend/app/services/exam_grading.py` | 教 | service | 封卷后可恢复判分、租约fencing和证据副作用 |

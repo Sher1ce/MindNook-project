@@ -29,6 +29,7 @@ from .coverage import (
     CHINESE_STOP_WORDS as CHINESE_STOP_WORDS, ENGLISH_STOP_WORDS as ENGLISH_STOP_WORDS,
     query_terms as query_terms,
 )
+from .orchestrator_runtime import bounded_call
 from .quiz import Grade, grade_question
 
 # 保留已有的导入路径。
@@ -59,14 +60,44 @@ from .teaching_visualization import (
 
 logger = logging.getLogger(__name__)
 
-# 生成失败时的兜底：格式修复最多 2 次，模型服务失败按 1s/3s 退避重试 2 次。
-FORMAT_RETRY_LIMIT = 2
-SERVICE_RETRY_LIMIT = 2
+# 格式修复与服务退避共用生成额度。题目改写另限两次，并沿用总截止时间。
+GENERATION_ATTEMPTS = 3
+REWRITE_ATTEMPTS = 2
+TEACHING_TIMEOUT = 45.0
+REWRITE_TIMEOUT = 10.0
 RETRY_BACKOFF_SECONDS = (1.0, 3.0)
 DEGRADED_NOTICE = "以下是本节原文要点，AI 讲解暂时不可用"
 DEGRADED_TIP = "请先阅读原文，稍后可重新生成讲解"
 OPEN_QUESTION_FEEDBACK = ("这是开放题，没有固定答案：已记录你的回答，"
                            "请对照本节讲解检查解释是否清楚、例子是否来自本节之外。")
+
+
+class _CallBudget:
+    def __init__(self, attempts: int, deadline: float):
+        self.attempts = attempts
+        self.deadline = deadline
+
+    def available(self, delay: float = 0) -> bool:
+        return self.attempts > 0 and time.monotonic() + delay < self.deadline
+
+    def chat(self, llm, messages, **kwargs) -> str:
+        if not self.available():
+            raise LLMError("教学模型调用预算已用尽")
+        self.attempts -= 1
+        method = getattr(llm, "chat_once", None)
+
+        def invoke():
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            if callable(method):
+                return method(messages, timeout=remaining, **kwargs)
+            return llm.chat(messages, **kwargs)
+
+        try:
+            return bounded_call(invoke, self.deadline - time.monotonic())
+        except TimeoutError as exc:
+            raise LLMError("教学模型调用超时") from exc
 
 
 def has_teaching(block) -> bool:
@@ -160,9 +191,10 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
     cached = teaching_variants(block).get(f"{depth}:{style}")
     metadata = teaching_metadata(SimpleNamespace(questions=cached["questions"])) if cached else {}
     cache_hit = cached is not None
+    deadline = time.monotonic() + TEACHING_TIMEOUT
     if cache_hit:
         lecture_md = cached["lecture_md"]
-        questions = self_check_questions(block, lecture_md, cached["questions"])
+        questions = self_check_questions(block, lecture_md, cached["questions"], deadline=deadline)
         try:
             checkpoints = normalize_checkpoints(
                 metadata.get("checkpoints"), lecture_md, preserve_ids=True,
@@ -188,7 +220,8 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
         available_analogies = analogies.teaching_analogies(db, block)
         try:
             lecture_md, questions, checkpoints = _generate(
-                block, assistant, learner_profile, plan, depth, available_analogies, style=style,
+                block, assistant, learner_profile, plan, depth, available_analogies,
+                style=style, deadline=deadline,
             )
         except (LLMError, ValueError, TypeError, KeyError) as exc:
             # 单次生成彻底失败不返回 502：用原文摘录兜底，学生至少能读、能自测。
@@ -199,7 +232,7 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
                 block, depth=depth, style=style, difficulty=plan.difficulty,
                 lecture_md=lecture_md, checkpoints=checkpoints,
             )
-        questions = self_check_questions(block, lecture_md, questions)
+        questions = self_check_questions(block, lecture_md, questions, deadline=deadline)
     used_rows = []
     if not cache_hit or metadata.get("analogy_hit_version") != 1:
         if cache_hit:
@@ -231,14 +264,14 @@ def generate_block_teaching(db, block, assistant, learner_profile=None,
                         cached=cache_hit, difficulty=plan.difficulty, db=db, authorized_block=block)
 
 
-def _rewrite_question(block, lecture: str, question: dict, *, transfer: bool) -> dict | None:
+def _rewrite_question(block, lecture: str, question: dict, *, transfer: bool, budget: _CallBudget) -> dict | None:
     instruction = (
         "替换为一道换例子/求判断题。采用与讲解不同的具体情境，让学生运用讲过的方法求出判断，"
         "并给出该情境的确定参考答案。禁止原题复述、泛泛自拟例子或只换答案说法。"
         if transfer else "重写这道可以直接抄正文作答的题，保持题型和难度。"
     )
     try:
-        content = get_llm().chat([
+        content = budget.chat(get_llm(), [
             {"role": "system", "content": QUESTION_REWRITE_SYSTEM + "\n" + instruction},
             {"role": "user", "content": json.dumps({
                 "content_md": block.content_md, "lecture_md": lecture,
@@ -260,9 +293,13 @@ def _rewrite_question(block, lecture: str, question: dict, *, transfer: bool) ->
         return None
 
 
-def self_check_questions(block, lecture: str, questions: list[dict]) -> list[dict]:
+def self_check_questions(block, lecture: str, questions: list[dict], *, deadline: float | None = None) -> list[dict]:
     """逐题校验，命中时重写一次，再命中则用保险开放题兜底，不再中断教学。"""
     checked = []
+    rewrite_deadline = time.monotonic() + REWRITE_TIMEOUT
+    if deadline is not None:
+        rewrite_deadline = min(deadline, rewrite_deadline)
+    budget = _CallBudget(REWRITE_ATTEMPTS, rewrite_deadline)
     for original in questions:
         question = dict(original)
         meta = dict(question.get("meta") or {})
@@ -274,16 +311,19 @@ def self_check_questions(block, lecture: str, questions: list[dict]) -> list[dic
         if previous.get("version") == 1 and previous.get("passed") and not matched:
             checked.append(question)
             continue
-        result = {"version": 1, "initial_match": matched, "rewrite_attempted": matched,
+        attempt_rewrite = matched and budget.available()
+        result = {"version": 1, "initial_match": matched, "rewrite_attempted": attempt_rewrite,
                   "rewrite_match": None, "fallback_used": False, "passed": True}
         if matched:
-            replacement = _rewrite_question(block, lecture, question, transfer=False)
+            replacement = (_rewrite_question(block, lecture, question, transfer=False, budget=budget)
+                           if attempt_rewrite else None)
             result["rewrite_match"] = (
                 _answer_in_lecture(replacement, lecture) if replacement is not None else None
             )
             if replacement is None or result["rewrite_match"]:
                 result["fallback_used"] = True
-                replacement = _rewrite_question(block, lecture, question, transfer=True)
+                replacement = (_rewrite_question(block, lecture, question, transfer=True, budget=budget)
+                               if budget.available() else None)
                 if replacement is None or _answer_in_lecture(replacement, lecture):
                     # 两轮改写都失败：不再 502，改用无固定答案的开放题保底。
                     result["open_answer"] = True
@@ -299,16 +339,16 @@ def self_check_questions(block, lecture: str, questions: list[dict]) -> list[dic
     return checked
 
 
-def _chat_with_retry(llm, messages, **kwargs) -> str:
-    """模型服务异常按 1s/3s 退避重试 2 次，仍失败则交给上层降级。"""
-    for attempt in range(SERVICE_RETRY_LIMIT + 1):
+def _chat_with_retry(llm, messages, budget: _CallBudget, **kwargs) -> str:
+    delays = iter(RETRY_BACKOFF_SECONDS)
+    while True:
         try:
-            return llm.chat(messages, **kwargs)
+            return budget.chat(llm, messages, **kwargs)
         except LLMError:
-            if attempt >= SERVICE_RETRY_LIMIT:
+            delay = next(delays, None)
+            if delay is None or not budget.available(delay):
                 raise
-            time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-    raise AssertionError("unreachable")
+            time.sleep(delay)
 
 
 def degraded_teaching(block) -> tuple[str, list[dict], list[dict]]:
@@ -343,7 +383,8 @@ def degraded_teaching_out(block, *, depth: str, difficulty: str,
 
 
 def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
-              depth: str, available_analogies=(), *, style: str = "default") -> tuple[str, list[dict], list[dict]]:
+              depth: str, available_analogies=(), *, style: str = "default",
+              deadline: float | None = None) -> tuple[str, list[dict], list[dict]]:
     system = teaching_system(assistant, learner_profile, plan, depth, style)
     if available_analogies:
         system += "\n\n可用类比（优先使用，贴合生活）：\n" + "\n".join(
@@ -354,10 +395,12 @@ def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
                    '（可加引导语“就像……”），不要改写类比本身；不相关则不用。')
     messages = [{"role": "system", "content": system}, {"role": "user", "content": teaching_message(block)}]
     llm = get_llm()
-    last_error: Exception | None = None
-    for attempt in range(FORMAT_RETRY_LIMIT + 1):
+    if deadline is None:
+        deadline = time.monotonic() + TEACHING_TIMEOUT
+    budget = _CallBudget(GENERATION_ATTEMPTS, deadline)
+    while True:
         content = _chat_with_retry(
-            llm, messages, json_mode=True, temperature=0.4,
+            llm, messages, budget, json_mode=True, temperature=0.4,
             max_tokens=5000 if depth == "deep" else 3000,
         )
         try:
@@ -366,11 +409,9 @@ def _generate(block, assistant, learner_profile, plan: DifficultyPlan,
             checkpoints = normalize_checkpoints(json.loads(content).get("checkpoints"), lecture)
             return lecture, questions, checkpoints
         except (ValueError, TypeError, KeyError) as exc:
-            last_error = exc
-            if attempt >= FORMAT_RETRY_LIMIT:
-                break
+            if not budget.available():
+                raise ValueError(f"模型输出修复失败：{_clip(exc, 200)}") from exc
             messages = messages + [{"role": "assistant", "content": content}, _repair_message(exc)]
-    raise ValueError(f"模型输出修复失败：{_clip(last_error, 200)}")
 
 
 # ---------------------------------------------------------------------------
