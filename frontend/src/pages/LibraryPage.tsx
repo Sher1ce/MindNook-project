@@ -1,16 +1,15 @@
 import { CreateChapter } from "../components/ChapterControls";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Search, Plus, ChevronRight, SlidersHorizontal, UploadCloud } from "lucide-react";
 import { api } from "../api/client";
-import { imageFileError, isSupportedImage } from "../utils/imageFiles";
 import type { Document, Chapter, Course, DocumentScope, KnowledgePoint } from "../api/types";
 import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
-import { documentFileAccept, excludeLegacyPpt } from "../components/library/LibraryUploadZone";
+import { documentFileAccept } from "../components/library/LibraryUploadZone";
 import { DocumentPreviewDrawer } from "../components/library/DocumentPreviewDrawer";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
@@ -29,7 +28,6 @@ import { useCategoryTree } from "../hooks/useCategoryTree";
 import { useDocumentGrouping } from "../hooks/useDocumentGrouping";
 import { categorySubjectIds, findCategory } from "../utils/categories";
 import { categoryMasteryPercents } from "../utils/mastery";
-import type { AnomalyKind, DocumentFilters, DocumentSort, StatusFilter } from "../utils/documentGroups";
 import { DocumentGroupList } from "../components/library/DocumentGroupList";
 import { DocumentFilterBar } from "../components/library/DocumentFilterBar";
 import { BulkActionBar } from "../components/library/BulkActionBar";
@@ -37,6 +35,9 @@ import { BulkMoveDialog } from "../components/library/BulkMoveDialog";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { CategoryEditDialog } from "../components/category/CategoryDialogs";
+import { useLibraryActions } from "../components/library/useLibraryActions";
+import { useLibraryFilters } from "../components/library/useLibraryFilters";
+
 export function LibraryPage() {
   const toast = useToast();
   const location = useLocation();
@@ -44,22 +45,18 @@ export function LibraryPage() {
   const [creatingCategory, setCreatingCategory] = useState(false);
   const subjectFilters = useRef<HTMLDivElement>(null);
   const [moreSubjects, setMoreSubjects] = useState(false);
-  const [params, setParams] = useSearchParams();
-  const q = params.get("q") ?? "";
-  const tag = params.get("tag") ?? "";
-  const subjectId = params.get("subject") || undefined;
-  const categoryId = params.get("category") || undefined;
+  const [creatingChapter, setCreatingChapter] = useState(false);
+  const {
+    q, tag, subjectId, categoryId, chapterId, requestedDocument,
+    statusFilter, typeFilter, anomalies, sort, activeFilterCount,
+    filter, setSort, applyFilters, resetFilters, clearSearchFilters,
+  } = useLibraryFilters(setCreatingChapter);
   const { categories, loading: categoriesLoading, loaded: categoriesLoaded, error: categoriesError, reload: reloadCategories } = useCategoryTree();
   const activeCategory = findCategory(categories, categoryId);
   const uploadSubjectId = subjectId === "none" ? undefined : subjectId;
-  const chapterId = params.get("chapter") ?? "";
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [chapterError, setChapterError] = useState("");
   const [chapterRetry, setChapterRetry] = useState(0);
-  const [creatingChapter, setCreatingChapter] = useState(false);
-  const [classifiedDocuments, setClassifiedDocuments] = useState<Document[]>([]);
-  const [resolvedClassifications, setResolvedClassifications] = useState<string[]>([]);
-  const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
   const [subjects, setSubjects] = useState<CategorizedSubject[]>([]);
   // 分类筛选：当前分类子树下的学科；资料/课程卡片都按它聚合。
   const categoryScope = activeCategory ? new Set(categorySubjectIds(activeCategory, subjects)) : null;
@@ -87,12 +84,6 @@ export function LibraryPage() {
   const [autoOrganizing, setAutoOrganizing] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  // 分组列表的筛选/排序进 URL：详情页返回时靠 from 原样复原，链接也可分享。
-  const statusFilter = (params.get("status") ?? "") as StatusFilter;
-  const typeFilter = params.get("type") ?? "";
-  const anomalies = (params.get("anomaly") ?? "").split(",").filter(Boolean) as AnomalyKind[];
-  const sort = (params.get("sort") ?? "recent") as DocumentSort;
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [bulkMoving, setBulkMoving] = useState(false);
   // 课程/讲次归属由后端 /documents/scopes 反推；接口不可用时自动退回两层分组。
   const [scopes, setScopes] = useState<Map<string, DocumentScope>>(() => new Map());
@@ -115,9 +106,6 @@ export function LibraryPage() {
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [uploadState, setUploadState] = useState<{ pct: number; label: string } | null>(null);
-  const [uploadFailures, setUploadFailures] = useState<{ file: File; error: string }[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
   // 上传 / 删除 / 移动资料都会改变分类聚合计数，刷新列表时一并刷新分类树。
   const refresh = useCallback(() => {
@@ -145,7 +133,6 @@ export function LibraryPage() {
     navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
   }, [location, navigate]);
   // 旧深链 ?document=<id> 仍可能来自笔记来源、今日任务等页面：统一跳到详情路由，不再开弹窗。
-  const requestedDocument = params.get("document");
   useEffect(() => {
     if (requestedDocument) navigate(`/library/document/${encodeURIComponent(requestedDocument)}`, { replace: true });
   }, [requestedDocument, navigate]);
@@ -174,9 +161,11 @@ export function LibraryPage() {
     void api.listChapters(uploadSubjectId).then((data) => { if (active) setChapters(data); }).catch((error: unknown) => { if (active) setChapterError(error instanceof Error ? error.message : "章节加载失败"); });
     return () => { active = false; };
   }, [uploadSubjectId, chapterRetry]);
-  function received(document: Document) {
-    if (document.classification || document.needs_confirmation) setClassifiedDocuments((old) => [document, ...old.filter((d) => d.id !== document.id)]);
-  }
+  const {
+    busy, uploadState, uploadFailures, upload, operate, repairWeakPages,
+    classifiedDocuments, pendingClassification, setResolvedClassifications, received,
+    selected, setSelected, toggleSelect, selectMany, runBulk, runBulkDelete,
+  } = useLibraryActions({ uploadSubjectId, chapterId, toast, refresh, loadSubjects });
   const reloadAll = useCallback(async () => { reloadCategories(); await loadSubjects(); }, [reloadCategories, loadSubjects]);
   const load = useCallback(async (silent = false) => {
     // 分类筛选依赖分类树与学科归属，两者就绪前不发起半截请求。
@@ -214,114 +203,11 @@ export function LibraryPage() {
     const timer = setInterval(() => void load(true), 2500);
     return () => clearInterval(timer);
   }, [hasProcessing, load, reloadCategories, loadSubjects]);
-  const filter = useCallback((key: string, value: string) => {
-    if (key === "subject") setCreatingChapter(false);
-    setParams(
-      (old) => {
-        const next = new URLSearchParams(old);
-        // 学科 / 分类是两个互斥的浏览维度：任一为空（「全部资料」）也回到全局。
-        if (key === "subject") {
-          next.delete("chapter");
-          next.delete("category");
-        }
-        if (key === "category") {
-          next.delete("subject");
-          next.delete("chapter");
-        }
-        if (value) next.set(key, value);
-        else next.delete(key);
-        return next;
-      },
-      { replace: true },
-    );
-  }, [setParams]);
   // 分类被删除或深链接失效时回到「全部资料」，避免主区一直空着。
   useEffect(() => {
     if (!categoryId || !categoriesLoaded) return;
     if (!findCategory(categories, categoryId)) filter("category", "");
   }, [categoryId, categoriesLoaded, categories, filter]);
-  function setLibraryParam(key: string, value: string) {
-    setParams((old) => {
-      const next = new URLSearchParams(old);
-      if (value) next.set(key, value);
-      else next.delete(key);
-      return next;
-    }, { replace: true });
-  }
-  // 默认排序不写进 URL，保持链接干净。
-  const setSort = (value: DocumentSort) => setLibraryParam("sort", value === "recent" ? "" : value);
-  function clearSearchFilters() {
-    setParams(
-      (old) => {
-        const next = new URLSearchParams(old);
-        next.delete("q");
-        next.delete("tag");
-        return next;
-      },
-      { replace: true },
-    );
-  }
-  async function upload(files: FileList | File[]) {
-    if (busy) return;
-    const list = excludeLegacyPpt(files, toast);
-    if (!list.length) return;
-    if (list.some((f) => !/\.(pdf|docx|pptx|md|txt|html?)$/i.test(f.name) && !isSupportedImage(f))) {
-      toast("仅支持 PDF、Word（DOCX）、PPTX、Markdown、TXT、HTML 和 PNG / JPEG / WebP / BMP 图片");
-      return;
-    }
-    for (const file of list.filter(isSupportedImage)) {
-      const error = imageFileError(file);
-      if (error) { toast(`${file.name}：${error}`); return; }
-    }
-    setBusy(true);
-    setUploadFailures((old) => old.filter((failure) => !list.includes(failure.file)));
-    let queued = 0;
-    try {
-      for (let i = 0; i < list.length; i++) {
-        setUploadState({ pct: Math.round((i / list.length) * 100), label: `正在上传第 ${i + 1}/${list.length} 份：${list[i].name}` });
-        try {
-          const uploaded = await api.upload(list[i], "", uploadSubjectId, {
-            auto_classify: true, background: true, ...(chapterId ? { chapter_id: chapterId } : {}),
-          });
-          received(uploaded);
-          if (uploaded.status === "processing") queued += 1;
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "上传失败，请重试。";
-          setUploadFailures((old) => [...old, { file: list[i], error: message }]);
-          toast(`${list[i].name}：${message}`);
-        }
-        setUploadState({ pct: Math.round(((i + 1) / list.length) * 100), label: `已提交 ${i + 1}/${list.length} 份` });
-      }
-      if (queued > 0) toast(`已将 ${queued} 份资料加入后台解析队列，完成后将自动刷新`, "success");
-      refresh();
-      await loadSubjects();
-    } finally {
-      setBusy(false); setUploadState(null);
-    }
-  }
-  async function operate(action: () => Promise<unknown>) {
-    setBusy(true);
-    try {
-      await action();
-      refresh();
-      await loadSubjects();
-    } catch (error) {
-      toast(error);
-    } finally {
-      setBusy(false);
-    }
-  }
-  function repairWeakPages(doc: Document) {
-    return operate(async () => {
-      const { repaired_pages, remaining_weak_pages, warnings } = await api.repairWeakPages(doc.id);
-      const remaining = remaining_weak_pages.length;
-      const result = repaired_pages.length
-        ? `已补识 ${repaired_pages.length} 页（第 ${repaired_pages.join("、")} 页）`
-        : remaining ? "本次补识未修复任何页面" : "未发现需补识的缺字或空白弱页";
-      const cleared = !warnings.length && doc.warnings?.length ? "，解析警告已消除" : "";
-      toast(`${result}，剩余 ${remaining} 页弱页${cleared}`, "success");
-    });
-  }
   // 分类树进度徽章：分类节点取子树下学科知识点的掌握度；没有数据（或 0%）的节点不显示。
   const categoryProgress = useMemo(
     () => categoryMasteryPercents(categories, subjects, knowledgePoints),
@@ -339,65 +225,6 @@ export function LibraryPage() {
   });
   const detailState = useMemo(() => ({ from: `${location.pathname}${location.search}` }), [location.pathname, location.search]);
 
-  // 三个筛选项必须一次性写进 URL：分三次 setParams 会各自从旧参数重建，互相覆盖。
-  function applyFilters(next: DocumentFilters) {
-    setParams((old) => {
-      const params = new URLSearchParams(old);
-      const put = (key: string, value: string) => { if (value) params.set(key, value); else params.delete(key); };
-      put("status", next.status);
-      put("type", next.type);
-      put("anomaly", next.anomalies.join(","));
-      return params;
-    }, { replace: true });
-  }
-  function toggleSelect(id: string, checked: boolean) {
-    setSelected((old) => {
-      const next = new Set(old);
-      if (checked) next.add(id); else next.delete(id);
-      return next;
-    });
-  }
-  function selectMany(ids: string[], checked: boolean) {
-    setSelected((old) => {
-      const next = new Set(old);
-      for (const id of ids) { if (checked) next.add(id); else next.delete(id); }
-      return next;
-    });
-  }
-  async function runBulk(kind: "reparse" | "reindex") {
-    const ids = [...selected];
-    if (!ids.length || busy) return;
-    setBusy(true);
-    try {
-      const results = await Promise.allSettled(ids.map((id) => kind === "reparse" ? api.reparse(id) : api.reindex(id)));
-      const ok = results.filter((result) => result.status === "fulfilled").length;
-      toast(`${ok} / ${ids.length} 份${kind === "reparse" ? "已重新解析" : "已重建索引"}`, ok === ids.length ? "success" : "error");
-      setSelected(new Set());
-      refresh();
-      await loadSubjects();
-    } finally { setBusy(false); }
-  }
-  async function runBulkDelete() {
-    const ids = [...selected];
-    if (!ids.length) return;
-    setBusy(true);
-    try {
-      const results = await Promise.allSettled(ids.map((id) => api.deleteDocument(id)));
-      const ok = results.filter((result) => result.status === "fulfilled").length;
-      toast(ok === ids.length ? `已删除 ${ok} 份资料` : `${ok} / ${ids.length} 份已删除，其余失败`, ok === ids.length ? "success" : "error");
-      setSelected(new Set());
-      refresh();
-      await loadSubjects();
-    } finally { setBusy(false); }
-  }
-  const resetFilters = () => {
-    setParams((old) => {
-      const next = new URLSearchParams(old);
-      ["status", "type", "anomaly"].forEach((key) => next.delete(key));
-      return next;
-    }, { replace: true });
-  };
-  const activeFilterCount = (statusFilter ? 1 : 0) + (typeFilter ? 1 : 0) + anomalies.length;
   const scopeLabel = subjectId === "none" ? "未分类资料" : activeSubject?.name ?? activeCategory?.name ?? "全部资料";
 
   return (

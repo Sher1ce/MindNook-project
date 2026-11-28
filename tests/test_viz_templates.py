@@ -28,3 +28,19 @@ def test_visualization_guidance_describes_pairing_animation_and_clipping():
     for text in (guidance, rule):
         for term in (".param-group", ".num-input", "requestAnimationFrame", "ctx.clip()", "<clipPath>"):
             assert term in text
+
+
+def test_unknown_category_response_mutation_does_not_leak_to_default_template():
+    unknown = get_viz_template(None, "local", VizTemplateArgs(category=""))
+    assert unknown.data["category"] is None
+    assert unknown.data["reference_html"] == ""
+    expected_categories = unknown.data["available_categories"].copy()
+    expected_skin = unknown.data["skin_classes"].copy()
+    unknown.data["available_categories"].clear()
+    unknown.data["skin_classes"].clear()
+
+    default = get_viz_template(None, "local", VizTemplateArgs())
+    assert default.data["category"] == "memory_stack"
+    assert default.data["reference_html"].startswith("<!-- title: C 函数调用栈")
+    assert default.data["available_categories"] == expected_categories
+    assert default.data["skin_classes"] == expected_skin

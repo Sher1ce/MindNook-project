@@ -5,6 +5,7 @@ import pytest
 
 from app.config import get_settings
 from app.llm import LLMError
+from app.memory_models import LearnerMemory
 from app.models import (
     Chapter,
     ChatMessage,
@@ -19,6 +20,59 @@ from app.models import (
     now,
 )
 from app.services import ai_tools, memory_bank
+
+
+def test_memory_queries_keep_legacy_scope_and_stable_pagination(db_session):
+    stamp = now()
+    db_session.add_all([
+        LearnerMemory(
+            id=memory_id, user_id=user_id, tier="core", title="复习",
+            summary="摘要", self_note="Spacing", status=status, memory_kind=kind, updated_at=stamp,
+        )
+        for memory_id, user_id, status, kind in (
+            ("mem-a", "local", "active", "legacy"),
+            ("mem-b", "local", "active", "legacy"),
+            ("mem-c", "local", "resolved", "legacy"),
+            ("mem-d", "local", "active", "failure_mode"),
+            ("mem-e", "another", "active", "legacy"),
+        )
+    ])
+    db_session.flush()
+
+    page = memory_bank.list_memories(db_session, user_id="local", q=" spacing ", limit=1, offset=1)
+    assert page.total == 3
+    assert [item.id for item in page.items] == ["mem-b"]
+    assert page.by_tier == {"core": 2, "subject": 0, "chapter": 0, "event": 0}
+
+    for include_resolved, expected in ((False, ["mem-b", "mem-a"]), (True, ["mem-c", "mem-b", "mem-a"])):
+        result = memory_bank.query_learner_memory(
+            db_session, "local",
+            memory_bank.QueryLearnerMemoryArgs(query=" spacing ", include_resolved=include_resolved),
+        )
+        assert [item["id"] for item in result.data["items"]] == expected
+        assert result.data["by_tier"]["core"] == result.data["items"]
+        assert "self_note" not in result.data["items"][0]
+
+
+def test_practice_recovery_at_patched_threshold_uses_memory_bank_clock(db_session, monkeypatch):
+    stamp = now() + timedelta(days=1)
+    monkeypatch.setattr(memory_bank, "now", lambda: stamp)
+    monkeypatch.setattr(memory_bank, "MASTERY_RECOVERY_RATIO", 0.7)
+    batch = memory_bank.PracticeBatchIn(
+        event_kind="practice", total_questions=10, correct_count=6, error_tags=["formula"],
+    )
+    baseline, _ = memory_bank.record_practice_outcome(db_session, batch, user_id="local")
+    assert baseline.is_baseline
+
+    retry = batch.model_copy(update={"correct_count": 7, "error_tags": []})
+    snapshot, resolved_count = memory_bank.record_practice_outcome(db_session, retry, user_id="local")
+    assert snapshot.id == baseline.id
+    assert not snapshot.is_baseline
+    assert snapshot.error_tag is None
+    assert resolved_count == 1
+    resolved = memory_bank.list_memories(db_session, user_id="local", status="resolved")
+    assert len(resolved.items) == 1
+    assert resolved.items[0].updated_at == stamp
 
 
 @pytest.mark.parametrize("field", ["title", "summary", "is_baseline", "status", "occurrence_count", "detail"])
