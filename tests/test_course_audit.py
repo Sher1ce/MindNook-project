@@ -9,7 +9,7 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import Course, CourseLesson, Quiz, QuizAttempt
-from app.services import courses
+from app.services.teaching import courses
 from test_courses import generate_course
 
 

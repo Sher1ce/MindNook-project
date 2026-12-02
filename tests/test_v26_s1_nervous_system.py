@@ -1,11 +1,11 @@
 """v2.6 全站接入 S1 智慧库神经中枢专项测试。"""
-from app.memory_models import LearnerMemory
+from app.models.memory_models import LearnerMemory
 from app.models import (
     KnowledgePoint, KnowledgePointQuestion, Question, Quiz, ReviewItem, Subject, now,
 )
-from app.services import writing
-from app.services.wisdom_observations import emit_domain_signal
-from app.wisdom_models import WisdomObservation
+from app.services.teaching import writing
+from app.services.wisdom.wisdom_observations import emit_domain_signal
+from app.models.wisdom_models import WisdomObservation
 
 
 def test_emit_domain_signal_idempotent_and_health_v26(client, db_session):
@@ -122,7 +122,7 @@ def test_writing_grade_emits_to_s1_wisdom(db_session):
 def test_wisdom_build_messages_preserves_chat_history(db_session):
     from types import SimpleNamespace
     from backend.app.models import ChatMessage, ChatSession
-    from backend.app.services import research
+    from backend.app.services.agent import research
 
     sess = ChatSession(user_id="local", title="泰勒展开讨论")
     db_session.add(sess)

@@ -29,7 +29,7 @@ def append(path, value):
 def serve(snapshot, evidence):
     os.environ.pop("TESTING", None)
     os.environ["DATABASE_URL"] = "sqlite:///" + snapshot.as_posix()
-    from app.services import session_machine as machine
+    from app.services.teaching import session_machine as machine
     from app.main import app
     import uvicorn
     original = machine._bank_chat
@@ -93,7 +93,7 @@ def run(args):
     if evidence.exists():
         raise RuntimeError("Use a new --label; existing evidence will not be overwritten")
     snapshot = folder / "study.snapshot.db"
-    from app.services import session_machine as machine
+    from app.services.teaching import session_machine as machine
     metadata = {"domain": "教", "model": get_settings().deepseek_model,
                 "source_sha256": hashlib.sha256(Path(machine.__file__).read_bytes()).hexdigest(),
                 "generation_prompt_sha256": hashlib.sha256(machine.GENERATION.encode()).hexdigest()}

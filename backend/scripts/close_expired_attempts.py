@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import make_engine
-from app.services.exam_mode import close_expired
+from app.services.teaching.exam_mode import close_expired
 
 
 def main():

@@ -59,3 +59,7 @@ tests/artifacts/
 build/
 dist/
 *.spec
+
+# ---- local archives & temp ----
+*.zip
+backend/Projectsstudy-agenttestsartifactsict-7e80cfbe.pytest_cachecodex/

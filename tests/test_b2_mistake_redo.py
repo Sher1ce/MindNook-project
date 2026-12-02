@@ -9,7 +9,7 @@ from app.models import (
     BlockAttempt, Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, LectureBlock,
     MistakeState, Question, Quiz, ReviewHistory, ReviewItem, Subject, now,
 )
-from app.services.knowledge import link_question
+from app.services.knowledge.knowledge import link_question
 
 
 def _make_question(db_session, *, point=None, quiz=None, qtype="true_false",

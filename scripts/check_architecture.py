@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def scan(root: Path) -> dict[str, str]:
-    """Include the current flat routers and any future routers/ package."""
+    """Inventory router and service packages, including any stray flat routers."""
     app = root / "backend/app"
     files = {p: "router" for p in app.glob("router_*.py")}
     files.update({p: "router" for p in (app / "routers").rglob("*.py")})

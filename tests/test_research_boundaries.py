@@ -12,12 +12,15 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
-from app import db, router_chat
+from app import db
+from app.routers.agent import chat as router_chat
 from app.config import get_settings
 from app.llm import LLMClient, LLMError
 from app.main import app
 from app.models import ChatMessage, WebUsage
-from app.services import downloads, prompts, research, websearch
+from app.services.materials import downloads
+from app.services.platform import prompts
+from app.services.agent import research, websearch
 from test_research_stream import StubLLM, parse_events, single
 
 

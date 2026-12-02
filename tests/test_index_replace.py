@@ -3,8 +3,8 @@
 from sqlalchemy import func, select, text
 
 from app.models import Chunk, Document
-from app.services import documents
-from app.services.parsing import ParsedPage
+from app.services.materials import documents
+from app.services.materials.parsing import ParsedPage
 
 
 def make_document(client, db_session):
@@ -52,7 +52,7 @@ def test_replace_index_twice_does_not_grow_rows(client, db_session):
 
 
 def test_replace_clears_previously_retired_rows(client, db_session):
-    from app.curation_models import CurationRetiredChunk
+    from app.models.curation_models import CurationRetiredChunk
     document = make_document(client, db_session)
     old_ids = list(db_session.scalars(select(Chunk.id).where(
         Chunk.document_id == document.id)))

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app import db  # noqa: E402
-from app.services.assistant_context import STALE_HOURS, close_stale_sessions  # noqa: E402
+from app.services.agent.assistant_context import STALE_HOURS, close_stale_sessions  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

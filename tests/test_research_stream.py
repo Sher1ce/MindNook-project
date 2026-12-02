@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.config import Settings, get_settings
 from app.llm import LLMError, LLMNotConfigured
 from app.models import WebUsage
-from app.services import research, websearch
+from app.services.agent import research, websearch
 
 QUESTION = "2026 年诺贝尔物理学奖颁给了谁？"
 REWRITTEN = "2026 诺贝尔物理学奖"

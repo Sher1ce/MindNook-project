@@ -11,7 +11,7 @@ from sqlalchemy import func, select, text
 
 from app import db
 from app.config import get_settings
-from app.curation_models import CurationRetiredChunk
+from app.models.curation_models import CurationRetiredChunk
 from app.llm import LLMError
 from app.models import (
     AiNote, Chapter, ChatMessage, ChatSession, Chunk, Course, CourseLesson, Document,
@@ -20,7 +20,7 @@ from app.models import (
     LectureBlock, Quiz, QuizAttempt, ReviewItem, Subject, TeachingSession, now,
 )
 from app.schemas.notes import NoteContent
-from app.services import notes_agent
+from app.services.knowledge import notes_agent
 
 
 class CountingLLM:

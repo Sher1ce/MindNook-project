@@ -12,7 +12,7 @@ from app import db
 from app.config import get_settings
 from app.main import app
 from app.models import Subject
-from app.services import documents
+from app.services.materials import documents
 from test_documents import pdf_bytes
 
 
@@ -156,7 +156,7 @@ def test_url_arxiv_subject(client, subject, monkeypatch, kind):
         content = pdf_bytes() if kind == "ingest-arxiv" else ("<article>" + "微积分知识。" * 100 + "</article>").encode()
         return httpx.Response(200, content=content, request=httpx.Request("GET", url))
 
-    monkeypatch.setattr("app.router_documents.download", get)
+    monkeypatch.setattr("app.routers.materials.documents.download", get)
     payload = {"pdf_url": "https://arxiv.org/pdf/1234"} if kind == "ingest-arxiv" else {"url": "https://example.com"}
     response = client.post(f"/api/documents/{kind}", json={**payload, "subject_id": subject["id"]})
     assert response.status_code == 200, response.text

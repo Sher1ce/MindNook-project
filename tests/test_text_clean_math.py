@@ -14,9 +14,9 @@ from sqlalchemy import text
 from app import db
 from app.config import ROOT_DIR
 from app.models import Document
-from app.services import text_clean
+from app.services.materials import text_clean
 
-SCRIPT = ROOT_DIR / "scripts" / "backfill_clean_text.py"
+SCRIPT = ROOT_DIR / "scripts" / "tools" / "backfill_clean_text.py"
 MATH_TOKEN_RE = re.compile(r"[α-ωΑ-Ω≤≥≠∞∑∫→−×÷±√∂∇∈]")
 MATH_SYMBOLS = ("αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ"
                 "×÷±∓≤≥≠≈∞∑∏∫√∂∇∈∉⊂⊃∪∩°′″−⋅…→←↔⇒⇔↑↓"

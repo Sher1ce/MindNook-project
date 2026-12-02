@@ -8,8 +8,8 @@ from sqlalchemy.orm import sessionmaker
 from app import db
 from app.config import get_settings
 from app.models import Base, KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, Question, Quiz, ReviewItem, now
-from app.services.knowledge import link_question
-from app.services.knowledge_evidence import calculate_understanding, record_question_evidence, recompute_understanding
+from app.services.knowledge.knowledge import link_question
+from app.services.knowledge.knowledge_evidence import calculate_understanding, record_question_evidence, recompute_understanding
 
 
 def evidence(count, **changes):

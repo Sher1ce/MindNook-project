@@ -8,7 +8,7 @@ from app.models import (
     BlockAttempt, Course, CourseLesson, KnowledgeDraft, KnowledgeNote,
     KnowledgePoint, LearningEvent, LectureBlock, Subject,
 )
-from app.services import insights
+from app.services.knowledge import insights
 
 
 @pytest.fixture

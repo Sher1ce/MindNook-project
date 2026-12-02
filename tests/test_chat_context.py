@@ -3,12 +3,13 @@ import json
 
 import pytest
 
-from app import router_chat
+from app.routers.agent import chat as router_chat
 from app.models import Course, CourseLesson, KnowledgePoint, Question, Quiz, QuizAttempt, Subject
 from app.schemas import ChatContext
-from app.services import prompts, research
-from app.services.chat_context import HEADER, resolve_context
-from app.services.profile import prompt_context
+from app.services.platform import prompts
+from app.services.agent import research
+from app.services.agent.chat_context import HEADER, resolve_context
+from app.services.knowledge.profile import prompt_context
 
 ID_FIELDS = ("subject_id", "knowledge_point_id", "question_id", "course_id", "lesson_id")
 PAGES = (

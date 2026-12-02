@@ -12,7 +12,7 @@ from app.models import (Chapter, Chunk, Course, CourseLesson, Document, Knowledg
                         KnowledgePoint, KnowledgePointQuestion, LectureBlock, Question,
                         Quiz, QuizAttempt, ReviewItem, Subject, now)
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "tools"))
 from repair_learning_data import FALLBACK_REASON, plan  # noqa: E402
 from learning_repair_store import (apply, backup_database, connect, fingerprint,  # noqa: E402
                                     rollback, validate_paths)
@@ -204,7 +204,7 @@ def test_cli_rejects_output_database_collision_from_other_cwd(repair_database, t
         output = tmp_path / "alias.db"
         output.hardlink_to(repair_database)
     before = db_fingerprint(repair_database)
-    script = Path(__file__).resolve().parents[1] / "scripts" / "repair_learning_data.py"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "tools" / "repair_learning_data.py"
     completed = subprocess.run([sys.executable, str(script), "--db", str(repair_database), "--output", str(output)],
                                cwd=tmp_path, capture_output=True, text=True)
     assert completed.returncode != 0 and "Paths must be distinct" in completed.stderr
@@ -225,7 +225,7 @@ def test_backup_database_snapshots_source_and_refuses_overwrite(repair_database,
 
 def test_cli_apply_defaults_pre_execution_backup_to_backup_dir(repair_database, tmp_path):
     journal, backup_dir = tmp_path / "audit.json", tmp_path / "backups"
-    script = Path(__file__).resolve().parents[1] / "scripts" / "repair_learning_data.py"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "tools" / "repair_learning_data.py"
     command = [sys.executable, str(script), "--db", str(repair_database), "--apply",
                "--journal", str(journal), "--backup-dir", str(backup_dir)]
     original = db_fingerprint(repair_database)

@@ -15,7 +15,7 @@ from app.llm import LLMError
 from app.models import (
     BlockAttempt, Course, CourseLesson, KnowledgePoint, LearningEvent, LectureBlock, Subject,
 )
-from app.services import adaptive, teaching
+from app.services.teaching import adaptive, teaching
 
 
 LECTURE = (

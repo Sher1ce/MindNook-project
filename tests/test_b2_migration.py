@@ -11,7 +11,7 @@ from app.models import (
     LectureBlock, LessonPoint, MistakeState, Question, Quiz, QuizAttempt, ReviewHistory,
     ReviewItem, Subject, now,
 )
-from app.services import mistake_migration
+from app.services.review import mistake_migration
 
 
 @pytest.fixture

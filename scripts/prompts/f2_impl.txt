@@ -4,7 +4,7 @@
 1. `docs/design/f2-negotiation/codex-ruling.md`（**你的裁决**：D1–D8、§4 最小 Schema/校验顺序、§5 Registry、§6 事件信封、§7 MVP 文件级变更窗口与所有权、§8 缓存接线保留项、§9 单消费者契约测试、§10 隔离、§13 十条验收、§14 验证命令与回退）
 2. `docs/tasks/f2-review-sample-gpt.md`（产品审核通过的样例 + §八 产品确认：**样例通过、「预测下一项」纳入 MVP、knowledge_point_id 绑定真实知识点**）
 3. `docs/tasks/F2_interactive_visualization.md`（需求总纲）
-4. 真实仓库相关文件：`frontend/src/components/learning/LearningLecture.tsx`、`frontend/src/pages/learning/LearningContent.tsx`、`frontend/src/pages/learning/useLearningTeach.ts`、`backend/app/services/teaching.py`（teaching_metadata/_save_teaching_variant/teaching_out）、`backend/app/schemas/teaching.py`（BlockTeachOut）、`frontend/src/api/types/learning.ts`
+4. 真实仓库相关文件：`frontend/src/components/learning/LearningLecture.tsx`、`frontend/src/pages/learning/LearningContent.tsx`、`frontend/src/pages/learning/useLearningTeach.ts`、`backend/app/services/teaching/teaching.py`（teaching_metadata/_save_teaching_variant/teaching_out）、`backend/app/schemas/teaching.py`（BlockTeachOut）、`frontend/src/api/types/learning.ts`
 
 ## 实施范围（严格按裁决，不扩不缩）
 ### 后端

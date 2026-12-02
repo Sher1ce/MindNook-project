@@ -6,7 +6,8 @@ from sqlalchemy import select, text
 
 from app import db
 from app.models import ChatMessage
-from app.services import chat_images, research, wisdom_router
+from app.services.agent import chat_images, research
+from app.services.wisdom import wisdom_router
 
 PNG_BASE64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM1sAAAAASUVORK5CYII="

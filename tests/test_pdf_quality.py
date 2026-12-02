@@ -7,13 +7,13 @@ from sqlalchemy import select, text
 from app import db
 from app.config import get_settings
 from app.models import Chunk, Document
-from app.services import documents, pdf_quality
-from app.services.answer_key import find_answer_key
-from app.services.chunking import chunk_pages
-from app.services.parsing import ParsedPage, ParseError, decode_symbol_pua
-from app.services.pdf_layout import rebuild_lines
-from app.services.retrieval import retrieve
-from app.services.sections import normalize_section
+from app.services.materials import documents, pdf_quality
+from app.services.teaching.answer_key import find_answer_key
+from app.services.materials.chunking import chunk_pages
+from app.services.materials.parsing import ParsedPage, ParseError, decode_symbol_pua
+from app.services.materials.pdf_layout import rebuild_lines
+from app.services.materials.retrieval import retrieve
+from app.services.platform.sections import normalize_section
 
 
 def glyph(value, x, y=10, height=10, width=5):
@@ -182,7 +182,7 @@ def test_section_chunks_do_not_cross_boundaries_and_inherit_across_pages():
 
 
 def test_reparse_success_exposes_quality_and_section(client, document, monkeypatch, db_session):
-    from app.curation_models import active_chunk
+    from app.models.curation_models import active_chunk
 
     monkeypatch.setattr(documents, 'parse_file', lambda *a: [ParsedPage('习题1.3\n1.原文√x', 'p.1', ['解析质量警告：待核对'], 'ocr_fallback')])
     response = client.post(f"/api/documents/{document['id']}/reparse")
@@ -201,7 +201,7 @@ def test_reparse_rolls_back_old_chunks_fts_and_warnings(client, document, db_ses
     if failure == 'parse':
         monkeypatch.setattr(documents, 'parse_file', lambda *a: (_ for _ in ()).throw(ParseError('损坏')))
     else:
-        from app.services import curation_changes
+        from app.services.materials import curation_changes
 
         original = curation_changes.retire_chunks
         def fail_after_delete(session, identifier):
@@ -259,7 +259,7 @@ def test_new_columns_migration_is_repeatable(client):
 
 def test_parse_pdf_skips_speculative_radical_ocr_for_long_textbooks(tmp_path, monkeypatch):
     from contextlib import contextmanager
-    from app.services import parsing, pdf_layout
+    from app.services.materials import parsing, pdf_layout
 
     pdf_file = tmp_path / 'calculus.pdf'
     pdf_file.write_bytes(b'%PDF-1.4\n%fake\n')

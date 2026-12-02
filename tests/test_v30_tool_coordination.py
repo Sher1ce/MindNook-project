@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import router_ai
+from app.routers.agent import ai as router_ai
 from app.config import get_settings
 from app.llm import LLMError
 from app.models import KnowledgePrerequisite
-from app.services import agent_engine, ai_tools, chat_images, research
-from app.services.ai_tool_code import _MAX_STEPS, _Interpreter, _parse
-from app.services.ai_tool_router import select_tool_labels
-from app.services.llm import ToolReply
+from app.services.agent import agent_engine, ai_tools, chat_images, research
+from app.services.agent.ai_tool_code import _MAX_STEPS, _Interpreter, _parse
+from app.services.agent.ai_tool_router import select_tool_labels
+from app.services.agent.llm import ToolReply
 from test_ai_tools import call as call_tool
 from test_ai_tools import make_mistake, make_point, make_question, make_subject
 from test_s2a_agent_engine import DIAGNOSE, MESSAGES, ScriptedLLM, call, exhaust, success, wrapped

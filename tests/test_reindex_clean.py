@@ -9,11 +9,11 @@ from sqlalchemy import func, select, text
 
 from app import db
 from app.config import ROOT_DIR
-from app.curation_models import CurationItem, CurationJob, DocumentVersion
+from app.models.curation_models import CurationItem, CurationJob, DocumentVersion
 from app.models import Chunk, Document, Subject
-from app.services.retrieval import retrieve
+from app.services.materials.retrieval import retrieve
 
-SCRIPT = ROOT_DIR / "scripts" / "reindex_clean_chunks.py"
+SCRIPT = ROOT_DIR / "scripts" / "tools" / "reindex_clean_chunks.py"
 
 
 def load_module():
@@ -52,7 +52,7 @@ def make_legacy_document(db_session, *, title="老资料", subject_id=None,
 
 
 def active_chunks(db_session, document_id):
-    from app.curation_models import active_chunk
+    from app.models.curation_models import active_chunk
     return list(db_session.scalars(select(Chunk).where(
         Chunk.document_id == document_id, active_chunk()).order_by(Chunk.ordinal)))
 

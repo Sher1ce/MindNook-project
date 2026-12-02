@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.config import get_settings
 from app.llm import LLMClient
-from app.services.prompts import chat_system
+from app.services.platform.prompts import chat_system
 
 QUESTIONS = {
     "A": "已知 f(x)=x^3(x>=0), -x(x<0)，求 f'_-(0)、f'_+(0)，判断 f'(0) 是否存在",

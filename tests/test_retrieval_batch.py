@@ -3,8 +3,9 @@ import pytest
 from sqlalchemy import event, text
 
 from app.models import Chunk, Document, Subject
-from app.services import retrieval, wisdom_router
-from app.wisdom_models import WisdomNode, WisdomNodeSkill, WisdomSubskill
+from app.services.materials import retrieval
+from app.services.wisdom import wisdom_router
+from app.models.wisdom_models import WisdomNode, WisdomNodeSkill, WisdomSubskill
 
 
 def _add_chunk(session, document, identifier, ordinal, content, **options):

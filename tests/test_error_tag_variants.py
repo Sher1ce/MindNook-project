@@ -7,7 +7,7 @@ import pytest
 
 from app.models import MistakeState, QuizAttempt, now
 from app.schemas.review import ErrorTag
-from app.services import variants
+from app.services.teaching import variants
 
 GENERIC_INSTRUCTION = "生成一道同知识点变式题，改变条件、数值或情境，禁止复制原题。"
 

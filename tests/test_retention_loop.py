@@ -9,7 +9,7 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import Course, CourseLesson, KnowledgePoint, LearningEvent, LectureBlock, Subject, now
-from app.services import retention
+from app.services.review import retention
 
 
 class FakeLoopLLM(FakeLLM):

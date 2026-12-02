@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.models import KnowledgePoint, KnowledgePrerequisite, MistakeState, Subject
-from app.services import insights
+from app.services.knowledge import insights
 
 
 URL = "/api/learning/insights/weekly-report"

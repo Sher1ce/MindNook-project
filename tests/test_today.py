@@ -4,11 +4,12 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from sqlalchemy import func, select
 
-from app import db, router_today, router_review, router_words
+from app import db
+from app.routers.review import today as router_today, review as router_review, words as router_words
 from app.config import get_settings
 from app.models import KnowledgePoint, Question, Quiz, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview
 from app.models import now
-from app.services import review_queue, srs
+from app.services.review import review_queue, srs
 
 
 @pytest.fixture

@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from PIL import Image
 
-from app.services import ocr, parsing
+from app.services.materials import ocr, parsing
 from test_pptx_upload import BODY, NOTES, R, REL_NS, _page, _pptx_bytes, _shape
 
 

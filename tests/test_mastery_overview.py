@@ -13,8 +13,8 @@ from app.models import (
     Subject,
     now,
 )
-from app.services import mastery_overview
-from app.services.knowledge_evidence import STATUSES
+from app.services.knowledge import mastery_overview
+from app.services.knowledge.knowledge_evidence import STATUSES
 
 
 def overview(client):

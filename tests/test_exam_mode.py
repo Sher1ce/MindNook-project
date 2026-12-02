@@ -10,8 +10,8 @@ from app import db
 from app.config import get_settings
 from app.exam_migration import ATTEMPT_COLUMNS, migrate_exam_schema
 from app.models import KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, Question, Quiz, QuizAttempt, ReviewItem
-from app.services import exam_grading, exam_mode
-from app.services.knowledge_evidence import backfill_point
+from app.services.teaching import exam_grading, exam_mode
+from app.services.knowledge.knowledge_evidence import backfill_point
 
 
 @pytest.fixture
@@ -239,7 +239,7 @@ def test_guard_auxiliary_routes_and_release_on_expiry(client, exam):
 
 
 def test_model_failure_sealed_and_retry_pending_only(client, exam, monkeypatch):
-    from app.services.answer_key import save_correction
+    from app.services.teaching.answer_key import save_correction
     with db.SessionLocal() as session:
         q = session.get(Question, exam["questions"][1])
         q.type, q.answer = "short_answer", "reference"
@@ -390,7 +390,7 @@ def test_complete_draft_timeout_has_no_unanswered(client, exam):
 
 def test_pending_and_unanswered_events_never_backfill_evidence(client, exam):
     from app.models import LearningEvent
-    from app.services.knowledge_evidence import record_learning_event
+    from app.services.knowledge.knowledge_evidence import record_learning_event
     attempt = start(client, exam)
     exam["clock"][0] += timedelta(seconds=61)
     client.get(path(exam, attempt))
@@ -432,7 +432,7 @@ def test_stale_judging_token_cannot_write_then_lease_takeover(client, exam, monk
 
 
 def test_grading_side_effects_rollback_atomically(client, exam, monkeypatch):
-    from app.services import knowledge_evidence
+    from app.services.knowledge import knowledge_evidence
     attempt = start(client, exam)
     original = knowledge_evidence.add_evidence
 

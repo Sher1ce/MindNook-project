@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.models import KnowledgePoint, KnowledgePointQuestion, KnowledgePrerequisite, Subject
-from app.services import assistant_ask
-from app.services.assistant_context import build_context
+from app.services.agent import assistant_ask
+from app.services.agent.assistant_context import build_context
 from test_ai_tools import failure, success
 from test_assistant_context import assistant_data  # noqa: F401
 

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.llm import LLMClient
-from app.services import agent_engine, ai_tools, llm as tool_llm
+from app.services.agent import agent_engine, ai_tools, llm as tool_llm
 from test_s2a_agent_engine import (
     DIAGNOSE, MESSAGES, chat_path, chunk, events, exhaust, install_llm, success,
 )

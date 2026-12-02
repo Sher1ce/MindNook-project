@@ -8,14 +8,16 @@ import pytest
 from fastapi import HTTPException
 from openai import OpenAI
 
-from app import db, router_chat
+from app import db
+from app.routers.agent import chat as router_chat
 from app.config import Settings, get_settings
 from app.llm import LLMClient, LLMError
 from app.models import Question, Quiz
-from app.services import agent_engine, ai_tools, research, wisdom_router
-from app.services.ai_contract import STATUS_OK, result_envelope, utc_now_iso
-from app.services.llm import ToolCall, ToolReply
-from app.services.wisdom_policy import PolicyDecision
+from app.services.agent import agent_engine, ai_tools, research
+from app.services.wisdom import wisdom_router
+from app.services.agent.ai_contract import STATUS_OK, result_envelope, utc_now_iso
+from app.services.agent.llm import ToolCall, ToolReply
+from app.services.wisdom.wisdom_policy import PolicyDecision
 
 MESSAGES = [{"role": "system", "content": "请提供学习引导。"}, {"role": "user", "content": "应力集中"}]
 DIAGNOSE = PolicyDecision("DIAGNOSE_STEP", "diagnostic_probe_step", ("neutral_single_step_probe",), 340)

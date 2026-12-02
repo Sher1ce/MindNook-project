@@ -4,10 +4,12 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import select, text
 
-from app import db, router_review, router_today
+from app import db
+from app.routers.review import review as router_review, today as router_today
 from app.config import get_settings
 from app.models import Chapter, Document, Question, Quiz, ReviewItem, Subject, UserSettings
-from app.services import quiz as quiz_service, review_queue, srs
+from app.services.teaching import quiz as quiz_service
+from app.services.review import review_queue, srs
 
 
 @pytest.fixture

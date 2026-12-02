@@ -12,9 +12,9 @@ from sqlalchemy import func, select
 from app import db
 from app.llm import FakeLLM, LLMError, LLMNotConfigured
 from app.models import Chunk, Document, PaperAnalysis, Question, Quiz
-from app.paper_schemas import PaperQuestionsIn
-from app.services import papers
-from app.services.parsing import ParseError
+from app.schemas.paper_schemas import PaperQuestionsIn
+from app.services.materials import papers
+from app.services.materials.parsing import ParseError
 
 
 @pytest.fixture

@@ -14,8 +14,8 @@ from app import db
 from app.models import (
     Analogy, Course, CourseLesson, KnowledgePoint, LearningEvent, LectureBlock, Subject,
 )
-from app.services import analogies, teaching
-from app.services.adaptive import MEDIUM_PLAN
+from app.services.teaching import analogies, teaching
+from app.services.teaching.adaptive import MEDIUM_PLAN
 
 
 LECTURE = (

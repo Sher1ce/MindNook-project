@@ -2,7 +2,7 @@
 
 只读工具的参数 schema：每级 additionalProperties=false，
 ID 1–64、Query 1–200、limit 按工具上限。响应是 ToolResult 字典，
-由 `services/ai_contract.py` 构造，不在本模块声明为模型。
+由 `services/agent/ai_contract.py` 构造，不在本模块声明为模型。
 
 `get_mistakes` 的 point_id / subject_id 严格 oneOf 互斥（裁决 §4.6）。
 """

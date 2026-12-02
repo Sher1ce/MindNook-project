@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.config import Settings, get_settings
 from app.models import Chunk
-from app.services import ocr, ocr_calibrate, ocr_layout, parsing
+from app.services.materials import ocr, ocr_calibrate, ocr_layout, parsing
 
 
 PNG = base64.b64decode(

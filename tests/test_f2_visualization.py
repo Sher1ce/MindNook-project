@@ -14,8 +14,8 @@ from sqlalchemy import select
 from app import db
 from app.models import Course, CourseLesson, KnowledgePoint, LectureBlock, Subject
 from app.schemas.visualization import BinomialVizV1
-from app.services import teaching
-from app.services import teaching_visualization as viz
+from app.services.teaching import teaching
+from app.services.teaching import teaching_visualization as viz
 
 SPEC = json.loads(viz.ASSET_PATH.read_text(encoding="utf-8"))["public_spec"]
 CASES = json.loads(

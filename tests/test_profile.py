@@ -5,10 +5,11 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from app import db, router_chat
+from app import db
+from app.routers.agent import chat as router_chat
 from app.config import get_settings
 from app.models import KnowledgePoint, LearnerProfile, Question, Quiz, ReviewItem, now
-from app.services import research
+from app.services.agent import research
 
 
 PROFILE = {"goal": "考研", "level": "基础薄弱", "preference": "直接答案", "daily_minutes": 45}

@@ -12,7 +12,7 @@ from sqlalchemy import func, select, text
 from app import db
 from app.config import get_settings
 from app.models import Chunk, Document, Subject, WritingSubmission, WritingTask, now
-from app.services import documents, embeddings, packs
+from app.services.materials import documents, embeddings, packs
 
 
 @pytest.fixture

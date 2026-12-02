@@ -4,7 +4,8 @@ from datetime import datetime
 import pytest
 from sqlalchemy import func, select, update
 
-from app import db, router_quotes
+from app import db
+from app.routers.system import quotes as router_quotes
 from app.config import get_settings
 from app.data.quotes_seed import QUOTES
 from app.models import DailyQuote, QuoteFavorite, QuotePreference

@@ -3,8 +3,8 @@ import json
 from types import SimpleNamespace
 
 from app.models import ChatSession, Chunk, Course, CourseLesson, Document, KnowledgePoint, PaperAnalysis, Subject
-from app.services import ai_tool_math
-from app.wisdom_models import WisdomDiagnosis, WisdomNode, WisdomNodeSkill, WisdomSubskill
+from app.services.agent import ai_tool_math
+from app.models.wisdom_models import WisdomDiagnosis, WisdomNode, WisdomNodeSkill, WisdomSubskill
 
 
 def _tool(client, name: str, arguments: dict | None = None) -> dict:
@@ -223,7 +223,7 @@ def test_wisdom_vocab_paper_and_english_tools(client, monkeypatch, db_session):
     paper_forb = _tool(client, "get_paper_summary", {"analysis_id": other_paper.id})
     assert paper_forb["status"] == "forbidden"
 
-    monkeypatch.setattr("app.services.ai_tool_subjects.get_settings", lambda: SimpleNamespace(llm_api_key=""))
+    monkeypatch.setattr("app.services.agent.ai_tool_subjects.get_settings", lambda: SimpleNamespace(llm_api_key=""))
     essay_no_key = _tool(
         client,
         "grade_english_essay",

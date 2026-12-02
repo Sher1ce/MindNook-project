@@ -3,7 +3,7 @@
 ## 背景（必读）
 - `docs/tasks/f2-a-content.md`（现有审阅稿：三题、锚点、绑定方案、阻断说明）
 - `docs/design/f2-negotiation/codex-ruling.md` §4/§7/§10/§13
-- `backend/app/services/teaching_visualization.py`、`backend/app/assets/teaching/binomial_v1.json`、`frontend/src/components/visualization/*`
+- `backend/app/services/teaching/teaching_visualization.py`、`backend/app/assets/teaching/binomial_v1.json`、`frontend/src/components/visualization/*`
 - 已知约束：**教学管线自动为每个讲解块补 2 个检查点**（所以不能靠"无检查点块"）
 
 ## 任务 A：前端折叠（Z 方案）

@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 
 from app.llm import FakeLLM, LLMError, LLMNotConfigured
 from app.models import Chunk, Document, PaperAnalysis, PaperComparison
-from app.services import paper_compare
-from app.services.limits import ResourceLimitError
+from app.services.materials import paper_compare
+from app.services.platform.limits import ResourceLimitError
 
 from paper_compare_fixtures import (
     assert_empty,

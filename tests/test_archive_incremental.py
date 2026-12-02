@@ -14,7 +14,8 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.models import ArchiveJob, Chapter, Chunk, Document, KnowledgePoint, Subject, now
-from app.services import archive, prompts
+from app.services.materials import archive
+from app.services.platform import prompts
 from test_archive import RecordingLLM, record, subject
 
 

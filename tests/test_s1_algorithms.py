@@ -5,18 +5,18 @@ from datetime import datetime, timedelta, timezone
 import math
 import pytest
 
-from backend.app.services.wisdom_grader import grade_micro_check
-from backend.app.services.wisdom_policy import (
+from backend.app.services.wisdom.wisdom_grader import grade_micro_check
+from backend.app.services.wisdom.wisdom_policy import (
     MAX_BRIEF_BYTES, MAX_BRIEF_TOKENS, render_degraded_reply, select_pedagogical_action, serialize_tutor_brief,
 )
-from backend.app.services.wisdom_scoring import (
+from backend.app.services.wisdom.wisdom_scoring import (
     ProbeCandidate, QueueCandidate, SubskillEvidence, beta_cdf, compute_beta_posterior,
     compute_effective_importance, compute_queue_scores, compute_urgency_weight, determine_subskill_status,
     discriminative_pair_ratio, filter_eligible_evidences, has_unresolved_direct_error_30d,
     posterior_from_alpha_beta, retention_half_life_days, schedule_dual_queue,
     score_diagnostic_trigger, select_best_probe,
 )
-from backend.app.services.wisdom_subskills_logic import (
+from backend.app.services.wisdom.wisdom_subskills_logic import (
     PromotionSource, ReplaySample, SubskillDescriptor, check_promotion_eligibility,
     evaluate_merge_decision, grading_contract_fingerprint, has_condition_conflict,
     normalize_skill_text, recall_top_k_candidates, token_jaccard, weighted_subskill_similarity,

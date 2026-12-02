@@ -5,7 +5,8 @@ from sqlalchemy import select
 
 from app.models import UserWord, WordReview, now
 from app.config import get_settings
-from app.services import wordbook as service, websearch
+from app.services.review import wordbook as service
+from app.services.agent import websearch
 
 
 def add(client, word="abandon"):

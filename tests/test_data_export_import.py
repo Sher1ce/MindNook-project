@@ -18,8 +18,8 @@ from app import db
 from app.config import get_settings
 from app.main import app
 from app.models import Subject
-from app.services import data_portability as service
-from app.services import documents
+from app.services.materials import data_portability as service
+from app.services.materials import documents
 
 
 @pytest.fixture

@@ -11,12 +11,15 @@ from sqlalchemy.orm import sessionmaker
 os.environ["TESTING"] = "1"
 os.environ["EMBEDDINGS"] = "off"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_REPO_ROOT / "backend"))
+sys.path.insert(0, str(_REPO_ROOT))
 
 from app import db
 from app.config import get_settings
 from app.main import app
-from app.services import documents, workspace
+from app.services.materials import documents
+from app.services.agent import workspace
 
 
 @pytest.fixture(autouse=True)
@@ -40,7 +43,7 @@ def lazy_curation(monkeypatch):
     真实异步调度（提交后由 lifespan 线程池消费）由 8011 端到端脚本验证；
     治理用例在需要时显式调用 ``curation_queue.drain_tasks``。
     """
-    from app.services import curation, curation_queue
+    from app.services.materials import curation, curation_queue
 
     pending = []
 

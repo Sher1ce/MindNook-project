@@ -14,9 +14,9 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.models import Chunk, Document, PaperAnalysis, PaperComparison, Subject
-from app.paper_compare_schemas import ComparisonNoteIn, PaperCompareIn
-from app.services import documents, paper_compare, papers
-from app.services.retrieval import retrieve
+from app.schemas.paper_compare_schemas import ComparisonNoteIn, PaperCompareIn
+from app.services.materials import documents, paper_compare, papers
+from app.services.materials.retrieval import retrieve
 
 from paper_compare_fixtures import assert_empty, post_compare, render_export_markdown
 from paper_compare_fixtures import sources as sources

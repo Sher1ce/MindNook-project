@@ -10,7 +10,8 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.models import KnowledgePoint, Subject
-from app.services import classify as classifier, mistakes
+from app.services.materials import classify as classifier
+from app.services.review import mistakes
 
 
 @pytest.fixture
@@ -188,7 +189,7 @@ def test_document_ingestion_chapter_and_auto(client, subject, chapter, monkeypat
         assert response.status_code == 200, response.text
         result = response.json()
     else:
-        monkeypatch.setattr("app.router_documents.download", lambda url, **kw: httpx.Response(200, text="<article>极限</article>", request=httpx.Request("GET", url)))
+        monkeypatch.setattr("app.routers.materials.documents.download", lambda url, **kw: httpx.Response(200, text="<article>极限</article>", request=httpx.Request("GET", url)))
         response = client.post("/api/documents/ingest-url", json={**payload, "url": "https://example.com"})
         assert response.status_code == 200, response.text
         result = response.json()

@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from app import db
 from app.llm import FakeLLM
 from app.models import Chunk, Quiz
-from app.services import courses
+from app.services.teaching import courses
 from test_courses import generate_course
 
 

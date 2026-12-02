@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from app.llm import LLMNotConfigured
 from app.models import Course, CourseLesson, KnowledgePoint, KnowledgePrerequisite, LessonPoint, Subject
-from app.services import course_bootstrap, research
+from app.services.teaching import course_bootstrap
+from app.services.agent import research
 
 
 def test_bootstrap_concurrent_requests_replay_one_course(client, db_session, monkeypatch):

@@ -8,7 +8,7 @@ from docx import Document
 
 from app.config import get_settings
 from app.models import Question, Quiz
-from app.services import workspace
+from app.services.agent import workspace
 
 TITLE = '自测 <script>alert("title")</script>'
 STEM = '选择一项 <img src=x onerror="alert(1)">'

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.models import PaperGuide, PaperAnalysis, new_id, now
-from app.services import paper_guide as guide_service
+from app.services.materials import paper_guide as guide_service
 
 
 @pytest.fixture

@@ -17,8 +17,10 @@ from app.models import (
     Subject, UserWord, now,
 )
 from app.request_limits import UploadBudgetMiddleware
-from app.services import downloads, embeddings, knowledge, limits, ocr, parsing
-from app.services.retrieval import retrieve
+from app.services.materials import downloads, embeddings, ocr, parsing
+from app.services.knowledge import knowledge
+from app.services.platform import limits
+from app.services.materials.retrieval import retrieve
 from test_ocr import PNG
 
 
@@ -103,7 +105,7 @@ def test_vector_candidates_and_heap_are_bounded(client, document, db_session, mo
     for index in range(80):
         db_session.add(Chunk(document_id=document["id"], ordinal=index + 100, text="No lexical overlap", embedding=vector))
     db_session.commit()
-    from app.services import retrieval
+    from app.services.materials import retrieval
     monkeypatch.setattr(retrieval, "MAX_VECTOR_CANDIDATES", 40)
     monkeypatch.setattr(embeddings, "is_available", lambda: True)
     monkeypatch.setattr(embeddings, "embed", lambda _: [vector])

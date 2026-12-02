@@ -13,7 +13,7 @@ from app import db
 from app.llm import FakeLLM, LLMError
 from app.models import Chunk, Course, CourseLesson, Document, Quiz, QuizAttempt, now
 from app.schemas import CourseGenerateIn
-from app.services import courses
+from app.services.teaching import courses
 from test_courses import generate_course
 
 

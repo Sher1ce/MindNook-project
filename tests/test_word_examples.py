@@ -3,7 +3,7 @@ import json
 
 from app.config import get_settings
 from app.llm import LLMNotConfigured
-from app.services import wordbook as service
+from app.services.review import wordbook as service
 
 
 class CountingLLM:

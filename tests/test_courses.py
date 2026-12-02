@@ -9,12 +9,14 @@ from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import db, router_courses
+from app import db
+from app.routers.teaching import courses as router_courses
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.models import Course, CourseLesson
 from app.schemas import CourseTutorIn
-from app.services import courses, research
+from app.services.teaching import courses
+from app.services.agent import research
 
 TUTOR_ANSWER = """## 考查要点
 本题主要考查本课核心公式的适用条件，需要掌握公式成立的前提。

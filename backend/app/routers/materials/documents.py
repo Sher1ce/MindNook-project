@@ -1,0 +1,414 @@
+import logging
+from io import BytesIO
+from pathlib import Path
+from time import perf_counter
+from mimetypes import guess_type
+
+import httpx
+from bs4 import BeautifulSoup
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from ...models.curation_models import DocumentVersion, active_chunk
+from ...schemas.curation_schemas import DocumentVersionDetail, DocumentVersionList
+from ...db import get_db
+from ...models import Chunk, Document, Subject
+from ...schemas import (
+    ArxivIn, AutoOrganizeApplyIn, AutoOrganizeApplyOut, AutoOrganizePreviewIn, AutoOrganizePreviewOut,
+    DocumentAssistantAnalyzeOut, DocumentAssistantApplyIn, DocumentAssistantApplyOut,
+    DocumentDetail, DocumentMergeIn, DocumentMergeOut, DocumentOut, DocumentPatch,
+    DocumentSummaryOut, DuplicateCandidatesOut, OK, SummarizeOut, TextIn, URLIn,
+)
+from ...services.materials import document_assistant, document_organizer, document_repair
+from ...services.materials import documents as service
+from ...services.materials import ocr
+from ...services.platform import limits
+from ...services.platform.auth_context import current_user_id
+from ...services.materials.downloads import download
+from ...services.knowledge.knowledge import point_out, points_for_document
+from ...services.materials.parsing import ParseError, parse_pptx
+from ...services.materials.summarize import summarize_document
+
+router = APIRouter(prefix="/documents", tags=["文档"])
+
+
+class RepairWeakPagesIn(BaseModel):
+    page_numbers: list[int] | None = None
+    max_pages: int = Field(10, ge=1, le=20)
+    use_vision: bool = False
+
+
+@router.get("", response_model=list[DocumentOut])
+def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
+                   limit: int = Query(100, ge=1, le=500),
+                   include_superseded: bool = False,
+                   db: Session = Depends(get_db)):
+    query = select(Document).where(
+        Document.user_id == current_user_id()
+    )
+    if not include_superseded:
+        query = query.where(Document.superseded_by.is_(None))
+    if subject_id is not None:
+        query = query.where(Document.subject_id == (None if subject_id == "none" else subject_id))
+    if q:
+        query = query.where(func.instr(func.casefold(Document.title), q.casefold()) > 0)
+    if tag:
+        query = query.where(text("EXISTS (SELECT 1 FROM json_each(documents.tags) WHERE value=:tag)")).params(tag=tag)
+    rows = db.scalars(query.order_by(Document.created_at.desc(), Document.id.desc()).limit(limit)).all()
+    return service.documents_out(db, rows)
+
+
+@router.post("/upload", response_model=DocumentOut)
+def upload_document(file: UploadFile = File(...), tags: str = Form(""),
+                    subject_id: str | None = Form(None),
+                    chapter_id: str | None = Form(None), auto_classify: bool = Form(False),
+                    background: bool = Form(False),
+                    db: Session = Depends(get_db)):
+    filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".ppt":
+        raise HTTPException(400, "不支持旧版 .ppt 文件，请用 PowerPoint 或 WPS 另存为 .pptx 或 .pdf 后上传。")
+    image = ocr.is_image(filename)
+    if not image and suffix not in {".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm"}:
+        raise HTTPException(422, "仅支持 PDF、DOCX、PPTX、Markdown、TXT 和 HTML 文件")
+    content = file.file.read((ocr.MAX_IMAGE_BYTES if image else limits.MAX_DOCUMENT_BYTES) + 1)
+    if image and len(content) > ocr.MAX_IMAGE_BYTES:
+        raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
+    limits.check_bytes(len(content))
+    if suffix == ".pptx":
+        try:
+            parse_pptx(BytesIO(content))
+        except ParseError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if image:
+        try:
+            limits.check_image(content)
+        except limits.ResourceLimitError:
+            raise
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    document = service.new_document(
+        db, title=Path(filename).stem, filename=filename,
+        source_type="image" if image else ("html" if suffix == ".htm" else suffix[1:]),
+        tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
+        subject_id=subject_id, chapter_id=chapter_id,
+    )
+    if background:
+        saved = service.save_for_background_index(db, document, content, suffix)
+        if saved.status == "processing":
+            service.enqueue_background_index(saved.id, auto_classify=auto_classify)
+        return service.document_out(db, saved)
+    return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
+
+
+@router.post("/text", response_model=DocumentOut)
+def ingest_text(body: TextIn, db: Session = Depends(get_db)):
+    document = service.new_document(db, title=body.title, source_type="text", tags=body.tags, source_url=body.source_url,
+                                    subject_id=body.subject_id, chapter_id=body.chapter_id)
+    return service.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"), body.auto_classify)
+
+
+@router.get("/scopes")
+def document_scopes(subject_id: str | None = None,
+                    limit: int = Query(50, ge=1, le=50),
+                    db: Session = Depends(get_db)):
+    """批量返回资料归属（课程/讲次）供分组用；无法判定的字段为空并给 reason。"""
+    identifier = (subject_id or "").strip()
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return service.visible_document_scopes(db, current_user_id(), identifier or None, limit)
+
+
+@router.get("/search")
+def search_document_content(q: str = "", subject_id: str | None = None,
+                            limit: int = Query(10, ge=1, le=20),
+                            db: Session = Depends(get_db)):
+    """正文级搜索：FTS5 优先，无索引/无命中降级 LIKE（item.engine 标注）。"""
+    query = q.strip()
+    if not query:
+        raise HTTPException(422, "搜索关键词不能为空")
+    identifier = (subject_id or "").strip()
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return service.search_visible_content(db, current_user_id(), query, identifier or None, limit)
+
+
+@router.get("/duplicates/candidates", response_model=DuplicateCandidatesOut)
+def duplicate_candidates(subject_id: str | None = None, db: Session = Depends(get_db)):
+    identifier = (subject_id or "").strip() or None
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return document_organizer.duplicate_candidates(db, current_user_id(), identifier)
+
+
+@router.post("/auto-organize/preview", response_model=AutoOrganizePreviewOut)
+def preview_auto_organize(body: AutoOrganizePreviewIn, db: Session = Depends(get_db)):
+    identifier = (body.subject_id or "").strip()
+    if identifier:
+        service.owned(db, Subject, identifier)
+    return document_organizer.preview_auto_organize(db, current_user_id(), body)
+
+
+@router.post("/auto-organize/apply", response_model=AutoOrganizeApplyOut)
+def apply_auto_organize(body: AutoOrganizeApplyIn, db: Session = Depends(get_db)):
+    return document_organizer.apply_auto_organize(db, current_user_id(), body)
+
+
+@router.post("/merge", response_model=DocumentMergeOut)
+def merge_documents(body: DocumentMergeIn, db: Session = Depends(get_db)):
+    primary = document_organizer.merge_documents(
+        db, current_user_id(), body.primary_id, body.duplicate_ids, body.new_title)
+    return {"primary": service.document_out(db, primary), "duplicate_ids": list(dict.fromkeys(body.duplicate_ids))}
+
+
+@router.post("/{document_id}/unfold", response_model=DocumentOut)
+def unfold_document(document_id: str, db: Session = Depends(get_db)):
+    document = document_organizer.unfold_document(db, current_user_id(), document_id)
+    return service.document_out(db, document)
+
+
+@router.post("/{document_id}/assistant-analyze", response_model=DocumentAssistantAnalyzeOut)
+def assistant_analyze(document_id: str, db: Session = Depends(get_db)):
+    return document_assistant.assistant_analyze(db, current_user_id(), document_id)
+
+
+@router.post("/{document_id}/assistant-apply", response_model=DocumentAssistantApplyOut)
+def assistant_apply(document_id: str, body: DocumentAssistantApplyIn, db: Session = Depends(get_db)):
+    result = document_assistant.assistant_apply(db, current_user_id(), document_id, body)
+    return {**result, "document": service.document_out(db, result["document"])}
+
+
+def download_document(db: Session, url: str, source_type: str, title: str | None = None,
+                      tags: list[str] | None = None, subject_id: str | None = None,
+                      chapter_id: str | None = None, auto_classify: bool = False):
+    document = service.new_document(
+        db, title=title or url, source_type=source_type, source_url=url, tags=tags,
+        subject_id=subject_id, chapter_id=chapter_id,
+    )
+    try:
+        response = download(url)
+    except limits.ResourceLimitError:
+        raise
+    except (ValueError, httpx.InvalidURL) as exc:
+        raise HTTPException(422, "请输入有效的 HTTP 或 HTTPS 地址，检查主机名与端口") from exc
+    except httpx.HTTPError:
+        document.status = "failed"
+        document.error = "下载失败，请检查链接与网络连接"
+        db.add(document)
+        db.commit()
+        return service.document_out(db, document)
+    if source_type == "url":
+        if not title:
+            element = BeautifulSoup(response.text, "html.parser").title
+            if element and element.get_text(strip=True):
+                document.title = element.get_text(strip=True)
+        content, suffix = response.text.encode("utf-8"), ".html"
+    else:
+        content, suffix = response.content, ".pdf"
+    return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
+
+
+@router.post("/ingest-url", response_model=DocumentOut)
+def ingest_url(body: URLIn, db: Session = Depends(get_db)):
+    return download_document(db, body.url, "url", tags=body.tags, subject_id=body.subject_id,
+                             chapter_id=body.chapter_id, auto_classify=body.auto_classify)
+
+
+@router.post("/ingest-arxiv", response_model=DocumentOut)
+def ingest_arxiv(body: ArxivIn, db: Session = Depends(get_db)):
+    return download_document(db, body.pdf_url, "arxiv", body.title, subject_id=body.subject_id,
+                             chapter_id=body.chapter_id, auto_classify=body.auto_classify)
+
+
+@router.get("/{document_id}", response_model=DocumentDetail)
+def get_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    chunks = db.scalars(select(Chunk).where(active_chunk(), Chunk.document_id == document_id).order_by(Chunk.ordinal)).all()
+    preview = "".join(chunk.text if index == 0 else chunk.text[80:]
+                      for index, chunk in enumerate(chunks))[:500]
+    return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview,
+                          has_clean=bool(document.content_clean),
+                          clean_stats=document.clean_stats or None)
+
+
+@router.get("/{document_id}/content")
+def get_content(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    chunks = db.scalars(select(Chunk).where(active_chunk(), Chunk.document_id == document_id)
+                        .order_by(Chunk.ordinal)).all()
+    text = "\n\n".join(chunk.text for chunk in chunks)
+    limit = 400_000
+    return {
+        "id": document.id,
+        "title": document.title,
+        "filename": document.filename,
+        "source_type": document.source_type,
+        "text": text[:limit],
+        "truncated": len(text) > limit,
+        "char_count": len(text),
+        "chunk_count": len(chunks),
+    }
+
+
+def _version_out(version: DocumentVersion) -> dict:
+    snapshot = version.snapshot or {}
+    chunks = snapshot.get("chunks") or []
+    return {"id": version.id, "document_id": version.document_id, "job_id": version.job_id,
+            "reason": version.reason, "content_hash": version.content_hash,
+            "created_at": version.created_at, "title": snapshot.get("title") or "",
+            "subject_id": snapshot.get("subject_id"), "chapter_id": snapshot.get("chapter_id"),
+            "tags": list(snapshot.get("tags") or []),
+            "char_count": snapshot.get("char_count") or 0, "chunk_count": len(chunks)}
+
+
+@router.get("/{document_id}/versions", response_model=DocumentVersionList)
+def list_versions(document_id: str, limit: int = Query(50, ge=1, le=200),
+                  offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    query = select(DocumentVersion).where(
+        DocumentVersion.user_id == document.user_id,
+        DocumentVersion.document_id == document.id)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = db.scalars(query.order_by(DocumentVersion.created_at.desc(),
+                                     DocumentVersion.id.desc()).limit(limit).offset(offset))
+    return {"items": [_version_out(version) for version in rows], "total": total}
+
+
+@router.get("/{document_id}/versions/{version_id}", response_model=DocumentVersionDetail)
+def get_version(document_id: str, version_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    version = db.scalar(select(DocumentVersion).where(
+        DocumentVersion.id == version_id, DocumentVersion.document_id == document.id,
+        DocumentVersion.user_id == document.user_id))
+    if version is None:
+        raise HTTPException(404, "未找到指定版本")
+    return {**_version_out(version), "snapshot": version.snapshot or {}}
+
+
+@router.get("/{document_id}/raw")
+def get_raw(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    path = service.raw_path(document)
+    if path is None:
+        raise HTTPException(404, "原始文件不存在")
+    image_types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                   ".webp": "image/webp", ".bmp": "image/bmp"}
+    media_type = image_types.get(path.suffix.lower()) or guess_type(str(path))[0]
+    if path.suffix.lower() in {".html", ".htm"}:
+        return FileResponse(path, media_type="text/html", filename=document.filename or path.name,
+                            content_disposition_type="attachment", headers={
+                                "Content-Security-Policy": "sandbox; default-src 'none'; script-src 'none'",
+                                "X-Content-Type-Options": "nosniff",
+                            })
+    return FileResponse(path, media_type=media_type or "application/octet-stream")
+
+
+@router.get("/{document_id}/weak-pages")
+def get_weak_pdf_pages(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    return {"document_id": document.id, "weak_pages": document_repair.identify_weak_pdf_pages(db, document),
+            "warnings": service.filter_actionable_warnings(document.warnings or [])}
+
+
+@router.get("/{document_id}/pages/{page_number}/image")
+def get_pdf_page_image(document_id: str, page_number: int, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    png = document_repair.render_pdf_page_png(document_repair.pdf_upload_path(document), page_number)
+    return Response(png, media_type="image/png", headers={
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/{document_id}/repair-weak-pages")
+def repair_weak_pdf_pages(document_id: str, body: RepairWeakPagesIn, db: Session = Depends(get_db)):
+    return document_repair.repair_pdf_weak_pages(
+        db, current_user_id(), document_id, page_numbers=body.page_numbers,
+        max_pages=body.max_pages, use_vision=body.use_vision,
+    )
+
+
+@router.patch("/{document_id}", response_model=DocumentOut)
+def patch_document(document_id: str, body: DocumentPatch, db: Session = Depends(get_db)):
+    document = service.patch_document(db, current_user_id(), document_id, body)
+    return service.document_out(db, document)
+
+
+@router.post("/{document_id}/reindex", response_model=DocumentOut)
+def reindex_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    return service.document_out(db, service.index_document(db, document))
+
+
+@router.post("/{document_id}/reparse", response_model=DocumentOut)
+def reparse_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    if document.status == "processing":
+        raise HTTPException(409, "文档正在处理中，请稍后重试")
+    document = service.index_document(db, document)
+    if document.error:
+        raise HTTPException(422, document.error + "；原有片段已保留")
+    return service.document_out(db, document)
+
+
+@router.post("/{document_id}/summarize", response_model=SummarizeOut)
+def summarize(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    started = perf_counter()
+    summary, points = summarize_document(db, document)
+    return SummarizeOut(document_id=document.id, summary=summary,
+                        knowledge_points=[point_out(db, kp) for kp in points],
+                        elapsed_ms=round((perf_counter() - started) * 1000))
+
+
+@router.get("/{document_id}/summary", response_model=DocumentSummaryOut, response_model_exclude_unset=True)
+def get_summary(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    return DocumentSummaryOut(summary=document.summary or None, status=document.summary_status,
+                              **service.history_state(db, document),
+                              knowledge_points=[point_out(db, kp) for kp in points_for_document(db, document)])
+
+
+@router.delete("/{document_id}", response_model=OK)
+def delete_document(document_id: str, db: Session = Depends(get_db)):
+    document = service.owned(db, Document, document_id)
+    original = None
+    quarantined = None
+    if document.file_path:
+        try:
+            original = (service.STORAGE_ROOT / document.file_path).resolve()
+            if not original.is_relative_to(service.STORAGE_ROOT.resolve()):
+                raise OSError("原始文件路径超出存储目录")
+            if original.is_file():
+                quarantine_dir = (original.parent / ".quarantine").resolve()
+                if not quarantine_dir.is_relative_to(original.parent):
+                    raise OSError("隔离目录超出原始文件目录")
+                quarantine_dir.mkdir(exist_ok=True)
+                quarantined = quarantine_dir / f"{service.new_id()}-{original.name}"
+                original.replace(quarantined)
+        except OSError as exc:
+            raise HTTPException(500, "隔离原始文件失败，请检查目录权限") from exc
+    try:
+        from ...services.materials.document_profiles import bump_wisdom_revision
+        from ...models.wisdom_models import DocumentProfile
+        bump_wisdom_revision(db, document_id, user_id=document.user_id)
+        db.query(DocumentProfile).filter(DocumentProfile.document_id == document_id).delete(synchronize_session=False)
+        service.clear_chunks(db, document_id)
+        db.delete(document)
+        db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        finally:
+            if quarantined is not None:
+                quarantined.replace(original)
+        raise
+    if quarantined is not None:
+        try:
+            quarantined.unlink()
+        except OSError:
+            logging.getLogger(__name__).warning("文档已删除，隔离文件清理失败：%s", quarantined, exc_info=True)
+    return OK()

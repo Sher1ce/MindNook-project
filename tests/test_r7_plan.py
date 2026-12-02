@@ -15,8 +15,8 @@ from app.models import (
     DailyTaskCompletion, Document, LearningEvent, MistakeState, ReviewHistory, ReviewItem,
     Subject, UserSettings, UserWord, WordReview,
 )
-from app.services import daily_plan
-from app.services.srs import review_date
+from app.services.teaching import daily_plan
+from app.services.review.srs import review_date
 from test_b2_daily_plan import (
     block_question, make_course, make_point, make_question, make_review, set_budget,
 )

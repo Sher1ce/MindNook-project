@@ -11,8 +11,8 @@ from app.models import (
     KnowledgePointDocument, KnowledgePointQuestion, LessonPoint, MistakeState,
     Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem, Subject, now,
 )
-from app.services.assistant_context import Builder, build_context
-from app.services.ai_contract import encode_size
+from app.services.agent.assistant_context import Builder, build_context
+from app.services.agent.ai_contract import encode_size
 
 
 @pytest.fixture

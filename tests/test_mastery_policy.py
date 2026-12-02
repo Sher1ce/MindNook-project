@@ -7,8 +7,8 @@ from sqlalchemy import literal, select
 from sqlalchemy.sql import visitors
 
 from app.models import KnowledgePoint, Subject, now
-from app.services import mastery_policy as policy
-from app.services.knowledge_evidence import STATUSES
+from app.services.knowledge import mastery_policy as policy
+from app.services.knowledge.knowledge_evidence import STATUSES
 
 
 @pytest.mark.parametrize("index,status", enumerate(STATUSES))

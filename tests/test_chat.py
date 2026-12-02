@@ -38,7 +38,7 @@ def test_scope_inheritance_explicit_empty_and_override(client, document):
 
 
 def test_invalid_citations_are_removed(client, document, monkeypatch):
-    from app import router_chat
+    from app.routers.agent import chat as router_chat
 
     class Stub:
         def chat(self, *args, **kwargs):
@@ -88,7 +88,7 @@ def test_llm_retries(monkeypatch, succeeds):
 
 
 def test_whitespace_only_stream_emits_error_and_does_not_save_messages(client, monkeypatch):
-    from app.services import research
+    from app.services.agent import research
 
     def blank_answer(plan):
         yield " \n\t"
@@ -114,7 +114,7 @@ def test_whitespace_only_stream_emits_error_and_does_not_save_messages(client, m
     ("fallback", "引用[1][W1]"),
 ])
 def test_citation_cleanup_keeps_local_and_web_indices_separate(web_search, expected):
-    from app.services.chat_router_helpers import strip_invalid_citations
+    from app.services.agent.chat_router_helpers import strip_invalid_citations
 
     assert strip_invalid_citations(
         "引用[1][9][W1][W9]", {1: {}}, [{"index": 1}], web_search,

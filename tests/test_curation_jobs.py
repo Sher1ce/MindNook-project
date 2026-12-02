@@ -6,9 +6,9 @@ import pytest
 from sqlalchemy import func, select, text
 
 from app import db
-from app.curation_models import CurationItem, CurationJob, DocumentVersion, active_chunk
+from app.models.curation_models import CurationItem, CurationJob, DocumentVersion, active_chunk
 from app.models import Chunk, Document, now
-from app.services import curation
+from app.services.materials import curation
 from test_curation import BASE, NETWORK, content, rows
 
 

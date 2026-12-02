@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from app import db as app_db
 from app.config import ROOT_DIR
 from app.models import LectureBlock, Quiz, TeachingSession, now
-from app.services import assistant_context
+from app.services.agent import assistant_context
 from test_assistant_context import assistant_data  # noqa: F401
 from test_assistant_ask import Model  # noqa: F401
 
@@ -135,7 +135,7 @@ def test_cleanup_script_dry_run_does_not_write_and_apply_is_idempotent(
 
 
 def test_home_ask_not_blocked_while_course_ask_is(client, assistant_data, monkeypatch):
-    from app.services import assistant_ask
+    from app.services.agent import assistant_ask
 
     model = Model()
     monkeypatch.setattr(assistant_ask, "get_llm", lambda: model)

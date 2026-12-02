@@ -14,11 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
-from app import db, router_review, router_today
+from app import db
+from app.routers.review import review as router_review, today as router_today
 from app.config import get_settings
 from app.main import app
 from app.models import ReviewItem, now
-from app.services import review_queue, srs
+from app.services.review import review_queue, srs
 
 
 def main():

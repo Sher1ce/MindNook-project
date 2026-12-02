@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import event, func, select, text
 
-from app import db, router_quizzes
+from app import db
+from app.routers.teaching import quizzes as router_quizzes
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.main import app
@@ -17,8 +18,11 @@ from app.models import (
     KnowledgePointQuestion, Quiz, QuizAttempt,
     ReviewItem, Subject, WordReview, WritingSubmission, WritingTask, now,
 )
-from app.services import archive, embeddings, idempotency, knowledge, packs, srs, wordbook
-from app.services.quiz import Grade
+from app.services.materials import archive, embeddings, packs
+from app.services.platform import idempotency
+from app.services.knowledge import knowledge
+from app.services.review import srs, wordbook
+from app.services.teaching.quiz import Grade
 from test_review import submit_wrong
 from test_writing import INLINE
 
@@ -237,7 +241,7 @@ def test_quiz_error_invalidates_an_older_review_schedule(client, quiz):
 
 
 def test_review_api_returns_conflict_if_state_changes_while_grading(client, quiz, db_session, monkeypatch):
-    from app import router_review
+    from app.routers.review import review as router_review
     point = link_point(db_session, quiz)
     submit_wrong(client, quiz)
     item = client.get("/api/review/items").json()[0]

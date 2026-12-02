@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import math
 
-from backend.app.services.wisdom_graph_algo import (
+from backend.app.services.wisdom.wisdom_graph_algo import (
     ClusterCandidate,
     CrossNodePair,
     DiagnosisEvent,

@@ -1,8 +1,8 @@
 from datetime import datetime, timedelta
 
-from app import router_review
+from app.routers.review import review as router_review
 from app.models import ReviewItem, now
-from app.services import review_queue, srs
+from app.services.review import review_queue, srs
 
 
 def submit_wrong(client, quiz):

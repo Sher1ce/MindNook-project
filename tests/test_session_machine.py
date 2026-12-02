@@ -12,7 +12,7 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM as BaseFakeLLM, LLMError
 from app.models import Course, CourseLesson, LearningEvent, LectureBlock, SessionTurn, Subject, TeachingSession
-from app.services import session_machine as machine
+from app.services.teaching import session_machine as machine
 
 
 def bank():

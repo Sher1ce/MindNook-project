@@ -191,7 +191,7 @@ def _load_settings() -> Settings:
 def get_settings() -> Settings:
     settings = _load_settings()
     if settings.auth_enabled:
-        from .services.auth_context import bound_user_id
+        from .services.platform.auth_context import bound_user_id
 
         # Legacy callers still read default_user_id. Give them the same owner
         # as converted callers without mutating the cached desktop settings.

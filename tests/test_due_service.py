@@ -16,9 +16,9 @@ from app.models import (
     LearningEvent, LectureBlock, LessonPoint, MistakeState, Question, Quiz,
     ReviewItem, Subject,
 )
-from app.services import retention, review_queue
-from app.services.due_service import due_reviews, scan_due
-from app.services.srs import review_date
+from app.services.review import retention, review_queue
+from app.services.review.due_service import due_reviews, scan_due
+from app.services.review.srs import review_date
 
 FIXED = datetime(2026, 11, 14, 8, 0)  # 无时区 = UTC，与生产存储口径一致
 

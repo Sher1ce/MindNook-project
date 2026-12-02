@@ -10,8 +10,8 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.main import create_app
 from app.models import Chunk, Course, Document, KnowledgePoint, LearningEvent, Question, Quiz, Subject
-from app.services import embeddings
-from app.services.retrieval import retrieve
+from app.services.materials import embeddings
+from app.services.materials.retrieval import retrieve
 
 
 def test_missing_tavily(client):

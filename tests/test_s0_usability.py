@@ -17,10 +17,10 @@ from app.models import (
     KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion, Question,
     QuizAttempt, ReviewItem, Subject, now,
 )
-from app.services.knowledge import link_document, link_question, normalized_stem, similar_names, upsert_points
+from app.services.knowledge.knowledge import link_document, link_question, normalized_stem, similar_names, upsert_points
 
 ROOT = Path(__file__).resolve().parents[1]
-MERGER = ROOT / "scripts" / "merge_knowledge_points.py"
+MERGER = ROOT / "scripts" / "tools" / "merge_knowledge_points.py"
 
 
 @pytest.mark.parametrize("left,right,expected", [

@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.llm import LLMClient
-from app.services import research_web, teaching
+from app.services.agent import research_web
+from app.services.teaching import teaching
 
 
 @pytest.fixture

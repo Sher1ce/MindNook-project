@@ -10,8 +10,8 @@ from sqlalchemy import select, text
 
 from app.config import ROOT_DIR, Settings
 from app.models import Chunk, Document
-from app.services.chunking import chunk_pages
-from app.services.parsing import ParsedPage, parse_file
+from app.services.materials.chunking import chunk_pages
+from app.services.materials.parsing import ParsedPage, parse_file
 
 
 def pdf_bytes(blank=False):
@@ -49,7 +49,7 @@ def test_text_list_detail_patch_reindex_delete(client, document, db_session):
     assert result["chunk_count"] == document["chunk_count"]
     assert db_session.scalar(text("SELECT count(*) FROM chunk_fts")) == result["chunk_count"]
     stored = db_session.get(Document, identifier)
-    from app.services.documents import STORAGE_ROOT
+    from app.services.materials.documents import STORAGE_ROOT
     file_path = STORAGE_ROOT / stored.file_path
     assert stored.file_path.startswith("data/uploads/") and file_path.exists()
     assert client.delete(f"/api/documents/{identifier}").json() == {"ok": True}
@@ -98,7 +98,7 @@ def test_url_and_arxiv_ingest_are_mocked(client, monkeypatch):
         body = pdf_bytes() if "arxiv" in url else ("<html><title>网页标题</title><article>" + "应力集中现象。" * 80 + "</article></html>").encode()
         return httpx.Response(200, content=body, request=httpx.Request("GET", url))
 
-    monkeypatch.setattr("app.router_documents.download", get)
+    monkeypatch.setattr("app.routers.materials.documents.download", get)
     result = client.post("/api/documents/ingest-url", json={"url": "https://example.com/page", "tags": ["网页"]}).json()
     assert result["status"] == "ready" and result["title"] == "网页标题"
     result = client.post("/api/documents/ingest-arxiv", json={"pdf_url": "https://arxiv.org/pdf/1234", "title": "论文"}).json()
@@ -111,7 +111,7 @@ def test_download_failure_and_bad_url(client, monkeypatch):
         raise httpx.ConnectError("连接失败")
 
     with monkeypatch.context() as patch:
-        patch.setattr("app.router_documents.download", fail)
+        patch.setattr("app.routers.materials.documents.download", fail)
         result = client.post("/api/documents/ingest-url", json={"url": "https://example.com"}).json()
     assert result["status"] == "failed" and result["error"]
     assert client.post("/api/documents/ingest-url", json={"url": "file:///secret"}).status_code == 422

@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import config as app_config, db
 from app.main import create_app
-from app.services.auth_service import COOKIE_NAME, bootstrap_cloud_auth
+from app.services.platform.auth_service import COOKIE_NAME, bootstrap_cloud_auth
 
 
 def test_bootstrap_rejects_placeholder_secrets(monkeypatch, tmp_path):

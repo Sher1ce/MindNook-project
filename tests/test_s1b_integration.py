@@ -16,9 +16,9 @@ from app.models import (
     Subject,
     now,
 )
-from app.memory_models import LearnerMemory
-from app.services import wisdom_diagnosis, wisdom_router
-from app.wisdom_models import (
+from app.models.memory_models import LearnerMemory
+from app.services.wisdom import wisdom_diagnosis, wisdom_router
+from app.models.wisdom_models import (
     WisdomLink,
     WisdomNode,
     WisdomNodePoint,
@@ -252,7 +252,7 @@ def test_five_state_diagnosis_full_lifecycle_cas_and_reopen(client, db_session):
     assert sub1.json()["outcome"] == "signature_error"
     assert sub1.json()["diagnosis_phase"] == "verify"
 
-    from app.wisdom_models import WisdomPolicyLog
+    from app.models.wisdom_models import WisdomPolicyLog
 
     db_session.expire_all()
     logs_after_1 = (
@@ -468,8 +468,8 @@ def test_disjoint_document_pins_keep_retrieval_strictly_empty(client, db_session
 
 def test_hit_ranking_breaks_ties_and_caps_each_document():
     from app.models import Chunk
-    from app.services.retrieval import Hit
-    from app.services.wisdom_router_helpers import rank_hits
+    from app.services.materials.retrieval import Hit
+    from app.services.wisdom.wisdom_router_helpers import rank_hits
 
     hits = [
         Hit(Chunk(id=chunk_id, document_id=doc_id, ordinal=ordinal), doc_id)

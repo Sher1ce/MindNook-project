@@ -1,3 +1,10 @@
+"""FastAPI application entry and lifespan loop.
+
+`create_app()` registers the API and mounts the built frontend. The
+`lifespan()` hook initializes SQLite, recovers persistent jobs, and stops
+the recovery loop on shutdown.
+"""
+
 from contextlib import asynccontextmanager
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -16,54 +23,54 @@ from starlette.exceptions import HTTPException
 from . import db
 from .config import BUNDLE_DIR, get_settings
 from .llm import LLMError, LLMNotConfigured
-from .router_cards import router as cards
-from .router_ai import router as ai
-from .router_analogies import router as analogies
-from .router_auth import router as auth
-from .router_chat import router as chat
-from .router_checkin import router as checkin
-from .router_data import router as data_portability
-from .router_documents import router as documents
-from .router_ocr import router as ocr
-from .router_quizzes import router as quizzes
-from .router_quizzes import variants_router as variants
-from .router_quotes import router as quotes
-from .router_review import router as review
-from .router_search import router as search
-from .router_system import router as system
-from .router_subjects import router as subjects
-from .router_categories import router as categories
-from .router_curation import router as curation
-from .router_knowledge import router as knowledge
-from .router_mastery import router as mastery
-from .router_mistakes import router as mistakes
-from .router_good_questions import router as good_questions
-from .router_cram import router as cram
-from .router_words import router as words
-from .router_word_plan import router as word_plan
-from .router_writing import router as writing
-from .router_chapters import router as chapters
-from .router_classify import router as classify
-from .router_questions import router as questions
-from .router_archive import router as archive
-from .router_packs import router as packs
-from .router_research import router as research
-from .router_profile import router as profile
-from .router_today import router as today
-from .router_papers import router as papers
-from .router_courses import router as courses
-from .router_learning import router as learning
-from .router_learning_plan import router as learning_plan
-from .router_teaching_session import router as teaching_sessions
-from .router_retention import router as retention
-from .router_notes import router as notes
-from .router_memory import router as memories
-from .router_wisdom import router as wisdom
-from .router_workspace import router as workspace
-from .services.websearch import SearchError, SearchNotConfigured
-from .services.limits import ResourceLimitError
-from .services.auth_service import AuthMiddleware
-from .services.license_guard import TrialLicense, load_trial_license
+from .routers.knowledge.cards import router as cards
+from .routers.agent.ai import router as ai
+from .routers.teaching.analogies import router as analogies
+from .routers.system.auth import router as auth
+from .routers.agent.chat import router as chat
+from .routers.review.checkin import router as checkin
+from .routers.system.data import router as data_portability
+from .routers.materials.documents import router as documents
+from .routers.materials.ocr import router as ocr
+from .routers.teaching.quizzes import router as quizzes
+from .routers.teaching.quizzes import variants_router as variants
+from .routers.system.quotes import router as quotes
+from .routers.review.review import router as review
+from .routers.materials.search import router as search
+from .routers.system.system import router as system
+from .routers.materials.subjects import router as subjects
+from .routers.materials.categories import router as categories
+from .routers.materials.curation import router as curation
+from .routers.knowledge.knowledge import router as knowledge
+from .routers.knowledge.mastery import router as mastery
+from .routers.review.mistakes import router as mistakes
+from .routers.teaching.good_questions import router as good_questions
+from .routers.review.cram import router as cram
+from .routers.review.words import router as words
+from .routers.review.word_plan import router as word_plan
+from .routers.teaching.writing import router as writing
+from .routers.materials.chapters import router as chapters
+from .routers.materials.classify import router as classify
+from .routers.teaching.questions import router as questions
+from .routers.materials.archive import router as archive
+from .routers.materials.packs import router as packs
+from .routers.agent.research import router as research
+from .routers.knowledge.profile import router as profile
+from .routers.review.today import router as today
+from .routers.materials.papers import router as papers
+from .routers.teaching.courses import router as courses
+from .routers.teaching.learning import router as learning
+from .routers.teaching.learning_plan import router as learning_plan
+from .routers.teaching.teaching_session import router as teaching_sessions
+from .routers.review.retention import router as retention
+from .routers.knowledge.notes import router as notes
+from .routers.knowledge.memory import router as memories
+from .routers.wisdom.wisdom import router as wisdom
+from .routers.agent.workspace import router as workspace
+from .services.agent.websearch import SearchError, SearchNotConfigured
+from .services.platform.limits import ResourceLimitError
+from .services.platform.auth_service import AuthMiddleware
+from .services.platform.license_guard import TrialLicense, load_trial_license
 from .request_limits import UploadBudgetMiddleware
 
 logger = logging.getLogger(__name__)
@@ -98,9 +105,9 @@ class TrialGuardMiddleware:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    from .services import archive as archive_service
-    from .services import curation as curation_service, curation_queue
-    from .services import documents as document_service
+    from .services.materials import archive as archive_service
+    from .services.materials import curation as curation_service, curation_queue
+    from .services.materials import documents as document_service
     document_service.recover_processing_documents()
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="persistent-jobs") as recovery:
         curation_queue.set_scheduler(recovery.submit)

@@ -4,9 +4,10 @@ import re
 
 import pytest
 
-from app import router_chat
+from app.routers.agent import chat as router_chat
 from app.config import get_settings
-from app.services import prompts, research, websearch
+from app.services.platform import prompts
+from app.services.agent import research, websearch
 
 TUTOR_HEADINGS = (
     "## 考查要点", "## 解题思路", "## 关键点", "## 步骤1",

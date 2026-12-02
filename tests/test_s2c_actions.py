@@ -3,7 +3,7 @@ from app.models import (
     AiNote, ChatCardDraft, ChatMessage, ChatSession, Course, CourseLesson,
     KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, MistakeState, Question, Quiz, Subject,
 )
-from app.services import agent_actions
+from app.services.agent import agent_actions
 
 
 def _tool(client, name: str, arguments: dict | None = None) -> dict:

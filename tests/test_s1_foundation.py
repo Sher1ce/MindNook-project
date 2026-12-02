@@ -8,23 +8,23 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app import db
-from app.memory_models import LearnerMemory, PracticeBatchIn, SelfEvalVariant
+from app.models.memory_models import LearnerMemory, PracticeBatchIn, SelfEvalVariant
 from app.models import (
     Base, Chapter, ChatMessage, ChatSession, Chunk, Document,
     KnowledgeEvidence, KnowledgePoint, Question, Quiz, QuizAttempt, Subject, now,
 )
 from app.schemas import ChatContext
-from app.services.chat_context import resolve_context
-from app.services.knowledge_evidence import (
+from app.services.agent.chat_context import resolve_context
+from app.services.knowledge.knowledge_evidence import (
     add_evidence, calculate_understanding, record_chat_micro_evidence,
 )
-from app.services.memory_bank import consolidate_memories, list_memories, record_practice_outcome
-from app.wisdom_models import (
+from app.services.knowledge.memory_bank import consolidate_memories, list_memories, record_practice_outcome
+from app.models.wisdom_models import (
     DocumentProfile, WisdomJob, WisdomMicroCheck, WisdomNode, WisdomNodeChapter,
     WisdomNodePoint, WisdomNodeSkill, WisdomObservation, WisdomPolicyLog,
     WisdomProfileAnchor, WisdomQuestionSkill, WisdomSubskill,
 )
-from app.wisdom_schemas import (
+from app.schemas.wisdom_schemas import (
     DocumentProfileUpsertIn, PrivateGradingContract,
     WisdomMicroCheckIssueIn, WisdomMicroCheckPublicOut, to_public_micro_check,
 )

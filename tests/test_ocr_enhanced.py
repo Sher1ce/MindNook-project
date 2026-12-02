@@ -6,9 +6,9 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from PIL import Image
 
-from app import router_ocr
+from app.routers.materials import ocr as router_ocr
 from app.config import Settings
-from app.services import ocr, ocr_calibrate, ocr_layout, ocr_vision
+from app.services.materials import ocr, ocr_calibrate, ocr_layout, ocr_vision
 
 
 def _image(left="white", right="black", size=(60, 30)):

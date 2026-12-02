@@ -8,7 +8,7 @@ import pytest
 
 from app.config import get_settings
 from app.models import KnowledgeNote, LearningEvent, Subject
-from app.services import learning_report
+from app.services.knowledge import learning_report
 
 
 @pytest.fixture

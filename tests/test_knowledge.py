@@ -17,8 +17,9 @@ from app.models import (
     Chunk, Document, KnowledgePoint, KnowledgePointDocument, KnowledgePointQuestion,
     Question, Quiz, QuizAttempt, ReviewItem, now,
 )
-from app.services import answer_key, knowledge
-from app.services.knowledge import link_document, link_question, mastery_of, touch
+from app.services.teaching import answer_key
+from app.services.knowledge import knowledge
+from app.services.knowledge.knowledge import link_document, link_question, mastery_of, touch
 
 
 def post(client, path, payload=None):
@@ -440,7 +441,7 @@ def test_cram_priority_filters_decay_and_global_stats(client, db_session):
     assert len(limited["items"]) == 1 and limited["summary"] == data["summary"]
     assert limited["items"][0] == data["items"][0]
     listing = client.get("/api/knowledge-points?sort=mastery").json()
-    from app.services.mastery_policy import level_index
+    from app.services.knowledge.mastery_policy import level_index
     ranks = [level_index(kp["understanding_status"]) for kp in listing]
     assert ranks == sorted(ranks)
     assert client.get("/api/knowledge-points?sort=recent").json()[-1]["name"] == "遗忘"

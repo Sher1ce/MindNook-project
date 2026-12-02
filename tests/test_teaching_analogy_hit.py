@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import teaching
+from app.services.teaching import teaching
 from test_teaching_analogy import (
     ANALOGY, LECTURE, QUESTION, add_analogy, block, fake_llm, usage_events,
 )

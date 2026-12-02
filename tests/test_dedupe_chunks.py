@@ -10,10 +10,10 @@ from sqlalchemy import func, select, text
 
 from app import db as app_db
 from app.config import ROOT_DIR
-from app.curation_models import CurationRetiredChunk
+from app.models.curation_models import CurationRetiredChunk
 from app.models import Chunk, Document, now
 
-SCRIPT = ROOT_DIR / "scripts" / "dedupe_chunks.py"
+SCRIPT = ROOT_DIR / "scripts" / "tools" / "dedupe_chunks.py"
 
 
 def load_module():

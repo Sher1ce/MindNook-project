@@ -15,10 +15,10 @@ from app.models import (
     KnowledgeEvidence, KnowledgePoint, LearningEvent, LectureBlock, Question,
     Quiz, QuizAttempt, Subject,
 )
-from app.router_checkin import router
-from app.services import insights
-from app.services.auth_context import bind_user_context
-from app.services.study_checkin import get_checkin_poster, get_checkin_summary
+from app.routers.review.checkin import router
+from app.services.knowledge import insights
+from app.services.platform.auth_context import bind_user_context
+from app.services.review.study_checkin import get_checkin_poster, get_checkin_summary
 
 TODAY = date(2026, 11, 27)
 

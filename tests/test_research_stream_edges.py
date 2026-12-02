@@ -5,9 +5,10 @@ import socket
 import httpx
 import pytest
 
-from app import router_research
-from app.services import classify as classify_service
-from app.services import downloads, websearch
+from app.routers.agent import research as router_research
+from app.services.materials import classify as classify_service
+from app.services.materials import downloads
+from app.services.agent import websearch
 
 
 # ---------- 1. SSRF 防护 ----------

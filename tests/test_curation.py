@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.models import (
     ChatMessage, ChatSession, Chunk, Document, KnowledgePoint, KnowledgePointDocument,
 )
-from app.services import documents
+from app.services.materials import documents
 
 BASE = "/api/curation"
 NETWORK = "TOP/IP 协议通过三次握手建立可靠的网络连接。传输层 TCP 协议负责可靠传输。"
@@ -24,7 +24,7 @@ def rows(client, resource, **params):
 
 
 def completed(client, document_id, *, minimum=1):
-    from app.services.curation_queue import drain_tasks
+    from app.services.materials.curation_queue import drain_tasks
 
     drain_tasks(timeout=10)
     jobs = rows(client, "jobs", document_id=document_id)
@@ -55,7 +55,7 @@ def subject(client, name, description=""):
 
 
 def snapshot(document_id, *, active=True):
-    from app.curation_models import active_chunk
+    from app.models.curation_models import active_chunk
 
     with db.SessionLocal() as session:
         return [tuple(row) for row in session.execute(select(
@@ -267,8 +267,8 @@ def test_rollback_after_accept_conflicts_when_subject_changed_again(client):
 
 
 def test_reindex_keeps_old_references_but_content_and_retrieval_only_use_current_chunks(client, monkeypatch):
-    from app.services.parsing import ParsedPage
-    from app.services.retrieval import retrieve
+    from app.services.materials.parsing import ParsedPage
+    from app.services.materials.retrieval import retrieve
 
     document = ingest(client, "网络", NETWORK)
     prior = snapshot(document["id"])
@@ -291,7 +291,7 @@ def test_reindex_keeps_old_references_but_content_and_retrieval_only_use_current
 
 
 def test_repeated_ready_notification_is_idempotent_but_manual_rescan_is_allowed(client):
-    from app.services import curation
+    from app.services.materials import curation
 
     document = ingest(client)
     original = rows(client, "jobs", document_id=document["id"])
@@ -381,9 +381,9 @@ def test_text_file_upload_also_triggers_and_applies_curation(client):
 
 
 def test_reindex_during_queued_job_succeeds_and_old_job_fails_revalidation(client, monkeypatch):
-    from app.curation_models import DocumentVersion
-    from app.services.curation_queue import drain_tasks
-    from app.services.parsing import ParsedPage
+    from app.models.curation_models import DocumentVersion
+    from app.services.materials.curation_queue import drain_tasks
+    from app.services.materials.parsing import ParsedPage
 
     document = client.post("/api/documents/text", json={"title": "网络材料", "text": NETWORK}).json()
     assert document["status"] == "ready"

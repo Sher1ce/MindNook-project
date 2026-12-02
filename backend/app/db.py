@@ -10,12 +10,12 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from .config import get_settings
-from . import auth_models  # noqa: F401 — register cloud auth metadata before create_all
+from .models import auth_models  # noqa: F401 — register cloud auth metadata before create_all
 from .models import Base, User
-from . import category_models  # noqa: F401 — register the 资 domain metadata before create_all
-from . import curation_models  # noqa: F401 — register immutable curation history
-from . import memory_models  # noqa: F401 — register four-tier learner memory bank
-from . import wisdom_models  # noqa: F401 — register S1-A wisdom hub metadata before create_all
+from .models import category_models  # noqa: F401 — register the 资 domain metadata before create_all
+from .models import curation_models  # noqa: F401 — register immutable curation history
+from .models import memory_models  # noqa: F401 — register four-tier learner memory bank
+from .models import wisdom_models  # noqa: F401 — register S1-A wisdom hub metadata before create_all
 
 
 def migrate_b1_schema(target_engine):
@@ -197,7 +197,7 @@ def ensure_wisdom_schema(target_engine) -> None:
 
 def _sqlite_mastery(wrong, reviews, correct, activity):
     """Deprecated legacy UDF retained for old consumers, never business decisions."""
-    from .services.knowledge import mastery_of
+    from .services.knowledge.knowledge import mastery_of
     return mastery_of(SimpleNamespace(
         wrong_count=wrong, review_count=reviews, review_correct=correct,
         last_activity_at=datetime.fromisoformat(activity) if activity else None,
@@ -472,10 +472,10 @@ def init_db() -> None:
         if session.get(User, user_id) is None:
             session.add(User(id=user_id, user_id=user_id))
             session.commit()
-        from .services.auth_service import bootstrap_cloud_auth
+        from .services.platform.auth_service import bootstrap_cloud_auth
         bootstrap_cloud_auth(session)
         # 语料按 text 去重，重复启动只补齐缺失条目。
-        from .services.quotes import seed_quotes
+        from .services.materials.quotes import seed_quotes
         seed_quotes(session)
 
 
@@ -483,7 +483,7 @@ def get_db(request: Request = None):
     with SessionLocal() as session:
         try:
             if request is not None:
-                from .services.exam_guard import guard_request
+                from .services.teaching.exam_guard import guard_request
                 guard_request(session, request)
             yield session
         except OperationalError as exc:

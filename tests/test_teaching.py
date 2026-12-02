@@ -16,7 +16,7 @@ from app.models import (
     BlockAttempt, Course, CourseLesson, LearnerProfile, LearningEvent, LectureBlock,
     Subject, SubjectAssistant,
 )
-from app.services import teaching
+from app.services.teaching import teaching
 
 LECTURE = """## 我们先把变量看成标签
 

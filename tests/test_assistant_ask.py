@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import KnowledgeEvidence, Subject
-from app.services import assistant_ask
-from app.services.ai_contract import ToolBudget
+from app.services.agent import assistant_ask
+from app.services.agent.ai_contract import ToolBudget
 from test_assistant_context import assistant_data  # noqa: F401
 
 URL = "/api/ai/assistant/ask"
@@ -158,7 +158,7 @@ def test_deleted_source_inflight_degrades(client, assistant_data, monkeypatch):
 
 
 def test_no_sources_no_provider_call(client, monkeypatch):
-    from app.services import assistant_context
+    from app.services.agent import assistant_context
 
     # 空事实用零数据快照，验证不为无来源的寒暄制造收费请求。
     monkeypatch.setattr(assistant_ask, "build_context", lambda *args: assistant_context.Builder(None, "local", "home").finish())

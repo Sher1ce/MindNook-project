@@ -1,4 +1,8 @@
-"""MindNook 桌面端启动入口：自动分配本地端口、后台拉起 FastAPI，并以原生桌面窗口呈现。"""
+"""Application Entry for the MindNook desktop app.
+
+`main()` starts FastAPI on a local port, waits for the health endpoint, and
+opens the desktop window. The smoke test exits after the health check.
+"""
 from __future__ import annotations
 
 import argparse

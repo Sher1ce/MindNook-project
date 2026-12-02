@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from app import db
 from app.models import TeachingSession
-from app.services import session_machine as machine
+from app.services.teaching import session_machine as machine
 from test_session_machine import block as block, fake as fake, start
 
 

@@ -1,10 +1,13 @@
 """S1-A 智慧库端到端集成验收测试（资料备注 -> 线性主干 -> 限域路由/空范围阻断 -> 诊断触发 -> 微检验闭环）。"""
 import json
 
-from app import router_chat
+from app.routers.agent import chat as router_chat
 from app.models import Chapter, ChatSession, Document, KnowledgePoint, KnowledgePointDocument, KnowledgePrerequisite, Subject
-from app.services import document_profiles, notes_context, research, wisdom_observations
-from app.services.notes_context import NoteScope
+from app.services.materials import document_profiles
+from app.services.knowledge import notes_context
+from app.services.agent import research
+from app.services.wisdom import wisdom_observations
+from app.services.knowledge.notes_context import NoteScope
 
 
 class StubTutorLLM:

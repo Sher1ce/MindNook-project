@@ -11,9 +11,9 @@ from app.models import (
     LearningEvent, LectureBlock, MistakeState, Question, Quiz, ReviewItem, Subject,
     UserSettings, now,
 )
-from app.services import daily_plan
-from app.services.knowledge import link_question
-from app.services.srs import review_date
+from app.services.teaching import daily_plan
+from app.services.knowledge.knowledge import link_question
+from app.services.review.srs import review_date
 
 TODAY = review_date(now())
 REASON_CODES = {"budget", "source_missing", "point_unmapped", "prerequisite", "stage", "quota"}

@@ -5,8 +5,8 @@ from sqlalchemy.orm import sessionmaker
 import app.db as db_mod
 from app.db import init_db
 from app.models import KnowledgeEvidence, KnowledgePoint, MistakeState, Question, Quiz, Subject
-from app.services.knowledge import link_question
-from app.services.mistake_states import resolve_error_tag
+from app.services.knowledge.knowledge import link_question
+from app.services.review.mistake_states import resolve_error_tag
 
 
 def test_resolve_error_tag_explicit_and_fallback():

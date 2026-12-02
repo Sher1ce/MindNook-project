@@ -11,7 +11,7 @@ from orchestrator_test_helpers import approve_review
 from app import db
 from app.llm import LLMError
 from app.models import Course, CourseLesson, LectureBlock, Subject
-from app.services import teaching
+from app.services.teaching import teaching
 
 
 LECTURE = "## 变量\n\n" + (

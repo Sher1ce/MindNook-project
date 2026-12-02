@@ -5,13 +5,14 @@ from threading import Event
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from app.memory_models import LearnerMemory
+from app.models.memory_models import LearnerMemory
 from app.models import KnowledgePoint, KnowledgePointQuestion, Question, Quiz, Subject, now
 from app.schemas.agent_actions import RememberMemoryArgs
-from app.services import agent_actions, wisdom_observations, wisdom_router, wisdom_spine, workspace
-from app.services.knowledge_evidence import add_evidence, recompute_understanding, record_question_evidence
-from app.services.memory_lifecycle import add_or_reuse_memory
-from app.wisdom_models import WisdomNode, WisdomQuestionSkill, WisdomSubskill
+from app.services.agent import agent_actions, workspace
+from app.services.wisdom import wisdom_observations, wisdom_router, wisdom_spine
+from app.services.knowledge.knowledge_evidence import add_evidence, recompute_understanding, record_question_evidence
+from app.services.knowledge.memory_lifecycle import add_or_reuse_memory
+from app.models.wisdom_models import WisdomNode, WisdomQuestionSkill, WisdomSubskill
 
 
 def _subject(db):

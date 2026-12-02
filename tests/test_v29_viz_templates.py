@@ -7,8 +7,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app import db
 from app.main import app
-from app.services import ai_tools, prompts
-from app.services.viz_templates import VizTemplateArgs, get_viz_template
+from app.services.agent import ai_tools
+from app.services.platform import prompts
+from app.services.agent.viz_templates import VizTemplateArgs, get_viz_template
 
 CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector", "wave_motion"}
 SKIN_CLASSES = {

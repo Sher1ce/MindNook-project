@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from sqlalchemy import DateTime, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from ..services.auth_context import current_user_id
+from ..services.platform.auth_context import current_user_id
 
 __all__ = ['now', 'new_id', 'Base', 'Identity', 'Owned', 'Created']
 

@@ -11,8 +11,9 @@ from app.models import (
     ArchiveJob, Chapter, Chunk, Document, KnowledgePoint, KnowledgePointDocument,
     KnowledgePointQuestion, Question, Quiz, ReviewItem, now,
 )
-from app.services import archive, prompts
-from app.services.retrieval import retrieve
+from app.services.materials import archive
+from app.services.platform import prompts
+from app.services.materials.retrieval import retrieve
 
 
 HEADINGS = [
@@ -73,7 +74,7 @@ def download(client, job):
 
 
 def source_chunks(session, material, lengths):
-    from app.services.documents import clear_chunks
+    from app.services.materials.documents import clear_chunks
 
     clear_chunks(session, material["id"])
     # Insert backwards to exercise ordinal sorting independently of insertion order.
@@ -380,7 +381,7 @@ def test_document_deleted_independently_then_job_deleted(client, subject, materi
 
 
 def test_archive_reindex_uses_saved_markdown(client, subject, material, db_session):
-    from app.services.documents import clear_chunks
+    from app.services.materials.documents import clear_chunks
 
     job = start(client, subject)
     markdown = download(client, job).text

@@ -1,8 +1,8 @@
 import pytest
 
 from app.models import Document
-from app.services.parsing import ParsedPage
-from app.services.pdf_quality import filter_actionable_warnings, inspect_page, summarize_document_warnings
+from app.services.materials.parsing import ParsedPage
+from app.services.materials.pdf_quality import filter_actionable_warnings, inspect_page, summarize_document_warnings
 
 
 def _page(index, *lines):

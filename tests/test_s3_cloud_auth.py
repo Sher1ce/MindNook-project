@@ -15,11 +15,17 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from app import config, db, router_search, router_system
+from app import config, db
+from app.routers.materials import search as router_search
+from app.routers.system import system as router_system
 from app.main import create_app
 from app.models import LearningEvent
-from app.services import ai_tools, analogies, auth_admin, auth_service, chat_images, documents, retention, workspace
-from app.services.auth_context import bind_user_context
+from app.services.agent import ai_tools, chat_images, workspace
+from app.services.teaching import analogies
+from app.services.platform import auth_admin, auth_service
+from app.services.materials import documents
+from app.services.review import retention
+from app.services.platform.auth_context import bind_user_context
 
 ORIGIN = "http://testserver"
 COOKIE = "mn_session"

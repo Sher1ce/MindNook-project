@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import Document
-from app.services import downloads
+from app.services.materials import downloads
 
 
 @pytest.fixture
@@ -161,7 +161,7 @@ def test_httpx_invalid_url_returns_chinese_422(client, network, monkeypatch):
 
 
 def test_fake_ip_range_allowed_but_private_ranges_rejected():
-    from app.services.downloads import public_address
+    from app.services.materials.downloads import public_address
     assert public_address("198.18.1.23") is True
     assert public_address("198.19.1.23") is True
     assert public_address("192.168.1.10") is False

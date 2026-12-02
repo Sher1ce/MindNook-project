@@ -32,9 +32,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from sqlalchemy import select
     from app import db
-    from app.auth_models import AuthAccount
+    from app.models.auth_models import AuthAccount
     from app.models import now
-    from app.services import auth_admin, auth_context
+    from app.services.platform import auth_admin, auth_context
 
     db.init_db()
     with db.SessionLocal() as session:

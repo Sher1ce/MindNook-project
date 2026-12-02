@@ -8,7 +8,7 @@ from app import db
 from app.config import ROOT_DIR
 from app.models import Chunk, Document
 
-SCRIPT = ROOT_DIR / "scripts" / "backfill_clean_text.py"
+SCRIPT = ROOT_DIR / "scripts" / "tools" / "backfill_clean_text.py"
 
 
 def _load_backfill():
@@ -48,7 +48,7 @@ def test_old_document_without_clean_text_falls_back_to_raw(client, db_session):
     db_session.commit()
     detail = client.get(f"/api/documents/{identifier}").json()
     assert detail["has_clean"] is False and detail["clean_stats"] is None
-    from app.services.documents import clear_chunks
+    from app.services.materials.documents import clear_chunks
     clear_chunks(db_session, identifier)
     db_session.commit()
     response = client.post(f"/api/documents/{identifier}/reindex")

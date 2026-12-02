@@ -1,7 +1,7 @@
 import re
 
-from app.services.prompts import WISDOM_TUTOR_SYSTEM
-from app.services.viz_templates import VizTemplateArgs, get_viz_template
+from app.services.platform.prompts import WISDOM_TUTOR_SYSTEM
+from app.services.agent.viz_templates import VizTemplateArgs, get_viz_template
 
 
 def test_math_plot_has_two_paired_parameters_and_clipped_animation():

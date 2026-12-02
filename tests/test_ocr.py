@@ -8,8 +8,8 @@ from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.models import Chunk, Document
-from app.services import documents, ocr
-from app.services.parsing import parse_file
+from app.services.materials import documents, ocr
+from app.services.materials.parsing import parse_file
 
 
 PNG = base64.b64decode(

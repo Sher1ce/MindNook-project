@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import KnowledgeEvidence, KnowledgePoint, KnowledgePrerequisite, Subject
-from app.services.knowledge_path import _topological_order
+from app.services.knowledge.knowledge_path import _topological_order
 
 
 RECOMMENDED = "/api/knowledge-points/learning-paths/recommended"

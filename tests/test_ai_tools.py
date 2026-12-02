@@ -24,8 +24,8 @@ from app.models import (
     Subject,
     now,
 )
-from app.services import ai_tools
-from app.services.ai_contract import SAFE_ERRORS, ToolBudget
+from app.services.agent import ai_tools
+from app.services.agent.ai_contract import SAFE_ERRORS, ToolBudget
 
 TOOL_NAMES = {"search_knowledge_points", "search_chunks", "get_mastery",
               "get_mistakes", "get_review_due", "get_learning_path", "query_learner_memory",
@@ -296,7 +296,7 @@ def test_search_chunks_truncation_and_version(client, db_session):
     subject = make_subject(db_session, "力学")
     document, _ = make_document(db_session, title="长片段",
                                 text="应力" + "很长的正文" * 300, subject_id=subject.id)
-    from app.curation_models import DocumentVersion
+    from app.models.curation_models import DocumentVersion
     version = DocumentVersion(user_id="local", document_id=document.id,
                               reason="reindex", content_hash="hash", snapshot={})
     db_session.add(version)
@@ -583,7 +583,7 @@ def test_p0_tool_calls_do_not_write_business_tables(client, db_session):
 
 def test_audit_log_has_contract_fields(client, db_session, caplog):
     point = make_point(db_session, "审计点")
-    with caplog.at_level(logging.INFO, logger="app.services.ai_tools"):
+    with caplog.at_level(logging.INFO, logger="app.services.agent.ai_tools"):
         success(client, "get_mastery", {"point_id": point.id})
     messages = [record.getMessage() for record in caplog.records
                 if "ai_tool_call" in record.getMessage()]

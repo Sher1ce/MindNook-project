@@ -4,13 +4,13 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import func, select, text
 
-from app import router_quizzes
+from app.routers.teaching import quizzes as router_quizzes
 from app.config import get_settings
 from app.llm import LLMError
 from app.models import AnswerCorrection, Chunk, Document, Question, Quiz, QuizAttempt, ReviewItem, Subject
-from app.services import answer_key
-from app.services.quiz import Grade
-from app.services.retrieval import Hit
+from app.services.teaching import answer_key
+from app.services.teaching.quiz import Grade
+from app.services.materials.retrieval import Hit
 
 
 STEM = "习题1.1 第1题 计算函数 f(x)=x^2 的导数"
@@ -311,7 +311,7 @@ def test_manual_mistake_preserves_user_confirmed_reference(client, db_session):
 
 
 def test_grader_receives_resolved_reference_without_original_unverified_answer(problem, monkeypatch):
-    from app.services import quiz as quiz_service
+    from app.services.teaching import quiz as quiz_service
 
     class Model:
         def chat(self, messages, **kwargs):

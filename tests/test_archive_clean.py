@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from sqlalchemy import func, select, text
 
 from app.models import Chunk, Document, Subject
-from app.services import archive
+from app.services.materials import archive
 
 MARKDOWN = ("✅ 第一章 极限\n━━━━━━━━\n"
             "极限定义：当 x→a 时，f(x) 趋近于 L。\n🎯 重点：定义域\n") * 5

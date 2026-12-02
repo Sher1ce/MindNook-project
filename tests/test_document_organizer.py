@@ -6,8 +6,8 @@ from sqlalchemy.exc import NoSuchTableError
 
 from app import db
 from app.models import Chunk, Document, KnowledgePoint, KnowledgePointDocument, Subject
-from app.services import document_assistant
-from app.services.retrieval import retrieve
+from app.services.materials import document_assistant
+from app.services.materials.retrieval import retrieve
 
 
 def test_migrate_legacy_library_twice_with_fk(tmp_path):

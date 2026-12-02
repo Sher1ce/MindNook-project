@@ -15,8 +15,10 @@ from app.models import (
     ChatMessage, Chunk, Document, KnowledgePoint, KnowledgePointDocument,
     KnowledgePointQuestion, Question, ReviewItem, UserWord, WordReview,
 )
-from app.services import documents, embeddings, websearch, wordbook
-from app.services.parsing import ParseError
+from app.services.materials import documents, embeddings
+from app.services.agent import websearch
+from app.services.review import wordbook
+from app.services.materials.parsing import ParseError
 from test_review import submit_wrong
 
 
@@ -34,7 +36,7 @@ def test_html_original_is_attachment_with_script_sandbox(client, suffix):
 
 
 def chunk_snapshot(session, identifier):
-    from app.curation_models import active_chunk
+    from app.models.curation_models import active_chunk
 
     chunks = session.execute(select(Chunk.id, Chunk.text, Chunk.embedding).where(
         Chunk.document_id == identifier, active_chunk()).order_by(Chunk.ordinal)).all()

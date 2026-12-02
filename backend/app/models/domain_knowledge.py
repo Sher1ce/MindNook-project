@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.schema import CreateIndex
-from ..services.auth_context import current_user_id
+from ..services.platform.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
 __all__ = [

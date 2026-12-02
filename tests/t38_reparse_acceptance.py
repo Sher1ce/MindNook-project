@@ -50,8 +50,8 @@ def main():
     from app import db
     from app.main import app
     from app.models import Chunk
-    from app.services.retrieval import retrieve
-    from app.services.answer_key import find_answer_key
+    from app.services.materials.retrieval import retrieve
+    from app.services.teaching.answer_key import find_answer_key
     from fastapi.testclient import TestClient
     from sqlalchemy import select
     db.init_db()

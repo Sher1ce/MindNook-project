@@ -382,7 +382,7 @@ class LectureBlockOut(Output):
     @field_validator("questions")
     @classmethod
     def hide_teaching_answers(cls, questions):
-        from ..services.teaching import is_teaching_question, question_out
+        from ..services.teaching.teaching import is_teaching_question, question_out
 
         return [question_out(item) if isinstance(item, dict) and (
             "_teaching" in item or is_teaching_question(item)

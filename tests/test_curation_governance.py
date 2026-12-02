@@ -5,12 +5,12 @@ from sqlalchemy import select
 
 from app import db
 from app.config import get_settings
-from app.curation_models import (
+from app.models.curation_models import (
     CurationJob, CurationRetiredChunk, DocumentVersion,
 )
 from app.models import Chunk, Document, now
-from app.services import curation, documents
-from app.services.parsing import ParsedPage
+from app.services.materials import curation, documents
+from app.services.materials.parsing import ParsedPage
 
 BASE = "/api/curation"
 PLAIN = "这是一份用于版本与清理校验的普通资料正文，内容不含任何特殊标记。"
@@ -18,7 +18,7 @@ OCR = "TOP/IP 协议通过三次握手建立可靠的网络连接。传输层 TC
 
 
 def drain():
-    from app.services.curation_queue import drain_tasks
+    from app.services.materials.curation_queue import drain_tasks
 
     drain_tasks(timeout=10)
 

@@ -8,7 +8,7 @@ from sqlalchemy import event, select
 from app import db
 from app.config import get_settings
 from app.models import CourseLesson, KnowledgePoint, KnowledgePrerequisite, LessonPoint, Subject
-from app.services.knowledge_prerequisites import add_prerequisite, direct_prerequisite_ids
+from app.services.knowledge.knowledge_prerequisites import add_prerequisite, direct_prerequisite_ids
 from test_b2_daily_plan import block_question, make_course, plan
 
 

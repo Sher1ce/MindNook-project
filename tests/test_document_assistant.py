@@ -3,10 +3,10 @@ import json
 import pytest
 from sqlalchemy import select, text
 
-from app.curation_models import DocumentVersion, active_chunk
+from app.models.curation_models import DocumentVersion, active_chunk
 from app.models import Chunk, Document
-from app.services import document_assistant
-from app.services.retrieval import retrieve
+from app.services.materials import document_assistant
+from app.services.materials.retrieval import retrieve
 
 
 def ingest(client, text_value, title="课程讲义"):

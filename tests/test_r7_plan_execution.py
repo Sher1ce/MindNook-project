@@ -13,7 +13,8 @@ from app.models import (
     BlockAttempt, DailyTaskCompletion, LearningEvent, LessonPoint, MistakeState,
     ReviewHistory, UserWord,
 )
-from app.services import plan_completion, retention
+from app.services.teaching import plan_completion
+from app.services.review import retention
 from test_b2_daily_plan import block_question, make_course, make_question, set_budget
 from test_r7_plan import (
     clock as clock, complete, lesson, pending, plan, r7_enabled as r7_enabled,

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app import db
 from app.config import get_settings
 from app.models import Base, KnowledgeEvidence, UserWord, WordLearningSession, WordStageQuiz, WordTaskCompletion, now
-from app.services import word_plan as plans, wordbook
+from app.services.review import word_plan as plans, wordbook
 
 DAY = date(2026, 11, 16)
 
@@ -117,8 +117,8 @@ def test_weekly_threshold_dedup_reset_and_nonblocking(client, word_env, monkeypa
     quiz = client.post(f'/api/words/stages/{stage["id"]}/quiz').json()
     assert len(quiz["questions"]) == 10 and quiz["stage"] == "choice"
     assert not quiz["words"] and all("correct_option" not in q for q in quiz["questions"])
-    from app.services.assistant_context import guard_assessment
-    from app.services.notes_context import NoteScope, guard_assessment as guard_notes
+    from app.services.agent.assistant_context import guard_assessment
+    from app.services.knowledge.notes_context import NoteScope, guard_assessment as guard_notes
     with db.SessionLocal() as session:
         guard_assessment(session, "local", surface="course")
         guard_notes(session, NoteScope("local", "subject", None, None, "test", "test", [], []))

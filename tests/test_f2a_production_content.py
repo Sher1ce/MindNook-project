@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 
 from app.models import Course, CourseLesson, KnowledgePoint, LectureBlock, Subject
-from app.services import teaching
-from app.services import teaching_visualization as viz
+from app.services.teaching import teaching
+from app.services.teaching import teaching_visualization as viz
 
 
 def _content():

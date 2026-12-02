@@ -13,8 +13,8 @@ from app import db
 from app.models import (
     Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, LectureBlock, Subject, now,
 )
-from app.services import adaptive, teaching
-from app.services.quiz import Grade
+from app.services.teaching import adaptive, teaching
+from app.services.teaching.quiz import Grade
 
 LECTURE = """## 我们先把变量看成标签
 

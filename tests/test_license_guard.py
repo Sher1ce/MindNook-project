@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import config, db
 from app.main import TrialGuardMiddleware, create_app
-from app.services import license_guard
+from app.services.platform import license_guard
 from scripts import build_desktop
 
 

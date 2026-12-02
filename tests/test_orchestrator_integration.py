@@ -10,7 +10,7 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import Question, Quiz
-from app.services import orchestrator, quiz
+from app.services.teaching import orchestrator, quiz
 
 
 @pytest.fixture(autouse=True)

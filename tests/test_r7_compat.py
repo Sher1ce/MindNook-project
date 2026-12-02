@@ -13,8 +13,10 @@ from app.models import (
     DailyTaskCompletion, Document, KnowledgePoint, LearningEvent,
     Subject, UserSettings, UserWord,
 )
-from app.services import cram, due_service, entry_compat, plan_policy, retention
-from app.services.srs import review_date
+from app.services.review import cram, due_service, retention
+from app.services.platform import entry_compat
+from app.services.teaching import plan_policy
+from app.services.review.srs import review_date
 from test_b2_daily_plan import make_course, make_point, make_question, make_review, set_budget
 from test_today import seed_review
 

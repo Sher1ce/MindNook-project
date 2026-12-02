@@ -9,9 +9,9 @@ from app import db
 from app.config import get_settings
 from app.models import (GoodQuestion, KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion,
                         Question, Quiz, Subject, now)
-from app.services import good_questions as service
-from app.services.answer_key import save_correction
-from app.services.knowledge import link_question
+from app.services.teaching import good_questions as service
+from app.services.teaching.answer_key import save_correction
+from app.services.knowledge.knowledge import link_question
 
 
 def make_question(session, stem="求函数 f(x)=x^2 的导数", *, user="local", count=1):
@@ -361,8 +361,8 @@ def test_mistake_and_quiz_submission_automatically_suggest(client, db_session, v
     assert response.status_code == 200, response.text
     assert response.json()["good_question_scan"]["suggested"] == 1
     question, _, _ = make_question(db_session, "解释拉格朗日中值定理的适用条件")
-    from app import router_quizzes
-    from app.services.quiz import Grade
+    from app.routers.teaching import quizzes as router_quizzes
+    from app.services.teaching.quiz import Grade
     monkeypatch.setattr(router_quizzes, "resolve_answer", lambda *args: dict(
         answer="2x", source="user", confidence="high", steps=[], citations=[], warnings=[]))
     monkeypatch.setattr(router_quizzes, "grade_question", lambda *args: Grade(False, 0, "回答错误"))

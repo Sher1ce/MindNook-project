@@ -18,7 +18,7 @@
 - 不扩展 C++/其他数学知识点
 
 ## 任务
-1) **侦察**：读 `docs/design/f2-negotiation/codex-ruling.md`（§4/§7/§10/§13）、`docs/tasks/f2-review-sample-gpt.md`（已审样例 + §八确认）、`backend/app/assets/teaching/binomial_v1.json`、`backend/app/services/teaching_visualization.py`、`backend/app/services/knowledge*.py`、真实库只读查高等数学知识点结构
+1) **侦察**：读 `docs/design/f2-negotiation/codex-ruling.md`（§4/§7/§10/§13）、`docs/tasks/f2-review-sample-gpt.md`（已审样例 + §八确认）、`backend/app/assets/teaching/binomial_v1.json`、`backend/app/services/teaching/teaching_visualization.py`、`backend/app/services/knowledge*.py`、真实库只读查高等数学知识点结构
 2) **建真实知识点**：在高等数学下创建「二项式定理」知识点（名称/摘要/所属学科/章节归属按现有模型约束），并配 3 道审核题（用现有 questions/quiz 结构，答案与锚点写入；题目进入某课程/课时关联以符合现有教学链）
 3) **正式绑定**：按裁决把审核附件（binomial-demo-01，knowledge_point_id 指向新知识点）绑定到该知识点的讲解（`_teaching.visualizations` 路径），确保：
    - 学习页讲解块能出现该附件（默认折叠）

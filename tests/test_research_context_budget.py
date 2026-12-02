@@ -4,8 +4,9 @@ from types import SimpleNamespace
 import pytest
 
 from app.models import ChatMessage, ChatSession, Chunk
-from app.services import prompts, research
-from app.services.retrieval import Hit
+from app.services.platform import prompts
+from app.services.agent import research
+from app.services.materials.retrieval import Hit
 
 
 @pytest.mark.parametrize(

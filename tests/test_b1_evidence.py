@@ -8,8 +8,8 @@ from app import db
 from app.models import (Base, BlockAttempt, Course, CourseLesson, KnowledgeEvidence, KnowledgePoint,
     LearningEvent, LectureBlock, Question, Quiz, QuizAttempt, ReviewHistory, ReviewItem,
     SessionTurn, Subject, TeachingSession, now)
-from app.services.knowledge import link_question, merge_points
-from app.services.knowledge_evidence import (
+from app.services.knowledge.knowledge import link_question, merge_points
+from app.services.knowledge.knowledge_evidence import (
     add_evidence, backfill_point, calculate_understanding, evidence_for_points, recompute_all,
     recompute_understanding, record_question_evidence,
 )

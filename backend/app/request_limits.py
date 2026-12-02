@@ -3,7 +3,7 @@ from tempfile import SpooledTemporaryFile
 
 from starlette.responses import JSONResponse
 
-from .services import limits
+from .services.platform import limits
 
 
 class UploadBudgetMiddleware:

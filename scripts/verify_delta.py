@@ -55,7 +55,7 @@ def map_tests(paths: list[str]) -> list[str]:
             continue
         if rel.startswith("backend/app/") and p.suffix == ".py":
             stem = p.stem.lower()
-            if stem in {"main", "config", "auth_service", "router_system"}:
+            if stem in {"main", "config", "auth_service", "router_system", "system"}:
                 for extra in ("tests/test_s3_cloud_auth.py", "tests/test_v30_cloud_hardening.py"):
                     if (ROOT / extra).is_file():
                         selected.add(extra)
@@ -99,8 +99,11 @@ def main() -> int:
 
     results: list[tuple[str, bool]] = []
     if matched_tests:
-        with tempfile.TemporaryDirectory(prefix="mn-delta-pytest-") as tmp:
-            results.append(_run_step("Targeted pytest", [PY_BIN, "-m", "pytest", *matched_tests, "-q", f"--basetemp={tmp}"]))
+        cache = ROOT / ".pytest_cache"
+        cache.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="mn-delta-", dir=cache) as tmp:
+            base = Path(tmp) / "pytest"
+            results.append(_run_step("Targeted pytest", [PY_BIN, "-m", "pytest", *matched_tests, "-q", f"--basetemp={base}"]))
     if needs_golden:
         results.append(_run_step("Golden-20 mock (--diff-last)", [PY_BIN, "scripts/eval_golden_20.py", "--mock", "--diff-last"]))
     if needs_frontend:

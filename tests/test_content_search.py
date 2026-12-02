@@ -3,7 +3,7 @@ import pytest
 from sqlalchemy import text
 
 from app.models import Chunk, Document, Subject
-from app.services import content_search
+from app.services.materials import content_search
 
 
 def add_document(client, title, body, subject_id=None):

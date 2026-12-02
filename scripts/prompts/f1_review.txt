@@ -2,8 +2,8 @@
 
 ## 审查对象（当前工作区未提交或已提交的 F1 后端）
 - 施工单：`docs/tasks/F1_paper_four_stage_guide.md`
-- `backend/app/services/paper_guide.py`（347 行）、`backend/app/paper_schemas.py`
-- `backend/app/router_papers.py`（3 接口）、`backend/app/models/domain_assets.py`（PaperGuide）
+- `backend/app/services/materials/paper_guide.py`（347 行）、`backend/app/schemas/paper_schemas.py`
+- `backend/app/routers/materials/papers.py`（3 接口）、`backend/app/models/domain_assets.py`（PaperGuide）
 - `backend/app/config.py`（PAPER_GUIDE_ENABLED）、`backend/app/llm.py`（FakeLLM 分支）、`tests/test_paper_guide.py`
 
 ## 审查清单（逐条给结论 + 证据行号）

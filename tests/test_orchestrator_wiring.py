@@ -10,8 +10,9 @@ from app import db
 from app.config import Settings, get_settings
 from app.llm import FakeLLM
 from app.models import Question, QuizAttempt
-from app.services import orchestrator, prompts, quiz
-from app.services.retrieval import Hit
+from app.services.teaching import orchestrator, quiz
+from app.services.platform import prompts
+from app.services.materials.retrieval import Hit
 
 
 APPROVE = {"conclusion": "approve", "basis": "Source supports this question.", "issues": []}

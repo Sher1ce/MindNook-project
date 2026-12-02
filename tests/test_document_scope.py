@@ -3,7 +3,7 @@ from sqlalchemy import event
 
 from app import db
 from app.models import Chapter, Course, CourseLesson, Document, Subject
-from app.services import document_scope
+from app.services.materials import document_scope
 
 
 def make_subject(db_session, name="高等数学", user_id="local"):

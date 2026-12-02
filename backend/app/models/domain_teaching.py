@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
-from ..services.auth_context import current_user_id
+from ..services.platform.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
 __all__ = ['Quiz', 'Question', 'QuestionVariant', 'QuizAttempt', 'AnswerCorrection', 'WritingTask', 'WritingSubmission', 'Course', 'CourseLesson', 'ASSISTANT_STYLE_DEFAULT', 'SubjectAssistant', 'LectureBlock', 'BlockAttempt', 'LessonPoint', 'DailyTaskCompletion', 'TeachingSession', 'SessionTurn']

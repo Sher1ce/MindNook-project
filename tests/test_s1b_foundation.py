@@ -9,14 +9,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app import db as db_mod
 from app.models import ChatSession, Subject, now
-from app.wisdom_models import (
+from app.models.wisdom_models import (
     WisdomDiagnosis,
     WisdomLink,
     WisdomNode,
     WisdomSubskill,
     WisdomSubskillMerge,
 )
-from app.wisdom_schemas import (
+from app.schemas.wisdom_schemas import (
     WisdomClusterRunOut,
     WisdomDiagnosisExitOut,
     WisdomDiagnosisOut,

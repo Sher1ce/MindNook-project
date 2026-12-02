@@ -2,8 +2,8 @@
 
 import re
 
-from app.services import text_clean
-from app.services.parsing import ParsedPage
+from app.services.materials import text_clean
+from app.services.materials.parsing import ParsedPage
 
 SENTENCE_RE = re.compile(r"[^。！？!?]+[。！？!?]")
 

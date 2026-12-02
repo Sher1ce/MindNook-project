@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.config import Settings, get_settings
-from app.services import ocr, ocr_calibrate
+from app.services.materials import ocr, ocr_calibrate
 from test_ocr import PNG
 
 
@@ -125,7 +125,7 @@ def test_request_token_budget_scales_with_text(monkeypatch):
 
 @pytest.fixture
 def benchmark_module():
-    path = Path(__file__).resolve().parents[1] / "scripts" / "ocr_benchmark.py"
+    path = Path(__file__).resolve().parents[1] / "scripts" / "tools" / "ocr_benchmark.py"
     spec = importlib.util.spec_from_file_location("ocr_benchmark", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

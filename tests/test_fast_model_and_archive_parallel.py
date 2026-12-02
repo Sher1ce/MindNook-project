@@ -6,7 +6,9 @@ import pytest
 
 from app.config import Settings, get_settings
 from app.llm import FakeLLM, LLMNotConfigured, get_fast_llm, get_llm
-from app.services import archive, classify, prompts, research
+from app.services.materials import archive, classify
+from app.services.platform import prompts
+from app.services.agent import research
 from test_archive import material as material
 from test_archive import source_chunks
 from test_archive import subject as subject

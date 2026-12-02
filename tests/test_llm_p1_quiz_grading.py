@@ -10,9 +10,11 @@ from sqlalchemy import event, select
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, Question, Quiz, QuizAttempt, now
-from app.services import exam_grading, exam_mode, knowledge_evidence, prompts, quiz
-from app.services.answer_key import save_correction
-from app.services.retrieval import Hit
+from app.services.teaching import exam_grading, exam_mode, quiz
+from app.services.knowledge import knowledge_evidence
+from app.services.platform import prompts
+from app.services.teaching.answer_key import save_correction
+from app.services.materials.retrieval import Hit
 
 
 @pytest.fixture

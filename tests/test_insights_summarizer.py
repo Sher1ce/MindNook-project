@@ -14,7 +14,7 @@ from app.models import (
     Course, CourseLesson, KnowledgeDraft, KnowledgeEvidence, KnowledgeNote,
     KnowledgePoint, LearningEvent, LectureBlock, Subject,
 )
-from app.services import insights, summarizer
+from app.services.knowledge import insights, summarizer
 
 DAY = "2026-11-09"
 SUMMARY_BODY = {"subject_id": "", "since": "2026-11-09T00:00:00"}

@@ -10,7 +10,7 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import ArchiveJob, Document, now
-from app.services import archive
+from app.services.materials import archive
 from test_archive import material as material
 from test_archive import start
 from test_archive import subject as subject

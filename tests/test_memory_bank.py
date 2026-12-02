@@ -5,7 +5,7 @@ import pytest
 
 from app.config import get_settings
 from app.llm import LLMError
-from app.memory_models import LearnerMemory
+from app.models.memory_models import LearnerMemory
 from app.models import (
     Chapter,
     ChatMessage,
@@ -19,7 +19,8 @@ from app.models import (
     Subject,
     now,
 )
-from app.services import ai_tools, memory_bank
+from app.services.agent import ai_tools
+from app.services.knowledge import memory_bank
 
 
 def test_memory_queries_keep_legacy_scope_and_stable_pagination(db_session):
@@ -536,7 +537,7 @@ def test_self_eval_anti_lucky_guess_srs_evidence_and_diagnose(client, db_session
 def test_quiz_submit_self_eval_and_profile_context_injection(client, db_session):
     """测验提交携带 confidence_level='eliminated' + self_note 自动入库，并在有活跃记忆时注入 prompt_context；
     无活跃记忆时 prompt_context 保持原有契约（不含 memories 键）。"""
-    from app.services.profile import prompt_context
+    from app.services.knowledge.profile import prompt_context
 
     # 无活跃记忆时，prompt_context 不含 memories
     ctx_empty = prompt_context(db_session)

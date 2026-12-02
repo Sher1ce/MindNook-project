@@ -8,7 +8,7 @@ from app import db
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import Analogy, Base, Chunk, Document, KnowledgePoint, Subject
-from app.services import summarize
+from app.services.materials import summarize
 
 
 @pytest.fixture

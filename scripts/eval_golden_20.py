@@ -14,16 +14,12 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.app.services import (  # noqa: E402
-    agent_engine,
-    prompts,
-    research,
-    text_clean,
-    viz_templates,
-    wisdom_policy,
-)
-from backend.app.services.llm import resolve_chat_temperature  # noqa: E402
-from backend.app.services.wisdom_router import detect_student_intent  # noqa: E402
+from backend.app.services.agent import agent_engine, research, viz_templates  # noqa: E402
+from backend.app.services.platform import prompts  # noqa: E402
+from backend.app.services.materials import text_clean  # noqa: E402
+from backend.app.services.wisdom import wisdom_policy  # noqa: E402
+from backend.app.services.agent.llm import resolve_chat_temperature  # noqa: E402
+from backend.app.services.wisdom.wisdom_router import detect_student_intent  # noqa: E402
 
 RUNS_DIR = ROOT / "docs" / "ops" / "eval_runs"
 
@@ -60,7 +56,7 @@ def _m03_math_temp_strict() -> tuple[bool, str]:
 
 
 def _m04_math_verify_tool_registered() -> tuple[bool, str]:
-    from backend.app.services import ai_tools
+    from backend.app.services.agent import ai_tools
     return _assert("verify_math" in ai_tools.TOOLS, "verify_math 未注册")
 
 

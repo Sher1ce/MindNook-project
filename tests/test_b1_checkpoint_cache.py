@@ -6,7 +6,7 @@ from threading import Barrier
 import pytest
 
 from app.models import Course, CourseLesson, LectureBlock, Subject, SubjectAssistant
-from app.services import teaching
+from app.services.teaching import teaching
 
 
 LECTURE = "概念说明。\n\n```python\nx = 1\n\nx += 1\n\nprint(x)\n```\n\n结论说明。"

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app import db
 from app.config import get_settings
 from app.models import KnowledgeEvidence, UserWord, WordLearningSession, WordReview, WordTaskCompletion, now
-from app.services import word_plan as plans, word_sessions as sessions
+from app.services.review import word_plan as plans, word_sessions as sessions
 from test_word_plan import DAY, complete_group, create_goal, word_env  # noqa: F401
 
 

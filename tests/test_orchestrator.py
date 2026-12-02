@@ -8,7 +8,7 @@ import time
 import pytest
 
 from app.llm import FakeLLM
-from app.services import orchestrator
+from app.services.teaching import orchestrator
 
 
 QUESTION = {

@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError, LLMNotConfigured
 from app.models import Chunk, Document, WritingSubmission, WritingTask, now
-from app.services import prompts, writing
+from app.services.platform import prompts
+from app.services.teaching import writing
 
 
 CONTENT = "Campus life are very important. Students learn useful skills and make new friends."

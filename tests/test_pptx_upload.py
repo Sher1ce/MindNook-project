@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Chunk, Document
-from app.services import parsing
+from app.services.materials import parsing
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"

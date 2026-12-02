@@ -8,8 +8,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.llm import LLMNotConfigured
 from app.models import ChatMessage, ChatSession, KnowledgeEvidence, KnowledgePoint, LearningEvent, Subject
-from app.services import chat_save, wisdom_observations, workspace
-from app.wisdom_models import WisdomObservation
+from app.services.agent import chat_save, workspace
+from app.services.wisdom import wisdom_observations
+from app.models.wisdom_models import WisdomObservation
 
 
 @pytest.fixture

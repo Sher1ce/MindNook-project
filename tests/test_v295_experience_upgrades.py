@@ -12,19 +12,21 @@ from PIL import Image
 import pytest
 from sqlalchemy import select
 
-from app import router_chat
+from app.routers.agent import chat as router_chat
 from app.config import get_settings
 from app.models import (
     AiNote, ChatDrill, ChatMessage, ChatSession, Course, CourseLesson, Document, LearningEvent,
     Question, Quiz, QuizAttempt, Subject, now,
 )
-from app.memory_models import LearnerMemory
+from app.models.memory_models import LearnerMemory
 from app.schemas.agent_actions import DraftArgs, RememberMemoryArgs, WorkspaceArgs
-from app.services import agent_actions, agent_engine, chat_images, chat_save, prompts, research, viz_templates, wisdom_router, workspace
-from app.services.ai_contract import ToolError
-from app.services.llm import ToolReply
-from app.services.wisdom_policy import select_pedagogical_action, serialize_tutor_brief
-from app.wisdom_models import DocumentProfile, WisdomNode, WisdomObservation
+from app.services.agent import agent_actions, agent_engine, chat_images, chat_save, research, viz_templates, workspace
+from app.services.platform import prompts
+from app.services.wisdom import wisdom_router
+from app.services.agent.ai_contract import ToolError
+from app.services.agent.llm import ToolReply
+from app.services.wisdom.wisdom_policy import select_pedagogical_action, serialize_tutor_brief
+from app.models.wisdom_models import DocumentProfile, WisdomNode, WisdomObservation
 
 
 def test_docker_followup_keeps_previous_turn_in_model_messages(db_session):

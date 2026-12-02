@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import func, select, text
 
 from app import db
-from app.category_models import Category, CategoryMigration
+from app.models.category_models import Category, CategoryMigration
 from app.config import get_settings
 from app.models import Chapter, Course, Document, Subject
 
@@ -310,7 +310,7 @@ def test_invalid_migration_is_atomic(client, problem, monkeypatch):
 
 
 def test_injected_mid_apply_failure_rolls_back(client, monkeypatch):
-    from app.services import category_migration
+    from app.services.materials import category_migration
     target = subject(client)
     original = category_migration.category_snapshot
 
@@ -475,7 +475,7 @@ def test_s2_column_migration_failure_prevents_startup(client, monkeypatch):
 
 def test_standalone_mistake_cli_registers_categories_metadata():
     environment = {**os.environ, "PYTHONPATH": os.path.abspath("backend")}
-    code = ("from app.services import mistake_migration; from sqlalchemy import create_engine; "
+    code = ("from app.services.review import mistake_migration; from sqlalchemy import create_engine; "
             "mistake_migration.Base.metadata.create_all(create_engine('sqlite://'))")
     completed = subprocess.run([sys.executable, "-c", code], env=environment, capture_output=True, text=True, timeout=20)
     assert completed.returncode == 0, completed.stderr

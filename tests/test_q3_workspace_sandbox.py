@@ -7,8 +7,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.router_workspace import router
-from app.services import workspace
+from app.routers.agent.workspace import router
+from app.services.agent import workspace
 
 
 @pytest.fixture

@@ -10,12 +10,14 @@ from pydantic import ValidationError
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import sessionmaker
 
-from app import db, router_chat
+from app import db
+from app.routers.agent import chat as router_chat
 from app.config import Settings, get_settings
 from app.models import ChatMessage, Document
-from app.services import prompts, websearch
-from app.services.coverage import coverage, query_terms
-from app.services.retrieval import Hit
+from app.services.platform import prompts
+from app.services.agent import websearch
+from app.services.platform.coverage import coverage, query_terms
+from app.services.materials.retrieval import Hit
 
 
 CALCULUS_TEXT = "导数定义是函数增量与自变量增量之比的极限，表示函数在一点的瞬时变化率。"
@@ -211,7 +213,7 @@ def test_default_and_explicit_off_never_initialize_search(client, chat_path, mon
 
 def test_off_preserves_material_prompt(client, chat_path, monkeypatch, captured_llm, db_session):
     # material 原有资料规则保持完整，并追加 S1-D 的私密学习者记忆。
-    from app.services.profile import prompt_context
+    from app.services.knowledge.profile import prompt_context
 
     send(client, chat_path, web_search="off", mode="material")
     assert captured_llm == [[

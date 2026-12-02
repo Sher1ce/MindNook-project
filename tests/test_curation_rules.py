@@ -8,7 +8,7 @@ from app.config import get_settings
 from app import db
 from app.models import Chunk, Document, KnowledgePoint, KnowledgePointDocument
 from sqlalchemy import select
-from app.services import curation_rules
+from app.services.materials import curation_rules
 from test_curation import BASE, NETWORK, ingest, rows, subject
 
 
@@ -147,7 +147,7 @@ def test_formula_syntax_is_reported_without_inventing_a_repair(client):
 
 
 def test_duplicate_budget_cannot_treat_identical_prefix_as_full_content_hash(client, monkeypatch):
-    from app.services.curation_changes import snapshot
+    from app.services.materials.curation_changes import snapshot
 
     monkeypatch.setattr(curation_rules, "MAX_CHUNKS", 1)
     with db.SessionLocal() as session:

@@ -6,9 +6,9 @@ import pytest
 from sqlalchemy import select, text
 
 from app.config import get_settings
-from app.curation_models import active_chunk
+from app.models.curation_models import active_chunk
 from app.models import Chunk, Document, new_id
-from app.services import curation_changes, document_repair, documents, ocr, ocr_vision, pdf_quality
+from app.services.materials import curation_changes, document_repair, documents, ocr, ocr_vision, pdf_quality
 from test_documents import pdf_bytes
 
 RECOVERED = "Quadratic polynomial recovery with sufficient text for indexing."

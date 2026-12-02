@@ -8,9 +8,9 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, Question, QuestionVariant, Quiz, QuizAttempt, ReviewItem, now
-from app.services import variants
-from app.services.knowledge import link_question
-from app.services.knowledge_evidence import record_question_evidence
+from app.services.teaching import variants
+from app.services.knowledge.knowledge import link_question
+from app.services.knowledge.knowledge_evidence import record_question_evidence
 
 
 @pytest.fixture

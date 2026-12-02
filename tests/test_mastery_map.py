@@ -5,8 +5,8 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models import KnowledgeEvidence, KnowledgePoint, Subject
-from app.services import mastery_map
-from app.services.knowledge_evidence import STATUSES
+from app.services.knowledge import mastery_map
+from app.services.knowledge.knowledge_evidence import STATUSES
 
 
 def point(db_session, name="应力集中", **values):

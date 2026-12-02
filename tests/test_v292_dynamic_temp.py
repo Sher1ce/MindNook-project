@@ -3,12 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import router_chat
+from app.routers.agent import chat as router_chat
 from app.config import get_settings
 from app.llm import LLMError
-from app.services import agent_engine, ai_tools, chat_images, prompts, research
-from app.services.ai_contract import STATUS_OK, result_envelope, utc_now_iso
-from app.services.llm import ToolCall, ToolReply, call_chat, chat_with_tools, resolve_chat_temperature, stream_chat
+from app.services.agent import agent_engine, ai_tools, chat_images, research
+from app.services.platform import prompts
+from app.services.agent.ai_contract import STATUS_OK, result_envelope, utc_now_iso
+from app.services.agent.llm import ToolCall, ToolReply, call_chat, chat_with_tools, resolve_chat_temperature, stream_chat
 
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM1sAAAAASUVORK5CYII="
 REPLY = "我们从第一步开始。"

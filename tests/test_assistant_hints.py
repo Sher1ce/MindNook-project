@@ -5,7 +5,7 @@ from sqlalchemy import func, select, text
 
 from app import db
 from app.models import AiHintLedger, KnowledgeEvidence, KnowledgePoint, Question, ReviewItem, now
-from app.services import assistant_hints
+from app.services.agent import assistant_hints
 from test_assistant_context import assistant_data  # noqa: F401
 
 URL = "/api/ai/assistant/hints"

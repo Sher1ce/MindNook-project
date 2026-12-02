@@ -1,4 +1,4 @@
-from app.services.parsing import clean_text, decode_symbol_pua
+from app.services.materials.parsing import clean_text, decode_symbol_pua
 
 
 def test_symbol_pua_restored_to_math():
