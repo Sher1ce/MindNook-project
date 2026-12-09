@@ -32,6 +32,7 @@ DATA_RESERVE_BYTES = 512
 DEFAULT_TOOL_TIMEOUT_SECONDS = 2.0
 MIN_TOOL_TIMEOUT_SECONDS = 0.01
 MAX_TOOL_TIMEOUT_SECONDS = 30.0
+COURSE_CREATE_TOOL_TIMEOUT_SECONDS = 120.0
 
 # 工具级 reason_code（调试端点与后续运行时共用，前后端按字符串对齐）。
 CODE_INVALID_ARGS = "INVALID_ARGS"
@@ -57,8 +58,8 @@ def status_for_error(code: str) -> str:
 
 def result_envelope(*, status: str, data: Any, as_of_utc: str,
                     source_versions=(), truncated: bool = False,
-                    reason_code: str | None = None) -> dict:
-    """唯一信封构造：字段集合固定，reason_code 只在失败时出现。"""
+                    reason_code: str | None = None, elapsed_ms: float | None = None) -> dict:
+    """统一构造工具结果信封，reason_code 只在失败时出现。"""
     if status not in RESULT_STATUSES:
         raise ValueError(f"未知 ToolResult status: {status}")
     envelope = {
@@ -70,12 +71,21 @@ def result_envelope(*, status: str, data: Any, as_of_utc: str,
     }
     if reason_code is not None:
         envelope["reason_code"] = reason_code
+    if elapsed_ms is not None:
+        envelope["elapsed_ms"] = round(elapsed_ms, 2)
     return envelope
 
 
-def error_envelope(code: str, as_of_utc: str) -> dict:
-    return result_envelope(status=status_for_error(code), data=None,
-                           as_of_utc=as_of_utc, reason_code=code)
+def is_retryable_error(code: str) -> bool:
+    return code in {CODE_TIMEOUT, CODE_UNAVAILABLE}
+
+
+def error_envelope(code: str, as_of_utc: str, elapsed_ms: float | None = None) -> dict:
+    return {
+        **result_envelope(status=status_for_error(code), data=None, as_of_utc=as_of_utc,
+                          reason_code=code, elapsed_ms=elapsed_ms),
+        "retryable": is_retryable_error(code),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +188,7 @@ class ToolBudget:
 # 时间与体积
 # ---------------------------------------------------------------------------
 
-def normalize_timeout(timeout: float | None) -> float:
+def normalize_timeout(timeout: float | None, *, max_timeout: float = MAX_TOOL_TIMEOUT_SECONDS) -> float:
     """单工具读取目标 ≤2s（裁决 §7.3）；非法值回退默认，不抛给调用方。"""
     if timeout is None:
         return DEFAULT_TOOL_TIMEOUT_SECONDS
@@ -186,7 +196,7 @@ def normalize_timeout(timeout: float | None) -> float:
         value = float(timeout)
     except (TypeError, ValueError):
         return DEFAULT_TOOL_TIMEOUT_SECONDS
-    return max(MIN_TOOL_TIMEOUT_SECONDS, min(value, MAX_TOOL_TIMEOUT_SECONDS))
+    return max(MIN_TOOL_TIMEOUT_SECONDS, min(value, max_timeout))
 
 
 def hash_args(arguments: Any) -> str:

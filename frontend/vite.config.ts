@@ -45,12 +45,9 @@ function offlineShell(): Plugin {
       const version = hash.digest("hex").slice(0, 16);
       writeFileSync(join(outDir, "sw.js"), `
 const CACHE = 'ai-learner-shell-${version}';
-const FILES = ${JSON.stringify(files.map(file => `/${file}`))};
-const STATIC = new Set(FILES);
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
-    FILES.map(url => new Request(url, { cache: 'reload' }))
-  )));
+const IMMUTABLE_PREFIXES = ['/assets/', '/fonts/', '/katex/'];
+self.addEventListener('install', () => {
+  self.skipWaiting();
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
@@ -66,16 +63,31 @@ self.addEventListener('message', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  // API responses must never be cached or replaced with HTML, including when
-  // /api is opened as a navigation. Existing UI owns network error handling.
   if (request.method !== 'GET' || url.origin !== self.location.origin ||
-      url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+      url.pathname === '/api' || url.pathname.startsWith('/api/') ||
+      url.pathname === '/sw.js') return;
   if (request.mode === 'navigate') {
-    event.respondWith(caches.open(CACHE).then(cache =>
-      cache.match('/index.html').then(response => response || fetch(request))));
-  } else if (STATIC.has(url.pathname)) {
-    event.respondWith(caches.open(CACHE).then(cache =>
-      cache.match(url.pathname).then(response => response || fetch(request))));
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const fresh = await fetch(request);
+        if (fresh && fresh.ok) cache.put('/index.html', fresh.clone());
+        return fresh;
+      } catch {
+        return (await cache.match('/index.html')) || Response.error();
+      }
+    })());
+    return;
+  }
+  if (IMMUTABLE_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const fresh = await fetch(request);
+      if (fresh && fresh.ok) cache.put(request, fresh.clone());
+      return fresh;
+    })());
   }
 });
 `);
@@ -88,5 +100,21 @@ export default defineConfig({
   plugins: [react(), offlineShell()],
   base: "/",
   server: { proxy: { "/api": apiProxyTarget } },
-  build: { outDir: "dist" },
+  build: {
+    outDir: "dist",
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (/\/(react|react-dom|react-router-dom|scheduler)\//.test(id) ||
+              /\\(react|react-dom|react-router-dom|scheduler)\\/.test(id)) return "vendor-react";
+          if (id.includes("motion") || id.includes("framer-motion")) return "vendor-motion";
+          if (id.includes("katex") || id.includes("react-markdown") || id.includes("remark-") ||
+              id.includes("rehype-") || id.includes("unified") || id.includes("mdast-") ||
+              id.includes("hast-") || id.includes("micromark") || id.includes("unist-")) return "vendor-markdown";
+          if (id.includes("lucide-react")) return "vendor-icons";
+        },
+      },
+    },
+  },
 });

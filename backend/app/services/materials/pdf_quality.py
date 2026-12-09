@@ -1,6 +1,7 @@
 """Observable PDF quality checks and local OCR recovery (no new OCR engine)."""
 
 import re
+from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,10 +16,10 @@ MATH_SYMBOLS = '√∫∑∏±×÷≤≥≠∞→∂π'
 PUA = re.compile(r'[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]')
 _PAGE_PREFIX = re.compile(r'^p\.\d+[:：]\s*')
 _LEGACY_RADICAL = '解析质量警告：可能缺失数学符号 √，需图像核对'
-_OCR_BUDGET = '本地 OCR 兜底已达单次预算上限'
+OCR_BUDGET_WARNING = 'OCR 已达单次预算上限，该页待补识，已保留可用文字'
 
 
-def inspect_page(chars, lines):
+def inspect_page(chars, lines, image_count: int = 0):
     text = '\n'.join(line['text'] for line in lines)
     missing = [symbol for words, symbol in [('根号|平方根|开方', '√'), ('积分', '∫'), ('求和', '∑'), ('连乘', '∏')]
                if re.search(words, text) and symbol not in text]
@@ -34,6 +35,10 @@ def inspect_page(chars, lines):
                                    and math_count >= 8 and '√' not in text)
     if speculative_radical_only:
         missing.append('√')
+    visible_text = re.sub(r'⟦PUA:[0-9A-F]+⟧', '', PUA.sub('', text))
+    valid_chars = sum(char.isprintable() and not char.isspace() and char != '�' for char in visible_text)
+    low_text_image_page = image_count >= 1 and valid_chars < 45
+    needs_ocr = low_text_image_page or (not speculative_radical_only and bool(missing or pua_count or not lines))
     warnings = []
     if missing and not speculative_radical_only:
         warnings.append('解析质量警告：正文提及但未提取到数学符号 ' + ' '.join(missing) + '，需图像核对')
@@ -47,6 +52,8 @@ def inspect_page(chars, lines):
         single_char_line_ratio=ratio,
         warnings=warnings,
         speculative_radical_only=speculative_radical_only,
+        low_text_image_page=low_text_image_page,
+        needs_ocr=needs_ocr,
     )
 
 
@@ -74,12 +81,14 @@ def summarize_document_warnings(pages: list) -> list[str]:
     states = []
     other = []
     for page in pages:
-        page_reasons = set()
+        page_reasons = {'OCR 未完成'} if page.source == 'ocr_pending' else set()
         for warning in filter_actionable_warnings(page.warnings):
             message = _PAGE_PREFIX.sub('', warning).strip()
             if message.startswith('stale：'):
                 states.append(message)
-            elif _OCR_BUDGET in message:
+            elif message == OCR_BUDGET_WARNING:
+                page_reasons.add('OCR 未完成')
+            elif '本地 OCR 兜底已达单次预算上限' in message:
                 states.append('本地 OCR 已达单次预算上限，可按章节拆分后补识')
                 page_reasons.add('OCR 未完成')
             elif 'PUA' in message or '数学符号' in message:
@@ -102,6 +111,15 @@ def summarize_document_warnings(pages: list) -> list[str]:
         warnings.append(other[0])
     if states:
         warnings.append('；'.join(dict.fromkeys(states)))
+    counts = Counter(page.source for page in pages)
+    if counts['ocr_pending']:
+        labels = {'ocr_pending': '待 OCR', 'pdf_markdown': '原生 Markdown', 'pdf_layout': '版面提取',
+                  'ocr_fallback': '本地 OCR', 'vision_ocr': 'AI 加强'}
+        breakdown = '，'.join(f'{label} {counts[source]} 页' for source, label in labels.items() if counts[source])
+        warnings.append(f'OCR 已达单次预算上限，可按章节拆分后补识（{breakdown}）')
+    vision_warning = next((warning for warning in other if 'AI 加强' in warning), None)
+    if vision_warning and vision_warning not in warnings:
+        warnings.append(vision_warning)
     return warnings
 
 
@@ -169,13 +187,14 @@ def merge_ocr_lines(lines, items, scale_x=1, scale_y=1):
     return sorted(result, key=lambda line: (line['top'], line['bbox'][0])), recovered
 
 
-def recover_page(page, lines, quality):
+def recover_page(page, lines, quality, ai_enhance: bool = False):
     warnings = list(quality['warnings'])
-    needed = not quality.get('speculative_radical_only') and bool(
-        quality['missing_symbols'] or quality['pua_count'] or not lines)
+    needed = quality.get('needs_ocr', not quality.get('speculative_radical_only') and bool(
+        quality['missing_symbols'] or quality['pua_count'] or not lines))
     if not needed:
         return lines, warnings, 'pdf_layout'
-    if not get_settings().pdf_ocr_fallback:
+    local_enabled = get_settings().pdf_ocr_fallback
+    if not local_enabled and not ai_enhance:
         return lines, warnings + ['解析质量警告：OCR 兜底已禁用，符号尚未核对'], 'pdf_layout'
     try:
         with TemporaryDirectory(prefix='study-pdf-') as directory:
@@ -188,8 +207,17 @@ def recover_page(page, lines, quality):
                 finally:
                     if callable(getattr(rendered, 'close', None)):
                         rendered.close()
+            if ai_enhance:
+                from .ocr_vision import try_vision_markdown
+                markdown, warning = try_vision_markdown(path)
+                if markdown:
+                    return [{'text': markdown}], warnings, 'vision_ocr'
+                warnings.append(warning)
+            if not local_enabled:
+                return lines, warnings + ['解析质量警告：OCR 兜底已禁用，符号尚未核对'], 'pdf_layout'
             items = ocr.extract_items(path)
-            merged, count = merge_ocr_lines(lines, items, page.width/page_w, page.height/page_h)
+            base_lines = [] if quality.get('low_text_image_page') else lines
+            merged, count = merge_ocr_lines(base_lines, items, page.width/page_w, page.height/page_h)
         if not items or not count:
             return lines, warnings + ['解析质量警告：OCR 兜底已执行，未恢复可确认的符号；请核对原 PDF'], 'pdf_layout'
         warnings.append(f'OCR 兜底：补齐 {count} 个区域；数学公式仍需核对原 PDF')

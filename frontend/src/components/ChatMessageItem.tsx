@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
-import { Pencil, RotateCcw, Sparkles } from "lucide-react";
-import type { ChatMessage, Document, ResearchStage } from "../api/types";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Copy, FileText, Globe, ListChecks, Pencil, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
+import { api } from "../api/client";
+import type { ChatMessage, Citation, Document, ResearchStage, ThoughtDetail } from "../api/types";
 import { Button } from "./Button";
 import { IngestSuggestions } from "./IngestSuggestions";
 import { MarkdownAnswer } from "./MarkdownAnswer";
-import { ResearchTrace, stageText } from "./ResearchTrace";
+import { stageText } from "./ResearchTrace";
 import { Spinner } from "./Spinner";
+import { useToast } from "./Toast";
 import { TutorActions, isTutorAnswer } from "./TutorActions";
 import { WebSources, webSearchStatus } from "./WebSources";
 import { ChatSaveActions } from "./ChatSaveActions";
 import { InChatDrillCard } from "./chat/InChatDrillCard";
+import { CanvasPreviewContext } from "./InteractiveCanvasCard";
 
 export function ChatMessageItem({
   message,
@@ -20,7 +23,9 @@ export function ChatMessageItem({
   onImported,
   onAskVariant,
   onSendPrompt,
-  onRecallMessage,
+  onRecall,
+  onOpenCitation,
+  thoughtDetail = "standard",
   onEditMessage,
   defaultSubjectId,
 }: {
@@ -32,24 +37,42 @@ export function ChatMessageItem({
   onImported: (document: Document) => void;
   onAskVariant?: (question: string, answer: string) => void;
   onSendPrompt?: (prompt: string) => void;
-  onRecallMessage?: (message: ChatMessage) => void;
+  onRecall?: (messageId: string) => void;
+  onOpenCitation?: (citation?: Citation) => void;
+  thoughtDetail?: ThoughtDetail;
   onEditMessage?: (message: ChatMessage, nextContent: string) => void;
   defaultSubjectId?: string;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
+  const toast = useToast();
+  const canvasPreview = useContext(CanvasPreviewContext);
   const isTempUser = message.id.startsWith("user-") || message.id.startsWith("quick-user-");
 
   if (message.role === "user") {
     return (
-      <div className="group/user-msg flex justify-end">
-        <div className={`rounded-panel bg-canvas px-4 py-3 ${editing ? "w-full max-w-[95%]" : "max-w-[95%]"}`}>
-          <div className="mb-1.5 flex items-center justify-between gap-4">
-            <p className="text-[13px] text-muted">你</p>
-            {!editing && !streaming && !isTempUser && !actionsDisabled && (onEditMessage || onRecallMessage) && (
-              <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/user-msg:opacity-100 focus-within:opacity-100">
-                {onEditMessage && (
+      <div className="editorial-ui flex min-w-0 justify-end">
+        <div className={`editorial-enter min-w-0 rounded-panel border border-line bg-[color:color-mix(in_srgb,var(--surface)_90%,transparent)] px-3.5 py-2.5 sm:px-4 ${editing ? "w-full max-w-[92%]" : "max-w-[92%]"}`}>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p className="text-[13px] font-medium text-muted">你</p>
+            {!editing && (
+              <div className="flex flex-wrap items-center gap-1">
+                {message.content.trim() && (
+                  <button type="button" aria-label="复制消息" title="复制消息"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(message.content);
+                        toast("已复制消息", "success");
+                      } catch {
+                        toast("复制失败");
+                      }
+                    }}
+                    className="editorial-press inline-flex min-h-8 items-center rounded-control px-2 text-muted hover:bg-ground hover:text-text">
+                    <Copy size={13} aria-hidden="true" />
+                  </button>
+                )}
+                {onEditMessage && !isTempUser && !actionsDisabled && (
                   <button
                     type="button"
                     aria-label="编辑并重发"
@@ -58,19 +81,19 @@ export function ChatMessageItem({
                       setEditDraft(message.content);
                       setEditing(true);
                     }}
-                    className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted transition-colors hover:bg-ground hover:text-text"
+                    className="editorial-press inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-text"
                   >
                     <Pencil size={11} aria-hidden="true" />
                     <span>编辑</span>
                   </button>
                 )}
-                {onRecallMessage && (
+                {onRecall && (
                   <button
                     type="button"
                     aria-label="撤回消息"
                     title="撤回消息并退回输入框"
-                    onClick={() => onRecallMessage(message)}
-                    className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted transition-colors hover:bg-ground hover:text-negative"
+                    onClick={() => onRecall(message.id)}
+                    className="editorial-press inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-negative"
                   >
                     <RotateCcw size={11} aria-hidden="true" />
                     <span>撤回</span>
@@ -86,7 +109,7 @@ export function ChatMessageItem({
                   key={i}
                   src={src}
                   alt={`附图 ${i + 1}`}
-                  className="h-20 w-20 cursor-zoom-in rounded-lg border border-line object-cover"
+                  className="h-20 w-20 cursor-zoom-in rounded-control border border-line object-cover"
                   onClick={() => setPreview(src)}
                 />
               ))}
@@ -112,11 +135,11 @@ export function ChatMessageItem({
                 className="w-full resize-y rounded-control border border-accent bg-ground px-3 py-2 text-sm text-text focus:outline-none"
               />
               <div className="flex justify-end gap-1.5">
-                <Button variant="ghost" className="!h-7 !min-h-7 !px-2.5 text-xs" onClick={() => setEditing(false)}>
+                <Button variant="ghost" className="editorial-press !min-h-8 !px-2.5" onClick={() => setEditing(false)}>
                   取消
                 </Button>
                 <Button
-                  className="!h-7 !min-h-7 !px-3 text-xs"
+                  className="editorial-press !min-h-8 !px-3"
                   disabled={!editDraft.trim()}
                   onClick={() => {
                     const next = editDraft.trim();
@@ -130,7 +153,7 @@ export function ChatMessageItem({
               </div>
             </div>
           ) : (
-            <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{message.content}</p>
           )}
         </div>
         {preview && <ImageLightbox src={preview} onClose={() => setPreview(null)} />}
@@ -138,21 +161,49 @@ export function ChatMessageItem({
     );
   }
   const status = webSearchStatus(message);
+  const citations = message.citations ?? [];
   const tutor = isTutorAnswer(message.content, message.mode_used);
   const promptSuggestions = (message.agent_actions_json?.items ?? []).filter((item) => item.kind === "prompt");
   return (
-    <div className="chat-message flex justify-start" id={`chat-message-${message.id}`}>
-      <div className="w-full bg-white py-3">
-        <p className="mb-2 text-[13px] text-muted">MindNook</p>
-        {!streaming && <ResearchTrace stages={message.stages} meta={message} />}
-        {streaming && !message.content ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted">
-            <Spinner />
-            <span className="min-w-0 break-words">{activeStage ? stageText(activeStage) : "正在准备回答…"}</span>
-          </p>
-        ) : message.content ? (
-          <MarkdownAnswer content={message.content} citations={message.citations} variant={tutor ? "tutor" : "default"} />
-        ) : null}
+    <div className="chat-message editorial-ui w-full min-w-0" id={`chat-message-${message.id}`}>
+      <div className="editorial-enter w-full min-w-0 max-w-[68ch] py-3 text-[15px] [overflow-wrap:anywhere]">
+        <p className="mb-2 font-display text-xl leading-tight tracking-tight text-text">MindNook</p>
+        <ThinkingTrace message={message} streaming={streaming} activeStage={activeStage} detail={thoughtDetail} />
+        {message.content && (
+          <div className={"min-w-0 [&_.markdown:not(.markdown-tutor)]:text-[15px] [&_.markdown:not(.markdown-tutor)]:leading-[1.65]"
+            + (onOpenCitation ? " agent-markdown-split" : "")}
+            onClickCapture={onOpenCitation && citations.length ? (event) => {
+              const target = event.target instanceof Element && event.target.closest(".markdown button");
+              const match = target && /^\[(\d+)\]$/.exec(target.textContent?.trim() ?? "");
+              const selected = match && citations.find((citation) => citation.index === Number(match[1]));
+              if (selected) {
+                event.stopPropagation();
+                onOpenCitation(selected);
+              }
+            } : undefined}
+          >
+            <CanvasPreviewContext.Provider value={{ ...canvasPreview, sendFixPrompt: actionsDisabled ? undefined : onSendPrompt }}>
+              <MarkdownAnswer content={message.content} citations={citations} variant={tutor ? "tutor" : "default"} />
+            </CanvasPreviewContext.Provider>
+          </div>
+        )}
+        {onOpenCitation && (citations.length > 0 || Boolean(message.web_citations?.length)) && (
+          <div className="mt-3 flex flex-wrap gap-1.5" aria-label="回答来源">
+            {citations.map((citation) => (
+              <button key={citation.index} type="button" onClick={() => onOpenCitation(citation)}
+                className="editorial-press inline-flex max-w-full items-center gap-1.5 rounded-control bg-surface px-2.5 py-1.5 text-[13px] text-muted hover:bg-active hover:text-text">
+                <FileText size={13} className="shrink-0 text-accent" aria-hidden="true" />
+                <span className="truncate">{citation.locator || citation.document_title}</span>
+              </button>
+            ))}
+            {!!message.web_citations?.length && (
+              <button type="button" onClick={() => onOpenCitation()}
+                className="editorial-press inline-flex items-center gap-1.5 rounded-control bg-surface px-2.5 py-1.5 text-[13px] text-muted hover:bg-active hover:text-text">
+                <Globe size={13} aria-hidden="true" /> 网页来源（{message.web_citations.length}）
+              </button>
+            )}
+          </div>
+        )}
         {!streaming && (message.agent_drills_json ?? []).map((drill) => (
           <InChatDrillCard key={drill.drill_id} drill={drill} />
         ))}
@@ -164,10 +215,10 @@ export function ChatMessageItem({
                 type="button"
                 disabled={actionsDisabled}
                 onClick={() => onSendPrompt(item.prompt || item.label)}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/35 bg-surface px-3 py-1.5 text-left text-xs font-medium text-text transition-colors hover:border-accent hover:bg-accent/10 hover:text-accent disabled:opacity-50"
+                className="editorial-press inline-flex max-w-full items-center gap-1.5 rounded-control border border-line bg-[color:color-mix(in_srgb,var(--surface)_80%,transparent)] px-3 py-1.5 text-left text-[13px] font-medium text-text enabled:hover:border-accent disabled:opacity-50"
               >
                 <Sparkles size={13} className="shrink-0 text-accent" aria-hidden="true" />
-                <span className="truncate">{item.label}</span>
+                <span className="min-w-0">{item.label}</span>
               </button>
             ))}
           </div>
@@ -185,17 +236,166 @@ export function ChatMessageItem({
             回答中断：{message.stream_error}（已保留上面的内容）
           </p>
         )}
-        <WebSources citations={message.web_citations} onImported={onImported} />
-        {status && <p role="status" className="mt-3 text-[13px] text-muted">{status}</p>}
+        {!onOpenCitation && <WebSources citations={message.web_citations} onImported={onImported} />}
+        {!onOpenCitation && status && <p role="status" className="mt-3 text-[13px] text-muted">{status}</p>}
         <IngestSuggestions suggestions={message.suggest_ingest} onImported={onImported} />
         {!streaming && !message.stream_error && message.content.trim() && (
-          <ChatSaveActions message={message} defaultSubjectId={defaultSubjectId} disabled={actionsDisabled} />
+          <>
+            <ChatSaveActions message={message} defaultSubjectId={defaultSubjectId} disabled={actionsDisabled} />
+            <ReplyActions key={message.id} message={message} />
+          </>
         )}
       </div>
     </div>
   );
 }
 
+async function copyReply(content: string) {
+  try {
+    await navigator.clipboard.writeText(content);
+  } catch {
+    const previous = document.activeElement;
+    const field = document.createElement("textarea");
+    field.value = content;
+    field.readOnly = true;
+    field.className = "fixed left-0 top-0 opacity-0 pointer-events-none";
+    document.body.append(field);
+    try {
+      field.select();
+      if (!document.execCommand("copy")) throw new Error("复制失败");
+    } finally {
+      field.remove();
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    }
+  }
+}
+
+const replyFeedback = [
+  { value: "up", label: "这条回复有帮助", Icon: ThumbsUp },
+  { value: "down", label: "这条回复没有帮助", Icon: ThumbsDown },
+] as const;
+
+function ReplyActions({ message }: { message: ChatMessage }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  const [vote, setVote] = useState<"up" | "down" | null>(null);
+  const copyTimer = useRef<number>();
+  const [now, setNow] = useState(Date.now);
+  const created = new Date(message.created_at);
+  const minutes = Math.max(0, Math.floor((now - created.getTime()) / 60000));
+  const recent = minutes < 60;
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useEffect(() => {
+    if (!recent) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, [recent]);
+
+  const iconButton = "editorial-press inline-flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text aria-pressed:bg-surface aria-pressed:text-accent";
+  const CopyIcon = copied ? Check : Copy;
+  const copyLabel = copied ? "已复制回复" : "复制回复";
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-0.5" role="group" aria-label="回复操作">
+      <button type="button" className={iconButton} aria-label={copyLabel} title={copyLabel} onClick={async () => {
+        try {
+          await copyReply(message.content);
+          window.clearTimeout(copyTimer.current);
+          setCopied(true);
+          copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
+          toast("已复制回复", "success");
+        } catch {
+          toast("复制失败");
+        }
+      }}>
+        <CopyIcon size={15} className={copied ? "text-accent" : undefined} aria-hidden="true" />
+      </button>
+      {replyFeedback.map(({ value, label, Icon }) => (
+        <button key={value} type="button" className={iconButton} aria-label={label} title={label} aria-pressed={vote === value}
+          onClick={() => {
+            const selected = vote !== value;
+            setVote(selected ? value : null);
+            if (!selected) return;
+            void api.submitFeedback({ category: "chat_reply", content: `${label}（${message.id}）` }).catch(() => {});
+            toast("感谢反馈", "success");
+          }}>
+          <Icon size={15} aria-hidden="true" />
+        </button>
+      ))}
+      {Number.isFinite(minutes) && (
+        <time className="ml-2 text-[13px] text-muted" dateTime={message.created_at} title={created.toLocaleString("zh-CN")}>
+          {minutes === 0 ? "刚刚" : recent ? `${minutes} 分钟前` : created.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}
+        </time>
+      )}
+    </div>
+  );
+}
+
+function ThinkingTrace({ message, streaming, activeStage, detail }: {
+  message: ChatMessage;
+  streaming: boolean;
+  activeStage: ResearchStage | null;
+  detail: ThoughtDetail;
+}) {
+  const [expanded, setExpanded] = useState(streaming);
+  const stepsId = useId();
+  useLayoutEffect(() => setExpanded(streaming), [streaming]);
+  const stages = message.stages ?? [];
+  const minimal = detail === "minimal";
+  const full = detail === "full";
+  const citations = message.citations ?? [];
+  if (!streaming && !stages.length && !message.trace_elapsed_ms) return null;
+  const elapsed = message.trace_elapsed_ms;
+  const toolCount = stages.reduce((count, stage) => {
+    if (stage.stage !== "agent_tools") return count;
+    return count + (stage.tools?.length || stage.detail?.split("、").length || 1);
+  }, 0);
+  const summary = `${message.stream_error ? "生成已中断" : "已思考"} · ${toolCount} 项工具`;
+  const liveText = activeStage ? stageText(activeStage) : "正在准备回答…";
+  if (minimal) return (
+    <p role={streaming ? "status" : undefined} className="mb-3 inline-flex max-w-full items-center gap-2 rounded-control bg-surface px-2.5 py-1.5 text-[13px] text-muted">
+      {streaming ? <Spinner /> : <ListChecks size={14} aria-hidden="true" />}
+      {streaming ? liveText : summary}
+      {!streaming && elapsed !== undefined && <span className="tabular-nums">· {(elapsed / 1000).toFixed(1)} 秒</span>}
+    </p>
+  );
+  return (
+    <div className="agent-trace mb-3 max-w-full">
+      <button type="button" aria-controls={stepsId} aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}
+        className="inline-flex max-w-full items-center gap-2 rounded-control bg-surface px-2.5 py-1.5 text-[13px] text-muted hover:bg-active">
+        {streaming ? <Spinner /> : <ListChecks size={14} className="shrink-0 text-accent" aria-hidden="true" />}
+        <span role={streaming ? "status" : undefined} className="truncate tabular-nums">{streaming ? liveText : summary}</span>
+        <ChevronDown size={14} aria-hidden="true" className="agent-trace-chevron shrink-0" />
+      </button>
+      <div id={stepsId} className="agent-trace-steps" data-expanded={expanded} aria-hidden={!expanded}>
+        {stages.length > 0 && (
+          <ol className="mt-2 space-y-2 border-l border-line pl-3 text-[13px] text-muted">
+            {stages.map((stage, index) => {
+              const nextAt = stages[index + 1]?.at ?? elapsed;
+              const duration = nextAt !== undefined && stage.at !== undefined ? nextAt - stage.at : null;
+              return (
+                <li key={index} className="break-words">
+                  {stageText(stage)}
+                  {stage.page !== undefined && stage.stage !== "fetch" && <span> · 第 {stage.page} 页</span>}
+                  {full && stage.tools?.length ? <p className="text-text">{stage.tools.join(" · ")}</p> : null}
+                  {full && duration !== null && duration >= 0 && <span className="ml-2 tabular-nums">{(duration / 1000).toFixed(1)} 秒</span>}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {citations.length > 0 && (
+          <ul className="mt-2 space-y-2 border-l border-line pl-3 text-[13px] text-muted">
+            {citations.map((citation) => <li key={citation.index}>
+              <span className="text-text">{citation.document_title}{citation.locator ? " · " + citation.locator : ""}</span>
+              {full && citation.quote && <p className="whitespace-pre-wrap">{citation.quote}</p>}
+            </li>)}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function ImageLightbox({ src, onClose }: { src: string; onClose: () => void }) {
   useEffect(() => {
@@ -205,8 +405,8 @@ function ImageLightbox({ src, onClose }: { src: string; onClose: () => void }) {
   }, [onClose]);
   return (
     <div role="dialog" aria-modal="true" aria-label="图片预览" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
-      <button type="button" aria-label="关闭预览" className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1 text-sm" onClick={onClose}>关闭</button>
-      <img src={src} alt="大图预览" className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
+      <button type="button" aria-label="关闭预览" className="editorial-press absolute right-4 top-4 rounded-control border border-line bg-ground px-3 py-2 text-sm text-text" onClick={(e) => { e.stopPropagation(); onClose(); }}>关闭</button>
+      <img src={src} alt="大图预览" className="max-h-full max-w-full rounded-control object-contain" onClick={(e) => e.stopPropagation()} />
     </div>
   );
 }

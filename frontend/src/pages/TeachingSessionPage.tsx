@@ -21,7 +21,7 @@ export function TeachingSessionPage() {
   const { state, loading, busy, error, pending, timelineWarning } = session;
   const [confirm, setConfirm] = useState<"reveal" | "finish" | null>(null);
   const [summarizer, setSummarizer] = useState(false);
-  const back = state.context.subjectId ? `/learning/${encodeURIComponent(state.context.subjectId)}` : "/subjects";
+  const back = state.context.subjectId ? `/learning/${encodeURIComponent(state.context.subjectId)}` : "/courses";
 
   return <div className="min-w-0 space-y-5" aria-busy={loading || Boolean(busy)}>
     <PageHeader title="教学会话" description={state.context.title || "围绕一个目标，一步步说清思路。"} backTo={back}

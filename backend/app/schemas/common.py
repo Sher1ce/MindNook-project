@@ -18,6 +18,8 @@ __all__ = [
     "StatsOut",
     "LLMConfigIn",
     "LLMConfigOut",
+    "UserLLMConfigIn",
+    "UserLLMConfigOut",
 ]
 
 Timestamp = Annotated[
@@ -61,7 +63,7 @@ class EmbeddingHealth(Output):
 class HealthOut(Output):
     status: Literal["ok"] = "ok"
     db: Literal["ok"] = "ok"
-    version: str = "v3.0"
+    version: str = "v3.5"
     llm: LLMHealth
     search: SearchHealth
     embeddings: EmbeddingHealth
@@ -78,6 +80,7 @@ class StatsOut(Output):
 
 class LLMConfigOut(Output):
     can_edit: bool = True
+    allow_shared_llm_fallback: bool = True
     configured: bool
     api_key_masked: str
     base_url: str
@@ -101,6 +104,7 @@ class LLMConfigIn(BaseModel):
     vision_enabled: bool = False
     tavily_api_key: str | None = Field(default=None, max_length=300)
     clear_tavily_key: bool = False
+    allow_shared_llm_fallback: bool = True
 
     @field_validator("base_url")
     @classmethod
@@ -135,3 +139,37 @@ class LLMConfigIn(BaseModel):
         if any(ch in cleaned for ch in ("\r", "\n")):
             raise ValueError("密钥不能包含换行符")
         return cleaned
+
+
+class UserLLMConfigIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: str | None = Field(default=None, max_length=300)
+    clear_api_key: bool = False
+    base_url: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=120)
+    fast_model: str | None = Field(default=None, max_length=120)
+    vision_model: str | None = Field(default=None, max_length=120)
+    vision_enabled: bool | None = None
+    tavily_api_key: str | None = Field(default=None, max_length=300)
+    clear_tavily_key: bool = False
+
+    @field_validator("api_key", "tavily_api_key", "base_url", "model", "fast_model", "vision_model")
+    @classmethod
+    def validate_optional_value(cls, value: str | None) -> str | None:
+        return LLMConfigIn.validate_optional_secret(value)
+
+
+class UserLLMConfigOut(Output):
+    effective_source: Literal["personal", "shared", "none"]
+    tavily_effective_source: Literal["personal", "shared", "none"]
+    allow_shared_llm_fallback: bool = True
+    configured: bool
+    api_key_masked: str
+    base_url: str
+    model: str
+    fast_model: str
+    vision_enabled: bool
+    vision_model: str
+    tavily_configured: bool
+    tavily_key_masked: str

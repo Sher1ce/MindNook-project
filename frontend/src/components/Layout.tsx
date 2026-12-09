@@ -1,15 +1,98 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { MessageSquarePlus } from "lucide-react";
+import { AnimatePresence, LayoutGroup, motion, MotionConfig } from "motion/react";
 import { Outlet, useLocation } from "react-router-dom";
 import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { api } from "../api/client";
 import type { Health, TrialStatus } from "../api/types";
+import { FeedbackModal } from "./FeedbackModal";
 import { Sidebar } from "./Sidebar";
 import { RouteFallback } from "./RouteFallback";
+import { uiSpring } from "./chat/motion";
+
+// Sidebar owns both copies of the navigation. Anchor actions to their existing settings footers.
+function useSidebarFooters() {
+  const [footers, setFooters] = useState<HTMLElement[]>([]);
+  useLayoutEffect(() => {
+    const selector = 'aside[aria-label="应用侧栏"] a[href="/settings"], #mobile-navigation a[href="/settings"]';
+    const sync = () => {
+      const next = Array.from(document.querySelectorAll<HTMLAnchorElement>(selector))
+        .flatMap((link) => link.parentElement ? [link.parentElement] : []);
+      setFooters((old) => old.length === next.length && old.every((item, index) => item === next[index]) ? old : next);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    const desktop = document.querySelector('aside[aria-label="应用侧栏"]');
+    if (desktop?.parentElement) observer.observe(desktop.parentElement, { childList: true });
+    if (desktop) observer.observe(desktop, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  return footers;
+}
+
+function useSidebarStreamIndicators() {
+  useEffect(() => {
+    let titles: string[] = [];
+    const selector = 'div[class~="group/session"] > button[title]';
+    const sync = () => {
+      for (const panel of document.querySelectorAll('aside[aria-label="应用侧栏"], #mobile-navigation')) {
+        const buttons = [...panel.querySelectorAll<HTMLButtonElement>(selector)];
+        for (const button of buttons) {
+          button.toggleAttribute("data-agent-running", titles.includes(button.title)
+            && buttons.filter((other) => other.title === button.title).length === 1);
+        }
+      }
+    };
+    const update = (event: Event) => {
+      titles = (event as CustomEvent<string[]>).detail;
+      sync();
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["title"] });
+    window.addEventListener("mindnook:streaming-titles", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("mindnook:streaming-titles", update);
+    };
+  }, []);
+}
 
 const SIDEBAR_COLLAPSE_KEY = "ai-learner.sidebar-collapsed.v1";
 
+function NavigationIndicator({ root }: { root: React.RefObject<HTMLDivElement> }) {
+  const [links, setLinks] = useState<HTMLAnchorElement[]>([]);
+  useLayoutEffect(() => {
+    const shell = root.current;
+    if (!shell) return;
+    const sync = () => {
+      const next = Array.from(shell.querySelectorAll<HTMLAnchorElement>('a.nav-link[aria-current="page"]'));
+      setLinks((old) => old.length === next.length && old.every((link, index) => link === next[index]) ? old : next);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] });
+    return () => observer.disconnect();
+  }, [root]);
+  return (
+    <LayoutGroup id="app-navigation">
+      {links.map((link) => {
+        const surface = link.closest("#mobile-navigation") ? "mobile" : "desktop";
+        return createPortal(
+          <motion.span aria-hidden="true" layoutId={surface} transition={uiSpring}
+            className="pointer-events-none absolute inset-0 -z-10 rounded-row bg-accent" />,
+          link, surface,
+        );
+      })}
+    </LayoutGroup>
+  );
+}
+
 export function Layout({ onSearch }: { onSearch: () => void }) {
   const { pathname } = useLocation();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const footers = useSidebarFooters();
+  useSidebarStreamIndicators();
   // 所有页面登记基础上下文，页面和详情组件可补充具体对象。
   useQuickAskRegister(pageContextFromPath(pathname), 0);
   const [health, setHealth] = useState<Health | null>(null);
@@ -25,7 +108,13 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
       return next;
     });
   };
+  useEffect(() => {
+    const collapse = () => setSidebarCollapsed(true);
+    window.addEventListener("mindnook:collapse-sidebar", collapse);
+    return () => window.removeEventListener("mindnook:collapse-sidebar", collapse);
+  }, []);
   const content = useRef<HTMLDivElement>(null);
+  const navigation = useRef<HTMLDivElement>(null);
   const [hasHeading, setHasHeading] = useState(false);
   // Loading, empty and error branches may not render a PageHeader. Observe the
   // outlet only so its real h1 replaces the fallback after asynchronous loads.
@@ -67,9 +156,28 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
   }, []);
   const isFullBleed = pathname === "/" || pathname.startsWith("/chat");
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <a href="#page-main" className="skip-link">跳到主要内容</a>
-      <Sidebar health={health} checked={checked} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onSearch={onSearch} />
+      <div ref={navigation} className="contents [&_.nav-link]:relative [&_.nav-link]:isolate">
+        <Sidebar health={health} checked={checked} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onSearch={onSearch} />
+        <NavigationIndicator root={navigation} />
+      </div>
+      {footers.map((footer) => {
+        const mobile = Boolean(footer.closest("#mobile-navigation"));
+        const slim = !mobile && sidebarCollapsed;
+        return createPortal(
+          <motion.button type="button" title="反馈" aria-label="反馈" onClick={() => setFeedbackOpen(true)}
+            className={"nav-link flex w-full items-center gap-2.5 rounded-row text-[13px] text-muted hover:bg-surface hover:text-text "
+              + (mobile ? "h-11 px-3" : slim ? "h-8 justify-center" : "h-8 px-2.5")}>
+            <MessageSquarePlus size={16} aria-hidden="true" />
+            <AnimatePresence initial={false}>
+              {!slim && <motion.span initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -4 }} transition={uiSpring} className="whitespace-nowrap">反馈</motion.span>}
+            </AnimatePresence>
+          </motion.button>, footer, mobile ? "mobile-feedback" : "desktop-feedback",
+        );
+      })}
+      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
       <main
         id="page-main"
         tabIndex={-1}
@@ -98,7 +206,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
                   ? `${trial.label || "内测试用版"}已到期，写入与 AI 功能已锁定，请联系作者更新授权。`
                   : `${trial?.label || "内测试用版"} · 剩余 ${trial?.days_left ?? 0} 天`}
               </span>
-              {trial?.expires_at && <span>有效期至 {trial.expires_at.slice(0, 10)}</span>}
+              {trial?.expires_at && <span className="tabular-nums">有效期至 {trial.expires_at.slice(0, 10)}</span>}
             </div>
           )}
           {!hasHeading && <h1 className="sr-only" data-page-fallback>{fallbackTitle}</h1>}
@@ -110,6 +218,6 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
           </div>
         </div>
       </main>
-    </>
+    </MotionConfig>
   );
 }

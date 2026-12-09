@@ -1,5 +1,9 @@
+www.mindnook.cn {
+	redir https://mindnook.cn{uri} permanent
+}
+
 {$SITE_ADDRESS::80} {
-	encode zstd gzip
+	encode gzip
 
 	header {
 		X-Content-Type-Options "nosniff"
@@ -7,6 +11,12 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
 	}
+
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	header /fonts/* Cache-Control "public, max-age=31536000, immutable"
+	header /katex/* Cache-Control "public, max-age=31536000, immutable"
+	header /sw.js Cache-Control "no-cache, no-store, must-revalidate"
+	header /index.html Cache-Control "no-cache"
 
 	request_body {
 		max_size 64MB
@@ -17,9 +27,13 @@
 		file_server
 	}
 
-	handle {
+	handle /api/* {
 		reverse_proxy app:8000 {
 			flush_interval -1
 		}
+	}
+
+	handle {
+		reverse_proxy app:8000
 	}
 }

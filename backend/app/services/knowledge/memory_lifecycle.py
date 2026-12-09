@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ...models.memory_models import LearnerMemory
 from ...models import KnowledgeEvidence, now
 from ...models.wisdom_models import WisdomQuestionSkill, WisdomSubskill
+from .memory_self_manage import claims_recovery, decide_memory_action, is_weakness, select_wakeup_memories
 
 URGENT_TTL_DAYS = 7
 _PREFERENCE_TOPICS = {
@@ -74,15 +75,7 @@ def _core_scope(memory: LearnerMemory):
     )
 
 
-def add_or_reuse_memory(
-    db: Session, memory: LearnerMemory, fields: set[str], *, match_title: bool = True,
-) -> LearnerMemory:
-    """同标题或等值的偏好复用原行，保留引用该行的观察与记录。"""
-    if memory.tier != "core" or memory.status != "active":
-        db.add(memory)
-        db.flush()
-        return memory
-    title, value, topic = _normalized(memory.title), _normalized(memory.summary), _preference_topic(memory)
+def _reserve_writer(db: Session) -> None:
     connection = db.connection()
     if connection.dialect.name == "sqlite":
         # Reserve the writer before looking for peers, even if none exist yet.
@@ -90,6 +83,60 @@ def add_or_reuse_memory(
             connection.exec_driver_sql("UPDATE learner_memories SET id = id WHERE 0")
         else:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _reconcile_memory(db: Session, memory: LearnerMemory, fields: set[str]) -> LearnerMemory:
+    peers = list(db.scalars(select(LearnerMemory).where(
+        LearnerMemory.user_id == memory.user_id, LearnerMemory.tier == memory.tier,
+        LearnerMemory.status == "active", LearnerMemory.memory_kind == (memory.memory_kind or "legacy"),
+        LearnerMemory.subject_id == memory.subject_id, LearnerMemory.chapter_id == memory.chapter_id,
+        LearnerMemory.knowledge_point_id == memory.knowledge_point_id,
+    ).order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id)))
+    decision = decide_memory_action(memory, peers)
+    if decision.action == "ADD":
+        db.add(memory)
+        db.flush()
+        return memory
+    by_id = {peer.id: peer for peer in peers}
+    target = by_id[decision.target_id]
+    if decision.action == "NOOP":
+        return target
+    old_summary = target.summary
+    for field in (fields & _CORE_METADATA_FIELDS) - {"detail", "occurrence_count"}:
+        setattr(target, field, getattr(memory, field))
+    target.detail = {**(target.detail or {}), **(memory.detail or {})}
+    target.summary = memory.summary
+    target.updated_at = now()
+    if decision.action == "MERGE":
+        variants = (memory.summary, old_summary, *(by_id[key].summary for key in decision.duplicate_ids))
+        target.summary = "\n".join(dict.fromkeys(line for summary in variants for line in summary.splitlines()))[:2000]
+        target.occurrence_count = max(target.occurrence_count or 1, memory.occurrence_count or 1,
+                                      *(by_id[key].occurrence_count or 1 for key in decision.duplicate_ids))
+        for key in decision.duplicate_ids:
+            by_id[key].status = "superseded"
+    db.flush()
+    return target
+
+
+def add_or_reuse_memory(
+    db: Session, memory: LearnerMemory, fields: set[str], *, match_title: bool = True,
+    reconcile_observation: bool = False,
+) -> LearnerMemory:
+    """保留稳定的偏好和弱项记忆行，避免重复观察失去引用。"""
+    topic = _preference_topic(memory)
+    if (memory.status == "active" and memory.tier != "event" and not memory.is_baseline
+            and (reconcile_observation or (topic is None and (is_weakness(memory) or claims_recovery(memory))))):
+        _reserve_writer(db)
+        memory = _reconcile_memory(db, memory, fields)
+        if topic:
+            supersede_conflicting_core_preferences(db, memory)
+        return memory
+    if memory.tier != "core" or memory.status != "active":
+        db.add(memory)
+        db.flush()
+        return memory
+    title, value = _normalized(memory.title), _normalized(memory.summary)
+    _reserve_writer(db)
     peers = list(db.scalars(_core_scope(memory).order_by(
         (LearnerMemory.status == "active").desc(), LearnerMemory.updated_at.desc(), LearnerMemory.id,
     )))
@@ -122,6 +169,23 @@ def supersede_conflicting_core_preferences(db: Session, memory: LearnerMemory) -
             # 合并历史等值副本时也只保留当前写入的活动行。
             peer.status = "superseded"
     db.flush()
+
+
+def wakeup_candidates(db: Session, user_id: str, subject_id: str | None) -> list[LearnerMemory]:
+    weaknesses = select_wakeup_memories(db, user_id, limit=4, subject_id=subject_id)
+    preferences = []
+    query = select(LearnerMemory).where(
+        LearnerMemory.user_id == user_id, LearnerMemory.status == "active", LearnerMemory.tier == "core",
+        LearnerMemory.memory_kind == "legacy", LearnerMemory.is_baseline.is_(False),
+    )
+    if subject_id:
+        query = query.where(LearnerMemory.subject_id.is_(None) | (LearnerMemory.subject_id == subject_id))
+    for row in db.scalars(query.order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id)):
+        if (_preference_topic(row) or re.search(r"偏好|preference", row.title, re.I)) and not is_weakness(row):
+            preferences.append(row)
+            if len(preferences) == 4:
+                break
+    return [*weaknesses[:3], *preferences[:1], *weaknesses[3:], *preferences[1:]][:4]
 
 
 def direct_question_skills(db: Session, user_id: str, question_id: str) -> list[tuple[WisdomQuestionSkill, str]]:
@@ -171,6 +235,15 @@ def resolve_mastered_failure_memories(
     db.execute(update(LearnerMemory).where(
         *_active_failure_scope(user_id), or_(*scopes), LearnerMemory.updated_at < stamp,
     ).values(status="resolved", urgency="normal", urgent_until=None, updated_at=now()))
+    if knowledge_point_id is not None:
+        rows = db.scalars(select(LearnerMemory).where(
+            LearnerMemory.user_id == user_id, LearnerMemory.knowledge_point_id == knowledge_point_id,
+            LearnerMemory.memory_kind == "legacy", LearnerMemory.tier != "event",
+            LearnerMemory.status == "active", LearnerMemory.is_baseline.is_(False), LearnerMemory.updated_at < stamp,
+        ))
+        for memory in rows:
+            if is_weakness(memory):
+                memory.status, memory.urgency, memory.urgent_until = "resolved", "normal", None
 
 
 def resolve_solid_question_skills(db: Session, evidence: KnowledgeEvidence) -> None:

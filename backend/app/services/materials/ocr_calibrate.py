@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import Future
+from contextvars import copy_context
 from difflib import SequenceMatcher
 import json
 import re
@@ -11,6 +12,8 @@ from time import monotonic
 
 import httpx
 
+from ...llm import public_provider_requests
+from ..platform.user_llm_secrets import resolve_effective_llm_config
 
 _PROMPT = """仅校准 OCR 文本中的明显错误：全角/半角标点、引号错位、多余空格。
 不得改写句子，不得增加或删除内容，不得改数字、英文标识符、运算符或括号，
@@ -103,14 +106,28 @@ def _valid(original, corrected):
     return True
 
 
+class _PublicProviderTransport(httpx.AsyncHTTPTransport):
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        pinned_requests = await asyncio.to_thread(list, public_provider_requests(request))
+        for pinned in pinned_requests:
+            try:
+                return await super().handle_async_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                continue
+        raise httpx.ConnectError("Provider could not be reached", request=request)
+
+
 async def _request_correction(text, settings):
     # No internal retry loop. The caller's deadline also covers client creation,
     # connection, response reading and the combined text in the preview.
-    async with httpx.AsyncClient(timeout=settings.ocr_llm_fix_timeout) as client:
+    config = resolve_effective_llm_config(settings)
+    options = ({"transport": _PublicProviderTransport(trust_env=False), "trust_env": False}
+               if config.pin_public_endpoint else {})
+    async with httpx.AsyncClient(timeout=settings.ocr_llm_fix_timeout, **options) as client:
         response = await client.post(
-            settings.deepseek_base_url.rstrip("/") + "/chat/completions",
-            headers={"Authorization": f"Bearer {settings.deepseek_api_key}"},
-            json={"model": settings.deepseek_model,
+            config.base_url.rstrip("/") + "/chat/completions",
+            headers={"Authorization": f"Bearer {config.api_key}"},
+            json={"model": config.model,
                   "messages": [{"role": "user", "content": _PROMPT + "\n\nOCR 文本：\n" + text}],
                   "max_tokens": max(256, int(len(text) * 1.3)),
                   "temperature": 0, "response_format": {"type": "json_object"}},
@@ -171,7 +188,7 @@ def calibrate(blocks, settings):
     # These paths do no client initialization, event-loop or network work.
     if not settings.ocr_llm_fix:
         return skipped("disabled")
-    if not settings.deepseek_api_key.strip():
+    if not resolve_effective_llm_config(settings).api_key:
         return skipped("no_key")
     if not any(block["type"] == "text" and block["text"].strip() for block in original):
         return skipped("no_text")
@@ -198,7 +215,7 @@ def calibrate(blocks, settings):
         except Exception as exc:
             outcome.set_exception(exc)
 
-    worker = Thread(target=work, name="ocr-calibration", daemon=True)
+    worker = Thread(target=copy_context().run, args=(work,), name="ocr-calibration", daemon=True)
     try:
         worker.start()
         corrected = outcome.result(timeout=max(0, deadline - monotonic()))

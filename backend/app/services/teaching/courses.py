@@ -4,6 +4,7 @@
 任何一步失败（模型异常、JSON 不合法、课时数量不一致、内容为空）都不会留下课程记录。
 """
 import json
+from time import monotonic
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -21,6 +22,7 @@ from ...schemas import (
 )
 from ..platform import prompts
 from ..materials.documents import validate_documents, validate_subject
+from . import exam_mode
 from .quiz import generate_questions
 from ..materials.retrieval import Hit, retrieve
 
@@ -90,34 +92,65 @@ def _json_object(content: str) -> dict:
     raise ValueError("生成内容不是 JSON 对象")
 
 
-def _generate(llm, prompt: str, payload: dict, hits, model, message: str, validate=None):
+def _generate(llm, prompt: str, payload: dict, hits, model, message: str, validate=None, *, deadline=None):
     """一次 JSON 生成 + 一次格式重试；最终失败抛中文 502，绝不写库。"""
     messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": prompts.generation_message(payload, hits)},
     ]
-    for attempt in range(2):
-        content = llm.chat(messages, json_mode=True, max_tokens=6000)
+    attempts = 1 if deadline is not None else 2
+    for attempt in range(attempts):
+        if deadline is None:
+            content = llm.chat(messages, json_mode=True, max_tokens=6000)
+        else:
+            content = llm.chat_once(messages, json_mode=True, max_tokens=6000,
+                                    timeout=_time_left(deadline))
         try:
             result = model.model_validate(_json_object(content))
             if validate:
                 validate(result)
             return result
         except (ValidationError, ValueError, TypeError):
-            if attempt == 1:
+            if attempt == attempts - 1:
                 raise HTTPException(502, message)
             messages.extend([{"role": "assistant", "content": content}, prompts.retry_message()])
 
 
-def generate_course(db: Session, body: CourseGenerateIn) -> Course:
+def _time_left(deadline: float) -> float:
+    remaining = deadline - monotonic() - 0.25
+    if remaining <= 0:
+        raise TimeoutError("课程生成超时")
+    return remaining
+
+
+def _guard_tool_write(db: Session, deadline: float | None) -> None:
+    if deadline is not None:
+        exam_mode.lock(db)
+        if exam_mode.active_for(db) is not None:
+            raise HTTPException(403, "考试进行中，暂不建课")
+        _time_left(deadline)
+
+
+def generate_course(db: Session, body: CourseGenerateIn, *, title: str | None = None,
+                    deadline: float | None = None) -> Course:
     """资料 + 目标 → 课程与全部课时；失败不落库。"""
     user_id = current_user_id()
     existing = _existing_course(db, user_id, body.request_id)
     if existing is not None:
         return existing
     document_ids = list(dict.fromkeys(body.document_ids))
+    goal = (body.goal or "").strip()
+    title = (title or "").strip()
     if not document_ids:
-        raise HTTPException(422, "请先选择至少一份资料再生成课程")
+        if not (title or goal):
+            raise HTTPException(422, "请提供课程标题、学习目标或至少一份资料")
+        from .course_bootstrap import CourseBootstrapIn, bootstrap_course
+
+        detail = bootstrap_course(db, CourseBootstrapIn(
+            title=title or goal[:200], goal=goal, subject_id=body.subject_id,
+            duration_hours=body.duration_hours, request_id=body.request_id,
+        ), deadline=deadline, general=True)
+        return db.get(Course, detail.id)
     validate_documents(db, document_ids)
     validate_subject(db, body.subject_id)
     subject_name = None
@@ -125,7 +158,6 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
         subject_name = db.scalar(select(Subject.name).where(
             Subject.id == body.subject_id, Subject.user_id == user_id,
         ))
-    goal = (body.goal or "").strip()
     # 复用检索服务：先按学习目标取相关片段，目标为空或未命中时退回资料前若干片段。
     hits = retrieve(db, goal, document_ids, k=24)
     if not hits:
@@ -145,8 +177,9 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     outline = _generate(
         llm, prompts.COURSE_OUTLINE,
         {"goal": goal, "duration_hours": body.duration_hours, "lesson_count": count,
-         "subject": subject_name or ""},
+         "subject": subject_name or "", **({"title": title} if title else {})},
         hits, CourseOutline, "课程大纲生成失败，请重试", validate_outline,
+        deadline=deadline,
     )
     def validate_content(value):
         items = sorted(value.lessons, key=lambda item: item.order_index)
@@ -162,6 +195,7 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
          "lessons": [{"order_index": index, "title": item.title}
                      for index, item in enumerate(outline.lessons, 1)]},
         hits, GeneratedCourseLessons, "课时内容生成失败，请重试", validate_content,
+        deadline=deadline,
     )
     if len(generated.lessons) != len(outline.lessons):
         raise HTTPException(502, "课时内容与大纲不一致，请重试")
@@ -169,7 +203,7 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     if sorted(item.order_index for item in items) == list(range(1, len(items) + 1)):
         items = sorted(items, key=lambda item: item.order_index)
     minutes = lesson_minutes(body.duration_hours, len(outline.lessons))
-    title = outline.title.strip()
+    title = title or outline.title.strip()
     if not title:
         raise HTTPException(422, "课程内容不足，请重试")
     course = Course(
@@ -180,6 +214,7 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
     )
     try:
         _write_transaction(db)
+        _guard_tool_write(db, deadline)
         existing = _existing_course(db, user_id, body.request_id)
         if existing is not None:
             db.commit()
@@ -201,6 +236,9 @@ def generate_course(db: Session, body: CourseGenerateIn) -> Course:
                 content_md=content, status="not_started", quiz_id=None,
                 estimated_minutes=minutes,
             ))
+        if deadline is not None:
+            db.flush()
+            _time_left(deadline)
         db.commit()
     except IntegrityError:
         db.rollback()

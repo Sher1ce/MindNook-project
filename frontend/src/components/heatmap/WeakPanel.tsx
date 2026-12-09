@@ -38,12 +38,20 @@ export function NextStepStrip({ points }: { points: KnowledgePoint[] }) {
                 : "还没接触过"}
             </span>
           </span>
-          <Link
-            to={`/knowledge?kp=${encodeURIComponent(pick.point.id)}`}
-            className="inline-flex min-h-9 shrink-0 items-center rounded-control border border-line px-3 text-[13px] font-medium text-accent hover:border-control"
-          >
-            开始
-          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              to={`/?prompt=${encodeURIComponent(`请帮我学习「${pick.point.name}」`)}`}
+              className="inline-flex min-h-9 items-center rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-accent"
+            >
+              问 AI 学这个
+            </Link>
+            <Link
+              to={`/knowledge?kp=${encodeURIComponent(pick.point.id)}`}
+              className="inline-flex min-h-9 items-center rounded-control border border-line px-3 text-[13px] font-medium text-accent hover:border-control"
+            >
+              开始
+            </Link>
+          </div>
         </li>
       ))}
     </ol>

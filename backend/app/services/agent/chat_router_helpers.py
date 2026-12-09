@@ -1,27 +1,72 @@
 """Shared request preparation, serialization and streaming for chat endpoints."""
+from __future__ import annotations
+
 from collections.abc import AsyncIterator, Generator
 from contextlib import closing
 from contextvars import Context
 import json
 import re
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import anyio
 from fastapi import Request
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from ...llm import FakeLLM, LLMError
 from ...models import ChatMessage, ChatSession, LearningEvent
 from ...schemas import ChatOut, MessageOut
 from ...schemas.agent_actions import ChatMessageCreate, ChatStreamCreate
-from . import chat_images, research
+from ...schemas.content import ResponseStyle
+from . import agent_engine, chat_images
+from .harness_graph import compact_history
+from ..knowledge.memory_self_manage import consolidate_turn_memory
+from ..teaching.teaching_visualization import INTERACTIVE_ANIMATION_RULE
 from ..wisdom.wisdom_router import WisdomRouteResult
+
+if TYPE_CHECKING:
+    from . import research
+
+_STYLE_RULES = {
+    "concise": (
+        "使用简洁数学风。采用标准数学分析行文（如由于、故、不妨设、从而、证毕），省去打断推导的闲聊。"
+        "所有数学表达式用 LaTeX，行内用 $...$，独立公式用 $$...$$。"
+    ),
+    "detailed": (
+        "使用贴心详解风。先直接回应用户的判断题或核对请求，再把本轮用到的核心原理、定理和前提集中讲清并标为 [1]、[2] 等。"
+        "逐步推导时只用 [1]、[2] 等回指这些原理，不在步骤中重讲定理。"
+        "本风格的行文与编号规则优先于后文的默认格式。本地资料引用统一用 [L1]、[L2] 等，"
+        "L 后的数字沿用本轮提供的资料编号。网页引用仍用 [W1] 等。"
+    ),
+}
+
+
+def chat_rules(response_style: ResponseStyle) -> str:
+    return f"{agent_engine.SESSION_RULES}\n{INTERACTIVE_ANIMATION_RULE}\n{_STYLE_RULES.get(response_style, '')}\n\n"
+
+
+def recent_history(db: Session, session_id: str | None, user_id: str) -> list[dict]:
+    if session_id is None:
+        return []
+    history = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == session_id, ChatMessage.user_id == user_id,
+    ).order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(40))
+    recent = [{"role": item.role, "content": item.content} for item in history]
+    return compact_history(list(reversed(recent)), agent_engine.MAX_HISTORY_BYTES)
 
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _sse_stage(event: dict) -> dict:
+    if event["stage"] != "agent_subagent":
+        return event
+    status = event["status"]
+    visible_status = "done" if status in {"ok", "empty"} else "error"
+    return {**event, "subagent": event["subagent_id"], "status": visible_status, "graph_status": status}
 
 
 def serialize_web_sources(results: list[dict], stamp: datetime) -> list[dict]:
@@ -124,11 +169,8 @@ def wisdom_payload(route: WisdomRouteResult, action: str, reason_code: str, micr
 
 def prepare_prompt_messages(
     db: Session, session: ChatSession, mode_used: str, hits, w_route: WisdomRouteResult, sources, prompt_context, prompts,
+    response_style: ResponseStyle = "auto",
 ) -> list[dict]:
-    session_id = session.id
-    history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
-    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
     if w_route.wisdom_active:
         sys_msg = prompts.wisdom_chat_system(
             mode_used,
@@ -138,29 +180,67 @@ def prepare_prompt_messages(
         )
     else:
         sys_msg = prompts.chat_system(mode_used, hits) + prompt_context(db)
-    messages = [{"role": "system", "content": sys_msg}]
+    messages = [{"role": "system", "content": chat_rules(response_style) + sys_msg}]
     if sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
-    messages.extend({"role": item.role, "content": item.content} for item in reversed(history))
+    messages.extend(recent_history(db, session.id, session.user_id))
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_context(sources)})
     return messages
 
 
-def strip_invalid_citations(content: str, available: dict, sources: list[dict], web_search: str) -> str:
-    # 同时移除无效正文编号，使正文引用与返回的引用列表一致。
-    content = re.sub(r"\[(\d+)\]", lambda match: match.group() if int(match[1]) in available else "", content)
-    if web_search == "fallback":
-        available_web = {source["index"] for source in sources}
-        content = re.sub(r"\[W(\d+)\]", lambda match: match.group() if int(match[1]) in available_web else "", content)
-    return content
+class CitationFilter:
+    """校验引用，保留详解风格中的定理编号，并处理跨增量编号。"""
+
+    PATTERN = re.compile(r"\[([LW]?)(\d+)\]")
+    MAX_TAIL = 24
+
+    def __init__(self, local: set[int], web: set[int] | None, response_style: ResponseStyle = "auto"):
+        self.local = local
+        self.web = web
+        self.detailed = response_style == "detailed"
+        self.buffer = ""
+
+    def filter(self, text: str) -> str:
+        def replace(match):
+            prefix, index = match.groups()
+            if prefix == "W":
+                return match.group() if self.web is None or int(index) in self.web else ""
+            if not prefix and self.detailed:
+                return match.group()
+            return match.group() if int(index) in self.local else ""
+
+        return self.PATTERN.sub(replace, text)
+
+    def feed(self, chunk: str) -> str:
+        self.buffer += chunk
+        safe = len(self.buffer)
+        position = self.buffer.rfind("[")
+        if position >= 0 and "]" not in self.buffer[position:] and len(self.buffer) - position <= self.MAX_TAIL:
+            safe = position
+        out = self.filter(self.buffer[:safe])
+        self.buffer = self.buffer[safe:]
+        return out
+
+    def flush(self) -> str:
+        out = self.filter(self.buffer)
+        self.buffer = ""
+        return out
+
+
+def strip_invalid_citations(content: str, available: dict, sources: list[dict], web_search: str,
+                            response_style: ResponseStyle = "auto") -> str:
+    web = {source["index"] for source in sources} if (sources or web_search == "fallback") else None
+    return CitationFilter(set(available), web, response_style).filter(content)
 
 
 def stream_events(
     bind, plan: research.Plan, question: str, active_ctx, user_id: str, *,
     emit, guard_output, owned, update_title, bind_artifacts, clock, logger,
 ) -> Generator[str, None, None]:
+    from . import research
+
     session_id = plan.session_id
     # FastAPI releases the request's session before streaming begins.
     with Session(bind, expire_on_commit=False) as stream_db:
@@ -175,7 +255,7 @@ def stream_events(
             with closing(research.prepare_agent(stream_db, plan, user_id=user_id, stream=True)) as stages:
                 for stage in stages:
                     guard_output(stream_db)
-                    yield emit("stage", stage)
+                    yield emit("stage", _sse_stage(stage))
             parts = []
             guard_output(stream_db)
             with closing(research.stream_answer(plan)) as answer:
@@ -218,6 +298,11 @@ def stream_events(
             drills, actions = bind_artifacts(stream_db, session.user_id, assistant, plan)
             session.updated_at = clock()
             stream_db.commit()
+            if plan.agent is None:
+                route = plan.wisdom_route
+                decision = route.decision if route and route.wisdom_active else None
+                if not agent_engine.restrict_reveal(decision):
+                    consolidate_turn_memory(sessionmaker(bind=bind), user_id, question, route.subject_id if route else None)
             if drills:
                 yield emit("drills", {"message_id": assistant.id, "items": drills})
             if actions:

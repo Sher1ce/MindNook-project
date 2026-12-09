@@ -25,6 +25,9 @@ export type WebSearchMode = "auto" | "off" | "fallback";
 /** 旧版非流式接口仍只接受 off / fallback。 */
 export type LegacyWebSearchMode = "off" | "fallback";
 
+export type ResponseStyle = "auto" | "concise" | "detailed";
+export type ThoughtDetail = "minimal" | "standard" | "full";
+
 export type ResearchMode = "auto" | "material" | "tutor";
 
 type ResearchStageName = "local_search" | "query_rewrite" | "web_search" | "fetch" | "generate";
@@ -83,6 +86,7 @@ export interface SendMessageInput {
   document_ids: string[];
   web_search?: WebSearchMode;
   mode?: ResearchMode;
+  response_style?: ResponseStyle;
   context?: ChatContext;
   images?: string[];
 }
@@ -92,7 +96,9 @@ export interface LegacySendMessageInput {
   document_ids: string[];
   web_search?: LegacyWebSearchMode;
   mode?: ResearchMode;
+  response_style?: ResponseStyle;
   context?: ChatContext;
+  images?: string[];
 }
 
 export interface WebCitation {
@@ -152,6 +158,7 @@ export interface ChatMessage {
   usage_today?: number;
   usage_limit?: number;
   stream_error?: string;
+  trace_elapsed_ms?: number;
   /** 回答实际采用的模式（本地发送时记录，或由后端 meta 补全）。 */
   mode_used?: ResearchMode;
   created_at: string;

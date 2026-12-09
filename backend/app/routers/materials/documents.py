@@ -66,7 +66,7 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
                     subject_id: str | None = Form(None),
                     chapter_id: str | None = Form(None), auto_classify: bool = Form(False),
                     background: bool = Form(False),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db), ai_enhance: bool = Form(False)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(filename).suffix.lower()
     if suffix == ".ppt":
@@ -99,9 +99,10 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
     if background:
         saved = service.save_for_background_index(db, document, content, suffix)
         if saved.status == "processing":
-            service.enqueue_background_index(saved.id, auto_classify=auto_classify)
+            service.enqueue_background_index(saved.id, auto_classify=auto_classify, ai_enhance=ai_enhance is True)
         return service.document_out(db, saved)
-    return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
+    indexed = service.save_and_index(db, document, content, suffix, ai_enhance=ai_enhance is True)
+    return service.ingestion_out(db, indexed, auto_classify)
 
 
 @router.post("/text", response_model=DocumentOut)

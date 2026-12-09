@@ -22,6 +22,7 @@ from ...services.agent import chat_router_helpers as chat_helpers
 from ...services.agent.chat_router_helpers import _DEFAULT_SESSION_TITLES, _clean_title, _fallback_session_title, _sse
 from ...services.platform.auth_context import current_user_id
 from ...services.platform.auth_service import check_and_reserve_chat_quota
+from ...services.platform.user_llm_secrets import resolve_effective_llm_config
 from ...services.platform.coverage import coverage
 from ...services.agent.chat_context import prepend_context, resolve_context
 from ...services.materials.documents import owned, validate_documents
@@ -224,10 +225,11 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     web_query = None
     skipped_reason = "off"
     if body.web_search == "fallback" and not research.suppress_web_for_wisdom(w_route):
+        tavily_configured = bool(resolve_effective_llm_config(settings).tavily_api_key)
         skipped_reason = "hit_local" if local_ok else "no_config"
-        if not local_ok and settings.tavily_api_key.strip() and not research.reserve_cloud_web_usage(db):
+        if not local_ok and tavily_configured and not research.reserve_cloud_web_usage(db):
             skipped_reason = "budget_exceeded"
-        elif not local_ok and settings.tavily_api_key.strip():
+        elif not local_ok and tavily_configured:
             web_query = body.content
             try:
                 sources = web_sources(websearch.search_for_chat(body.content, 5, 8.0))
@@ -236,14 +238,15 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                 skipped_reason = "timeout" if exc.timed_out else "error"
     web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
     messages = chat_helpers.prepare_prompt_messages(
-        db, session, mode_used, hits, w_route, sources, prompt_context, prompts,
+        db, session, mode_used, hits, w_route, sources, prompt_context, prompts, body.response_style,
     )
     staged_images = chat_images.stage_chat_images(list(body.images or []), user_id=session.user_id)
     user_text = prepend_context(body.content or "请帮我分析图片里的内容", context_block)
     messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(user_text, staged_images)})
     plan = research.Plan(
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
-        mode=mode_used, web_search=body.web_search, hits=hits, sources=sources, llm=llm, messages=messages,
+        mode=mode_used, response_style=body.response_style, web_search=body.web_search,
+        hits=hits, sources=sources, llm=llm, messages=messages,
         wisdom_route=w_route, explicit_doc_ids=explicit_doc_ids,
         images=list(body.images or []), staged_images=staged_images,
     )
@@ -259,8 +262,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     content = "".join(chunks)
     guard_output(db)
     available = research.local_citation_map(plan)
-    content = chat_helpers.strip_invalid_citations(content, available, sources, body.web_search)
-    citations = research.cited_local(available, content)
+    content = chat_helpers.strip_invalid_citations(content, available, sources, body.web_search, body.response_style)
+    citations = research.cited_local(available, content, body.response_style)
     user = ChatMessage(
         session_id=session_id,
         role="user",
@@ -298,6 +301,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
         web_search=body.web_search,
         mode=research.resolve_mode(body.mode, identifiers),
+        response_style=body.response_style,
         page_context=context_block, context_used=context_used,
         explicit_doc_ids=explicit_doc_ids,
         session_doc_ids=session.document_ids,

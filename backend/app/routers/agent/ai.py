@@ -89,6 +89,11 @@ class ToolCallIn(BaseModel):
     budget_session_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
+@router.get("/tools")
+def list_tools() -> dict:
+    return {"tools": ai_tools.specs()}
+
+
 @router.post("/tools/{name}")
 def call_tool(name: str, body: ToolCallIn, request: Request, db: Session = Depends(get_db)) -> dict:
     user_id = current_user_id()

@@ -1,10 +1,15 @@
 import json
 import os
 import time
+from collections.abc import Iterator
+from ipaddress import ip_address
 
+import httpx
+from fastapi import HTTPException
 from openai import OpenAI
 
-from .config import get_settings
+from .services.materials.downloads import resolve_target
+from .services.platform.user_llm_secrets import resolve_effective_llm_config
 
 
 class LLMError(Exception):
@@ -15,14 +20,51 @@ class LLMNotConfigured(LLMError):
     pass
 
 
+def public_provider_requests(request: httpx.Request) -> Iterator[httpx.Request]:
+    """Connect to a checked public IP while preserving the provider's TLS identity."""
+    try:
+        target, addresses = resolve_target(str(request.url))
+    except HTTPException as exc:
+        raise httpx.ConnectError("Provider address must resolve to the public network", request=request) from exc
+    # The general download policy allows proxy fake IPs. Cloud BYOK connects
+    # directly and requires real public addresses.
+    if target.scheme != "https" or not all(ip_address(address).is_global for address in addresses):
+        raise httpx.ConnectError("Provider address must use public HTTPS", request=request)
+    for address in addresses:
+        yield httpx.Request(
+            request.method, target.copy_with(host=address),
+            headers={**request.headers, "host": target.netloc.decode("ascii")},
+            stream=request.stream,
+            extensions={**request.extensions, "sni_hostname": target.host},
+        )
+
+
+class PublicProviderTransport(httpx.HTTPTransport):
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        for pinned in public_provider_requests(request):
+            try:
+                return super().handle_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                continue
+        raise httpx.ConnectError("Provider could not be reached", request=request)
+
+
+def public_provider_client(*, timeout: float = 120) -> httpx.Client:
+    return httpx.Client(
+        transport=PublicProviderTransport(trust_env=False), trust_env=False,
+        follow_redirects=False, timeout=timeout,
+    )
+
+
 class LLMClient:
     def __init__(self, model: str | None = None):
-        settings = get_settings()
-        self.model = settings.deepseek_model if model is None else model
+        config = resolve_effective_llm_config()
+        self.model = config.model if model is None else model
         self.client = OpenAI(
-            base_url=settings.deepseek_base_url,
-            api_key=settings.deepseek_api_key,
-            timeout=60,
+            base_url=config.base_url,
+            api_key=config.api_key,
+            **({"http_client": public_provider_client()} if config.pin_public_endpoint else {}),
+            timeout=120,
             max_retries=0,
         )
 
@@ -501,7 +543,7 @@ class FakeLLM:
 def get_llm():
     if os.environ.get("TESTING") == "1":
         return FakeLLM()
-    if not get_settings().deepseek_api_key.strip():
+    if not resolve_effective_llm_config().api_key:
         raise LLMNotConfigured("未配置 DEEPSEEK_API_KEY，请在 .env 中填写后重启")
     return LLMClient()
 
@@ -509,7 +551,7 @@ def get_llm():
 def get_fast_llm():
     if os.environ.get("TESTING") == "1":
         return FakeLLM()
-    settings = get_settings()
-    if not settings.deepseek_api_key.strip():
+    config = resolve_effective_llm_config()
+    if not config.api_key:
         raise LLMNotConfigured("未配置 DEEPSEEK_API_KEY，请在 .env 中填写后重启")
-    return LLMClient(model=settings.deepseek_fast_model.strip() or settings.deepseek_model)
+    return LLMClient(model=config.fast_model or config.model)

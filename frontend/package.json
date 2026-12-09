@@ -1,6 +1,6 @@
 {
   "name": "ai-learner-frontend",
-  "version": "2.9.5",
+  "version": "3.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "katex": "0.16.47",
     "lucide-react": "0.468.0",
     "mermaid": "13.0.0-alpha.2",
+    "motion": "^14.14.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-markdown": "9.0.1",

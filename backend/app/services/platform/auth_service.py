@@ -27,6 +27,7 @@ from ...models.auth_models import AuthAccount, AuthDailyUsage, AuthInviteCode
 from ...config import ROOT_DIR, get_settings
 from ...models import User, new_id, now
 from .auth_context import bind_user_context, current_user_id, current_user_limits, is_admin
+from .user_llm_secrets import UserLLMOverride, build_user_llm_override, resolve_effective_llm_config
 
 COOKIE_NAME = "mn_session"
 _PUBLIC = frozenset({
@@ -166,14 +167,19 @@ def _same_origin(request: Request) -> bool:
         return False
 
 
-def _request_identity(token: str | None) -> tuple[str, str, int | None, int | None] | None:
+def _request_identity(
+    token: str | None, *, local_user_id: str | None = None,
+) -> tuple[str, str, int | None, int | None, UserLLMOverride | None] | None:
     from ...db import SessionLocal
 
-    if token:
+    if token or local_user_id is not None:
         with SessionLocal() as db:
+            if local_user_id is not None:
+                return local_user_id, "admin", None, None, build_user_llm_override(db, local_user_id)
             account = session_account(db, token)
             if account is not None:
-                return account.user_id, account.role, account.daily_chat_limit, account.daily_web_limit
+                return (account.user_id, account.role, account.daily_chat_limit, account.daily_web_limit,
+                        build_user_llm_override(db, account.user_id))
     return None
 
 
@@ -182,7 +188,7 @@ class AuthMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not get_settings().auth_enabled:
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         request = Request(scope)
@@ -190,8 +196,15 @@ class AuthMiddleware:
         root_path = scope.get("root_path", "")
         if root_path and path.startswith(root_path + "/"):
             path = path[len(root_path):]
+        settings = get_settings()
         if not path.startswith("/api/"):
             await self.app(scope, receive, send)
+        elif not settings.auth_enabled:
+            local = await run_in_threadpool(_request_identity, None, local_user_id=settings.default_user_id)
+            if local is None:
+                raise RuntimeError("Missing local user context")
+            with bind_user_context(local[0], local[1], llm_override=local[4]):
+                await self.app(scope, receive, send)
         elif request.method in _UNSAFE and not _same_origin(request):
             await JSONResponse({"detail": "请求来源不受信任"}, status_code=403)(scope, receive, send)
         elif path in _PUBLIC:
@@ -201,8 +214,9 @@ class AuthMiddleware:
             if identity is None:
                 await JSONResponse({"detail": "请先登录"}, status_code=401)(scope, receive, send)
                 return
-            user_id, role, chat_limit, web_limit = identity
-            with bind_user_context(user_id, role, chat_limit=chat_limit, web_limit=web_limit):
+            user_id, role, chat_limit, web_limit, llm_override = identity
+            with bind_user_context(user_id, role, chat_limit=chat_limit, web_limit=web_limit,
+                                   llm_override=llm_override):
                 await self.app(scope, receive, send)
 
 
@@ -402,6 +416,8 @@ def reserve_daily_chat(db: Session, user_id: str, limit: int) -> bool:
 def check_and_reserve_chat_quota(db: Session) -> None:
     settings = get_settings()
     if not settings.auth_enabled or is_admin():
+        return
+    if resolve_effective_llm_config().source == "personal":
         return
     user_id = current_user_id()
     chat_limit, _ = current_user_limits()

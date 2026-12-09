@@ -2,8 +2,7 @@
 
 ### 小测验考试模式（2026-11-15，后端；未部署）
 
-教域 `exam_mode` 复用 QuizAttempt：开考即持久草稿，SQLite 写锁后采样 UTC，
-草稿 revision CAS；同用户部分唯一索引保证最多一场，开考/草稿/交卷沿用幂等请求表。
+教域 `exam_mode` 复用 QuizAttempt：开考即持久草稿，SQLite 写锁后采样 UTC，草稿 revision CAS；同用户部分唯一索引保证最多一场，开考/草稿/交卷沿用幂等请求表。
 `mode/time_limit_seconds/started_at/submitted_mode/timeout_unanswered/draft_json/judging_token/version`
 及状态、冻结题集、判分租约、揭示时间为新增列。`exam_migration` 幂等 ALTER，必要时事务重建
 score/submitted_at 可空性；旧 ID/分数/JSON/时间逐字保留，不推断旧卷活动类型。
@@ -17,8 +16,7 @@ submit、reconcile 与全局 attempts/active。start 输入 mode=normal|strict�
 也支持 timing_choice 三选一。strict 必须给1–86400整数秒；normal 无秒数使用建议，无 deadline。
 建议依据由 `exam_projection` 按实际题型/难度计算，含600秒缓冲及规则版本。
 
-截止为 `started_at+time_limit_seconds`，`now>=deadline` 后任何 attempt 读写均以已确认草稿封卷，
-忽略迟到答案；GET 只做轻量封卷，不调用模型。提交前保存/最终答案必须带 draft_revision，冲突409。
+截止为 `started_at+time_limit_seconds`，`now>=deadline` 后任何 attempt 读写均以已确认草稿封卷，忽略迟到答案；GET 只做轻量封卷，不调用模型。提交前保存/最终答案必须带 draft_revision，冲突409。
 封卷先提交，`exam_grading` 再以可接管租约和 token fencing 判分；失败返回202且保留不可变答案，
 显式 reconcile 重试待判题，不重判已判题。未答/pending 不写证据或错题，正确率分母仅已答已判题。
 每次最多处理5道待判题；主观题开考时仅冻结已有官方/用户参考，没有可靠参考则保持pending，
@@ -40,13 +38,10 @@ get_db 请求守卫 `exam_guard` 从持久活动考试派生锁，阻止问答/�
 前端接入：根据 server_now/deadline_at 展示计时；保存确认后更新版本；超时/网络恢复调用 reconcile，
 202 表示已交卷待判；分别展示未答/待判/错误、完成度和超时未答数；显式揭示后再展示解析。
 
-本批验证（2026-11-15）：`tests/test_exam_mode.py` **41 passed**；
-`quality_gate.py --fast` **OVERALL PASS**；完整门禁 `QG_PYTEST_WORKERS=4` **3004 passed**
-（291.23s、5条既有Starlette弃用警告），架构覆盖 **137/137、0 errors**，Ruff/tsc/行数均PASS。
-ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.log`、快速日志
+本批验证（2026-11-15）：`tests/test_exam_mode.py` **41 passed**；`quality_gate.py --fast` **OVERALL PASS**；完整门禁 `QG_PYTEST_WORKERS=4` **3004 passed**
+（291.23s、5条既有Starlette弃用警告），架构覆盖 **137/137、0 errors**，Ruff/tsc/行数均PASS。ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.log`、快速日志
 `backend/exam-quality-fast.log`；首轮日志 `backend/exam-quality-gate-initial.log` 如实保留FAIL：
-2998 passed、1 failed，原因是旧学科迁移测试全局禁用db.inspect误伤助手迁移；故障现限定documents表，
-原断言保留，另加考试必需迁移故障阻断测试。无生产库迁移、无提交、无8000重启；前端未改。
+2998 passed、1 failed，原因是旧学科迁移测试全局禁用db.inspect误伤助手迁移；故障现限定documents表，原断言保留，另加考试必需迁移故障阻断测试。无生产库迁移、无提交、无8000重启；前端未改。
 本轮写入范围仅backend/、后端测试和本文；STATUS及任务台账由Lead收口时更新，PO最终验收待前端接入。
 
 ### Q1 单词目标与两阶段会话（2026-11-15，未部署）
@@ -82,11 +77,9 @@ ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.lo
 
 | 口径 | 数量 | 说明 |
 |---|---|---|
-| Router 叶子模块 | 43 | `routers/teaching/quizzes.py` 同时定义测验和变式题路由对象 |
-| APIRouter 定义 / main 注册对象 | 44 / 44 | 含独立注册的签到路由 |
-| Service 叶子模块 | 153 | 152 个业务或平台服务，1 个离线迁移 |
-| 包标记 | 16 | 路由树和服务树各 8 个 |
-| 完整映射 | 212 | 两棵目录中的所有 Python 模块 |
+| Router 叶子模块与注册对象 | 44 个文件，45 / 45 个对象 | `routers/teaching/quizzes.py` 同时定义测验和变式题路由对象 |
+| Service 叶子模块 | 159 | 158 个业务或平台服务，1 个离线迁移 |
+| 完整映射 | 219 | 两棵目录中的所有 Python 模块，含 16 个包标记 |
 
 ORM 声明集中于 `models/`，请求与响应契约集中于 `schemas/`。机器清单覆盖路由和服务，模型归属见下表。离线入口 `services/review/mistake_migration.py` 保留显式 CLI。
 
@@ -170,7 +163,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/models/__init__.py` | shared | 七域门面 re-export 与显式 `__all__`，导入时完整注册原 50 张表 |
 | `backend/app/models/base.py` | shared | 唯一 Base、Identity/Owned/Created、统一时钟及 ID 工具 |
 | `backend/app/models/domain_shared.py` | shared | 用户、档案、学科、设置、幂等、名言及跨域学习事件 |
-| `backend/app/models/auth_models.py` | shared | 云端账号、邀请码和每日额度，由数据库初始化注册 |
+| `backend/app/models/auth_models.py` | shared | 云端账号、邀请码、每日额度和用户反馈，由数据库初始化注册 |
 | `backend/app/models/category_models.py` | 资 | 分类树与迁移快照 |
 | `backend/app/models/curation_models.py` | 资 | 治理审计、不可变版本与历史片段 |
 | `backend/app/models/memory_models.py` | 知 | 学习记忆与证据关联 |
@@ -222,9 +215,11 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/routers/materials/curation.py` | 资 | router | 资料治理任务/建议查询、手动扫描、接受/拒绝与自动修改回滚 |
 | `backend/app/routers/system/data.py` | 资 | router | 用户数据导出/导入/备份列表与恢复（zip 校验、自动备份、回滚） |
 | `backend/app/routers/system/auth.py` | shared | router | 云端登录、邀请注册、会话和管理接口 |
+| `backend/app/routers/system/feedback.py` | shared | router | 反馈提交、私有图片读取和管理员处理 |
 | `backend/app/services/platform/auth_context.py` | shared | service | 请求与后台任务的用户身份、权限和存储路径标识 |
 | `backend/app/services/platform/auth_service.py` | shared | service | 密码、会话签名、来源校验、认证限流与每日额度 |
 | `backend/app/services/platform/auth_admin.py` | shared | service | 账号和邀请管理、数据库和上传概况 |
+| `backend/app/services/platform/user_llm_secrets.py` | shared | service | 用户模型与搜索密钥加密存储及请求配置解析 |
 | `backend/app/routers/materials/documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
 | `backend/app/routers/teaching/good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/routers/knowledge/knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算、解释能力判定、先修路径与推荐 |
@@ -283,6 +278,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/teaching/course_bootstrap.py` | 教 | service | 极简冷启动建课（outline_only/exam_reverse/hybrid）、先修知识点拓扑与盲区提示、随学随拍（Just-in-Time Grounding）挂载材料升级为 grounded |
 | `backend/app/services/materials/document_scope.py` | 资 | service | 只读反推资料课程/讲次归属（课程来源/课时标记/标题/章节），无法判定返回空与 reason |
 | `backend/app/services/teaching/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
+| `backend/app/services/teaching/lesson_refiner.py` | 教 | service | 单节讲义重写与例题扩写，修复旧课程及知识点的学科归属 |
 | `backend/app/services/platform/coverage.py` | shared | service | 中文双字/英文词项和词面覆盖率，不证明语义支持 |
 | `backend/app/services/review/cram.py` | 复 | service | 知识点按六档派生进度、错误与重要度排序；生词保留独立策略 |
 | `backend/app/services/materials/curation.py` | 资 | service | 治理任务租约/恢复、规则与模型建议落库、用户决定及整任务回滚 |
@@ -322,6 +318,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/knowledge/memory_bank.py` | 知 | service | 四层分层记忆库（core/subject/chapter/event）、初学宽容探索基线与复练水位覆盖、跨章错因上浮沉淀、会话归档、query_learner_memory 工具及防蒙对自我评述诊断 |
 | `backend/app/services/knowledge/memory_bank_ops.py` | 知 | service | 记忆库查询分页、复练水位更新及错因归纳辅助函数（从 memory_bank.py 拆分） |
 | `backend/app/services/knowledge/memory_lifecycle.py` | 知 | service | 核心偏好冲突覆盖（superseded）、急诊 TTL 统一到期降级与正式掌握后错因自动解消 |
+| `backend/app/services/knowledge/memory_self_manage.py` | 知 | service | 记忆候选合并决策、矛盾识别与遗忘曲线唤醒 |
 | `backend/app/services/review/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
 | `backend/app/services/review/mistake_redo.py` | 复 | service | 错题复做核验：多来源作答解析、独立性判定与门禁转态 |
 | `backend/app/services/review/mistake_states.py` | 复 | service | 独立三态表/轮次；订正须 cause/fix，复做须新独立正确作答 |
@@ -353,6 +350,9 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答 |
 | `backend/app/services/agent/research_web.py` | 聊 | service | 网页检索、抓取校验与限额选段 |
 | `backend/app/services/agent/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
+| `backend/app/services/agent/harness_graph.py` | 聊 | service | LangGraph 上下文压缩、有来源的偏好注入、工具生命周期事件、数学验算与画板修复 |
+| `backend/app/services/agent/harness_subagents.py` | 聊 | service | 通过 LangGraph Send 并行运行已授权的专项任务，按调度顺序合并结果和事件 |
+| `backend/app/services/agent/viz_verifier.py` | 聊 | service | 静态校验可视化围栏、场景结构、数学表达式和自包含画板 |
 | `backend/app/services/agent/agent_actions.py` | 聊 | service | S2-C 对话内错题重测拉题/判分/证据写入、草稿沉淀与白名单工作台建议 |
 | `backend/app/services/agent/chat_images.py` | 聊 | service | 对话图片附件暂存、原图多模态支持与本地OCR工具化 |
 | `backend/app/services/agent/viz_templates.py` | 聊 | service | 按需提供原生离线交互画板示例及外壳类说明，供自由改写或自创 |
@@ -361,6 +361,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/llm.py` | 聊 | service | OpenAI 兼容 `tools` / `tool_calls` 请求与流式/非流式解析（按 `tool_call_id` 回填） |
 | `backend/app/services/review/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |
 | `backend/app/services/materials/retrieval.py` | 资 | service | 用户/材料/章节范围的 FTS5+可选向量混合召回 |
+| `backend/app/services/materials/cloud_rerank.py` | 资 | service | 数学术语扩展、排名融合和可选云端嵌入/重排 |
 | `backend/app/services/review/review_queue.py` | 复 | service | 北京时间配额、学科均衡及到期队列，复用 SRS 日期 |
 | `backend/app/services/materials/search.py` | 资 | service | Unicode 字面匹配、事件 JSON 叶值检索和摘要，被教学查询复用 |
 | `backend/app/services/platform/sections.py` | shared | service | 章节标识规范化，区分章节元数据与数值检索词 |
@@ -480,7 +481,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/agent_actions.py` | shared `backend/app/services/agent/ai_contract.py`<br>知 `backend/app/services/knowledge/memory_lifecycle.py`<br>教 `backend/app/services/teaching/exam_guard.py`<br>教 `backend/app/services/teaching/exam_mode.py`<br>知 `backend/app/services/wisdom/wisdom_memory_md.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py` |
 | `backend/app/services/agent/agent_engine.py` | shared `backend/app/services/agent/ai_contract.py`<br>shared `backend/app/services/agent/ai_tools.py`<br>教 `backend/app/services/teaching/exam_guard.py`<br>教 `backend/app/services/teaching/exam_mode.py`<br>shared `backend/app/services/wisdom/wisdom_policy.py` |
 | `backend/app/services/agent/ai_tool_code.py` | 资 `backend/app/services/materials/search.py` |
-| `backend/app/services/agent/ai_tool_docs.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py` |
+| `backend/app/services/agent/ai_tool_docs.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py`<br>教 `backend/app/services/teaching/courses.py` |
 | `backend/app/services/agent/ai_tool_paths.py` | 知 `backend/app/services/knowledge/knowledge_path.py`<br>知 `backend/app/services/knowledge/notes_context.py` |
 | `backend/app/services/agent/ai_tool_subjects.py` | 复 `backend/app/services/review/wordbook.py`<br>教 `backend/app/services/teaching/writing.py`<br>知 `backend/app/services/wisdom/wisdom_diagnosis.py`<br>知 `backend/app/services/wisdom/wisdom_scoring.py`<br>知 `backend/app/services/wisdom/wisdom_spine.py` |
 | `backend/app/services/agent/ai_tools.py` | 聊 `backend/app/services/agent/agent_actions.py`<br>聊 `backend/app/services/agent/chat_images.py`<br>聊 `backend/app/services/agent/viz_templates.py`<br>聊 `backend/app/services/agent/workspace.py`<br>知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/mastery_policy.py`<br>知 `backend/app/services/knowledge/memory_bank.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py` |
@@ -489,7 +490,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/assistant_hints.py` | 复 `backend/app/services/review/srs.py` |
 | `backend/app/services/agent/chat_context.py` | 资 `backend/app/services/materials/documents.py` |
 | `backend/app/services/agent/chat_images.py` | shared `backend/app/services/agent/ai_contract.py`<br>入 `backend/app/services/materials/ocr.py`<br>入 `backend/app/services/materials/ocr_layout.py`<br>shared `backend/app/services/platform/auth_context.py` |
-| `backend/app/services/agent/chat_router_helpers.py` | shared `backend/app/services/wisdom/wisdom_router.py` |
+| `backend/app/services/agent/chat_router_helpers.py` | shared `backend/app/services/wisdom/wisdom_router.py`<br>教 `backend/app/services/teaching/teaching_visualization.py` |
 | `backend/app/services/agent/chat_save.py` | 资 `backend/app/services/materials/documents.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py` |
 | `backend/app/services/agent/research.py` | 知 `backend/app/services/knowledge/profile.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/auth_service.py`<br>shared `backend/app/services/platform/coverage.py`<br>shared `backend/app/services/platform/prompts.py`<br>shared `backend/app/services/wisdom/wisdom_micro_checks.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py`<br>shared `backend/app/services/wisdom/wisdom_router.py` |
 | `backend/app/services/agent/research_web.py` | shared `backend/app/services/platform/coverage.py` |
@@ -544,6 +545,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/teaching/answer_key.py` | 资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/sections.py` |
 | `backend/app/services/teaching/course_bootstrap.py` | 资 `backend/app/services/materials/documents.py`<br>shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/teaching/courses.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/prompts.py` |
+| `backend/app/services/teaching/lesson_refiner.py` | 教：复用教域建课、课程进度和考试保护服务 |
 | `backend/app/services/teaching/daily_plan.py` | 知 `backend/app/services/knowledge/profile.py`<br>复 `backend/app/services/review/srs.py` |
 | `backend/app/services/teaching/daily_plan_tasks.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/knowledge_prerequisites.py`<br>知 `backend/app/services/knowledge/mastery_policy.py`<br>复 `backend/app/services/review/mistake_states.py`<br>复 `backend/app/services/review/review_queue.py` |
 | `backend/app/services/teaching/exam_grading.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/knowledge_evidence.py`<br>复 `backend/app/services/review/mistake_states.py` |
@@ -596,6 +598,4 @@ Q11：知域 `AiNote` 独立于 `KnowledgeNote`、`KnowledgeEvidence`；`ReviewI
 
 ## 可重复核验
 
-运行 `.venv\Scripts\python.exe scripts/check_architecture.py`。仅标准库、文件系统和 AST，不导入应用、不启动服务、不联网、不写业务数据；可从任意目录运行。
-
-检查全部文件映射、重复/不存在/越界路径、非法域/类型、包标记类型、迁移 CLI 和 main 静态注册与 APIRouter 定义。动态注册表达式不能解析时明确失败，不猜数量。退出 0 表示清单/注册通过，1 表示漂移或读取/语法失败；输出文件覆盖、router 对象/文件数、服务分类数和域数量。依赖表是盘点快照，脚本不验证依赖允许性或业务正确性，增删模块须同步本表。
+运行 `.venv\Scripts\python.exe scripts/check_architecture.py`。仅标准库、文件系统和 AST，不导入应用、不启动服务、不联网、不写业务数据；可从任意目录运行。检查全部文件映射、重复/不存在/越界路径、非法域/类型、包标记类型、迁移 CLI 和 main 静态注册与 APIRouter 定义。动态注册表达式不能解析时明确失败，不猜数量。退出 0 表示清单/注册通过，1 表示漂移或读取/语法失败；输出文件覆盖、router 对象/文件数、服务分类数和域数量。依赖表是盘点快照，脚本不验证依赖允许性或业务正确性，增删模块须同步本表。

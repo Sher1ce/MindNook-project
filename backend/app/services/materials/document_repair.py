@@ -21,7 +21,7 @@ from . import curation_changes, documents, ocr, ocr_vision, pdf_quality, text_cl
 from ..platform import limits
 from .chunking import OVERLAP, chunk_pages
 from .document_profiles import bump_wisdom_revision
-from .parsing import ParsedPage, clean_text
+from .parsing import ParsedPage, _native_markdown, clean_text
 from .pdf_layout import rebuild_lines
 
 logger = logging.getLogger(__name__)
@@ -148,10 +148,16 @@ def _weak(body: str) -> bool:
     return _char_count(body) < _MIN_PAGE_CHARS or bool(_UNKNOWN_GLYPH.search(body))
 
 
-def _native_text(page) -> str | None:
+def _native_text(page, path: Path | None = None) -> str | None:
     try:
         lines = rebuild_lines(page.chars, page.edges)
-        return text_clean.clean_text(clean_text("\n".join(line["text"] for line in lines)))[0]
+        layout = clean_text("\n".join(line["text"] for line in lines))
+        if path is not None:
+            image_count = len(getattr(page, "images", []) or [])
+            if not pdf_quality.inspect_page(page.chars, lines, image_count)["needs_ocr"]:
+                index = page.page_number - 1
+                layout = _native_markdown(path, [index]).get(index, layout)
+        return text_clean.clean_text(layout)[0]
     except Exception:
         logger.warning("PDF 页边界核对失败 page=%s", page.page_number)
         return None
@@ -173,9 +179,9 @@ def _split_page(body: str, native: str, *, allow_partial: bool = True) -> tuple[
     return None
 
 
-def _anchor_spill(body: str, pages, start: int, stop: int) -> tuple[str, str] | None:
+def _anchor_spill(body: str, pages, start: int, stop: int, path: Path | None = None) -> tuple[str, str] | None:
     for number in range(start, stop):
-        native = _native_text(pages[number - 1])
+        native = _native_text(pages[number - 1], path)
         if native == "":
             continue
         if native is None or _weak(native):
@@ -191,7 +197,9 @@ def _anchor_spill(body: str, pages, start: int, stop: int) -> tuple[str, str] | 
     return None
 
 
-def _page_layout(pages, by_page: dict[int, list[Chunk]]) -> tuple[dict[int, str], dict[int, int], set[int]]:
+def _page_layout(
+    pages, by_page: dict[int, list[Chunk]], path: Path | None = None,
+) -> tuple[dict[int, str], dict[int, int], set[int]]:
     page_text = {number: _join_chunks(group) for number, group in by_page.items()}
     origins = {}
     blocked = set()
@@ -200,12 +208,13 @@ def _page_layout(pages, by_page: dict[int, list[Chunk]]) -> tuple[dict[int, str]
         body = page_text[number]
         if "\n\n" not in body or number == len(pages):
             continue
-        native = _native_text(pages[number - 1])
+        markdown_path = path if by_page[number][0].source == "pdf_markdown" else None
+        native = _native_text(pages[number - 1], markdown_path)
         split = _split_page(body, native) if native else None
         if split is None:
             # A later native page may prove coverage without proving the earlier edit boundary.
             blocked.update(range(number, min(stop + 1, len(pages) + 1)))
-            split = _anchor_spill(body, pages, number + 1, stop)
+            split = _anchor_spill(body, pages, number + 1, stop, markdown_path)
         if split is None:
             continue
         first, spill = split
@@ -213,7 +222,7 @@ def _page_layout(pages, by_page: dict[int, list[Chunk]]) -> tuple[dict[int, str]
         for following in range(number + 1, stop):
             if not spill:
                 break
-            native = _native_text(pages[following - 1])
+            native = _native_text(pages[following - 1], markdown_path)
             if native == "":
                 continue
             split = _split_page(spill, native) if native else None
@@ -230,8 +239,9 @@ def _page_layout(pages, by_page: dict[int, list[Chunk]]) -> tuple[dict[int, str]
 
 def identify_weak_pdf_pages(db: Session, document: Document) -> list[int]:
     by_page = _group_chunks(_active_chunks(db, document))
-    with _open_pdf(pdf_upload_path(document)) as pages:
-        page_text, _, _ = _page_layout(pages, by_page)
+    path = pdf_upload_path(document)
+    with _open_pdf(path) as pages:
+        page_text, _, _ = _page_layout(pages, by_page, path)
         return [number for number in range(1, len(pages) + 1) if _weak(page_text.get(number, ""))]
 
 
@@ -271,15 +281,18 @@ def _improves(candidate: str, old: str) -> bool:
 def _recover_page(path: Path, number: int, page) -> tuple[str, str, str]:
     try:
         lines = rebuild_lines(page.chars, page.edges)
-        quality = pdf_quality.inspect_page(page.chars, lines)
+        image_count = len(getattr(page, "images", []) or [])
+        quality = pdf_quality.inspect_page(page.chars, lines, image_count)
         native = clean_text("\n".join(line["text"] for line in lines))
         if get_settings().pdf_ocr_fallback:
             _check_render_size(page.width, page.height, 200)
         with _RENDER_LOCK:
             recovered, _, source = pdf_quality.recover_page(page, lines, quality)
         candidate = clean_text("\n".join(line["text"] for line in recovered))
+        if not quality["needs_ocr"] and (markdown := _native_markdown(path, [number - 1]).get(number - 1)):
+            native, candidate, source = markdown, markdown, "pdf_markdown"
         if (get_settings().pdf_ocr_fallback and 0 < _char_count(candidate) < _MIN_PAGE_CHARS
-                and not (quality["pua_count"] or quality["missing_symbols"])):
+                and not (quality["low_text_image_page"] or quality["pua_count"] or quality["missing_symbols"])):
             local = _short_page_ocr(path, number)
             if _improves(local, candidate):
                 candidate, source = local, "ocr_fallback"
@@ -355,7 +368,7 @@ def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
     clean_delta = 0
     with _open_pdf(path) as pages:
         total = len(pages)
-        page_text, origins, blocked = _page_layout(pages, by_page)
+        page_text, origins, blocked = _page_layout(pages, by_page, path)
         if page_numbers is None:
             targets = [number for number in range(1, total + 1) if _weak(page_text.get(number, ""))]
         else:

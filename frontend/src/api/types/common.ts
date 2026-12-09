@@ -40,6 +40,7 @@ export interface Stats {
 
 export interface LLMConfig {
   can_edit?: boolean;
+  allow_shared_llm_fallback?: boolean;
   configured: boolean;
   api_key_masked: string;
   base_url: string;
@@ -53,6 +54,7 @@ export interface LLMConfig {
 }
 
 export interface LLMConfigUpdate {
+  allow_shared_llm_fallback?: boolean;
   api_key?: string | null;
   clear_api_key?: boolean;
   base_url: string;
@@ -63,10 +65,60 @@ export interface LLMConfigUpdate {
   clear_tavily_key?: boolean;
 }
 
+export type LLMEffectiveSource = "personal" | "shared" | "none";
+
+export interface UserLLMConfig {
+  effective_source: LLMEffectiveSource;
+  tavily_effective_source: LLMEffectiveSource;
+  allow_shared_llm_fallback: boolean;
+  configured: boolean;
+  api_key_masked: string;
+  base_url: string;
+  model: string;
+  fast_model: string;
+  vision_enabled: boolean;
+  vision_model: string;
+  tavily_configured: boolean;
+  tavily_key_masked: string;
+}
+
+export interface UserLLMConfigUpdate {
+  api_key?: string | null;
+  clear_api_key?: boolean;
+  base_url?: string | null;
+  model?: string | null;
+  fast_model?: string | null;
+  vision_model?: string | null;
+  vision_enabled?: boolean | null;
+  tavily_api_key?: string | null;
+  clear_tavily_key?: boolean;
+}
+
 export interface TrialStatus {
   active: boolean;
   expired: boolean;
   expires_at?: string | null;
   days_left?: number | null;
   label?: string | null;
+}
+
+export type FeedbackStatus = "open" | "resolved";
+
+export interface FeedbackCreateIn {
+  category: string;
+  content: string;
+  page_path?: string;
+  images?: string[];
+}
+
+export interface FeedbackItem {
+  id: string;
+  user_id: string;
+  username: string;
+  category: string;
+  content: string;
+  page_path: string;
+  images: string[];
+  status: FeedbackStatus;
+  created_at: string;
 }

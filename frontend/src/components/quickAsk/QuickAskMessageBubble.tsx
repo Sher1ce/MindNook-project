@@ -33,22 +33,22 @@ export function MessageBubble({
 }) {
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-panel bg-accent px-3.5 py-2.5 text-sm leading-6 text-accent-ink">
+      <div className="editorial-enter flex min-w-0 justify-end">
+        <p className="min-w-0 max-w-[88%] whitespace-pre-wrap rounded-panel border border-line bg-[color:color-mix(in_srgb,var(--surface)_90%,transparent)] px-3.5 py-2.5 text-sm leading-relaxed text-text [overflow-wrap:anywhere]">
           {message.content}
         </p>
       </div>
     );
   }
   return (
-    <div className="min-w-0">
-      <p className="mb-1 flex items-center gap-1.5 text-[12px] text-muted">
+    <div className="editorial-enter w-full min-w-0 max-w-[68ch] [overflow-wrap:anywhere] [&_.markdown]:leading-[1.65]">
+      <p className="mb-2 flex items-center gap-1.5 font-display text-lg leading-tight tracking-tight text-text">
         <Sparkles size={13} aria-hidden="true" className="text-accent" />
         AI
       </p>
       <MarkdownAnswer content={message.content || (streaming ? "…" : "")} citations={message.citations ?? []} />
       {streaming && (
-        <p role="status" className="mt-1 flex items-center gap-2 text-[13px] text-muted">
+        <p role="status" className="tabular-nums mt-1 inline-flex max-w-full items-center gap-2 rounded-control border border-line bg-[color:color-mix(in_srgb,var(--surface)_80%,transparent)] px-3 py-2 text-[13px] text-muted">
           <Spinner />
           {activeStage ? stageText(activeStage) : message.content ? "正在回答…" : "正在思考…"}
         </p>

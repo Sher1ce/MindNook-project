@@ -14,7 +14,7 @@ import { Modal } from "../components/Modal";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { LearningReportPanel } from "../components/learning/LearningReportPanel";
-import { documentFileAccept, documentFileFormats, excludeLegacyPpt } from "../components/library/LibraryUploadZone";
+import { AiEnhanceCheckbox, documentFileAccept, documentFileFormats, excludeLegacyPpt } from "../components/library/LibraryUploadZone";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { useSubjectData } from "./subject/useSubjectData";
 import { ResourceState } from "./subject/ResourceState";
@@ -34,6 +34,7 @@ export function SubjectDetailPage() {
   const { tab, setTab } = useSubjectTab();
   const { subject, documents, knowledge, courses, events, dailyInsight, weeklyInsight, due, archives, eventRange, setEventRange, eventKinds, setEventKinds, eventQuery, setEventQuery } = useSubjectData(subjectId);
   const [busy, setBusy] = useState("");
+  const [aiEnhance, setAiEnhance] = useState(false);
   const lock = useRef(false);
   const [actionError, setActionError] = useState("");
   const [importing, setImporting] = useState(false);
@@ -95,7 +96,7 @@ export function SubjectDetailPage() {
       for (const [index, file] of files.entries()) {
         setBusy(`正在上传并解析第 ${index + 1}/${files.length} 份资料 · ${file.name}`);
         try {
-          await api.upload(file, "", subjectId, { auto_classify: false });
+          await api.uploadDocument(file, "", subjectId, { auto_classify: false, aiEnhance });
           completed++;
         } catch (cause) {
           const message = cause instanceof Error ? cause.message : "上传失败，请重试。";
@@ -235,9 +236,12 @@ export function SubjectDetailPage() {
           if (files.length) void uploadFiles(files);
         }}
       />
-      <p id="subject-upload-formats" className="mb-4 text-sm text-muted">
+      <p id="subject-upload-formats" className="mb-2 text-sm text-muted">
         可一次选择多份资料，支持 {documentFileFormats}。
       </p>
+      <div className="mb-4">
+        <AiEnhanceCheckbox checked={aiEnhance} disabled={!!busy} onChange={setAiEnhance} />
+      </div>
       </SubjectHeader>
       {busy && (
         <p role="status" className="mb-4 break-words text-sm text-accent">

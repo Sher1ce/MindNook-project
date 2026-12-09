@@ -4,18 +4,23 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import case, func, select, text
+from sqlalchemy import case, func, select, text, tuple_
 from sqlalchemy.orm import Session
 
+from ...config import get_settings
 from ...models.curation_models import active_chunk
 from ..platform.auth_context import current_user_id
 from ...models import Chunk, Document
 from . import embeddings
+from .chunking import expand_parent_window, with_semantic_anchor
+from .cloud_rerank import embed_with_cloud_api, expand_query_terms, rerank_with_cloud_api, rrf_fuse
 from .documents import ANSWER_ROLES
 from ..platform.sections import normalize_section
 
 MAX_VECTOR_CANDIDATES = 1024
 MAX_RETRIEVAL_K = 100
+PARENT_WINDOW_CHARS = 1400
+_MAX_CLOUD_CANDIDATES = 24
 _UNSAFE_CHUNK_RE = re.compile(r"(答案|解答|解析|answer\s*key|solution|rubric)", re.IGNORECASE)
 
 
@@ -29,14 +34,18 @@ class Hit:
     chunk: Chunk
     document_title: str
     score: float = 0
+    parent_context: str = ""
 
     def source(self) -> dict:
-        return {
+        source = {
             "document_id": self.chunk.document_id,
             "document_title": self.document_title,
             "locator": self.chunk.locator,
-            "text": self.chunk.text,
+            "text": with_semantic_anchor(self.chunk.text, self.chunk.heading, self.chunk.locator or ""),
         }
+        if self.parent_context:
+            source["parent_context"] = self.parent_context
+        return source
 
 
 def retrieve(session: Session, query: str, document_ids: list[str] | None = None,
@@ -95,26 +104,133 @@ def retrieve_many(session: Session, queries: list[str], document_ids: list[str] 
     filters, params = _lexical_scope(document_ids, section_filter, user_id, subject_id, include_answer_keys)
     lexical = {query: _lexical_candidates(session, tokens, filters, params.copy())
                for query, tokens in tokens_by_query.items() if tokens}
+    expanded = {
+        query: list(dict.fromkeys(
+            identifier for term in expand_query_terms(query)
+            for identifier in _lexical_candidates(session, [term], filters, params.copy())
+        ))
+        for query in lexical
+    }
     vector = _vector_rankings(session, base, lexical)
+    settings = get_settings()
+    cloud_embed = not include_answer_keys and bool(
+        settings.cloud_embedding_api_key.strip() and settings.cloud_embedding_base_url.strip()
+    )
+    cloud_rerank = not include_answer_keys and bool(
+        settings.cloud_rerank_api_key.strip() and settings.cloud_rerank_base_url.strip()
+    )
     fetch_limit = min(MAX_RETRIEVAL_K, k * 3) if safe_chunks_only else k
+    candidate_limit = max(fetch_limit, _MAX_CLOUD_CANDIDATES) if cloud_embed or cloud_rerank else fetch_limit
     ranked = {}
     for query, ids in lexical.items():
-        fused = _fuse_rankings(ids, vector.get(query, []))
+        fused = rrf_fuse([ids, vector.get(query, []), expanded[query]])
         # Section routing precedes FTS/vector scores, whose decimal tokens are noisy.
         priority = section_ids.get(sections[query], [])
-        ordered = list(dict.fromkeys(priority + sorted(fused, key=fused.get, reverse=True)))[:fetch_limit]
+        ordered = list(dict.fromkeys(priority + sorted(fused, key=fused.get, reverse=True)))[:candidate_limit]
         ranked[query] = [(identifier, fused.get(identifier, 0.05)) for identifier in ordered]
     for query in tokens_by_query:
         if not query.strip():
             ranked[query] = [(identifier, 0) for identifier in recent_ids]
 
-    wanted = {identifier for items in ranked.values() for identifier, _ in items}
+    semantic_seeds = []
+    if cloud_embed and any(not ranked[query] for query in lexical):
+        semantic_seeds = list(session.scalars(base.with_only_columns(Chunk.id).order_by(
+            Document.created_at.desc(), Chunk.ordinal, Chunk.id,
+        ).limit(_MAX_CLOUD_CANDIDATES)))
+    wanted = {identifier for items in ranked.values() for identifier, _ in items} | set(semantic_seeds)
     if not wanted:
         return [[] for _ in queries]
     rows = {chunk.id: (chunk, title) for chunk, title in session.execute(base.where(Chunk.id.in_(wanted)))
             if not safe_chunks_only or _is_safe_chunk(chunk, title)}
-    return [[Hit(*rows[identifier], score) for identifier, score in ranked.get(query, [])
-             if identifier in rows][:k] for query in queries]
+    hits_by_query = {}
+    for query, candidates in ranked.items():
+        baseline = candidates[:fetch_limit]
+        if query in lexical and (cloud_embed or cloud_rerank):
+            priority = section_ids.get(sections[query], [])
+            baseline = _cloud_order(
+                query, candidates, baseline, priority, semantic_seeds, rows, cloud_embed, cloud_rerank,
+            )
+        hits_by_query[query] = [Hit(*rows[identifier], score) for identifier, score in baseline
+                                if identifier in rows][:k]
+    _expand_hits(session, base, hits_by_query, filter_unsafe=safe_chunks_only or not include_answer_keys)
+    return [list(hits_by_query.get(query, ())) for query in queries]
+
+
+def _expand_hits(session: Session, base, hits_by_query: dict, *, filter_unsafe: bool) -> None:
+    centers = {hit.chunk.id: hit.chunk for hits in hits_by_query.values() for hit in hits}
+    keys = sorted({(chunk.document_id, chunk.ordinal + offset) for chunk in centers.values() for offset in (-1, 1)})
+    neighbors = {}
+    for start in range(0, len(keys), 250):
+        for chunk, title in session.execute(base.where(
+            tuple_(Chunk.document_id, Chunk.ordinal).in_(keys[start:start + 250]),
+        ).order_by(Chunk.id)):
+            key = (chunk.document_id, chunk.ordinal)
+            if key not in neighbors and chunk.locator and (not filter_unsafe or _is_safe_chunk(chunk, title)):
+                neighbors[key] = chunk
+    contexts = {identifier: _parent_context(chunk, neighbors) for identifier, chunk in centers.items()}
+    for hits in hits_by_query.values():
+        for hit in hits:
+            hit.parent_context = contexts[hit.chunk.id]
+
+
+def _parent_context(center: Chunk, neighbors: dict[tuple[str, int], Chunk]) -> str:
+    chunks = []
+    for ordinal in range(center.ordinal - 1, center.ordinal + 2):
+        candidate = center if ordinal == center.ordinal else neighbors.get((center.document_id, ordinal))
+        if candidate is not None and (
+            candidate is center or center.section_id is not None
+            or (center.heading and candidate.heading == center.heading)
+        ):
+            chunks.append(candidate)
+    window = [chunk for chunk in expand_parent_window(chunks, center.ordinal) if chunk is not center]
+    remaining = PARENT_WINDOW_CHARS - 2 - len(with_semantic_anchor(center.text, center.heading, center.locator or ""))
+    parts = []
+    for index, chunk in enumerate(window):
+        prefix = f"[{chunk.locator[:120]}]\n"
+        size = remaining // (len(window) - index) - len(prefix) - 2
+        if size <= 0:
+            continue
+        excerpt = chunk.text[-size:] if chunk.ordinal < center.ordinal else chunk.text[:size]
+        parts.append(prefix + excerpt)
+        remaining -= len(parts[-1]) + 2
+    return "\n\n".join(parts)
+
+
+def _cloud_order(query: str, candidates: list[tuple[str, float]], baseline: list[tuple[str, float]],
+                 priority: list[str], seeds: list[str], rows: dict,
+                 use_embedding: bool, use_rerank: bool) -> list[tuple[str, float]]:
+    local_ids = [identifier for identifier, _ in candidates if identifier in rows]
+    eligible = [identifier for identifier in local_ids or seeds
+                if identifier in rows and _is_safe_chunk(*rows[identifier])][:_MAX_CLOUD_CANDIDATES]
+    if not eligible:
+        return baseline
+    docs = [with_semantic_anchor(chunk.text, chunk.heading, chunk.locator)
+            for chunk, _title in (rows[identifier] for identifier in eligible)]
+    query = query[:1000]
+    semantic = _cloud_vector_ranking(query, eligible, docs) if use_embedding else []
+    reranked = rerank_with_cloud_api(query, docs) if use_rerank else None
+    if not semantic and not reranked:
+        return baseline
+    cloud_ids = [eligible[index] for index in reranked or []]
+    fused = rrf_fuse([cloud_ids, semantic, local_ids])
+    ordered = dict.fromkeys(priority + sorted(fused, key=fused.get, reverse=True))
+    return [(identifier, fused.get(identifier, 0.05)) for identifier in ordered]
+
+
+def _cloud_vector_ranking(query: str, ids: list[str], docs: list[str]) -> list[str]:
+    vectors = embed_with_cloud_api([query, *docs])
+    if not vectors:
+        return []
+    # Scale before calculating cosine to avoid overflow from large provider values.
+    matrix = np.asarray(vectors, dtype=np.float64)
+    scales = np.max(np.abs(matrix), axis=1, keepdims=True)
+    matrix = np.divide(matrix, scales, out=np.zeros_like(matrix), where=scales != 0)
+    norms = np.linalg.norm(matrix, axis=1)
+    if not norms[0]:
+        return []
+    scored = [(identifier, float(np.dot(matrix[0], vector) / (norms[0] * norm)))
+              for identifier, vector, norm in zip(ids, matrix[1:], norms[1:]) if norm]
+    return [identifier for identifier, _ in sorted(scored, key=lambda item: item[1], reverse=True)]
 
 
 def _section_candidates(base, session: Session, sections: set[str]) -> dict[str, list[str]]:
@@ -257,11 +373,3 @@ def _rank_vectors(vector, norm, candidates, decoded) -> list[str]:
                 if len(vector_hits) > 30:
                     heapq.heappop(vector_hits)
     return [identifier for _, identifier in sorted(vector_hits, reverse=True)]
-
-
-def _fuse_rankings(lexical: list[str], vector: list[str]) -> dict[str, float]:
-    fused = {}
-    for ranking in (lexical, vector):
-        for rank, identifier in enumerate(ranking, 1):
-            fused[identifier] = fused.get(identifier, 0.0) + 1 / (60 + rank)
-    return fused

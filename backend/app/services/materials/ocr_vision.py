@@ -4,6 +4,9 @@ from pathlib import Path
 from openai import OpenAI
 
 from ...config import Settings, get_settings
+from ...llm import public_provider_client
+from ..platform.auth_context import is_admin
+from ..platform.user_llm_secrets import EffectiveLLMConfig, resolve_effective_llm_config
 from .ocr import OcrError, preprocess_image
 
 _TRANSCRIPTION_PROMPT = (
@@ -14,15 +17,27 @@ _TRANSCRIPTION_PROMPT = (
 )
 
 
+def _vision_connection(settings: Settings, config: EffectiveLLMConfig) -> tuple[str, str | None]:
+    if config.source != "personal":
+        vision_key = settings.vision_api_key.strip()
+        if not settings.auth_enabled or is_admin():
+            if vision_key or settings.vision_base_url.strip():
+                return (vision_key or config.api_key,
+                        settings.vision_base_url.strip() or (None if vision_key else config.base_url))
+    return config.api_key, config.base_url
+
+
 def vision_available(settings: Settings | None = None) -> bool:
     settings = settings if settings is not None else get_settings()
-    return bool(settings.vision_model.strip()
-                and (settings.vision_api_key.strip() or settings.deepseek_api_key.strip()))
+    config = resolve_effective_llm_config(settings)
+    return bool(config.vision_model and _vision_connection(settings, config)[0])
 
 
 def extract_vision_markdown(path: Path, settings: Settings | None = None) -> str:
     settings = settings if settings is not None else get_settings()
-    if not vision_available(settings):
+    config = resolve_effective_llm_config(settings)
+    key, base_url = _vision_connection(settings, config)
+    if not config.vision_model or not key:
         raise OcrError("尚未配置视觉模型或 API 密钥")
 
     with preprocess_image(path, max_dim=2048, force_png=True) as processed:
@@ -31,15 +46,13 @@ def extract_vision_markdown(path: Path, settings: Settings | None = None) -> str
         except OSError as exc:
             raise OcrError("无法读取预处理后的图片") from exc
 
-    vision_key = settings.vision_api_key.strip()
-    base_url = settings.vision_base_url.strip() or (
-        None if vision_key else settings.deepseek_base_url.strip()
-    )
     try:
-        with OpenAI(api_key=vision_key or settings.deepseek_api_key.strip(), base_url=base_url,
+        with OpenAI(api_key=key, base_url=base_url,
+                    **({"http_client": public_provider_client(timeout=settings.vision_timeout)}
+                       if config.pin_public_endpoint else {}),
                     timeout=settings.vision_timeout, max_retries=0) as client:
             response = client.chat.completions.create(
-                model=settings.vision_model.strip(),
+                model=config.vision_model,
                 messages=[
                     {"role": "system", "content": _TRANSCRIPTION_PROMPT},
                     {"role": "user", "content": [
@@ -56,3 +69,16 @@ def extract_vision_markdown(path: Path, settings: Settings | None = None) -> str
             or getattr(choice, "finish_reason", None) in {"length", "content_filter"}):
         raise OcrError("视觉识图服务未返回完整转录结果")
     return text
+
+
+def try_vision_markdown(path: Path) -> tuple[str, str]:
+    """Try the configured vision provider and describe a recoverable failure."""
+    try:
+        if vision_available():
+            text = extract_vision_markdown(path).strip()
+            if not text:
+                raise OcrError("视觉识图服务未返回转录结果")
+            return text, ""
+    except OcrError:
+        return "", "AI 加强识别失败，将尝试本地 OCR"
+    return "", "AI 加强不可用，将尝试本地 OCR"

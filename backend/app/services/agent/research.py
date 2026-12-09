@@ -16,7 +16,10 @@ from sqlalchemy.orm import Session
 from ...config import get_settings
 from ...llm import get_fast_llm, get_llm
 from ...models import ChatMessage, Document, WebUsage
+from ...schemas.content import ResponseStyle
 from . import agent_engine, chat_images, llm as chat_llm
+from .ai_tool_docs import requests_library_save
+from .chat_router_helpers import CitationFilter, chat_rules, recent_history
 from ..platform import prompts
 from ..wisdom import wisdom_router
 from . import websearch as websearch
@@ -28,6 +31,7 @@ from .ai_tool_router import inherits_tool_intent
 from ..platform.auth_context import current_user_id
 from ..platform.auth_service import daily_usage, effective_web_limit, reserve_daily_usage
 from ..platform.coverage import coverage
+from ..platform.user_llm_secrets import EffectiveLLMConfig, resolve_effective_llm_config
 from .chat_context import prepend_context
 from .research_web import (
     MAX_SEARCHES as MAX_SEARCHES,
@@ -50,9 +54,7 @@ from ..wisdom.wisdom_observations import record_urgent_diagnostic_memory
 
 logger = logging.getLogger(__name__)
 
-_CONTEXT_CHARS = 8000
 _EXTRA_CONTEXT_CHARS = 2000
-_MIN_HISTORY_MESSAGES = 2
 
 _TOOL_INTENT = re.compile(
     r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词|画|动画|演示|可视化|交互"
@@ -83,6 +85,7 @@ class Plan:
     document_ids: list[str] | None = None
     web_search: str = "auto"
     mode: str = "auto"
+    response_style: ResponseStyle = "auto"
     hits: list = field(default_factory=list)
     coverage_score: float = 0.0
     usage_limit: int | None = 50
@@ -90,6 +93,7 @@ class Plan:
     web_searches: int = 0
     pages_read: int = 0
     skip_reason: str | None = None
+    fetch_note: str | None = None
     search_query: str | None = None
     results: list = field(default_factory=list)      # 原始搜索结果（用于建议入库）
     sources: list = field(default_factory=list)      # 已抓取并选段的网页（[Wn]）
@@ -136,6 +140,8 @@ def reserve_usage(db: Session, limit: int | None) -> bool:
 
     每个用户消息最多占 1 次，即使本次进行了 2 次 Tavily 搜索。
     """
+    if resolve_effective_llm_config().tavily_source == "personal":
+        return True
     if get_settings().auth_enabled:
         return reserve_daily_usage(db, current_user_id(), "web", limit)
     if limit is None or limit <= 0:
@@ -159,6 +165,16 @@ def reserve_cloud_web_usage(db: Session) -> bool:
     return not get_settings().auth_enabled or reserve_usage(db, effective_web_limit())
 
 
+def web_usage_status(db: Session, config: EffectiveLLMConfig) -> dict:
+    personal = config.tavily_source == "personal"
+    return {
+        "usage_today": usage_today(db),
+        "usage_limit": None if personal else effective_web_limit(),
+        "tavily_configured": bool(config.tavily_api_key),
+        "personal_key_configured": personal,
+    }
+
+
 def _recent_query_context(db: Session, session_id: str | None) -> str:
     if session_id is None:
         return ""
@@ -171,6 +187,8 @@ def _recent_query_context(db: Session, session_id: str | None) -> str:
 
 def _is_non_search_followup(question: str, has_history: bool) -> bool:
     q = question.strip()
+    if requests_library_save(q):
+        return True
     if _EXTERNAL_SEARCH_INTENT.search(q):
         return False
     return bool(
@@ -224,7 +242,7 @@ def build_suggestions(db: Session, plan: Plan) -> list[dict]:
         Document.user_id == current_user_id(),
         Document.source_url.is_not(None),
     )))
-    fetched = {source["url"] for source in plan.sources}
+    fetched = {source["url"] for source in plan.sources if not source.get("fallback_note")}
     suggestions, seen = [], set()
     for result in plan.results:
         url = result["url"]
@@ -288,25 +306,12 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
         plan.hits = _unique_hits(plan.hits)
         sys_content = prompts.chat_system(plan.mode, plan.hits) + prompt_context(db)
 
-    messages = [{"role": "system", "content": sys_content}]
-    remaining = _CONTEXT_CHARS
+    messages = [{"role": "system", "content": chat_rules(plan.response_style) + sys_content}]
     if plan.extra_context:
-        extra_context = "\n" + _bounded_extra_context(plan.extra_context)
-        messages[0]["content"] += extra_context
-        remaining -= len(extra_context)
+        messages[0]["content"] += "\n" + _bounded_extra_context(plan.extra_context)
     if plan.sources:
         messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
-    history = db.scalars(select(ChatMessage).where(
-        ChatMessage.session_id == plan.session_id, ChatMessage.user_id == current_user_id(),
-    ).order_by(ChatMessage.created_at.desc()).limit(20)).all()
-    recent = []
-    for item in history:
-        size = len(item.content)
-        if len(recent) >= _MIN_HISTORY_MESSAGES and size > remaining:
-            break
-        recent.append({"role": item.role, "content": item.content})
-        remaining -= size
-    messages.extend(reversed(recent))
+    messages.extend(recent_history(db, plan.session_id, current_user_id()))
     if plan.sources:
         # 网页正文只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
         messages.append({"role": "user", "content": prompts.web_reading_context(plan.sources)})
@@ -319,10 +324,11 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
 def run(db: Session, plan: Plan):
     """生成 stage 事件并填充 plan；最后一条 stage 是 generate。"""
     settings = get_settings()
+    config = resolve_effective_llm_config(settings)
     # 路由层已解析；直接构造 Plan 时也在编排入口兜底解析。
     plan.mode = resolve_mode(plan.mode, plan.document_ids)
-    plan.usage_limit = effective_web_limit()
-    plan.usage_today = usage_today(db)
+    usage = web_usage_status(db, config)
+    plan.usage_limit, plan.usage_today = usage["usage_limit"], usage["usage_today"]
     recent_ctx = _recent_query_context(db, plan.session_id)
 
     w_route = wisdom_router.route_wisdom(
@@ -409,7 +415,7 @@ def run(db: Session, plan: Plan):
         plan.hits = retrieve(db, plan.question, plan.document_ids or None)
     plan.coverage_score = coverage(plan.question, [hit.chunk.text for hit in plan.hits])
     local_ok = bool(plan.hits) and plan.coverage_score >= settings.chat_web_coverage_threshold
-    key = settings.tavily_api_key.strip()
+    key = config.tavily_api_key
 
     if plan.web_search == "off" or suppress_web_for_wisdom(w_route):
         plan.skip_reason = "off"
@@ -452,6 +458,7 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         decision, subject_id = route.decision, route.subject_id
     if ((stream or direct_short_questions) and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
             and 0 < len(plan.question.strip()) <= 40 and not _TOOL_INTENT.search(plan.question)
+            and not requests_library_save(plan.question)
             and not inherits_tool_intent(plan.messages, plan.question)
             and (route is None or not route.wisdom_active or route.scope_kind == "unrestricted")
             and (decision is None or (decision.action == "DIRECT_EXPLAIN" and decision.allow_answer_reveal))):
@@ -460,44 +467,16 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         db, plan.llm, plan.messages, user_id=user_id, stream=stream,
         decision=decision, document_ids=identifiers, subject_id=subject_id,
         initial_citations=local_citation_map(plan), final_temperature=chat_llm.resolve_plan_temperature(plan),
-        question=plan.question, image_ids=tuple(image["image_id"] for image in plan.staged_images),
+        question=plan.question, response_style=plan.response_style,
+        image_ids=tuple(image["image_id"] for image in plan.staged_images),
+        web_search_allowed=(plan.web_search != "off"),
     )
+    if getattr(plan.agent, "web_sources", ()):
+        seen_web = {source["index"] for source in plan.sources}
+        plan.sources.extend(src for src in plan.agent.web_sources if src["index"] not in seen_web)
     if plan.agent.degraded_reason:
         yield {"stage": "agent_degraded", "detail": "工具流程已结束，继续整理回答…",
                "reason_code": plan.agent.degraded_reason}
-
-
-class CitationFilter:
-    """增量过滤伪造的 [n]/[Wn]；跨增量到达的编号会被暂存到完整后再判断。"""
-
-    PATTERN = re.compile(r"\[(W)?(\d+)\]")
-    MAX_TAIL = 24
-
-    def __init__(self, local: set[int], web: set[int]):
-        self.local = local
-        self.web = web
-        self.buffer = ""
-
-    def _filter(self, text: str) -> str:
-        def replace(match):
-            allowed = self.web if match.group(1) else self.local
-            return match.group() if int(match.group(2)) in allowed else ""
-        return self.PATTERN.sub(replace, text)
-
-    def feed(self, chunk: str) -> str:
-        self.buffer += chunk
-        safe = len(self.buffer)
-        position = self.buffer.rfind("[")
-        if position >= 0 and "]" not in self.buffer[position:] and len(self.buffer) - position <= self.MAX_TAIL:
-            safe = position
-        out = self._filter(self.buffer[:safe])
-        self.buffer = self.buffer[safe:]
-        return out
-
-    def flush(self) -> str:
-        out = self._filter(self.buffer)
-        self.buffer = ""
-        return out
 
 
 def stream_answer(plan: Plan):
@@ -509,7 +488,7 @@ def stream_answer(plan: Plan):
         return
     local = set(local_citation_map(plan))
     web = {source["index"] for source in plan.sources}
-    citation_filter = CitationFilter(local, web)
+    citation_filter = CitationFilter(local, web, plan.response_style)
     llm = plan.llm if plan.llm is not None else get_llm()
     if plan.agent and plan.agent.chunks:
         chunks = plan.agent.chunks
@@ -543,13 +522,14 @@ def local_citation_map(plan: Plan) -> dict[int, dict]:
     return available
 
 
-def cited_local(available: dict[int, dict], content: str) -> list[dict]:
-    indices = dict.fromkeys(int(value) for value in re.findall(r"\[(\d+)\]", content))
+def cited_local(available: dict[int, dict], content: str, response_style: ResponseStyle = "auto") -> list[dict]:
+    pattern = r"\[L(\d+)\]" if response_style == "detailed" else r"\[L?(\d+)\]"
+    indices = dict.fromkeys(int(value) for value in re.findall(pattern, content))
     return [available[index] for index in indices if index in available]
 
 
 def citations(plan: Plan, content: str) -> tuple[list[dict], list[dict]]:
-    local = cited_local(local_citation_map(plan), content)
+    local = cited_local(local_citation_map(plan), content, plan.response_style)
     web = [
         {key: source[key] for key in ("index", "title", "url", "domain", "fetched_at")}
         for source in plan.sources
@@ -573,4 +553,6 @@ def meta(plan: Plan) -> dict:
     if plan.agent and plan.agent.degraded_reason:
         metadata["agent_degraded"] = True
         metadata["agent_degraded_reason"] = plan.agent.degraded_reason
+    if plan.fetch_note:
+        metadata["fetch_note"] = plan.fetch_note
     return metadata

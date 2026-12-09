@@ -1,8 +1,8 @@
 // API 客户端：courses 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
-import { ApiError, StreamUnsupportedError, consumeEventStream, id, json, normalizeCitations, request } from "./core";
+import { ApiError, StreamUnsupportedError, consumeEventStream, id, json, normalizeCitations, remove, request } from "./core";
 import type { ChatStreamHandlers, ChatStreamResult } from "./core";
-import type { AttachMaterialOut, Citation, Course, CourseBootstrapInput, CourseBootstrapOut, CourseGenerateInput, CourseLessonState, CourseTutorInput, CourseTutorReply, Quiz } from "../types";
-import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLessonState } from "../../utils/courses";
+import type { AttachMaterialOut, Citation, Course, CourseBootstrapInput, CourseBootstrapOut, CourseGenerateInput, CourseLesson, CourseLessonState, CourseTutorInput, CourseTutorReply, Quiz } from "../types";
+import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLesson, normalizeLessonState } from "../../utils/courses";
 
 // ---- 课程生成（S2） ----
 export const coursePath = (courseId: string) => `/courses/${id(courseId)}`;
@@ -27,6 +27,18 @@ export async function getCourse(courseId: string, signal?: AbortSignal): Promise
 export async function getCourseGeneration(requestId: string, signal?: AbortSignal): Promise<Course> {
   const course = normalizeCourse(await request<unknown>(`/courses/generation/${id(requestId)}`, { signal }));
   if (!course) throw new ApiError("生成结果数据异常，请使用原请求重试。", 200);
+  return course;
+}
+
+export async function deleteCourse(courseId: string): Promise<void> {
+  await remove(coursePath(courseId));
+}
+
+export async function regenerateCourse(courseId: string): Promise<Course> {
+  const course = normalizeCourse(await request<unknown>(`${coursePath(courseId)}/regenerate`, json("POST")));
+  if (course?.id !== courseId) {
+    throw new ApiError("课程响应与当前课程不匹配，请刷新后重试。", 200);
+  }
   return course;
 }
 
@@ -227,14 +239,50 @@ export async function attachLessonMaterial(courseId: string, lessonId: string, d
   );
 }
 
+export async function regenerateLesson(
+  courseId: string,
+  lessonId: string,
+  body?: { mode?: "rewrite" | "expand_examples"; instruction?: string },
+): Promise<CourseLesson> {
+  const lesson = normalizeLesson(await request<unknown>(
+    `${coursePath(courseId)}/lessons/${id(lessonId)}/regenerate`,
+    json("POST", body),
+  ));
+  if (lesson?.id !== lessonId || lesson.course_id !== courseId) {
+    throw new ApiError("讲义响应与当前课时不匹配，请刷新后重试。", 200);
+  }
+  return lesson;
+}
+
+export interface MicroCheckGradeResult {
+  passed: boolean;
+  score: number;
+  feedback: string;
+  key_points_covered: string[];
+  missing_points: string[];
+  evidence_recorded: number;
+}
+
+export async function gradeLessonMicroCheck(
+  courseId: string,
+  lessonId: string,
+  body: { question: string; answer: string },
+): Promise<MicroCheckGradeResult> {
+  return request(`${coursePath(courseId)}/lessons/${id(lessonId)}/micro-check`, json("POST", body));
+}
+
 export const coursesApi = {
   courses: listCourses,
   coursePage: listCoursePage,
   courseGeneration: getCourseGeneration,
   course: getCourse,
+  deleteCourse,
+  regenerateCourse,
   generateCourse,
   bootstrapCourse,
   attachLessonMaterial,
+  regenerateLesson,
+  gradeLessonMicroCheck,
   startLesson: startCourseLesson,
   completeLesson: completeCourseLesson,
   lessonExercise: generateCourseExercise,

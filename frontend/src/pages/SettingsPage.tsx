@@ -169,7 +169,7 @@ function SkinPicker() {
     <div>
       <h2 className="text-base font-semibold text-text">外观与皮肤</h2>
       <p className="mt-1 text-xs text-muted">切换后即时生效并保存到本地。</p>
-      <div role="radiogroup" aria-label="皮肤选择" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div role="radiogroup" aria-label="皮肤选择" className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
         {THEMES.map((theme) => {
           const active = theme.id === current;
           return (
@@ -182,17 +182,17 @@ function SkinPicker() {
                 setTheme(theme.id);
                 setCurrent(theme.id);
               }}
-              className={`flex flex-col gap-2 rounded-panel border p-3 text-left transition-colors ${
+              className={`flex min-w-0 flex-col gap-2 rounded-panel border p-2 text-left transition-colors sm:p-3 ${
                 active ? "border-accent bg-surface" : "border-line bg-ground hover:border-control"
               }`}
             >
               <span
                 aria-hidden="true"
-                className="flex h-11 overflow-hidden rounded-row border border-line"
+                className="flex h-14 overflow-hidden rounded-row border border-line"
                 style={{ background: theme.swatch.canvas }}
               >
                 <span className="w-1/4 shrink-0" style={{ background: theme.swatch.sidebar }} />
-                <span className="flex flex-1 flex-col justify-center gap-1.5 p-2">
+                <span className="m-1.5 flex min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-row p-1.5" style={{ background: theme.swatch.ground }}>
                   <span className="h-1.5 w-3/5 rounded-sm" style={{ background: theme.swatch.text }} />
                   <span className="h-1.5 w-2/5 rounded-sm" style={{ background: theme.swatch.accent }} />
                 </span>

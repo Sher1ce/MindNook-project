@@ -17,6 +17,22 @@ logger = logging.getLogger(__name__)
 ASSET_PATH = BUNDLE_DIR / "backend" / "app" / "assets/teaching/binomial_v1.json"
 UNAVAILABLE = "交互暂不可用，以下为文字说明"
 SAFE_TEXT = "本附件暂不可用，请继续阅读讲解并完成原有检查点。"
+VIZ_SCENE_RULE = (
+    "对于注意力矩阵/Transformer Q·K·V（kind='matrix-attention'）、状态机/协议/算法步进（kind='stepper-flow'）"
+    "或带参数滑块的函数曲线（kind='function-plot'），优先输出唯一一个 ```viz-scene JSON 围栏，"
+    "由宿主原生动画引擎渲染并融入当前主题。共用 kind/title，字段："
+    "matrix-attention 用 tokens、q/k/v（数值矩阵）、dk；"
+    "stepper-flow 用 nodes[{id,label}]、steps[{title,description,activeNodes,edge:{from,to,label}}]；"
+    "function-plot 用 curves[{label,expr}]、xRange/yRange、params[{name,label,min,max,step,default}]。"
+)
+INTERACTIVE_ANIMATION_RULE = (
+    f"{VIZ_SCENE_RULE}"
+    "如需自由度更高的物理/几何画板，可输出唯一一个 ```interactive-html 围栏（CSS 与内联 JS 全自包含，"
+    "检测宿主 window.MindNookViz 的 theme、getPalette()、onThemeChange(cb)、reportHeight() 是否存在后再使用。"
+    "主题和配色可回退到 CSS 变量 var(--canvas)/var(--surface)/var(--ground)/var(--text)/var(--accent)/var(--line)）。"
+    "画板背景必须透明或使用 var(--ground)/var(--surface) 与页面主题融为一体，严禁在浅色主题硬编码黑底（如 #000/#111/#0f172a）或深色主题硬编码刺眼白底。"
+    "禁止外部 CDN、带 src 的 <script>、<link> 标签与网络请求；不要输出裸 ```javascript 或第二个交互围栏。"
+)
 
 
 def canonical(value):

@@ -9,6 +9,7 @@ import { Card } from "../components/Card";
 import { CourseTutorPanel } from "../components/CourseTutorPanel";
 import { EmptyState } from "../components/EmptyState";
 import { LessonQuiz } from "../components/LessonQuiz";
+import { LessonMicroCheckPanel } from "../components/LessonMicroCheckPanel";
 import { LessonAttachMaterialModal } from "../components/LessonAttachMaterialModal";
 import { LessonStatusBadge } from "../components/CourseStatusBadge";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
@@ -19,6 +20,8 @@ import { courseErrorMessage, formatMinutes, nextCourseLesson } from "../utils/co
 
 import { acceptCourse, applyLessonState, CourseRequestGate } from "../utils/courseRequests";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+
+type RegenerationMode = "rewrite" | "expand_examples";
 
 export function LessonPage() {
   const { courseId = "", lessonId = "" } = useParams<{ courseId: string; lessonId: string }>();
@@ -36,12 +39,15 @@ export function LessonPage() {
   const [completing, setCompleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [regeneratingMode, setRegeneratingMode] = useState<RegenerationMode | null>(null);
   const [generatingNote, setGeneratingNote] = useState(false);
   const [notePromptDismissed, setNotePromptDismissed] = useState(false);
 
   // A new lesson route starts with a fresh request sequence and version floor.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const regenerationRequests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
 
   // 课程上课页：course_id / lesson_id 由路由上下文提供，这里补展示标题。
   const quickAskLesson = course?.lessons?.find((item) => item.id === lessonId) ?? null;
@@ -90,6 +96,29 @@ export function LessonPage() {
     void load();
     return () => requests.cancel();
   }, [load, requests]);
+
+  useEffect(() => {
+    setRegeneratingMode(null);
+    return () => regenerationRequests.cancel();
+  }, [regenerationRequests]);
+
+  async function regenerateLesson(mode: RegenerationMode) {
+    if (regeneratingMode) return;
+    const request = regenerationRequests.begin();
+    setRegeneratingMode(mode);
+    try {
+      const updated = await api.regenerateLesson(courseId, lessonId, { mode });
+      if (!request.current()) return;
+      if (requests.acceptVersion(updated.stable_version)) {
+        setCourse(old => applyLessonState(old, { lesson: updated, progress: updated.progress ?? null }, courseId));
+      }
+      toast("本节讲义已更新", "success");
+    } catch (cause) {
+      if (request.current()) toast(cause);
+    } finally {
+      if (request.current()) setRegeneratingMode(null);
+    }
+  }
 
   async function startLesson() {
     const request = requests.begin();
@@ -296,6 +325,24 @@ export function LessonPage() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-6">
           <Card>
+            <div role="group" aria-label="讲义编辑" className="mb-4 flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                busy={regeneratingMode === "rewrite"}
+                disabled={regeneratingMode !== null}
+                onClick={() => void regenerateLesson("rewrite")}
+              >
+                {regeneratingMode === "rewrite" ? "正在重写本节…" : "AI 重写本节"}
+              </Button>
+              <Button
+                variant="secondary"
+                busy={regeneratingMode === "expand_examples"}
+                disabled={regeneratingMode !== null}
+                onClick={() => void regenerateLesson("expand_examples")}
+              >
+                {regeneratingMode === "expand_examples" ? "正在补充例题…" : "补充例题与代码"}
+              </Button>
+            </div>
             {lesson.objectives.length > 0 && (
               <section aria-labelledby="lesson-objectives" className="mb-5 rounded-row bg-surface p-4">
                 <h2 id="lesson-objectives" className="text-sm font-medium text-text">本节目标</h2>
@@ -317,10 +364,12 @@ export function LessonPage() {
               <div className="rounded-row bg-surface px-4 py-8 text-center">
                 <CircleAlert className="mx-auto mb-2 text-muted" size={20} aria-hidden="true" />
                 <p className="text-sm font-medium text-text">本节课还没有正文</p>
-                <p className="mt-1 text-[13px] text-muted">可以重新生成课程，或直接在右侧向 AI 提问。</p>
+                <p className="mt-1 text-[13px] text-muted">可以生成本节讲义，或向 AI 提问。</p>
               </div>
             )}
           </Card>
+
+          <LessonMicroCheckPanel courseId={courseId} lesson={lesson} />
 
           {exerciseBusy && (
             <Card>

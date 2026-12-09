@@ -10,6 +10,7 @@ from .content import ChatContext, ChatOut, MessageIn, MessageOut, StreamMessageI
 from .quiz import Option
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+MAX_CHAT_IMAGES = 9
 DraftText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Workspace = Literal["courses", "lesson", "practice", "memories", "heatmap", "notes", "library",
                     "english", "ocr", "papers", "paper-compare", "packs", "prompt"]
@@ -123,12 +124,12 @@ class WorkspaceActions(BaseModel):
 
 class ChatMessageCreate(MessageIn):
     page_context: ChatContext | None = None
-    images: list[str] = Field(default_factory=list, max_length=3)
+    images: list[str] = Field(default_factory=list, max_length=MAX_CHAT_IMAGES)
 
 
 class ChatStreamCreate(StreamMessageIn):
     page_context: ChatContext | None = None
-    images: list[str] = Field(default_factory=list, max_length=3)
+    images: list[str] = Field(default_factory=list, max_length=MAX_CHAT_IMAGES)
 
 
 class AgentMessageOut(MessageOut):

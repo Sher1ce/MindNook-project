@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { api } from "../api/client";
 import type { Course, Document } from "../api/types";
 import { courseErrorMessage, durationOptions, type CourseDuration } from "../utils/courses";
@@ -9,6 +10,7 @@ import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
+import { uiSpring } from "./chat/motion";
 
 const steps = ["选择资料", "学习目标", "学时安排"] as const;
 const generationSteps = ["梳理所选资料", "设计课程大纲", "编写课时内容与目标"];
@@ -23,6 +25,7 @@ export function CourseWizardModal({
   subjectId?: string;
 }) {
   const toast = useToast();
+  const reduceMotion = useReducedMotion();
   const [pending, setPending] = useState(() => {
     const saved = pendingCourseGeneration();
     return !subjectId || saved?.input.subject_id === subjectId ? saved : null;
@@ -86,7 +89,7 @@ export function CourseWizardModal({
   }
 
   async function startGenerate() {
-    if (abortRef.current || !selected.length) return;
+    if (abortRef.current || (!pending && !selected.length && !goal.trim())) return;
     setPhase("generating");
     setError("");
     const controller = new AbortController();
@@ -96,7 +99,7 @@ export function CourseWizardModal({
       const input = pending?.input ?? {
         request_id: requestIdRef.current,
         document_ids: selected,
-        ...(subjects.length === 1 && subjects[0] ? { subject_id: subjects[0] } : {}),
+        subject_id: subjectId || (subjects.length === 1 ? subjects[0] ?? undefined : undefined),
         ...(goal.trim() ? { goal: goal.trim() } : {}),
         duration_hours: hours,
       };
@@ -124,6 +127,8 @@ export function CourseWizardModal({
 
   return (
     <Modal title="生成课程" onClose={phase === "generating" ? cancel : onClose}>
+      <motion.div initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }}
+        animate={{ opacity: 1, y: 0 }} transition={uiSpring}>
       {phase === "generating" ? (
         <div className="py-1">
           <div role="status" aria-live="polite">
@@ -188,7 +193,7 @@ export function CourseWizardModal({
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h3 id="wizard-material-title" className="text-sm font-medium">选择资料</h3>
-                  <p className="mt-1 text-[13px] text-muted">至少选择一份已解析且有正文的资料，可多选。</p>
+                  <p className="mt-1 text-[13px] text-muted">可选已解析的资料，也可直接填写学习主题或目标。</p>
                 </div>
                 <span className="num text-[13px] text-muted">已选 {selected.length} / {documents.length}</span>
               </div>
@@ -240,7 +245,7 @@ export function CourseWizardModal({
                     ))}
                     {!filtered.length && (
                       <p className="px-3 py-8 text-center text-sm text-muted">
-                        {documents.length ? "没有匹配的资料" : "还没有资料，请先导入文档后再生成课程。"}
+                        {documents.length ? "没有匹配的资料" : "还没有资料，可以直接进入下一步填写学习目标。"}
                       </p>
                     )}
                   </div>
@@ -251,7 +256,7 @@ export function CourseWizardModal({
 
           {step === 1 && (
             <section aria-labelledby="wizard-goal-title">
-              <h3 id="wizard-goal-title" className="text-sm font-medium">学习目标 <span className="font-normal text-muted">（可留空）</span></h3>
+              <h3 id="wizard-goal-title" className="text-sm font-medium">学习主题或目标 <span className="font-normal text-muted">{selected.length ? "（可选）" : "（必填）"}</span></h3>
               <p className="mt-1 text-[13px] leading-5 text-muted">越具体，课时安排越贴合你。可以写想弄懂什么、打算怎么用。</p>
               <textarea
                 id="wizard-goal"
@@ -259,12 +264,13 @@ export function CourseWizardModal({
                 rows={5}
                 maxLength={300}
                 value={goal}
+                aria-required={!selected.length}
                 onChange={(event) => setGoal(event.target.value)}
                 placeholder="例如：两周内弄懂特征值与对角化，能独立做完课后题。"
                 className="mt-3 w-full"
               />
               <div className="mt-1 flex justify-between gap-3 text-[13px] text-muted">
-                <span>不填也可以，系统会按资料内容安排。</span>
+                <span>{selected.length ? "留空时按所选资料安排。" : "填写主题或目标即可生成课程。"}</span>
                 <span className="num">{goal.length}/300</span>
               </div>
             </section>
@@ -317,13 +323,14 @@ export function CourseWizardModal({
               : <span className="text-[13px] text-muted">第 1 / 3 步</span>}
             <Button
               onClick={() => { if (step < 2) setStep(step + 1); else void startGenerate(); }}
-              disabled={step === 0 && (documentState !== "ready" || !selected.length)}
+              disabled={step > 0 && !selected.length && !goal.trim()}
             >
               {step < 2 ? "下一步" : "生成课程"}
             </Button>
           </div>
         </>
       )}
+      </motion.div>
     </Modal>
   );
 }

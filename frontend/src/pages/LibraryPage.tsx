@@ -9,7 +9,8 @@ import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
-import { documentFileAccept } from "../components/library/LibraryUploadZone";
+import { AiEnhanceCheckbox, documentFileAccept } from "../components/library/LibraryUploadZone";
+import { withAiEnhancedUploads } from "../api/client/documents";
 import { DocumentPreviewDrawer } from "../components/library/DocumentPreviewDrawer";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
@@ -166,6 +167,18 @@ export function LibraryPage() {
     classifiedDocuments, pendingClassification, setResolvedClassifications, received,
     selected, setSelected, toggleSelect, selectMany, runBulk, runBulkDelete,
   } = useLibraryActions({ uploadSubjectId, chapterId, toast, refresh, loadSubjects });
+  const [aiEnhance, setAiEnhance] = useState(false);
+  const uploading = useRef(false);
+  async function uploadFiles(files: FileList | File[]) {
+    if (busy || uploading.current) return;
+    uploading.current = true;
+    try {
+      if (aiEnhance) await withAiEnhancedUploads(Array.from(files), upload);
+      else await upload(files);
+    } finally {
+      uploading.current = false;
+    }
+  }
   const reloadAll = useCallback(async () => { reloadCategories(); await loadSubjects(); }, [reloadCategories, loadSubjects]);
   const load = useCallback(async (silent = false) => {
     // 分类筛选依赖分类树与学科归属，两者就绪前不发起半截请求。
@@ -232,7 +245,7 @@ export function LibraryPage() {
       <input ref={fileRef} type="file" multiple accept={documentFileAccept} className="hidden" onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";
-        if (files.length) void upload(files);
+        if (files.length) void uploadFiles(files);
       }} />
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
       <PageHeader
@@ -250,6 +263,9 @@ export function LibraryPage() {
           <button onClick={() => setCreatingCategory(true)}>新建分类</button>
         </>}
       />
+      <div className="mb-4">
+        <AiEnhanceCheckbox checked={aiEnhance} disabled={busy} onChange={setAiEnhance} />
+      </div>
       <LibraryCategoryLayout
         categories={categories} loading={categoriesLoading} error={categoriesError}
         selectedId={activeCategory?.id ?? null} subjects={subjects} progress={categoryProgress}
@@ -269,7 +285,7 @@ export function LibraryPage() {
         onDrop={(event) => {
           event.preventDefault();
           setDragOver(false);
-          if (event.dataTransfer?.files?.length) void upload(event.dataTransfer.files);
+          if (event.dataTransfer?.files?.length) void uploadFiles(event.dataTransfer.files);
         }}
       >
       {dragOver && (
@@ -304,7 +320,7 @@ export function LibraryPage() {
       {uploadFailures.length > 0 && <section aria-label="上传失败的文件" className="mb-4 space-y-2">
         {uploadFailures.map((failure, index) => <div key={`${failure.file.name}-${index}`} className="flex flex-wrap items-center gap-3">
           <p role="alert" className="min-w-0 flex-1 break-words text-sm text-negative">{failure.file.name}：{failure.error}</p>
-          <Button variant="secondary" disabled={busy} onClick={() => void upload([failure.file])}>重试上传</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void uploadFiles([failure.file])}>重试上传</Button>
         </div>)}
       </section>}
       <div className="mb-3 flex flex-wrap items-center gap-2">

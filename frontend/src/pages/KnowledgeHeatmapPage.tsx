@@ -65,6 +65,7 @@ export function KnowledgeHeatmapPage() {
     [subjectFilter, subjectPoints, points],
   );
   const subjectOptions = overview?.subjects.filter((row) => row.total > 0) ?? [];
+  const hasUnassignedOption = subjectPoints.has("none") && !subjectOptions.some((row) => row.subject_id === null);
 
   function toggle(key: string) {
     setExpanded((old) => (old.includes(key) ? old.filter((item) => item !== key) : [...old, key]));
@@ -80,7 +81,7 @@ export function KnowledgeHeatmapPage() {
         </div>
       ) : loading || !overview ? (
         <div role="status" aria-label="正在加载掌握数据"><Skeleton rows={4} /></div>
-      ) : !overview.subjects.some((row) => row.total > 0) ? (
+      ) : points.length === 0 && subjectOptions.length === 0 ? (
         <section className="flex items-start gap-3 border-t border-line py-6">
           <MapIcon size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
           <div>
@@ -135,6 +136,7 @@ export function KnowledgeHeatmapPage() {
               {subjectOptions.map((row) => (
                 <option key={row.subject_id ?? "none"} value={row.subject_id ?? "none"}>{row.subject_name}</option>
               ))}
+              {hasUnassignedOption && <option value="none">未归属学科</option>}
             </select>
           </div>
 

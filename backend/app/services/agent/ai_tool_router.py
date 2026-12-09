@@ -6,7 +6,7 @@ _CORE = {
     "search_chunks", "search_knowledge_points", "get_mastery", "get_mistakes", "get_topic_snapshot",
     "query_learner_memory", "remember_learner_memory", "suggest_workspace_actions",
     "get_learning_path", "get_review_due", "get_wisdom_status", "list_courses", "list_documents",
-    "get_document_outline", "read_document_section",
+    "get_document_outline", "read_document_section", "navigate_to_page",
 }
 _DOMAINS = (
     (re.compile(r"高数|高等数学|微积分|线性代数|概率|统计|方程|数列|级数|极限|导数|求导|积分|微分|矩阵|向量|验算|公式|函数"
@@ -28,6 +28,20 @@ _INTENTS = (
 _FOLLOWUP = re.compile(r"继续|接着|为什么|怎么办|怎么算|再来|再讲|再解释|多讲|展开|上[面一]|刚才|这[个题步里]|它|下一步"
                        r"|\b(?:continue|why|again|that|this|it)\b", re.I)
 _WORDS = re.compile(r"\b[a-zA-Z]{2,}\b")
+_NAVIGATION = re.compile(
+    r"跳转|带我去|(?:打开|去|前往|进入).{0,12}"
+    r"(?:页面|首页|资料库|设置|英语|学科|自测|复习卡|智慧库|学习档案|热力图|识图|课程|论文|知识点|今日任务|刷题|考试救急|/)"
+    r"|(?:英语|识图|资料库|热力图|学科|设置|自测|复习卡|学习档案|智慧库|论文|课程).{0,6}(?:在哪|入口)"
+    r"|\b(?:navigate to|take me to|open|go to)\b", re.I,
+)
+_ENGLISH_PLAN = re.compile(
+    r"(?:英语|英文|四六级|四级|六级|单词|词汇|雅思|托福).{0,24}(?:计划|规划|安排|目标)"
+    r"|(?:制[定订]|安排|规划|调整).{0,24}(?:英语|英文|四六级|四级|六级|单词|词汇)"
+    r"|\b(?:english|vocabulary|cet-?[46]|ielts|toefl)\b.{0,42}\b(?:plan|schedule|goal)\b"
+    r"|\b(?:plan|schedule|goal)\b.{0,42}\b(?:english|vocabulary|cet-?[46]|ielts|toefl)\b", re.I,
+)
+_ACTION_FOLLOWUP = re.compile(r"^(?:好[的呀啊]?|可以|就这[样么]|按这个|开始吧|执行吧|yes|go ahead)[！!。.]?$", re.I)
+_STUDY_REQUEST = re.compile(r"怎么学|如何学|先学什么|学习计划|复习计划|练习计划|帮我.{0,8}(?:算|求解|证明)")
 
 
 def _text(content: str | list) -> str:
@@ -51,6 +65,10 @@ def _user_history(messages: list[dict]) -> str:
 
 
 def inherits_tool_intent(messages: list[dict], question: str) -> bool:
+    if _NAVIGATION.search(question) or _ENGLISH_PLAN.search(question) or _STUDY_REQUEST.search(question):
+        return True
+    if _ACTION_FOLLOWUP.fullmatch(question.strip()) and _ENGLISH_PLAN.search(_user_history(messages)):
+        return True
     if not _FOLLOWUP.search(question):
         return False
     previous = _user_history(messages)
@@ -73,6 +91,10 @@ def select_tool_labels(messages: list[dict], labels: dict[str, str], *, question
     if not domain and subject_name:
         domain = _matches(subject_name, _DOMAINS)
     selected = _CORE | intents
+    if _ENGLISH_PLAN.search(text) or (
+        _ACTION_FOLLOWUP.fullmatch(text) and _ENGLISH_PLAN.search(_user_history(messages))
+    ):
+        selected.add("create_english_study_plan")
     if has_image:
         selected.add("ocr_extract_image")
     if not domain and (has_image or len(_WORDS.findall(text)) >= 3):

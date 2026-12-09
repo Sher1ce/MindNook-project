@@ -2,7 +2,8 @@ import logging
 import re
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from ...models.curation_models import CurationRetiredChunk, active_chunk
 from ...config import ROOT_DIR, get_settings
 from ...models import ArchiveJob, Chapter, Chunk, Course, CourseLesson, Document, PaperComparison, Subject, new_id, now
 from ...schemas import DocumentOut, DocumentPatch
-from ..platform.auth_context import bind_user_context, current_user_id, safe_user_slug
+from ..platform.auth_context import bind_user_context, bound_user_id, current_user_id, safe_user_slug
 from . import embeddings, text_clean
 from ..platform.limits import check_bytes
 from .chunking import chunk_pages
@@ -270,7 +271,7 @@ def clear_chunks(session: Session, document_id: str) -> None:
     session.execute(delete(Chunk).where(Chunk.document_id == document_id))
 
 
-def raw_pages(session: Session, document: Document) -> list[ParsedPage]:
+def raw_pages(session: Session, document: Document, ai_enhance: bool = False) -> list[ParsedPage]:
     """读取原始层（永久保留）：归档正文或原件；清洗层缺失时索引回退到这里。"""
     if document.source_type == "archive":
         result = session.scalar(select(ArchiveJob.result).where(
@@ -283,6 +284,8 @@ def raw_pages(session: Session, document: Document) -> list[ParsedPage]:
     path = _stored_upload_path(document)
     if path is None:
         raise ParseError("原始文件缺失，无法重新解析")
+    if ai_enhance:
+        return parse_file(path, document.source_type, ai_enhance=True)
     return parse_file(path, document.source_type)
 
 
@@ -301,7 +304,7 @@ def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
 
 
 def index_document(session: Session, document: Document, *, commit: bool = True,
-                   prepared=None, replace: bool = False) -> Document:
+                   prepared=None, replace: bool = False, ai_enhance: bool = False) -> Document:
     """重建文档索引。
 
     replace=False（默认/既有行为）：旧片段退休保留（引用可回溯），活动片段替换；
@@ -312,7 +315,7 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
     previous_status = document.status
     try:
         if prepared is None:
-            pages = raw_pages(session, document)
+            pages = raw_pages(session, document, ai_enhance=ai_enhance)
         prepared = prepared if prepared is not None else prepare_index(pages)
         pages, pieces, vectors = prepared.pages, prepared.pieces, prepared.vectors
         # 清洗结果与片段同事务落库：老数据 content_clean 为空时，上面的 raw_pages
@@ -484,10 +487,10 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
 
 
 def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
-                   *, commit: bool = True, prepared=None) -> Document:
+                   *, commit: bool = True, prepared=None, ai_enhance: bool = False) -> Document:
     if not _persist_upload_file(session, document, content, suffix, commit=commit):
         return document
-    return index_document(session, document, commit=commit, prepared=prepared)
+    return index_document(session, document, commit=commit, prepared=prepared, ai_enhance=ai_enhance)
 
 
 def save_for_background_index(session: Session, document: Document, content: bytes, suffix: str) -> Document:
@@ -520,16 +523,17 @@ def _apply_auto_classification(session: Session, document: Document) -> tuple[di
     return result, auto
 
 
-def _run_background_index(document_id: str, auto_classify: bool) -> None:
+def _run_background_index(document_id: str, auto_classify: bool, ai_enhance: bool = False) -> None:
     from ... import db as app_db
 
     with app_db.SessionLocal() as session:
         document = session.get(Document, document_id)
         if document is None or document.status != "processing":
             return
-        with bind_user_context(document.user_id):
+        same_user = ai_enhance and bound_user_id() == document.user_id
+        with (nullcontext() if same_user else bind_user_context(document.user_id)):
             try:
-                indexed = index_document(session, document, commit=True)
+                indexed = index_document(session, document, commit=True, ai_enhance=ai_enhance)
                 if auto_classify and indexed.status == "ready":
                     _apply_auto_classification(session, indexed)
             except Exception as exc:
@@ -543,8 +547,12 @@ def _run_background_index(document_id: str, auto_classify: bool) -> None:
                     session.commit()
 
 
-def enqueue_background_index(document_id: str, *, auto_classify: bool = False) -> None:
-    _INGEST_EXECUTOR.submit(_run_background_index, document_id, auto_classify)
+def enqueue_background_index(document_id: str, *, auto_classify: bool = False, ai_enhance: bool = False) -> None:
+    if ai_enhance:
+        # Vision settings are resolved from the submitting user's request context.
+        _INGEST_EXECUTOR.submit(copy_context().run, _run_background_index, document_id, auto_classify, True)
+    else:
+        _INGEST_EXECUTOR.submit(_run_background_index, document_id, auto_classify)
 
 
 def recover_processing_documents() -> int:

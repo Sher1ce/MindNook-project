@@ -6,6 +6,7 @@ import type {
   InChatDrill,
   ResearchMeta,
   ResearchMode,
+  ResponseStyle,
   WisdomDiagnosisSummary,
   WisdomStreamEvent,
   WorkspaceAction,
@@ -28,6 +29,7 @@ interface AgentChatStreamOptions {
   scope: string[];
   answerMode: ResearchMode;
   webMode: ChatWebMode;
+  responseStyle: ResponseStyle;
   draft: string;
   busy: boolean;
   messageLoading: boolean;
@@ -36,8 +38,9 @@ interface AgentChatStreamOptions {
   textarea: RefObject<HTMLTextAreaElement>;
   setCurrent: Dispatch<SetStateAction<ChatSession | null>>;
   setSessions: Dispatch<SetStateAction<ChatSession[]>>;
-  setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
-  setDraft: Dispatch<SetStateAction<string>>;
+  setSessionMessages: (id: string, update: SetStateAction<ChatMessage[]>) => void;
+  setSessionDraft: (id: string, update: SetStateAction<string>) => void;
+  currentIdRef: MutableRefObject<string | null>;
   setFollowing: Dispatch<SetStateAction<boolean>>;
   setActiveWisdom: Dispatch<SetStateAction<WisdomStreamEvent | null>>;
   setActiveDiagnosis: Dispatch<SetStateAction<WisdomDiagnosisSummary | null>>;
@@ -45,94 +48,114 @@ interface AgentChatStreamOptions {
   scrollToBottom: () => void;
   notifySessionsChanged: () => void;
   updateUsage: (meta: ResearchMeta) => void;
+  refreshUsage: () => Promise<void>;
   toast: ReturnType<typeof useToast>;
 }
 
 export function useAgentChatStream({
-  current, scope, answerMode, webMode, draft, busy, messageLoading, messageError,
-  followRef, textarea, setCurrent, setSessions, setMessages, setDraft, setFollowing,
+  current, scope, answerMode, webMode, responseStyle, draft, busy, messageLoading, messageError,
+  followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef, setFollowing,
   setActiveWisdom, setActiveDiagnosis, setTopActions,
-  scrollToBottom, notifySessionsChanged, updateUsage, toast,
+  scrollToBottom, notifySessionsChanged, updateUsage, refreshUsage, toast,
 }: AgentChatStreamOptions) {
-  const [sending, setSending] = useState(false);
-  const [stream, setStream] = useState<StreamView | null>(null);
-  const streamRef = useRef<StreamView | null>(null);
-  const frameRef = useRef<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-
-  const commitStream = useCallback((next: StreamView | null) => {
-    if (frameRef.current !== null) {
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-    }
-    streamRef.current = next;
-    setStream(next);
+  const [views, setViews] = useState<ReadonlyMap<string, StreamView>>(() => new Map());
+  const activeRef = useRef(new Map<string, { controller: AbortController; view: StreamView; frame: number | null }>());
+  const publish = useCallback((sessionId: string, view: StreamView | null) => {
+    setViews((old) => {
+      const next = new Map(old);
+      if (view) next.set(sessionId, view);
+      else next.delete(sessionId);
+      return next;
+    });
   }, []);
 
-  const updateStream = useCallback((update: (currentView: StreamView) => StreamView) => {
-    if (!streamRef.current) return;
-    streamRef.current = update(streamRef.current);
-    if (frameRef.current === null) {
-      frameRef.current = requestAnimationFrame(() => {
-        frameRef.current = null;
-        setStream(streamRef.current);
-      });
-    }
-  }, []);
+  const remove = useCallback((sessionId: string) => {
+    const active = activeRef.current.get(sessionId);
+    if (active?.frame != null) cancelAnimationFrame(active.frame);
+    activeRef.current.delete(sessionId);
+    publish(sessionId, null);
+  }, [publish]);
 
-  const cancelStream = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    commitStream(null);
-  }, [commitStream]);
+  const cancelStream = useCallback((sessionId: string, preserve = true) => {
+    const active = activeRef.current.get(sessionId);
+    if (!active) return;
+    active.controller.abort();
+    remove(sessionId);
+    if (preserve) {
+      const { user, assistant } = active.view;
+      if (assistant.content.trim()) {
+        setSessionMessages(sessionId, (old) => [...old, user, { ...assistant, stream_error: "已停止生成" }]);
+      } else {
+        setSessionDraft(sessionId, (old) => old.trim() ? old : user.content);
+      }
+    }
+  }, [remove, setSessionDraft, setSessionMessages]);
 
   const disposeStream = useCallback(() => {
-    abortRef.current?.abort();
-    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    for (const active of activeRef.current.values()) {
+      active.controller.abort();
+      if (active.frame !== null) cancelAnimationFrame(active.frame);
+    }
+    activeRef.current.clear();
   }, []);
 
-  const finalizeStream = useCallback((currentView: StreamView, options: { messageId?: string | null; userMessageId?: string | null; error?: string } = {}) => {
-    const user: ChatMessage = {
-      ...currentView.user,
-      id: options.userMessageId || currentView.user.id,
-    };
-    const assistant: ChatMessage = {
-      ...currentView.assistant,
-      id: options.messageId || currentView.assistant.id,
-      stages: currentView.assistant.stages ?? [],
-      ...(options.error ? { stream_error: options.error } : {}),
-    };
-    setMessages((old) => [...old, user, assistant]);
-    commitStream(null);
-    if (!options.error) {
-      setSessions((old) => old.map((session) => (
-        session.id === currentView.sessionId ? { ...session, message_count: session.message_count + 2 } : session
-      )));
-    }
-    requestAnimationFrame(() => { if (followRef.current) scrollToBottom(); });
-  }, [commitStream, followRef, scrollToBottom, setMessages, setSessions]);
+  const sessionId = current?.id ?? "";
+  const stream = views.get(sessionId) ?? null;
+  const sending = views.has(sessionId);
 
   async function send(options: { content?: string; mode?: ResearchMode; images?: string[]; quote?: string } = {}) {
     const images = (options.images ?? []).filter(Boolean);
     const content = formatOutgoingChatContent((options.content ?? draft).trim(), (options.quote ?? "").trim(), images.length);
-    if (!current || !content || sending || busy || messageLoading || messageError) return;
-    if (abortRef.current) return;
+    if (!current || !content || busy || messageLoading || messageError) return;
     const sessionId = current.id;
+    if (activeRef.current.has(sessionId)) return;
     const documentIds = scope;
     const webSearch = webSearchValue(webMode);
     const selectedMode = options.mode ?? answerMode;
     const usedMode = effectiveChatMode(selectedMode, documentIds.length);
     const fromDraft = options.content === undefined;
     const { user, assistant } = buildPendingTurn(sessionId, content, usedMode, images);
-    setSending(true);
     setActiveWisdom(null);
     setTopActions([]);
-    if (fromDraft) setDraft("");
+    if (fromDraft) setSessionDraft(sessionId, "");
     followRef.current = true;
     setFollowing(true);
-    commitStream({ sessionId, user, assistant, activeStage: null, phase: "connecting" });
     const controller = new AbortController();
-    abortRef.current = controller;
+    const started = performance.now();
+    const view: StreamView = { sessionId, user, assistant, activeStage: null, phase: "connecting" };
+    const active = { controller, view, frame: null as number | null };
+    activeRef.current.set(sessionId, active);
+    publish(sessionId, view);
+
+    const isVisible = () => currentIdRef.current === sessionId;
+    function updateStream(update: (view: StreamView) => StreamView) {
+      if (controller.signal.aborted) return;
+      active.view = update(active.view);
+      if (active.frame === null) {
+        active.frame = requestAnimationFrame(() => {
+          active.frame = null;
+          publish(sessionId, active.view);
+        });
+      }
+    }
+
+    function finalizeStream(currentView: StreamView, options: { messageId?: string | null; userMessageId?: string | null; error?: string }) {
+      const user = { ...currentView.user, id: options.userMessageId || currentView.user.id };
+      const assistant = {
+        ...currentView.assistant,
+        id: options.messageId || currentView.assistant.id,
+        trace_elapsed_ms: Math.round(performance.now() - started),
+        ...(options.error ? { stream_error: options.error } : {}),
+      };
+      setSessionMessages(sessionId, (old) => [
+        ...old.filter((item) => item.id !== user.id && item.id !== assistant.id), user, assistant,
+      ]);
+      if (!options.error) {
+        setSessions((old) => old.map((session) => (
+          session.id === sessionId ? { ...session, message_count: session.message_count + 2 } : session
+        )));
+      }
+    }
 
     try {
       const result = await streamMessage(sessionId, {
@@ -140,9 +163,11 @@ export function useAgentChatStream({
         document_ids: documentIds,
         web_search: webSearch,
         mode: selectedMode,
+        response_style: responseStyle,
         ...(images.length > 0 ? { images } : {}),
       }, {
-        onStage(stage) {
+        onStage(event) {
+          const stage = { ...event, at: performance.now() - started };
           updateStream((currentView) => currentView ? {
             ...currentView,
             activeStage: stage,
@@ -155,7 +180,7 @@ export function useAgentChatStream({
             const stages = currentView.assistant.stages ?? [];
             const nextStages = stages.some((item) => item.stage === "generate")
               ? stages
-              : appendStage(stages, { stage: "generate", detail: "正在整理答案…" });
+              : appendStage(stages, { stage: "generate", detail: "正在整理答案…", at: performance.now() - started });
             return {
               ...currentView,
               phase: "streaming",
@@ -180,6 +205,7 @@ export function useAgentChatStream({
           updateStream((currentView) => currentView ? { ...currentView, assistant: { ...currentView.assistant, ...patch } } : currentView);
         },
         onWisdom(wisdom) {
+          if (controller.signal.aborted || !isVisible()) return;
           setActiveWisdom(wisdom);
           if (wisdom.diagnosis) setActiveDiagnosis(wisdom.diagnosis);
         },
@@ -193,7 +219,7 @@ export function useAgentChatStream({
         onActions(data) {
           const items = data.items as WorkspaceAction[];
           const navItems = items.filter((item) => item.kind !== "prompt");
-          if (navItems.length > 0) setTopActions(navItems);
+          if (navItems.length > 0 && isVisible() && !controller.signal.aborted) setTopActions(navItems);
           updateStream((currentView) => currentView ? {
             ...currentView,
             assistant: {
@@ -204,7 +230,7 @@ export function useAgentChatStream({
         },
       }, controller.signal);
 
-      const currentView = streamRef.current;
+      const currentView = active.view;
       if (!currentView || controller.signal.aborted) return;
       if (result.done) {
         if (!result.content.trim()) throw new ApiError("回答生成失败：服务未返回内容，请重试。", 200);
@@ -231,7 +257,7 @@ export function useAgentChatStream({
         throw new ApiError("流式连接中断，未收到回答内容，请重试。", 200);
       }
     } catch (error) {
-      if (controller.signal.aborted) { commitStream(null); return; }
+      if (controller.signal.aborted) return;
       if (error instanceof StreamUnsupportedError) {
         updateStream((currentView) => currentView ? {
           ...currentView,
@@ -239,10 +265,14 @@ export function useAgentChatStream({
           activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
         } : currentView);
         try {
-          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode);
+          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, responseStyle, images);
+          if (controller.signal.aborted) return;
           const assistantMessage = normalizeFallbackAssistant(result, usedMode);
-          setMessages((old) => [...old, normalizeMessage(result.user_message), assistantMessage]);
-          if (result.wisdom && typeof result.wisdom === "object") {
+          const userMessage = normalizeMessage(result.user_message);
+          setSessionMessages(sessionId, (old) => [
+            ...old.filter((item) => item.id !== userMessage.id && item.id !== assistantMessage.id), userMessage, assistantMessage,
+          ]);
+          if (isVisible() && result.wisdom && typeof result.wisdom === "object") {
             const normalized = normalizeWisdomEvent(result.wisdom as unknown as Record<string, unknown>);
             setActiveWisdom(normalized);
             if (normalized.diagnosis) setActiveDiagnosis(normalized.diagnosis);
@@ -250,31 +280,30 @@ export function useAgentChatStream({
           setSessions((old) => old.map((session) => (
             session.id === sessionId ? { ...session, message_count: session.message_count + 2 } : session
           )));
-          commitStream(null);
+          notifySessionsChanged();
           return;
         } catch (fallbackError) {
-          if (controller.signal.aborted) { commitStream(null); return; }
-          commitStream(null);
-          if (fromDraft) setDraft((old) => (old.trim() ? old : content));
+          if (controller.signal.aborted) return;
+          if (fromDraft) setSessionDraft(sessionId, (old) => old.trim() ? old : (options.content ?? draft));
           toast(fallbackError);
           return;
         }
       }
       const detail = error instanceof Error ? error.message : "回答生成失败，请稍后重试。";
       toast(error);
-      const currentView = streamRef.current;
+      const currentView = active.view;
       if (currentView && (currentView.assistant.content.trim() || (currentView.assistant.citations?.length ?? 0) > 0)) {
         finalizeStream(currentView, { error: detail });
       } else {
-        commitStream(null);
-        if (fromDraft) setDraft((old) => (old.trim() ? old : content));
+        if (fromDraft) setSessionDraft(sessionId, (old) => old.trim() ? old : (options.content ?? draft));
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setSending(false);
-      requestAnimationFrame(() => textarea.current?.focus());
+      if (activeRef.current.get(sessionId) === active) remove(sessionId);
+      void refreshUsage();
+      if (!controller.signal.aborted && isVisible() && followRef.current) scrollToBottom();
+      if (!controller.signal.aborted && isVisible() && document.activeElement === document.body) textarea.current?.focus();
     }
   }
 
-  return { sending, stream, send, cancelStream, disposeStream };
+  return { sending, stream, activeSessionIds: [...views.keys()], send, cancelStream, disposeStream };
 }

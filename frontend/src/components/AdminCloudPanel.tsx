@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Copy, Plus, RefreshCw, Shield, Trash2, UserCog } from "lucide-react";
 import { api } from "../api/client";
-import type { AdminOverview, AdminOverviewUser, AuthAccountItem, AuthInvite } from "../api/types";
+import type { AdminOverview, AdminOverviewUser, AuthAccountItem, AuthInvite, FeedbackItem } from "../api/types";
 import { useAuth } from "../contexts/AuthContext";
 import { Button } from "./Button";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
@@ -344,6 +344,8 @@ export function AdminCloudPanel() {
         </div>
       </section>
 
+      <FeedbackInbox />
+
       {editing && (
         <Modal compact title={`管理账号：${editing.username}`} onClose={() => !savingUser && setEditing(null)}>
           <form onSubmit={(event) => void handleSaveUser(event)} className="space-y-3.5 text-sm">
@@ -399,5 +401,90 @@ export function AdminCloudPanel() {
         />
       )}
     </div>
+  );
+}
+
+function FeedbackInbox() {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState<string[]>([]);
+  const locks = useRef(new Set<string>());
+  const loadingRef = useRef(false);
+
+  const reload = useCallback(async () => {
+    if (loadingRef.current || locks.current.size) return;
+    loadingRef.current = true;
+    setLoading(true);
+    setError("");
+    try {
+      setItems(await api.listFeedback());
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "用户反馈加载失败");
+    } finally {
+      loadingRef.current = false;
+      setLoading(false);
+    }
+  }, []);
+
+  async function toggle(item: FeedbackItem) {
+    if (locks.current.has(item.id) || loadingRef.current) return;
+    locks.current.add(item.id);
+    setPending((ids) => [...ids, item.id]);
+    try {
+      const updated = await api.updateFeedbackStatus(item.id, item.status === "open" ? "resolved" : "open");
+      setItems((old) => old.map((row) => row.id === updated.id ? updated : row));
+    } catch (error) {
+      toast(error);
+    } finally {
+      locks.current.delete(item.id);
+      setPending((ids) => ids.filter((id) => id !== item.id));
+    }
+  }
+
+  return (
+    <details className="rounded-panel border border-line bg-ground p-4" onToggle={(event) => {
+      setOpen(event.currentTarget.open);
+      if (event.currentTarget.open) void reload();
+    }}>
+      <summary className="cursor-pointer text-base font-semibold text-text">用户反馈</summary>
+      {open && <div className="mt-3 space-y-3">
+        <Button variant="secondary" disabled={loading || Boolean(pending.length)} onClick={() => void reload()}>
+          <RefreshCw size={14} aria-hidden="true" /> 刷新反馈
+        </Button>
+        {loading ? <Skeleton rowClassName="h-14" /> : error ? (
+          <p role="alert" className="text-sm text-negative">{error}</p>
+        ) : items.length === 0 ? (
+          <p className="py-2 text-sm text-muted">还没有用户反馈。</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {items.map((item) => (
+              <li key={item.id} className="space-y-2 py-3 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium text-text">{item.category} · {item.status === "open" ? "待处理" : "已解决"}</h3>
+                  <Button variant="secondary" busy={pending.includes(item.id)} onClick={() => void toggle(item)}>
+                    {item.status === "open" ? "标记已解决" : "重新打开"}
+                  </Button>
+                </div>
+                <p className="text-[13px] text-muted">
+                  {item.username} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("zh-CN")}</time>
+                  {item.page_path && " · " + item.page_path}
+                </p>
+                <p className="whitespace-pre-wrap text-sm text-text">{item.content}</p>
+                {item.images.length > 0 && <div className="flex flex-wrap gap-2">
+                  {item.images.filter((src) => /^\/api\/feedback\/images\/[\w.-]+\/[\da-f]{32}\.(?:jpg|png|webp|bmp)$/.test(src)).map((src, index) => (
+                    <a key={src} href={src} target="_blank" rel="noopener noreferrer" aria-label={"打开反馈图片 " + (index + 1)}>
+                      <img src={src} alt={"反馈图片 " + (index + 1)} loading="lazy" className="h-16 w-16 rounded-control object-cover" />
+                    </a>
+                  ))}
+                </div>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>}
+    </details>
   );
 }

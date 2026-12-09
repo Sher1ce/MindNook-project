@@ -3,10 +3,12 @@ import { api } from "../api/client";
 import type { BootstrapMode, CourseBootstrapOut, Document, Subject } from "../api/types";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
+import { motion, useReducedMotion } from "motion/react";
+import { uiSpring } from "./chat/motion";
 import { useToast } from "./Toast";
 
 const MODE_OPTIONS: { value: BootstrapMode; label: string; desc: string }[] = [
-  { value: "outline_only", label: "拍目录 / 报书名", desc: "仅凭教材书名、ISBN 或目录大纲直接生成课程骨架（0 正文即可开课）" },
+  { value: "outline_only", label: "主题 / 教材目录", desc: "用学习主题、目标或教材目录生成课程骨架，资料可选。" },
   { value: "exam_reverse", label: "历年真题反推考纲", desc: "拆解真题题型与高频考点，自动生成按考频排序的复习骨架与盲区提醒" },
   { value: "hybrid", label: "教材 + 真题叠加", desc: "用教材/ISBN 锁定语言与体系边界，再用真题标注各章考频权重" },
 ];
@@ -30,6 +32,7 @@ export function CourseBootstrapModal({
   const [examText, setExamText] = useState("");
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [goal, setGoal] = useState("");
+  const reduceMotion = useReducedMotion();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -49,16 +52,18 @@ export function CourseBootstrapModal({
   }
 
   async function submit() {
-    if (mode === "outline_only" && !textbookTitle.trim() && !isbn.trim() && !tocText.trim()) {
-      toast("请至少填写教材书名、ISBN 或目录内容");
+    const hasBook = Boolean(textbookTitle.trim() || isbn.trim() || tocText.trim());
+    const hasExam = Boolean(examText.trim() || selectedDocs.length);
+    if (mode === "outline_only" && !title.trim() && !goal.trim() && !hasBook) {
+      toast("请填写学习主题、目标或教材信息");
       return;
     }
-    if (mode === "exam_reverse" && !examText.trim() && selectedDocs.length === 0) {
+    if (mode === "exam_reverse" && !hasExam) {
       toast("请粘贴历年真题文本或勾选已上传的真题资料");
       return;
     }
-    if (mode === "hybrid" && !tocText.trim() && !textbookTitle.trim() && !examText.trim() && selectedDocs.length === 0) {
-      toast("请填写教材信息/目录或真题资料");
+    if (mode === "hybrid" && (!hasBook || !hasExam)) {
+      toast("请同时填写教材信息和真题资料");
       return;
     }
 
@@ -68,12 +73,12 @@ export function CourseBootstrapModal({
         subject_id: subjectId || null,
         mode,
         title: title.trim() || null,
-        textbook_title: textbookTitle.trim() || null,
-        isbn: isbn.trim() || null,
-        toc_text: tocText.trim() || null,
-        exam_text: examText.trim() || null,
-        document_ids: selectedDocs,
-        goal: goal.trim() || null,
+        textbook_title: mode !== "exam_reverse" ? textbookTitle.trim() || null : null,
+        isbn: mode !== "exam_reverse" ? isbn.trim() || null : null,
+        toc_text: mode !== "exam_reverse" ? tocText.trim() || null : null,
+        exam_text: mode !== "outline_only" ? examText.trim() || null : null,
+        document_ids: mode !== "outline_only" ? selectedDocs : [],
+        goal: goal.trim() || (mode === "outline_only" && !hasBook ? title.trim() : null),
       });
       toast("极简冷启动建课成功，已生成先修骨架！", "success");
       onCreated(created);
@@ -85,8 +90,9 @@ export function CourseBootstrapModal({
   }
 
   return (
-    <Modal title="极简建课（目录 / 历年真题冷启动）" onClose={onClose}>
-      <div className="space-y-4 text-sm">
+    <Modal title="极简建课" onClose={onClose}>
+      <motion.div initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }}
+        transition={uiSpring} className="space-y-4 text-sm">
         <div className="grid gap-2 sm:grid-cols-3">
           {MODE_OPTIONS.map((option) => (
             <button
@@ -213,7 +219,7 @@ export function CourseBootstrapModal({
           <Button variant="secondary" onClick={onClose}>取消</Button>
           <Button busy={submitting} onClick={() => void submit()}>生成课程骨架</Button>
         </div>
-      </div>
+      </motion.div>
     </Modal>
   );
 }

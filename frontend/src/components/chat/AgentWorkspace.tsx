@@ -1,23 +1,27 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Plus, Quote, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowDown, ArrowUpRight, Bookmark, ChevronDown, Compass, Download, GitCompare, MessageSquare, PanelRightClose, PanelRightOpen, Pencil, Quote, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../../api/client";
-import type { QuoteCategoryFilter, TodayQuote } from "../../api/types";
+import type { Citation, QuoteCategoryFilter, TodayQuote } from "../../api/types";
 import { Button } from "../Button";
-import { ChatMessageItem } from "../ChatMessageItem";
+import { ChatMessageItem, useTurnActions } from "./ChatMessageItem";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { Skeleton } from "../Skeleton";
 import { Spinner } from "../Spinner";
+import { WebSources } from "../WebSources";
 import { useToast } from "../Toast";
 import { AgentComposer } from "./AgentComposer";
 import { DiagnosisProgressRail } from "./DiagnosisProgressRail";
 import { MicroCheckCard } from "./MicroCheckCard";
 import { SessionActionBar } from "./SessionActionBar";
+import { SubagentWorkbenchPanel, extractSubagentTasks } from "./SubagentWorkbenchPanel";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
+import { uiSpring } from "./motion";
 
 const STARTER_PROMPTS = [
-  { prompt: "梳理我最近资料里的核心概念框架", Icon: Compass },
-  { prompt: "结合我的薄弱点出 2 道针对性练习题", Icon: Sparkles },
-  { prompt: "帮我对比容易混淆的知识点", Icon: GitCompare },
+  { title: "梳理概念", prompt: "梳理我最近资料里的核心概念框架", Icon: Compass },
+  { title: "针对性练习", prompt: "结合我的薄弱点出 2 道针对性练习题", Icon: Sparkles },
+  { title: "辨析知识点", prompt: "帮我对比容易混淆的知识点", Icon: GitCompare },
 ];
 
 interface AgentWorkspaceProps {
@@ -28,9 +32,6 @@ interface AgentWorkspaceProps {
   onToggleRight?: () => void;
 }
 
-/**
- * Antigravity 风格主工作区：外层浅底顶栏 + 左侧/底端圆角纯白内嵌画布 + 右侧可滑出检查栏。
- */
 export function AgentWorkspace({
   rightSidebar,
   rightOpen = false,
@@ -38,15 +39,58 @@ export function AgentWorkspace({
   onToggleRight,
 }: AgentWorkspaceProps) {
   const chat = useAgentChat();
+  const reduceMotion = useReducedMotion();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
   const [quoteEnabled, setQuoteEnabled] = useState(true);
   const [quoteCategory, setQuoteCategory] = useState<QuoteCategoryFilter | undefined>(undefined);
   const [todayQuote, setTodayQuote] = useState<TodayQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
-  const [quotedText, setQuotedText] = useState("");
-  const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
+  const sessionId = chat.current?.id ?? "";
+  const [quotes, setQuotes] = useState<Record<string, string>>({});
+  const quotedText = quotes[sessionId] ?? "";
+  const setQuotedText = (text: string) => setQuotes((old) => ({ ...old, [sessionId]: text }));
+  const [source, setSource] = useState<{ sessionId: string; messageIndex: number; selectedCitation?: Citation } | null>(null);
+  const [localRightOpen, setLocalRightOpen] = useState(false);
+  const displayedMessages = chat.stream ? [...chat.messages, chat.stream.user, chat.stream.assistant] : chat.messages;
+  const subagentTasks = extractSubagentTasks(displayedMessages, Boolean(chat.stream));
+  const hasSubagents = subagentTasks.length > 0;
+  const effectiveRightOpen = onToggleRight ? rightOpen : localRightOpen;
+  const handleToggleRight = onToggleRight ?? (() => setLocalRightOpen((v) => !v));
+  const sourceMessage = source?.sessionId === sessionId ? displayedMessages[source.messageIndex] : undefined;
+  const selectedCitation = sourceMessage ? source?.selectedCitation : undefined;
+  const sourceTrigger = useRef<HTMLElement | null>(null);
+  const sourceClose = useRef<HTMLButtonElement>(null);
+  const empty = Boolean(sessionId) && !chat.loading && !chat.messageLoading && !chat.messageError && !displayedMessages.length && !chat.sending;
+  const latestUser = [...displayedMessages].reverse().find((message) => message.role === "user");
+  const defaultSubjectId = chat.current?.document_ids.map((id) => chat.documents.find((doc) => doc.id === id)?.subject_id).find((id): id is string => !!id);
+  const turnActions = useTurnActions({
+    openSource, onImported: chat.documentImported, onAskVariant: chat.askVariant,
+    onSendPrompt: (prompt) => void chat.send({ content: prompt }),
+    onRecall: (id) => { setSource(null); void chat.recallMessage(id); },
+    onEditMessage: (message, next) => { setSource(null); void chat.editMessage(message, next); },
+  });
 
+  useEffect(() => {
+    if (effectiveRightOpen || source && source.sessionId === sessionId) window.dispatchEvent(new Event("mindnook:collapse-sidebar"));
+  }, [effectiveRightOpen, source, sessionId]);
+
+  useEffect(() => {
+    if (source?.sessionId === sessionId) sourceClose.current?.focus({ preventScroll: true });
+  }, [source, sessionId]);
+
+  function openSource(messageIndex: number, citation?: Citation) {
+    sourceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSource({ sessionId, messageIndex, selectedCitation: citation });
+  }
+  function closeSource() {
+    setSource(null);
+    requestAnimationFrame(() => {
+      const trigger = sourceTrigger.current;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    });
+  }
+  const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
   function updateSelectionQuote() {
     const sel = window.getSelection();
     const container = chat.scrollRef.current;
@@ -111,28 +155,25 @@ export function AgentWorkspace({
       toast(error);
     }
   }
-
   function switchQuoteCategory() {
     if (quoteLoading || !todayQuote?.quote) return;
     setQuoteCategory(todayQuote.quote.category === "inspiration" ? "reflection" : "inspiration");
   }
-
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
-      {/* 外层一体顶栏：无下割线，直接悬在纯白内嵌画布上方 */}
-      <header className="relative flex h-11 shrink-0 items-center justify-between gap-2 px-4">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="hidden text-xs text-muted sm:inline">学习工作台</span>
-          <span className="hidden text-xs text-muted/60 sm:inline">/</span>
+    <div className="editorial-ui flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+      <header className="relative z-10 flex min-h-14 shrink-0 items-center justify-between gap-2 px-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+          <h1 className="shrink-0 font-display text-xl leading-tight tracking-[-0.02em] text-text sm:text-2xl">学习工作台</h1>
+          <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-line sm:block" />
           <button
             type="button"
             aria-expanded={chat.sessionsOpen}
             onClick={() => chat.setSessionsOpen((v) => !v)}
-            className="inline-flex min-w-0 max-w-[260px] items-center gap-1.5 rounded-control px-2 py-1 text-sm font-medium text-text hover:bg-ground/80"
+            className="editorial-press inline-flex min-h-9 min-w-0 max-w-[260px] items-center gap-1 rounded-control px-1.5 text-[13px] font-medium text-muted hover:bg-surface hover:text-text sm:gap-1.5 sm:px-2"
           >
-            <MessageSquare size={14} className="shrink-0 text-accent" aria-hidden="true" />
+            <MessageSquare size={14} className="hidden shrink-0 text-accent sm:block" aria-hidden="true" />
             <span className="truncate">{chat.current?.title ?? "新对话"}</span>
-            <ChevronDown size={13} className={`shrink-0 text-muted transition-transform ${chat.sessionsOpen ? "rotate-180" : ""}`} />
+            <ChevronDown size={13} aria-hidden="true" className={`shrink-0 text-muted ${chat.sessionsOpen ? "rotate-180" : ""}`} />
           </button>
 
           {chat.current && (
@@ -140,7 +181,7 @@ export function AgentWorkspace({
               type="button"
               title="重命名当前会话"
               onClick={() => setRenaming((v) => !v)}
-              className="hidden h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-ground/80 hover:text-text sm:inline-flex"
+              className="editorial-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text sm:inline-flex"
             >
               <Pencil size={13} />
             </button>
@@ -178,44 +219,41 @@ export function AgentWorkspace({
                 window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                 toast("已开始导出 Markdown 对话记录。", "success");
               }}
-              className="hidden h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-ground/80 hover:text-text sm:inline-flex"
+              className="editorial-press hidden h-9 w-9 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text disabled:opacity-50 sm:inline-flex"
             >
               <Download size={15} />
             </button>
           )}
-          <Button
-            variant="ghost"
-            className="!min-h-8 !px-2.5 !py-1 text-xs hover:!bg-ground/80"
-            disabled={chat.locked}
-            onClick={() => void chat.create()}
-          >
-            <Plus size={14} aria-hidden="true" />
-            新对话
-          </Button>
-          {onToggleRight && (
+          {(onToggleRight || hasSubagents) && (
             <button
               type="button"
-              aria-label={rightOpen ? "收起右侧学习栏" : "展开右侧学习栏"}
-              title={rightOpen ? "收起学习概览" : "展开学习概览"}
-              aria-expanded={rightOpen}
-              onClick={onToggleRight}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-control px-2 text-xs transition-colors ${
-                rightOpen ? "bg-ground text-text shadow-xs" : "text-muted hover:bg-ground/80 hover:text-text"
+              aria-label={effectiveRightOpen ? "收起右侧学习栏" : "展开右侧学习栏"}
+              title={effectiveRightOpen ? "收起学习概览" : "展开学习概览"}
+              aria-expanded={effectiveRightOpen}
+              onClick={handleToggleRight}
+              className={`editorial-press inline-flex h-9 items-center gap-1.5 rounded-control px-2 text-[13px] ${
+                effectiveRightOpen ? "bg-active text-text" : "text-muted hover:bg-surface hover:text-text"
               }`}
             >
-              {!rightOpen && rightSummary && (
-                <span className="hidden rounded bg-ground/90 px-1.5 py-0.5 text-[11px] font-medium text-accent sm:inline">
+              {hasSubagents && (
+                <span className="tabular-nums rounded-control bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">
+                  协作 {subagentTasks.filter((t) => t.status === "done").length}/{subagentTasks.length}
+                </span>
+              )}
+              {!effectiveRightOpen && !hasSubagents && rightSummary && (
+                <span className="tabular-nums hidden max-w-32 truncate font-medium text-accent lg:inline">
                   {rightSummary}
                 </span>
               )}
-              {rightOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+              {effectiveRightOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
             </button>
           )}
         </div>
-
-        {/* 轻量悬浮会话列表 */}
+        <AnimatePresence>
         {chat.sessionsOpen && (
-          <div className="animate-popover-down absolute left-4 top-10 z-20 w-72 rounded-panel border border-line bg-ground p-2 shadow-float">
+          <motion.div initial={{ opacity: 0, y: reduceMotion ? 0 : -4 }} animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : -4, pointerEvents: "none" }} transition={uiSpring}
+            className="editorial-surface absolute left-3 top-full mt-1 w-72 max-w-[calc(100%-1.5rem)] rounded-panel border border-line bg-ground p-2 sm:left-6">
             {chat.loading ? (
               <Skeleton rowClassName="h-9" />
             ) : chat.initError ? (
@@ -231,10 +269,11 @@ export function AgentWorkspace({
                   >
                     <button
                       type="button"
-                      disabled={chat.locked || chat.messageLoading}
-                      onClick={() => void chat.choose(session)}
-                      className="min-w-0 flex-1 truncate px-2.5 py-2 text-left text-xs"
+                      disabled={chat.locked}
+                      onClick={() => { setSource(null); void chat.choose(session); }}
+                      className="editorial-press min-w-0 flex-1 truncate rounded-row px-2.5 py-2 text-left text-[13px]"
                     >
+                      {chat.activeSessionIds.includes(session.id) && <span role="img" aria-label="正在生成" className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />}
                       {session.title}
                     </button>
                     <button
@@ -242,7 +281,7 @@ export function AgentWorkspace({
                       disabled={chat.locked}
                       aria-label={`删除会话 ${session.title}`}
                       onClick={() => chat.requestRemove(session)}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-row text-muted hover:text-negative"
+                      className="editorial-press flex h-8 w-8 shrink-0 items-center justify-center rounded-row text-muted hover:text-negative"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -250,11 +289,10 @@ export function AgentWorkspace({
                 ))}
               </div>
             )}
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </header>
-
-      {/* 按需展开的标题重命名条 */}
       {renaming && chat.current && (
         <div className="flex shrink-0 items-center gap-2 px-4 pb-2">
           <input
@@ -281,18 +319,12 @@ export function AgentWorkspace({
         </div>
       )}
 
-      {/* 主区域：圆角纯白内嵌对话画布 + 右侧滑出学习栏 */}
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col border-l border-t border-line/60 bg-ground transition-[border-radius] duration-300 ${
-            rightOpen && rightSidebar ? "rounded-t-2xl border-r" : "rounded-tl-2xl"
-          }`}
-        >
-          {/* 智慧库降级范围提示条：极轻、不抢占主画布 */}
+      <div className="agent-split relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div className={"agent-workbench flex min-h-0 min-w-0 flex-1 flex-col" + (empty ? " agent-workbench-empty" : "")}>
           {chat.activeWisdom?.degraded && (
             <div
               role="status"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-line/60 bg-surface/50 px-4 py-1.5 text-xs text-muted"
+              className="flex shrink-0 items-center justify-between gap-2 bg-surface/50 px-4 py-1.5 text-xs text-muted"
             >
               <span className="min-w-0 truncate">
                 {chat.activeWisdom.degraded_reason || "当前智慧库处于基础资料检索范围，可在「参考资料」中补充用途备注以精准匹配。"}
@@ -307,12 +339,8 @@ export function AgentWorkspace({
               </button>
             </div>
           )}
-
-          {/* S2-C 会话上方 Codex 风格工作台建议条（仅作视觉便利入口） */}
           <SessionActionBar items={chat.topActions} onDismiss={chat.dismissActions} />
-
-          {/* 居中对话流（移除 tabIndex={0}，消除点击空白出的绿色聚焦边框） */}
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="agent-conversation agent-canvas-fade relative flex min-h-0 flex-1 flex-col">
             <div
               ref={chat.scrollRef}
               onScroll={() => {
@@ -321,82 +349,69 @@ export function AgentWorkspace({
               }}
               onMouseUp={updateSelectionQuote}
               aria-label="对话消息"
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6"
+              className="agent-message-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-8"
             >
-              <div className="mx-auto max-w-3xl space-y-5">
-                {chat.messageLoading ? (
+              <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 [overflow-wrap:anywhere]">
+                {chat.loading || chat.messageLoading ? (
                   <Skeleton rowClassName="h-20" />
                 ) : chat.messageError ? (
                   <div role="alert" className="flex items-center gap-3 py-4 text-sm text-negative">
                     消息加载失败
                     <Button variant="secondary" onClick={() => chat.current && void chat.choose(chat.current)}>重试</Button>
                   </div>
-                ) : !chat.messages.length && !chat.stream ? (
-                  <div className="mx-auto max-w-xl py-20 text-center">
-                    <img src="/icon.svg" alt="" aria-hidden="true" width={36} height={36} className="mx-auto mb-3 rounded-[10px]" />
-                    <h2 className="text-xl font-semibold tracking-tight text-text">今天想学点什么？</h2>
-
-                    {/* 今日名言：替换 AI 说明书式副标题 */}
-                    {quoteEnabled && todayQuote?.quote && (
-                      <div className="group/quote mt-4 inline-flex flex-col items-center">
-                        <p className="max-w-lg text-sm leading-relaxed text-muted">
-                          “{todayQuote.quote.text}”
-                        </p>
-                        <div className="mt-1.5 flex items-center gap-2 text-xs text-muted/75">
-                          <span>— {todayQuote.quote.author}</span>
-                          <button
-                            type="button"
-                            onClick={() => void toggleQuoteFavorite()}
-                            title={todayQuote.favorite ? "取消收藏名言" : "收藏名言"}
-                            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 transition-colors hover:bg-surface ${
-                              todayQuote.favorite ? "text-accent" : "opacity-60 hover:opacity-100"
-                            }`}
-                          >
-                            <Bookmark size={11} fill={todayQuote.favorite ? "currentColor" : "none"} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={switchQuoteCategory}
-                            disabled={quoteLoading}
-                            title="换一句名言"
-                            className="inline-flex items-center rounded px-1 py-0.5 opacity-60 transition-opacity hover:bg-surface hover:opacity-100"
-                          >
-                            <RefreshCw size={11} className={quoteLoading ? "animate-spin" : ""} />
-                          </button>
+                ) : empty ? (
+                  <div className="editorial-enter mx-auto max-w-2xl">
+                    <div className="text-center">
+                      <img src="/icon.svg" alt="" aria-hidden="true" width={36} height={36} className="mx-auto mb-3 rounded-control" />
+                      <h2 className="font-display text-3xl leading-tight tracking-[-0.02em] text-text sm:text-4xl">今天想学点什么？</h2>
+                      {quoteEnabled && todayQuote?.quote && (
+                        <div className="mt-3 inline-flex flex-col items-center">
+                          <p className="max-w-lg text-sm leading-relaxed text-muted">
+                            “{todayQuote.quote.text}”
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1 text-[13px] text-muted">
+                            <span>— {todayQuote.quote.author}</span>
+                            <button
+                              type="button"
+                              onClick={() => void toggleQuoteFavorite()}
+                              title={todayQuote.favorite ? "取消收藏名言" : "收藏名言"}
+                              className={`editorial-press inline-flex h-8 w-8 items-center justify-center rounded-control hover:bg-surface ${
+                                todayQuote.favorite ? "text-accent" : "text-muted"
+                              }`}
+                            >
+                              <Bookmark size={11} fill={todayQuote.favorite ? "currentColor" : "none"} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={switchQuoteCategory}
+                              disabled={quoteLoading}
+                              title="换一句名言"
+                              className="editorial-press inline-flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface disabled:opacity-50"
+                            >
+                              <RefreshCw size={11} className={quoteLoading ? "animate-spin" : ""} />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 ) : (
-                  chat.messages.map((message, index) => (
+                  displayedMessages.map((message, index) => (
                     <ChatMessageItem
-                      key={message.id}
+                      key={message.role === "assistant" ? `${sessionId}:${index}:${message.created_at}` : message.id}
                       message={message}
-                      defaultSubjectId={chat.current?.document_ids.map((id) => chat.documents.find((doc) => doc.id === id)?.subject_id).find((id): id is string => !!id)}
-                      question={message.role === "assistant" ? previousUserContent(chat.messages, index) : undefined}
-                      actionsDisabled={chat.locked}
-                      onImported={chat.documentImported}
-                      onAskVariant={chat.askVariant}
-                      onSendPrompt={(prompt) => void chat.send({ content: prompt })}
-                      onRecallMessage={(m) => void chat.recallMessage(m)}
-                      onEditMessage={(m, next) => void chat.editMessage(m, next)}
+                      streaming={message === chat.stream?.assistant}
+                      activeStage={message === chat.stream?.assistant ? chat.stream.activeStage : null}
+                      defaultSubjectId={defaultSubjectId}
+                      question={message.role === "assistant" ? previousUserContent(displayedMessages, index) : undefined}
+                      actionsDisabled={chat.locked || chat.sending}
+                      actions={turnActions}
+                      index={index}
+                      canRecall={!chat.locked && latestUser === message && (!chat.stream || message === chat.stream.user)}
+                      thoughtDetail={chat.thoughtDetail}
+                      canEdit={!chat.sending}
                     />
                   ))
-                )}
-
-                {chat.stream && (
-                  <>
-                    <ChatMessageItem message={chat.stream.user} onImported={chat.documentImported} />
-                    <ChatMessageItem
-                      message={chat.stream.assistant}
-                      streaming
-                      activeStage={chat.stream.activeStage}
-                      question={chat.stream.user.content}
-                      actionsDisabled={chat.locked}
-                      onImported={chat.documentImported}
-                      onAskVariant={chat.askVariant}
-                    />
-                  </>
                 )}
 
                 {chat.sending && !chat.stream && (
@@ -416,10 +431,10 @@ export function AgentWorkspace({
             )}
           </div>
 
-          {/* 底部一体化输入区：同一张纯白画布，无横线切割 */}
-          <div className="shrink-0 px-4 pb-5 pt-2 sm:px-6">
+          <motion.div layout={reduceMotion ? false : "position"} layoutDependency={empty} transition={uiSpring}
+            className="agent-dock relative z-[2] min-w-0 shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
             {chat.activeWisdom?.micro_check ? (
-              <div className="mx-auto mb-2.5 w-full max-w-3xl">
+              <div className="mx-auto mb-2.5 w-full max-w-4xl">
                 <MicroCheckCard
                   check={chat.activeWisdom.micro_check}
                   diagnosis={chat.activeDiagnosis}
@@ -434,7 +449,7 @@ export function AgentWorkspace({
                 />
               </div>
             ) : chat.activeDiagnosis ? (
-              <div className="mx-auto mb-2.5 w-full max-w-3xl">
+              <div className="mx-auto mb-2.5 w-full max-w-4xl">
                 <DiagnosisProgressRail
                   diagnosis={chat.activeDiagnosis}
                   exiting={chat.exitingDiagnosis}
@@ -447,25 +462,8 @@ export function AgentWorkspace({
                 />
               </div>
             ) : null}
-            {!chat.messages.length && !chat.stream && !chat.messageLoading && !chat.messageError && (
-              <div className="mx-auto mb-2.5 w-full max-w-3xl space-y-0.5">
-                {STARTER_PROMPTS.map(({ prompt, Icon }) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => {
-                      chat.setDraft(prompt);
-                      chat.textarea.current?.focus();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-row px-2.5 py-2 text-left text-[13px] text-muted transition-colors hover:bg-surface/80 hover:text-text"
-                  >
-                    <Icon size={15} className="shrink-0 text-muted/80" aria-hidden="true" />
-                    <span className="truncate">{prompt}</span>
-                  </button>
-                ))}
-              </div>
-            )}
             <AgentComposer
+              sessionId={sessionId}
               textareaRef={chat.textarea}
               draft={chat.draft}
               onDraftChange={chat.setDraft}
@@ -474,38 +472,85 @@ export function AgentWorkspace({
               onClearQuote={() => setQuotedText("")}
               sending={chat.sending}
               disabled={chat.locked || chat.messageLoading || chat.messageError}
-              stream={chat.stream}
+              onCancel={() => chat.cancelStream(sessionId)}
               documents={chat.documents}
               scope={chat.scope}
               onScopeChange={chat.setScope}
               answerMode={chat.answerMode}
               onAnswerModeChange={chat.changeMode}
+              responseStyle={chat.responseStyle}
+              onResponseStyleChange={chat.changeResponseStyle}
+              thoughtDetail={chat.thoughtDetail}
+              onThoughtDetailChange={chat.changeThoughtDetail}
               webMode={chat.webMode}
               onWebModeChange={chat.changeWebMode}
               usage={chat.usage}
               exhausted={chat.exhausted}
+              unlimitedUsage={chat.unlimitedUsage}
             />
-          </div>
+          </motion.div>
+          {empty && (
+            <div className="mx-auto grid w-full max-w-4xl gap-2 px-3 pb-5 sm:grid-cols-3 sm:gap-3 sm:px-6">
+              {STARTER_PROMPTS.map(({ title, prompt, Icon }) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => {
+                    chat.setDraft(prompt);
+                    chat.textarea.current?.focus();
+                  }}
+                  className="editorial-card-hover editorial-press flex min-w-0 items-start gap-2.5 rounded-panel bg-surface/70 px-3 py-2.5 text-left hover:bg-surface sm:p-4"
+                >
+                  <Icon size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-medium leading-tight text-text">{title}</span>
+                    <span className="mt-0.5 block text-[13px] leading-snug text-muted">{prompt}</span>
+                  </span>
+                  <ArrowUpRight size={14} className="shrink-0 self-center text-muted" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* 右侧可滑出学习检查栏 */}
-        {rightSidebar && (
-          <aside
-            aria-label="今日学习概览"
-            aria-hidden={!rightOpen}
-            className={`hidden h-full shrink-0 overflow-hidden bg-canvas transition-[width,opacity] duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:block ${
-              rightOpen ? "w-[310px] opacity-100" : "pointer-events-none w-0 opacity-0"
-            }`}
+        <AnimatePresence initial={false}>
+        {sourceMessage && (
+          <motion.aside key="sources" aria-label="回答来源" className="agent-source-pane flex min-w-0 flex-col bg-ground !animate-none"
+            initial={{ opacity: 0, x: reduceMotion ? 0 : 12 }} animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: reduceMotion ? 0 : 12, pointerEvents: "none" }} transition={uiSpring}
+            onKeyDown={(event) => { if (event.key === "Escape") closeSource(); }}>
+            <header className="flex items-center justify-between gap-2 px-4 py-3">
+              <h2 className="font-display text-xl text-text">{selectedCitation ? "原文溯源" : "网页来源"}</h2>
+              <button ref={sourceClose} type="button" aria-label="关闭来源分屏" onClick={closeSource}
+                className="editorial-press flex h-10 w-10 items-center justify-center rounded-control text-muted hover:bg-surface">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 [overflow-wrap:anywhere]">
+              {selectedCitation ? <>
+                <h3 className="font-medium text-text">{selectedCitation.document_title}</h3>
+                {selectedCitation.locator && <p className="mt-1 text-[13px] text-muted">{selectedCitation.locator}</p>}
+                <blockquote className="mt-4 whitespace-pre-wrap border-l border-line pl-3 text-sm leading-relaxed text-text">
+                  {selectedCitation.quote || "这条引用没有可显示的原文摘录。"}
+                </blockquote>
+              </> : <WebSources expanded citations={sourceMessage.web_citations} onImported={chat.documentImported} />}
+            </div>
+          </motion.aside>
+        )}
+        {(rightSidebar || hasSubagents) && !sourceMessage && effectiveRightOpen && (
+          <motion.aside key="overview"
+            aria-label={hasSubagents ? "协作与学习概览" : "今日学习概览"}
+            initial={{ opacity: 0, x: reduceMotion ? 0 : 12 }} animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: reduceMotion ? 0 : 12, pointerEvents: "none" }} transition={uiSpring}
+            className="hidden h-full w-[310px] shrink-0 overflow-hidden bg-canvas md:block"
           >
-            <div
-              className={`h-full w-[310px] overflow-y-auto overscroll-contain px-4 pb-5 pt-1 transition-transform duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-                rightOpen ? "translate-x-0" : "translate-x-6"
-              }`}
-            >
+            <div className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 pb-5 pt-1">
+              {hasSubagents && <SubagentWorkbenchPanel tasks={subagentTasks} />}
               {rightSidebar}
             </div>
-          </aside>
+          </motion.aside>
         )}
+        </AnimatePresence>
       </div>
 
       {selectionQuote && (

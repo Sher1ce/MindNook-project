@@ -75,6 +75,32 @@ export async function documentContent(id: string): Promise<{
 }> {
   return request(`/documents/${id}/content`);
 }
+type UploadOptions = { chapter_id?: string; auto_classify?: boolean; background?: boolean; aiEnhance?: boolean };
+const enhancedUploads = new WeakSet<File>();
+
+// Scope the option to this batch while the shared Library upload queue processes it.
+export async function withAiEnhancedUploads(files: File[], upload: (files: File[]) => Promise<void>) {
+  files.forEach((file) => enhancedUploads.add(file));
+  try {
+    await upload(files);
+  } finally {
+    files.forEach((file) => enhancedUploads.delete(file));
+  }
+}
+
+function uploadDocument(file: File, tags = "", subjectId?: string, options: UploadOptions = {}) {
+  const { chapter_id, auto_classify, background, aiEnhance = enhancedUploads.has(file) } = options;
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("tags", tags);
+  if (auto_classify !== undefined) formData.append("auto_classify", String(auto_classify));
+  if (background !== undefined) formData.append("background", String(background));
+  if (chapter_id) formData.append("chapter_id", chapter_id);
+  if (subjectId && subjectId !== "none") formData.append("subject_id", subjectId);
+  formData.append("ai_enhance", String(Boolean(aiEnhance)));
+  return request<Document>("/documents/upload", { method: "POST", body: formData }).then(checkDocumentImport);
+}
+
 export const documentsApi = {
   documentScopes,
   startSubjectArchive,
@@ -97,16 +123,8 @@ export const documentsApi = {
   listDocuments,
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
-  upload: (file: File, tags = "", subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean; background?: boolean } = {}) => {
-    const body = new FormData();
-    body.append("file", file);
-    body.append("tags", tags);
-    if (options.auto_classify !== undefined) body.append("auto_classify", String(options.auto_classify));
-    if (options.background !== undefined) body.append("background", String(options.background));
-    if (options.chapter_id) body.append("chapter_id", options.chapter_id);
-    if (subjectId && subjectId !== "none") body.append("subject_id", subjectId);
-    return request<Document>("/documents/upload", { method: "POST", body }).then(checkDocumentImport);
-  },
+  upload: uploadDocument,
+  uploadDocument,
   text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean; source_url?: string } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
   ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
   ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })).then(checkDocumentImport),

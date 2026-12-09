@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useState, type ReactNode } from "react";
 import { Check, Code2, Copy } from "lucide-react";
 import { formatLanguageLabel, highlightCode } from "../utils/syntaxHighlight";
 import ReactMarkdown from "react-markdown";
@@ -10,7 +10,10 @@ import type { Root } from "mdast";
 import type { Citation } from "../api/types";
 import { CitationList } from "./CitationList";
 import { Modal } from "./Modal";
-import { InteractiveCanvasCard } from "./InteractiveCanvasCard";
+import { InteractiveCanvasCard, isVisualizationHtml, isVisualizationScript } from "./InteractiveCanvasCard";
+import { VizSceneCard } from "./viz/VizSceneCard";
+import { AppRouteCard, INTERNAL_ROUTE_SOURCE, normalizeAppRoute } from "./chat/AppRouteCard";
+import { CourseLaunchCard, courseLaunchPath } from "./chat/CourseLaunchCard";
 
 // Import the engine and the two supported diagrams only when a Mermaid fence is mounted.
 function loadMermaid() {
@@ -166,14 +169,21 @@ export const mermaidComponents: Components = {
       const source = code.children.map((child) => child.type === "text" ? child.value : "").join("");
       return <MermaidDiagram source={source} />;
     }
-    if (code?.type === "element" && code.tagName === "code" && (classList.includes("language-interactive-html") || classList.includes("language-viz-html"))) {
-      return <InteractiveCanvasCard source={code.children.map((child) => (child.type === "text" ? child.value : "")).join("")} />;
-    }
     const langClass = classList.find((item) => item.startsWith("language-"));
     const language = langClass ? langClass.slice("language-".length) : "";
     const raw = code?.type === "element"
       ? code.children.map((child) => (child.type === "text" ? child.value : "")).join("")
       : extractText(children);
+    if (language === "viz-scene") {
+      return <VizSceneCard source={raw} />;
+    }
+    if (["interactive-html", "viz-html"].includes(language)
+        || ((language === "html" || classList.includes("html")) && isVisualizationHtml(raw))) {
+      return <InteractiveCanvasCard source={raw} />;
+    }
+    if (["", "js", "javascript"].includes(language) && isVisualizationScript(raw)) {
+      return <InteractiveCanvasCard source={raw} rawScript />;
+    }
     return <CodeBlock language={language} raw={raw} preProps={props}>{children}</CodeBlock>;
   },
 };
@@ -183,23 +193,29 @@ interface MarkdownNode {
   url?: string;
   children?: MarkdownNode[];
 }
-function citationPlugin() {
+function inlineLinksPlugin() {
+  const regex = new RegExp(
+    `\\[(\\d+)\\]|(?<![a-z0-9_/:.-])(${INTERNAL_ROUTE_SOURCE})(?![a-z0-9_/?#=-])`,
+    "gi",
+  );
   return (tree: Root) => {
     function walk(node: MarkdownNode) {
       if (!node.children || ["link", "code", "inlineCode"].includes(node.type)) return;
       node.children = node.children.flatMap<MarkdownNode>((child) => {
+        const inlineRoute = child.type === "inlineCode" ? normalizeAppRoute(child.value) : undefined;
+        if (inlineRoute) return [{ type: "link", url: inlineRoute, children: [{ type: "text", value: inlineRoute }] }];
         if (child.type !== "text" || child.value === undefined) {
           walk(child);
           return [child];
         }
         const pieces: MarkdownNode[] = [];
-        const regex = /\[(\d+)\]/g;
+        regex.lastIndex = 0;
         let start = 0;
         let match: RegExpExecArray | null;
         while ((match = regex.exec(child.value))) {
           pieces.push(
             { type: "text", value: child.value.slice(start, match.index) },
-            { type: "link", url: `#citation-${match[1]}`, children: [{ type: "text", value: match[0] }] },
+            { type: "link", url: match[2] ?? `#citation-${match[1]}`, children: [{ type: "text", value: match[0] }] },
           );
           start = regex.lastIndex;
         }
@@ -372,9 +388,11 @@ export function normalizeDisplayMath(content: string): string {
   }).join("\n");
 }
 /** 重实现（react-markdown + KaTeX + Mermaid）只在真正有内容要渲染时才加载，见 MarkdownAnswer.tsx。 */
-export default function MarkdownAnswerBody({
+const EMPTY_CITATIONS: Citation[] = [];
+
+export default memo(function MarkdownAnswerBody({
   content,
-  citations = [],
+  citations = EMPTY_CITATIONS,
   variant = "default",
 }: {
   content: string;
@@ -386,14 +404,18 @@ export default function MarkdownAnswerBody({
     <>
       <div className={`markdown ${variant === "tutor" ? "markdown-tutor" : ""}`}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath, citationPlugin]}
+          remarkPlugins={[remarkGfm, remarkMath, inlineLinksPlugin]}
           rehypePlugins={[[rehypeKatex, {
             throwOnError: false, strict: "ignore", trust: false, maxExpand: 1000, maxSize: 20,
           }]]}
           components={{
             ...mermaidComponents,
-            a: ({ href, children }) =>
-              href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (
+            a: ({ href, children }) => {
+              const course = courseLaunchPath(href);
+              if (course) return <CourseLaunchCard to={course} />;
+              const appRoute = normalizeAppRoute(href);
+              if (appRoute) return <AppRouteCard to={appRoute} label={extractText(children)} />;
+              return href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (
                 <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 num align-super text-[13px] font-bold text-accent" onClick={() => setSelected(Number(href.slice(10)))}>
                   {children}
                 </button>
@@ -401,7 +423,8 @@ export default function MarkdownAnswerBody({
                 <a href={href} target="_blank" rel="noreferrer">
                   {children}
                 </a>
-              ),
+              );
+            },
           }}
         >
           {normalizeDisplayMath(content)}
@@ -410,4 +433,4 @@ export default function MarkdownAnswerBody({
       <CitationList citations={citations} selected={selected} onSelect={setSelected} />
     </>
   );
-}
+});

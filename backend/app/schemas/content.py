@@ -333,12 +333,16 @@ class ChatContext(BaseModel):
         return value
 
 
+ResponseStyle = Literal["auto", "concise", "detailed"]
+
+
 class MessageIn(BaseModel):
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
     web_search: Literal["off", "fallback"] = "off"
     mode: Literal["auto", "material", "tutor"] = "auto"
     context: ChatContext | None = None
+    response_style: ResponseStyle = "auto"
 
 
 class StreamMessageIn(BaseModel):
@@ -349,6 +353,7 @@ class StreamMessageIn(BaseModel):
     web_search: Literal["auto", "off", "fallback"] = "auto"
     mode: Literal["auto", "material", "tutor"] = "auto"
     context: ChatContext | None = None
+    response_style: ResponseStyle = "auto"
 
 
 class ResearchIngestIn(BaseModel):

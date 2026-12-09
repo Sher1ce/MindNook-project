@@ -1,21 +1,41 @@
 """Request and worker ownership for cloud mode."""
+from __future__ import annotations
+
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import TYPE_CHECKING, Iterator
 
 from fastapi import HTTPException
 
 from ...config import get_settings
 
+if TYPE_CHECKING:
+    from .user_llm_secrets import UserLLMOverride
+
 _identity: ContextVar[tuple[str, str, int | None, int | None] | None] = ContextVar(
     "auth_identity", default=None,
 )
 _USER_SLUG = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_user_llm_override: ContextVar[UserLLMOverride | None] = ContextVar("user_llm_override", default=None)
 
 
 def bound_user_id() -> str | None:
     identity = _identity.get()
     return identity[0] if identity else None
+
+
+def bound_user_llm_override() -> UserLLMOverride | None:
+    return _user_llm_override.get()
+
+
+@contextmanager
+def bind_user_llm_context(override: UserLLMOverride | None) -> Iterator[None]:
+    token = _user_llm_override.set(override)
+    try:
+        yield
+    finally:
+        _user_llm_override.reset(token)
 
 
 def current_user_id(*, allow_default: bool = False) -> str:
@@ -56,9 +76,13 @@ def safe_user_slug(user_id: str) -> str:
 
 
 @contextmanager
-def bind_user_context(user_id, role="member", *, chat_limit=None, web_limit=None):
+def bind_user_context(
+    user_id: str, role: str = "member", *, chat_limit: int | None = None,
+    web_limit: int | None = None, llm_override: UserLLMOverride | None = None,
+) -> Iterator[None]:
     token = _identity.set((user_id, role, chat_limit, web_limit))
     try:
-        yield
+        with bind_user_llm_context(llm_override):
+            yield
     finally:
         _identity.reset(token)

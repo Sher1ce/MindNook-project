@@ -17,6 +17,7 @@ from ...config import ROOT_DIR
 from ...models import ChatMessage, ChatSession, Document, KnowledgePoint, User, now
 from .auth_context import current_user_id, safe_user_slug
 from .auth_service import account_payload, hash_password, quota_payload, today
+from .user_llm_secrets import delete_user_secret
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,7 @@ def delete_user(db: Session, user_id: str) -> None:
     _preserve_admin(db, account)
     paths = _owned_directories(account.user_id)
     db.delete(account)
+    delete_user_secret(db, user_id)
     db.execute(delete(AuthDailyUsage).where(AuthDailyUsage.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id, User.user_id == user_id))
     # Historical learning rows retain their original owner ID, which is never reused.

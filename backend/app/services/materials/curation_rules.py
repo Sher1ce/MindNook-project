@@ -7,10 +7,10 @@ from hashlib import sha256
 
 from sqlalchemy import select
 
-from ...config import get_settings
 from ...models.curation_models import active_chunk
 from ...llm import get_llm
 from ...models import Chunk, Document, KnowledgePoint, Subject
+from ..platform.user_llm_secrets import bind_worker_llm_context, resolve_effective_llm_config
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ def _content_hash(text):
 
 
 def _model_points(snapshot):
-    if not get_settings().deepseek_api_key:
+    if not resolve_effective_llm_config().api_key:
         return [], "模型未配置，知识点辅助已降级"
     chunks = snapshot["chunks"][:8]
     messages = [{"role": "system", "content": (
@@ -181,7 +181,8 @@ def analyze(db, snapshot):
             proposals.append(proposal("knowledge_map", {}, {"name": point.name,
                                       "knowledge_point_id": point.id}, evidence(identifier, chunk),
                                       "原文包含已有知识点名称，建议关联，需确认语义"))
-    model_items, warning = _model_points(snapshot)
+    with bind_worker_llm_context(db, snapshot["user_id"]):
+        model_items, warning = _model_points(snapshot)
     proposals.extend(model_items)
     if warning:
         skipped.append(warning)

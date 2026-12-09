@@ -1,4 +1,4 @@
-"""应用内 AI 只读工具层（docs/design/ai-intelligence-ruling.md §4）。
+"""应用内 AI 工具层（docs/design/ai-intelligence-ruling.md §4）。
 
 参数由严格 schema 验证，结果和错误由 ai_contract 统一封装。
 越权与不存在均为 forbidden，资料、知识点和学科范围取交集。
@@ -17,12 +17,12 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Any
 
 from fastapi import HTTPException
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ...models import Document, KnowledgeEvidence, KnowledgePoint, MistakeState
+from ...models import Document, KnowledgeEvidence, KnowledgePoint, KnowledgePointDocument, MistakeState
 from ...schemas.ai_assistant import (
     GetLearningPathArgs as GetLearningPathArgs,
     GetMasteryArgs,
@@ -41,6 +41,7 @@ from .ai_contract import (
     CODE_TIMEOUT,
     CODE_TOOL_NOT_FOUND,
     CODE_UNAVAILABLE,
+    COURSE_CREATE_TOOL_TIMEOUT_SECONDS,
     MAX_RESULT_BYTES,
     STATUS_EMPTY,
     STATUS_OK,
@@ -89,7 +90,12 @@ from .ai_tools_helpers import (
     _search_points,
     _tool_specs,
 )
-from ..platform.auth_context import bind_user_context, current_user_id
+from ..platform.auth_context import (
+    bind_user_context,
+    bound_user_llm_override,
+    current_user_id,
+    current_user_role,
+)
 from ..review.due_service import due_reviews
 from ..knowledge.knowledge import points_document_ids
 from ..knowledge.mastery_policy import status_of
@@ -100,6 +106,7 @@ from ..materials.search import contains_text
 _LOGGER = logging.getLogger(__name__)
 
 MAX_OUTPUT_BYTES = MAX_RESULT_BYTES
+WEB_SEARCH_TIMEOUT_SECONDS = 15.0
 _EXECUTOR_WORKERS = 4
 MAX_DEBUG_BUDGETS = 64
 MAX_WEAK_REASONS = 3
@@ -127,6 +134,32 @@ def search_knowledge_points(db: Session, user_id: str,
         _owned_subject(db, user_id, args.subject_id)
     return _search_points(db, user_id, args, course_links=_course_links, clip=_clip,
                           name_limit=POINT_NAME_CHARS, stage_of=status_of, matches_text=contains_text, empty=_empty)
+
+
+class ListKnowledgePointsArgs(StrictArgs):
+    subject_id: ai_tool_docs.Identifier | None = None
+    limit: int = Field(default=30, ge=1, le=50)
+
+
+def list_knowledge_points(db: Session, user_id: str, args: ListKnowledgePointsArgs,
+                          *, scope: ChunkScope | None = None) -> ToolOutput:
+    points = select(KnowledgePoint.id, KnowledgePoint.name, KnowledgePoint.subject_id).where(
+        KnowledgePoint.user_id == user_id,
+    )
+    if args.subject_id:
+        _owned_subject(db, user_id, args.subject_id)
+        points = points.where(KnowledgePoint.subject_id == args.subject_id)
+    if scope and scope.subject_id is not None:
+        points = points.where(KnowledgePoint.subject_id == scope.subject_id)
+    if scope and scope.document_ids is not None:
+        visible = select(Document.id).where(*ai_tool_docs.document_scope(user_id, scope))
+        points = points.where(KnowledgePoint.id.in_(select(KnowledgePointDocument.knowledge_point_id).where(
+            KnowledgePointDocument.document_id.in_(visible),
+        )))
+    rows = db.execute(points.order_by(KnowledgePoint.name, KnowledgePoint.id).limit(args.limit + 1)).all()
+    items = [{"point_id": row.id, "name": _clip(row.name, POINT_NAME_CHARS), "subject_id": row.subject_id}
+             for row in rows[:args.limit]]
+    return ToolOutput({"items": items}, empty=not items, truncated=len(rows) > args.limit)
 
 
 def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
@@ -177,8 +210,12 @@ def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
             and not _answer_key_document(documents[hit.chunk.document_id])]
     hits = hits[: args.limit]
     versions = document_versions(db, user_id, {hit.chunk.document_id for hit in hits})
-    return _format_chunks(hits, documents, versions, clip=_clip, text_limit=CHUNK_TEXT_CHARS,
-                          title_limit=CHUNK_TITLE_CHARS, locator_limit=LOCATOR_CHARS, empty=_empty)
+    output = _format_chunks(hits, documents, versions, clip=_clip, text_limit=CHUNK_TEXT_CHARS,
+                            title_limit=CHUNK_TITLE_CHARS, locator_limit=LOCATOR_CHARS, empty=_empty)
+    for hit, item in zip(hits, output.data["items"], strict=True):
+        if hit.parent_context:
+            item["parent_context"] = hit.parent_context
+    return output
 
 
 def get_mastery(db: Session, user_id: str, args: GetMasteryArgs) -> ToolOutput:
@@ -247,6 +284,10 @@ TOOLS: dict[str, Tool] = {
                   get_review_due, get_learning_path, query_learner_memory),
     **{definition[0]: Tool(*definition) for definition in (
         *ai_tool_docs.TOOL_DEFINITIONS,
+        ai_tool_docs.SAVE_TOOL_DEFINITION,
+        ai_tool_docs.COURSE_TOOL_DEFINITION,
+        *ai_tool_docs.COURSE_EDIT_TOOL_DEFINITIONS,
+        ("list_knowledge_points", "按学科列出知识点及其 ID", ListKnowledgePointsArgs, list_knowledge_points),
         ai_tool_math.TOOL_DEFINITION,
         *CODE_TOOLS,
         *ai_tool_subjects.TOOL_DEFINITIONS,
@@ -257,7 +298,8 @@ TOOLS: dict[str, Tool] = {
     )},
 }
 
-_SCOPED_TOOLS = {"search_chunks", "get_wisdom_status", "get_paper_summary", "get_topic_snapshot",
+_COURSE_EDIT_TOOLS = {definition[0] for definition in ai_tool_docs.COURSE_EDIT_TOOL_DEFINITIONS}
+_SCOPED_TOOLS = {"list_knowledge_points", "search_chunks", "get_wisdom_status", "get_paper_summary", "get_topic_snapshot",
                  *(definition[0] for definition in ai_tool_docs.TOOL_DEFINITIONS)}
 
 def specs() -> list[dict]:
@@ -291,17 +333,24 @@ def reset_budgets() -> None:
 
 
 def _execute(tool: Tool, args: StrictArgs, user_id: str, session_factory=None,
-             chunk_scope: ChunkScope | None = None, deadline: float | None = None) -> ToolOutput:
+             chunk_scope: ChunkScope | None = None, deadline: float | None = None,
+             llm_override=None, role: str = "member") -> ToolOutput:
     factory = session_factory or _session_factory()
-    with bind_user_context(user_id), factory() as session:
+    with bind_user_context(user_id, role, llm_override=llm_override), factory() as session:
         try:
-            if tool.name in {"verify_math", "run_code_sandbox"}:
+            if tool.name == "create_study_course":
+                return tool.handler(session, user_id, args, scope=chunk_scope, deadline=deadline)
+            if tool.name in _COURSE_EDIT_TOOLS or tool.name in {
+                "verify_math", "run_code_sandbox", "save_text_to_library", "web_search",
+            }:
                 return tool.handler(session, user_id, args, deadline=deadline)
             if tool.name in _SCOPED_TOOLS and chunk_scope is not None:
                 return tool.handler(session, user_id, args, scope=chunk_scope)
             return tool.handler(session, user_id, args)
         except ToolError:
             raise
+        except TimeoutError:
+            raise ToolError(CODE_TIMEOUT, "工具执行超时，请重试") from None
         except HTTPException as exc:
             code = CODE_FORBIDDEN if exc.status_code == 404 else (
                 CODE_INVALID_ARGS if exc.status_code in {400, 422} else CODE_UNAVAILABLE)
@@ -332,7 +381,7 @@ def _audit(*, tool: str, user_id: str, args_hash: str, started: float,
 
 def _failure(name: str, started: float, as_of: str, code: str, args_hash: str,
              user_id: str, budget: ToolBudget | None) -> dict:
-    envelope = error_envelope(code, as_of)
+    envelope = error_envelope(code, as_of, elapsed_ms=(time.perf_counter() - started) * 1000)
     _audit(tool=name, user_id=user_id, args_hash=args_hash, started=started,
            status=envelope["status"], result_size=0, reason_code=code,
            truncated=False, budget=budget)
@@ -343,7 +392,7 @@ def call(name: str, arguments: Any, *, user_id: str,
          timeout: float | None = None,
          budget: ToolBudget | None = None, session_factory=None,
          chunk_scope: ChunkScope | None = None) -> dict:
-    """执行一个只读工具；失败返回 ToolResult 信封，不向调用方抛异常。"""
+    """执行一个工具；失败返回 ToolResult 信封，不向调用方抛异常。"""
     started = time.perf_counter()
     as_of = utc_now_iso()
     args_hash = hash_args(arguments)
@@ -362,9 +411,17 @@ def call(name: str, arguments: Any, *, user_id: str,
         _LOGGER.info("AI 工具参数不合法: %s %s", name, validation_message(exc))
         return _failure(name, started, as_of, CODE_INVALID_ARGS,
                         args_hash, user_id, budget)
-    effective_timeout = normalize_timeout(timeout)
+    if name == "create_study_course":
+        if timeout is None:
+            timeout = COURSE_CREATE_TOOL_TIMEOUT_SECONDS
+        effective_timeout = normalize_timeout(timeout, max_timeout=COURSE_CREATE_TOOL_TIMEOUT_SECONDS)
+    else:
+        if timeout is None and name == "web_search":
+            timeout = WEB_SEARCH_TIMEOUT_SECONDS
+        effective_timeout = normalize_timeout(timeout)
     future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
-                              time.monotonic() + effective_timeout)
+                              time.monotonic() + effective_timeout, bound_user_llm_override(),
+                              current_user_role())
     try:
         output = future.result(timeout=effective_timeout)
     except FuturesTimeout:
@@ -379,7 +436,8 @@ def call(name: str, arguments: Any, *, user_id: str,
     envelope = result_envelope(
         status=STATUS_EMPTY if output.empty else STATUS_OK, data=data,
         as_of_utc=as_of, source_versions=output.source_versions,
-        truncated=bool(output.truncated or trimmed))
+        truncated=bool(output.truncated or trimmed),
+        elapsed_ms=(time.perf_counter() - started) * 1000)
     if encode_size(envelope) > MAX_OUTPUT_BYTES:
         return _failure(name, started, as_of, CODE_OUTPUT_TOO_LARGE,
                         args_hash, user_id, budget)

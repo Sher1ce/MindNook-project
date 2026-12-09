@@ -11,7 +11,21 @@
     <meta name="theme-color" content="#2F5D50" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="mindnook-splash" style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#FAF8F4;color:#2C2A27;font-family:system-ui,-apple-system,sans-serif;">
+        <img src="/icon.svg" alt="" width="36" height="36" style="border-radius:8px;" />
+        <span style="font-size:13px;letter-spacing:0.02em;opacity:0.72;">MindNook</span>
+      </div>
+      <script>
+        try {
+          if (localStorage.getItem('ai-learner.theme.v1') === 'night') {
+            var s = document.getElementById('mindnook-splash');
+            if (s) { s.style.background = '#171615'; s.style.color = '#ECE8E1'; }
+            document.documentElement.style.background = '#171615';
+          }
+        } catch (e) {}
+      </script>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -12,12 +12,13 @@ import { useAuth } from "./contexts/AuthContext";
 import { AuthPage } from "./pages/AuthPage";
 import { r7PlanEnabled } from "./utils/r7";
 
-// 首屏公共页（首页 / 学习）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
-// 其余 18 个页面按路由拆包，由 Layout 内容列里的 <Suspense> 兜底。
+// 首屏（首页）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
+// 其余页面按路由拆包，由 Layout 内容列里的 <Suspense> 兜底。
 import { HomePage } from "./pages/HomePage";
-import { LibraryPage } from "./pages/LibraryPage";
-import { DocumentDetailPage } from "./pages/DocumentDetailPage";
-import { SubjectsPage } from "./pages/SubjectsPage";
+
+const LibraryPage = lazy(() => import("./pages/LibraryPage").then(({ LibraryPage }) => ({ default: LibraryPage })));
+const DocumentDetailPage = lazy(() => import("./pages/DocumentDetailPage").then(({ DocumentDetailPage }) => ({ default: DocumentDetailPage })));
+const SubjectsPage = lazy(() => import("./pages/SubjectsPage").then(({ SubjectsPage }) => ({ default: SubjectsPage })));
 
 const PaperAnalysisPage = lazy(() => import("./pages/PaperAnalysisPage").then(({ PaperAnalysisPage }) => ({ default: PaperAnalysisPage })));
 const PaperComparePage = lazy(() => import("./pages/PaperComparePage").then(({ PaperComparePage }) => ({ default: PaperComparePage })));

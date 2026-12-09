@@ -1,309 +1,306 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Code2, Eye, Maximize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { Download, Maximize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { api } from "../api/client";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
-const SKIN = `:root{color-scheme:light;--bg:#ffffff;--surface:#fafaf8;--accent:#3d6b4f;--accent-soft:#eaf3ee;--text:#1f2937;--muted:#6b7280;--line:#e8e8e4;--warn:#d97706;--danger:#dc2626}
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;background:transparent;color:var(--text);font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
-body{padding:12px 14px}
-.card{background:transparent;border:0;border-radius:10px;padding:0}
-.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px 0}
-.btn{border:1px solid var(--line);background:#fff;color:var(--text);border-radius:8px;padding:5px 12px;font:13px/1.4 inherit;cursor:pointer;transition:all .15s}
-.btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn-primary:hover{background:#2f553e;color:#fff}
-.num-input{width:76px;height:30px;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font:13px/1.4 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;outline:none}
-.num-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.param-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
-.param-group .slider{flex:1 1 5.5rem;min-width:3rem;max-width:9rem;margin:0}
-.seg{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--surface);gap:2px}
-.seg button{border:0;background:transparent;color:var(--muted);padding:3px 9px;border-radius:6px;font:12px/1.3 inherit;cursor:pointer}
-.seg button.active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.05)}
-.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
-.stage{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:110px}
-.legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:12px;color:var(--muted)}
-.legend-item{display:inline-flex;align-items:center;gap:5px}
-.legend-dot{width:10px;height:10px;border-radius:999px;display:inline-block}
-.step-note{margin-top:8px;padding:8px 11px;border-radius:8px;background:#fff;border:1px solid var(--line);font-size:12.5px;color:var(--text)}
-.code-pane{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 0;font:12.5px/1.6 ui-monospace,"Cascadia Code",Consolas,monospace;overflow-x:auto}
-.code-line{padding:1px 10px;border-left:3px solid transparent;white-space:pre;color:var(--muted)}
-.code-line.active{background:var(--accent-soft);border-left-color:var(--accent);color:var(--text);font-weight:600}
-input[type="range"],.slider{appearance:none;accent-color:var(--accent);height:28px;min-width:0;max-width:100%;background:transparent;vertical-align:middle;cursor:grab}
-input[type="range"]:active{cursor:grabbing}
-input[type="range"]:disabled{opacity:.45;cursor:not-allowed}
-input[type="range"]::-webkit-slider-runnable-track{height:5px;border-radius:999px;background:var(--line)}
-input[type="range"]::-moz-range-track{height:5px;border-radius:999px;background:var(--line)}
-input[type="range"]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;margin-top:-5px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
-input[type="range"]::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
-input[type="range"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
-@media (hover:hover) and (pointer:fine){
-  input[type="range"]:enabled:hover::-webkit-slider-thumb{box-shadow:0 0 0 4px var(--accent-soft)}
-  input[type="range"]:enabled:hover::-moz-range-thumb{box-shadow:0 0 0 4px var(--accent-soft)}
-}`;
+export const CanvasPreviewContext = createContext<{
+  streaming?: boolean;
+  regenerate?: () => void;
+  sendFixPrompt?: (prompt: string) => void;
+}>({});
 
-const SCRIPT = (id: string) => `<script>(function(){var id=${JSON.stringify(id)};
-var pending=false, lastHeight=0;
-function h(){
-  var b=document.body,e=document.documentElement;
-  // The root's viewport-height floor would add padding again after each resize.
-  var rootHeight=e&&e.scrollHeight>e.clientHeight?e.scrollHeight:0;
-  var bodyHeight=b?b.scrollHeight:0;
-  if(document.scrollingElement===b&&bodyHeight<=window.innerHeight)bodyHeight=0;
-  return Math.max(bodyHeight,rootHeight,Math.ceil(b?b.getBoundingClientRect().height:0))+16;
+const HTML_ELEMENTS = new Set("title style script div section article header footer main span p br hr h1 h2 h3 h4 strong em small sub sup ol ul li dl dt dd figure figcaption table thead tbody tr th td details summary label input output button select option canvas".split(" "));
+const SVG_ELEMENTS = new Set("svg title desc defs g rect circle ellipse line polyline polygon path text tspan lineargradient radialgradient stop pattern clippath mask marker use animate animatetransform animatemotion mpath".split(" "));
+const SVG_ANIMATIONS = new Set(["animate", "animatetransform", "animatemotion", "mpath"]);
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none';";
+const MIN_FRAME_HEIGHT = 180;
+const MAX_FRAME_HEIGHT = 760;
+const DEFAULT_FRAME_HEIGHT = 260;
+
+const THEME_TOKENS = ["--canvas", "--surface", "--ground", "--text", "--muted", "--accent", "--accent-ink", "--border", "--line"] as const;
+
+function readThemeState(): { css: string; isDark: boolean; tokens: Record<string, string> } {
+  const style = getComputedStyle(document.documentElement);
+  const tokens: Record<string, string> = {};
+  for (const name of THEME_TOKENS) {
+    const val = style.getPropertyValue(name).trim();
+    if (val) tokens[name] = val;
+  }
+  if (!tokens["--line"] && tokens["--border"]) tokens["--line"] = tokens["--border"];
+  const ground = tokens["--ground"] || "#ffffff";
+  const rgb = ground.match(/[a-f\d]{2}/gi)?.map((part) => parseInt(part, 16));
+  const isDark = Boolean(rgb?.length === 3 && rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 < 128);
+  const vars = Object.entries(tokens).map(([k, v]) => `${k}:${v}`).join(";");
+  return { css: `:root{color-scheme:${isDark ? "dark" : "light"}${vars ? ";" + vars : ""}}`, isDark, tokens };
 }
-function send(){
-  if(pending)return;
-  pending=true;
-  requestAnimationFrame(function(){
-    pending=false;
-    var height=h();
-    if(height===lastHeight)return;
-    lastHeight=height;
-    try{window.parent.postMessage({type:"mindnook-viz-height",id:id,height:height},"*")}catch(_){}
-  });
+
+function buildPreviewStyle(themeCss: string): string {
+  return [
+    themeCss,
+    "html,body{margin:0;padding:12px;overflow:hidden;background:transparent!important;color:var(--text,#141413)!important;font:14px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}",
+    "*,*::before,*::after{box-sizing:border-box}",
+    "canvas,svg{max-width:100%;height:auto;vertical-align:middle}",
+    ".mn-card{background:var(--surface,#f5f0e8);border:1px solid var(--line,var(--border,#e6dfd8));border-radius:10px;padding:12px;color:var(--text,#141413)}",
+    ".mn-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--line,var(--border,#e6dfd8));background:var(--ground,#fff);color:var(--text,#141413);font:inherit;font-size:12px;cursor:pointer}",
+    ".mn-btn:hover{border-color:var(--accent,#2f5d50);color:var(--accent,#2f5d50)}",
+    ".mn-btn-primary{background:var(--accent,#2f5d50);color:var(--accent-ink,#fff);border-color:var(--accent,#2f5d50)}",
+    ".mn-slider{accent-color:var(--accent,#2f5d50);cursor:pointer}",
+    'html[data-mn-light="1"] [style*="background:#0"],html[data-mn-light="1"] [style*="background: #0"],html[data-mn-light="1"] [style*="background:#1"],html[data-mn-light="1"] [style*="background: #1"],html[data-mn-light="1"] [style*="background-color:#0"],html[data-mn-light="1"] [style*="background-color: #0"],html[data-mn-light="1"] [style*="background-color:#1"],html[data-mn-light="1"] [style*="background-color: #1"],html[data-mn-light="1"] [style*="background:black"],html[data-mn-light="1"] [style*="background: black"]{background:var(--surface,#f5f0e8)!important;color:var(--text,#141413)!important}',
+    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}",
+  ].join("");
 }
-function bound(input,name){
-  var value=input.getAttribute(name);
-  return value!==null&&value.trim()!==""&&Number.isFinite(Number(value))?Number(value):null;
+
+function buildSdkAndObserverScript(canvasId: string, tokens: Record<string, string>, isDark: boolean): string {
+  const serializedId = JSON.stringify(canvasId);
+  const serializedTokens = JSON.stringify(tokens);
+  return `<script>(function(){var id=${serializedId};`
+    + `var t=${serializedTokens};`
+    + `window.MindNookViz={tokens:t,isDark:${isDark ? "true" : "false"},`
+    + `theme:"${isDark ? "dark" : "light"}",getPalette:function(){return t;},reportHeight:measure,onThemeChange:function(){},`
+    + `themeVar:function(n,f){return t[n]||getComputedStyle(document.documentElement).getPropertyValue(n).trim()||f||"";},`
+    + `setupCanvas:function(c,w,h){if(!c)return null;var r=c.getBoundingClientRect();var cw=w||r.width||c.width||600;var ch=h||r.height||c.height||260;var d=Math.min(window.devicePixelRatio||1,2);c.width=Math.round(cw*d);c.height=Math.round(ch*d);if(!c.style.width)c.style.width=cw+"px";if(!c.style.height)c.style.height=ch+"px";var ctx=c.getContext("2d");if(ctx&&ctx.setTransform)ctx.setTransform(d,0,0,d,0,0);return{ctx:ctx,width:cw,height:ch,dpr:d};}};`
+    + `function post(tp,x){try{var m={type:tp,id:id};if(x){for(var k in x)m[k]=x[k];}window.parent.postMessage(m,"*");}catch(e){}}`
+    + `function reportError(e){post("mindnook:canvas-error",{message:String((e&&(e.message||e.reason))||"脚本运行错误").slice(0,240)});}`
+    + `window.addEventListener("error",reportError);`
+    + `window.addEventListener("unhandledrejection",reportError);`
+    + `function measure(){var d=document.documentElement,b=document.body;var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);if(h>0)post("mindnook:canvas-height",{height:h});}`
+    + `function attach(){if(typeof ResizeObserver!=="undefined"&&document.body){new ResizeObserver(measure).observe(document.body);}measure();}`
+    + `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",attach);}else{attach();}`
+    + `window.addEventListener("load",measure);setTimeout(measure,60);})();</script>`;
 }
-function addSliders(){
-  var unpaired=Array.from(document.querySelectorAll('.card input[type="number"]')).filter(function(input){
-    var containers=[input.closest("label"),input.closest(".param-group"),input.parentElement];
-    return !containers.some(function(node){return node&&node.querySelector('input[type="range"]');});
-  });
-  unpaired.forEach(function(input){
-    var slider=document.createElement("input");
-    slider.type="range";
-    slider.className="slider";
-    var label=input.labels&&input.labels[0];
-    var name=input.getAttribute("aria-label")||(label&&label.textContent.trim())||input.name||"数值";
-    slider.setAttribute("aria-label",name+"滑块");
-    var labelledBy=input.getAttribute("aria-labelledby");
-    if(labelledBy)slider.setAttribute("aria-labelledby",labelledBy);
-    input.classList.add("num-input");
-    function sync(){
-      var value=input.valueAsNumber;
-      var current=Number.isFinite(value)?value:0;
-      var lower=bound(input,"min"),upper=bound(input,"max"),step=bound(input,"step");
-      var integer=Number.isInteger(current)&&(step===null||Number.isInteger(step));
-      var effStep=step>0?step:integer?1:0.05;
-      var rawLower=integer?Math.min(0,current):current-3;
-      var alignedLower=step>0?Number((current-Math.max(0,Math.ceil((current-rawLower)/step))*step).toFixed(6)):rawLower;
-      slider.min=lower??Math.min(alignedLower,upper??Infinity);
-      slider.max=upper??Math.max(integer?Math.max(12,current*2):current+3,lower??-Infinity);
-      slider.step=input.step==="any"?"any":effStep;
-      slider.disabled=input.matches(":disabled")||input.readOnly;
-      if(Number.isFinite(value))slider.value=input.value;
+
+export function isVisualizationHtml(source: string) {
+  return /<(?:canvas|svg|script)\b/i.test(source);
+}
+
+export function isVisualizationScript(source: string) {
+  return /\bgetContext\s*\(\s*["'](?:2d|webgl2?)["']|\brequestAnimationFrame\s*\(|createElement(?:NS)?\([^)]*["'](?:canvas|svg)["']/i.test(source);
+}
+
+function parsePreview(source: string, reduce: boolean, canvasId: string): { html: string; title: string } | null {
+  const template = document.createElement("template");
+  template.innerHTML = source;
+  const title = (source.match(/<!--\s*title:\s*(.*?)\s*-->/i)?.[1]
+    ?? template.content.querySelector("title")?.textContent)?.trim().slice(0, 60) || "交互演示";
+
+  if (template.content.querySelector("iframe, object, embed, link, script[src]")) return null;
+  if (/<svg\b/i.test(source) && !/<\/svg\s*>/i.test(source) && !/<svg\b[^>]*\/\s*>/i.test(source)) return null;
+
+  for (const scriptEl of template.content.querySelectorAll("script")) {
+    const scriptType = (scriptEl.getAttribute("type") ?? "").trim().toLowerCase();
+    if (scriptType && !["text/javascript", "application/javascript", "text/ecmascript"].includes(scriptType)) {
+      return null;
     }
-    sync();
-    if(label&&label.contains(input))label.after(slider);
-    else input.after(slider);
-    ["input","change"].forEach(function(type){
-      input.addEventListener(type,sync);
-      slider.addEventListener(type,function(){
-        input.value=slider.value;
-        input.dispatchEvent(new Event(type,{bubbles:true}));
-      });
-    });
-  });
-}
-function err(m){try{window.parent.postMessage({type:"mindnook-viz-error",id:id,message:String(m)},"*")}catch(_){}}
-window.onerror=function(m){err(m)};
-window.addEventListener("unhandledrejection",function(e){err(e.reason&&e.reason.message||e.reason||"Unhandled rejection")});
-document.addEventListener("DOMContentLoaded",function(){
-  setTimeout(addSliders,0);
-  send();
-  if(window.ResizeObserver)new ResizeObserver(send).observe(document.body);
-  if(window.MutationObserver)new MutationObserver(send).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true});
-});
-window.addEventListener("resize",send);
-window.addEventListener("load",send);
-})();</script>`;
-
-const LATEX_MAP: Record<string, string> = {
-  pi: "π", omega: "ω", varphi: "φ", phi: "φ", theta: "θ", alpha: "α", beta: "β", gamma: "γ",
-  Delta: "Δ", delta: "δ", lambda: "λ", mu: "μ", sigma: "σ", infty: "∞", times: "×", cdot: "·",
-  pm: "±", approx: "≈", neq: "≠", ne: "≠", leq: "≤", le: "≤", geq: "≥", ge: "≥",
-  rightarrow: "→", to: "→", circ: "°", sqrt: "√", cos: "cos", sin: "sin", tan: "tan",
-  ln: "ln", log: "log", lim: "lim", left: "", right: "", text: "", mathrm: "", mathbf: "",
-};
-const SUB_DIGITS = "₀₁₂₃₄₅₆₇₈₉";
-const SUP_MAP: Record<string, string> = {
-  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
-  "+": "⁺", "-": "⁻",
-};
-
-function latexToUnicode(expr: string): string {
-  let s = expr.trim();
-  for (let i = 0; i < 2; i += 1) {
-    s = s.replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, "($1)/($2)");
+    const code = scriptEl.textContent ?? "";
+    if (code.trim()) {
+      try {
+        // Pre-validate inline script syntax before mounting into the sandboxed iframe.
+        new Function(code);
+      } catch {
+        return null;
+      }
+    }
   }
-  s = s.replace(/\^\s*(?:\{\s*)?\\circ(?:\s*\})?/g, "°");
-  s = s.replace(/\\([a-zA-Z]+)/g, (_, cmd: string) => (cmd in LATEX_MAP ? LATEX_MAP[cmd] : cmd));
-  s = s.replace(/_\{([0-9]+)\}|_([0-9])/g, (_, g1: string, g2: string) =>
-    (g1 ?? g2).replace(/[0-9]/g, (d) => SUB_DIGITS[Number(d)] ?? d));
-  s = s.replace(/\^\{([0-9+-]+)\}|\^([0-9])/g, (_, g1: string, g2: string) =>
-    (g1 ?? g2).replace(/[0-9+-]/g, (c) => SUP_MAP[c] ?? c));
-  return s.replace(/[{}]/g, "").replace(/\s{2,}/g, " ").trim();
-}
 
-export function sanitizeCanvasHtml(source: string): string {
-  const parts = source.split(/(<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>)/gi);
-  for (let i = 0; i < parts.length; i += 2) {
-    parts[i] = parts[i]
-      .replace(/\$\$([^$<>]{1,160})\$\$/g, (_, inner: string) => latexToUnicode(inner))
-      .replace(/\$([^$\n<>]{1,120})\$/g, (match, inner: string) =>
-        /[\\_^=+\-*/]|^[a-zA-Z]$/.test(inner.trim()) ? latexToUnicode(inner) : match);
+  for (const element of template.content.querySelectorAll("*")) {
+    const tag = element.localName.toLowerCase();
+    const svg = element.namespaceURI === "http://www.w3.org/2000/svg";
+    if (!(svg ? SVG_ELEMENTS : HTML_ELEMENTS).has(tag) || (reduce && svg && SVG_ANIMATIONS.has(tag))) {
+      element.remove();
+      continue;
+    }
+    if (tag === "script") {
+      for (const attribute of Array.from(element.attributes)) {
+        if (attribute.name.toLowerCase() !== "type") element.removeAttributeNode(attribute);
+      }
+      continue;
+    }
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      if (name === "href" || name === "xlink:href") {
+        if (!svg || !/^#[\w.:-]+$/.test(attribute.value)) element.removeAttributeNode(attribute);
+      } else if (name.startsWith("on") || /^(?:src|srcset|action|formaction|data|poster|ping|target|background|xml:base)$/.test(name)) {
+        element.removeAttributeNode(attribute);
+      }
+    }
   }
-  return parts.join("");
+
+  if (!template.content.querySelector("svg, canvas, style, script") || !template.content.querySelector(":not(style, title)")) return null;
+  const theme = readThemeState();
+  const html = `<!doctype html><html lang="zh-CN"${theme.isDark ? "" : ' data-mn-light="1"'}><head><meta charset="utf-8">`
+    + '<meta http-equiv="Content-Security-Policy" content="' + CSP + '"><style>' + buildPreviewStyle(theme.css)
+    + "</style>" + buildSdkAndObserverScript(canvasId, theme.tokens, theme.isDark) + "</head><body>" + template.innerHTML + "</body></html>";
+  return { html, title };
 }
 
-export function wrapHtml(source: string, id: string, includeBridge = true): string {
-  const clean = sanitizeCanvasHtml(source);
-  const bridge = includeBridge ? SCRIPT(id) : "";
-  const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${SKIN}</style>${bridge}`;
-  if (/<head[^>]*>/i.test(clean)) return clean.replace(/<head[^>]*>/i, (m) => `${m}${head}`);
-  if (/<html[^>]*>/i.test(clean)) return clean.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
-  return `<!doctype html><html><head>${head}</head><body>${clean}</body></html>`;
-}
+type Preview = { html: string; title: string };
+type PreviewAttempt = { source: string; key: number; preview: Preview | null };
 
-function extractTitle(source: string): string {
-  const clean = sanitizeCanvasHtml(source);
-  const m = clean.match(/<!--\s*title:\s*(.*?)\s*-->/i) ?? clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  return m?.[1]?.trim().slice(0, 60) || "交互演示";
-}
-
-function isHtmlIncomplete(source: string): boolean {
-  const trimmed = source.trim();
-  if (trimmed.length < 24) return true;
-  const scriptOpens = (trimmed.match(/<script\b/gi) ?? []).length;
-  const scriptCloses = (trimmed.match(/<\/script>/gi) ?? []).length;
-  if (scriptOpens > scriptCloses) return true;
-  const svgOpens = (trimmed.match(/<svg\b/gi) ?? []).length;
-  const svgCloses = (trimmed.match(/<\/svg>/gi) ?? []).length;
-  return svgOpens > svgCloses;
-}
-
-export function InteractiveCanvasCard({ source }: { source: string }) {
-  const instanceId = useId();
+export function InteractiveCanvasCard({ source, rawScript = false }: { source: string; rawScript?: boolean }) {
   const notify = useToast();
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [stable, setStable] = useState(() => (isHtmlIncomplete(source) ? "" : source));
+  const canvasId = useId();
+  const { streaming, regenerate, sendFixPrompt } = useContext(CanvasPreviewContext);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const zoomFrame = useRef<HTMLIFrameElement>(null);
+  const [attempt, setAttempt] = useState<PreviewAttempt | null>(null);
   const [runKey, setRunKey] = useState(0);
-  const [height, setHeight] = useState(280);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
-  const [showSource, setShowSource] = useState(false);
   const [zoom, setZoom] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  const incomplete = isHtmlIncomplete(source);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [runtimeError, setRuntimeError] = useState("");
+  const [frameHeight, setFrameHeight] = useState(DEFAULT_FRAME_HEIGHT);
 
   useEffect(() => {
-    if (incomplete || source === stable) return;
-    const timer = setTimeout(() => {
-      setStable(source);
-      setError("");
-    }, 240);
-    return () => clearTimeout(timer);
-  }, [source, incomplete, stable]);
+    if (streaming || rawScript) return;
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function render() {
+      setLoadFailed(false);
+      setRuntimeError("");
+      setFrameHeight(DEFAULT_FRAME_HEIGHT);
+      try {
+        setAttempt({ source, key: runKey, preview: parsePreview(source, preference.matches, canvasId) });
+      } catch {
+        setAttempt({ source, key: runKey, preview: null });
+      }
+    }
+    render();
+    preference.addEventListener("change", render);
+    const themeObserver = new MutationObserver(render);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    return () => {
+      preference.removeEventListener("change", render);
+      themeObserver.disconnect();
+    };
+  }, [source, runKey, rawScript, streaming, canvasId]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow) return;
-      const data = event.data as { type?: string; id?: string; height?: number; message?: string } | null;
-      if (!data || data.id !== instanceId) return;
-      if (data.type === "mindnook-viz-height" && Number.isFinite(data.height)) {
-        setHeight(Math.min(720, Math.max(160, Math.ceil(data.height as number))));
-        setReady(true);
-      } else if (data.type === "mindnook-viz-error") {
-        setError(String(data.message ?? "未知错误").slice(0, 200));
-        setReady(true);
+      if (!event.source || (event.source !== frame.current?.contentWindow && event.source !== zoomFrame.current?.contentWindow)) return;
+      const data = event.data as { type?: string; id?: string; height?: unknown; message?: unknown } | null;
+      if (!data || data.id !== canvasId) return;
+      if (data.type === "mindnook:canvas-error") {
+        setRuntimeError((typeof data.message === "string" && data.message.slice(0, 240)) || "脚本运行错误");
+        setZoom(false);
+        return;
+      }
+      if (data.type === "mindnook:canvas-height") {
+        const raw = Number(data.height);
+        if (Number.isFinite(raw) && raw > 0) {
+          setFrameHeight(Math.min(MAX_FRAME_HEIGHT, Math.max(MIN_FRAME_HEIGHT, Math.ceil(raw))));
+        }
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [instanceId]);
+  }, [canvasId]);
 
-  const title = useMemo(() => extractTitle(stable || source), [stable, source]);
-  const wrapped = useMemo(() => (stable ? wrapHtml(stable, instanceId) : ""), [stable, instanceId]);
-
+  const current = attempt?.source === source && attempt.key === runKey ? attempt : null;
+  const preview = current?.preview;
+  const renderError = runtimeError || (loadFailed ? "渲染失败" : "");
+  const failed = !streaming && (rawScript || (current !== null && !preview) || renderError);
   const save = async () => {
-    const safe = title.replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^[._]+|[._]+$/g, "") || "交互演示";
+    if (!preview) return;
+    const name = preview.title.replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^[._]+|[._]+$/g, "") || "交互演示";
     setSaving(true);
     try {
-      const standalone = wrapHtml(stable || source, "standalone", false);
-      await api.workspaceWrite(`交互演示/${safe}.html`, standalone);
-      notify(`已存入工作区：交互演示/${safe}.html`, "success");
-    } catch (e) {
-      notify(e instanceof Error ? `保存失败：${e.message}` : "保存失败");
+      await api.workspaceWrite("交互演示/" + name + ".html", preview.html);
+      notify("已存入工作区：交互演示/" + name + ".html", "success");
+    } catch (error) {
+      notify(error instanceof Error ? "保存失败：" + error.message : "保存失败");
     } finally {
       setSaving(false);
     }
   };
 
-  if (!stable) {
+  const exportHtml = () => {
+    if (!preview) return;
+    const name = preview.title.replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^[._]+|[._]+$/g, "") || "交互演示";
+    const blob = new Blob([preview.html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${name}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const pillBtn = "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50";
+  if (failed) {
     return (
-      <div role="status" className="my-3 inline-flex items-center gap-2 rounded-full border border-line/70 bg-surface/80 px-3.5 py-1.5 text-xs text-muted">
-        <Sparkles size={13} className="animate-pulse text-accent" />
-        <span>正在绘制「{title}」…</span>
+      <div role="status" className="my-3 flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground p-3 text-sm">
+        <TriangleAlert size={16} className="shrink-0 text-warning" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-text">演示暂时无法预览</p>
+          <p className="break-words text-[13px] text-muted">{renderError || "请重新生成可直接预览的 HTML 或 SVG 动画。"}</p>
+        </div>
+        {renderError && sendFixPrompt && (
+          <button type="button" className={pillBtn} onClick={() => sendFixPrompt(
+            "刚才生成的交互画板运行报错：" + renderError + "，请修复这段代码并重新输出。",
+          )}>
+            把报错发给 AI 修复
+          </button>
+        )}
+        <button type="button" className={pillBtn} onClick={regenerate ?? (() => setRunKey((key) => key + 1))}
+          disabled={rawScript && !regenerate}>
+          <RotateCcw size={13} aria-hidden="true" />{regenerate ? "重新生成" : "重试预览"}
+        </button>
       </div>
     );
   }
 
-  const tool = "inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted transition-colors hover:bg-ground hover:text-text disabled:opacity-50";
-
-  return (
-    <div className="group/viz my-3.5 overflow-hidden rounded-2xl border border-line/70 bg-card shadow-[0_1px_4px_rgba(0,0,0,0.03)] transition-all">
-      <div className="flex flex-wrap items-center gap-1 px-3.5 pb-1 pt-2.5">
-        <Sparkles size={13} className="shrink-0 text-accent/80" />
-        <span className="mr-auto min-w-0 truncate text-xs font-medium text-muted">{title}</span>
-        <div className="flex items-center gap-0.5 opacity-60 transition-opacity duration-200 group-hover/viz:opacity-100 focus-within:opacity-100">
-          <button type="button" className={tool} title="重置演示" onClick={() => { setError(""); setRunKey((k) => k + 1); }}><RotateCcw size={12} />重置</button>
-          <button type="button" className={tool} title={showSource ? "返回预览" : "查看源码"} onClick={() => setShowSource((v) => !v)}>
-            {showSource ? <Eye size={12} /> : <Code2 size={12} />}{showSource ? "预览" : "源码"}
-          </button>
-          <button type="button" className={tool} title="放大查看" onClick={() => setZoom(true)}><Maximize2 size={12} /></button>
-          <button type="button" className={tool} title="存入学习工作区" disabled={saving} onClick={() => void save()}><Save size={12} />存工作区</button>
+  if (streaming || !preview) {
+    return (
+      <div role="status" className="my-3 rounded-panel border border-line bg-ground p-4">
+        <div className="mb-3 flex items-center gap-2 text-[13px] text-muted">
+          <Sparkles size={14} className="animate-pulse text-accent" aria-hidden="true" />
+          <span>正在构建交互演示…</span>
+        </div>
+        <div className="space-y-2.5 animate-pulse">
+          <div className="h-4 w-1/3 rounded bg-surface" />
+          <div className="h-32 w-full rounded-lg bg-surface" />
         </div>
       </div>
+    );
+  }
 
-      {error && (
-        <div role="alert" className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-700">
-          <TriangleAlert size={13} className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate">演示渲染遇到小问题：{error}</span>
-          <button type="button" className="underline" onClick={() => setShowSource(true)}>查看源码</button>
-        </div>
-      )}
-
-      {showSource ? (
-        <pre className="m-0 max-h-[640px] overflow-auto border-t border-line/50 bg-ground/40 p-3 text-xs text-text"><code>{stable}</code></pre>
-      ) : (
-        <div className={`transition-opacity duration-300 ${ready ? "opacity-100" : "opacity-90"}`}>
-          <iframe
-            key={runKey}
-            ref={iframeRef}
-            title={title}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            srcDoc={wrapped}
-            style={{ width: "100%", height, border: 0, display: "block", background: "transparent" }}
-          />
-        </div>
-      )}
-
+  return (
+    <div className="group/canvas relative my-3 overflow-hidden rounded-panel border border-line bg-ground">
+      <div className="pointer-events-none absolute right-2.5 top-2.5 z-10 flex items-center gap-0.5 rounded-full border border-line bg-ground/90 px-1.5 py-0.5 opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-hover/canvas:pointer-events-auto group-hover/canvas:opacity-100 group-focus-within/canvas:pointer-events-auto group-focus-within/canvas:opacity-100">
+        <button type="button" className={pillBtn} onClick={() => setRunKey((key) => key + 1)}>
+          <RotateCcw size={12} aria-hidden="true" />重播
+        </button>
+        <button type="button" className={pillBtn} aria-label="放大查看" onClick={() => setZoom(true)}>
+          <Maximize2 size={12} aria-hidden="true" />放大
+        </button>
+        <button type="button" className={pillBtn} onClick={exportHtml}>
+          <Download size={12} aria-hidden="true" />导出 HTML
+        </button>
+        <button type="button" className={pillBtn} disabled={saving} onClick={() => void save()}>
+          <Save size={12} aria-hidden="true" />存工作区
+        </button>
+      </div>
+      <iframe
+        key={runKey}
+        ref={frame}
+        title={preview.title}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        srcDoc={preview.html}
+        onError={() => setLoadFailed(true)}
+        style={{ height: `${frameHeight}px` }}
+        className="block w-full overflow-hidden border-0 transition-[height] duration-200 ease-out motion-reduce:transition-none"
+      />
       {zoom && (
-        <Modal title={title} onClose={() => setZoom(false)}>
+        <Modal title={preview.title} onClose={() => setZoom(false)}>
           <iframe
-            title={`${title}（放大）`}
+            ref={zoomFrame}
+            title={preview.title + "（放大）"}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
-            srcDoc={wrapHtml(stable, `${instanceId}-zoom`)}
-            style={{ width: "100%", height: "72vh", border: 0, background: "#ffffff" }}
+            srcDoc={preview.html}
+            onError={() => { setLoadFailed(true); setZoom(false); }}
+            className="block h-[65dvh] w-full border-0"
           />
         </Modal>
       )}

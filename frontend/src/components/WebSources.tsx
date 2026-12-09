@@ -7,11 +7,11 @@ import { useToast } from "./Toast";
 const skippedMessages: Record<string, string> = {
   hit_local: "本地资料已覆盖，未联网",
   coverage_sufficient: "本地资料已覆盖，未联网",
-  no_config: "未配置 Tavily，未联网",
   timeout: "联网超时，已用资料回答",
   no_results: "联网无结果",
   error: "联网失败，已用资料回答",
   budget_exceeded: "今日联网额度已用完，未联网",
+  waf: "部分网页限制访问，已使用可读取的来源",
   fetch_failed: "网页正文抓取失败，已用资料回答",
 };
 
@@ -32,8 +32,9 @@ function safeUrl(value: string) {
   }
 }
 
-export function WebSources({ citations, onImported }: {
+export function WebSources({ citations, onImported, expanded = false }: {
   citations?: WebCitation[];
+  expanded?: boolean;
   onImported: (document: Document) => void;
 }) {
   const toast = useToast();
@@ -63,7 +64,7 @@ export function WebSources({ citations, onImported }: {
 
   if (!citations?.length) return null;
   return (
-    <details className="mt-4 border-t border-line pt-3">
+    <details open={expanded ? true : undefined} className="mt-4 border-t border-line pt-3">
       <summary className="cursor-pointer text-sm text-muted">网页来源（{citations.length}）</summary>
       <ul className="mt-2 space-y-3">
         {citations.map((citation) => {

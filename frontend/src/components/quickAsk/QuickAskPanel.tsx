@@ -133,25 +133,25 @@ export function QuickAskPanel() {
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
       }}
-      className="quick-ask-dialog fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-text"
+      className="quick-ask-dialog editorial-ui fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-text"
     >
       <div className="flex h-full w-full justify-end" onClick={(event) => {
         if (event.target === event.currentTarget) close();
       }}>
         <section
           aria-label="问 AI"
-          className={`quick-ask-surface flex h-full w-full min-w-0 flex-col bg-ground shadow-float transition-transform duration-200 ease-out motion-reduce:transition-none md:max-w-[420px] md:border-l md:border-line ${visible ? "translate-x-0" : "translate-x-full"}`}
+          className={`quick-ask-surface editorial-surface flex h-full w-full min-w-0 flex-col bg-canvas transition-transform duration-200 ease-[var(--ease-drawer)] motion-reduce:transition-none md:max-w-[420px] md:border-l md:border-line ${visible ? "translate-x-0" : "translate-x-full"}`}
         >
-          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
+          <header className="flex shrink-0 items-start justify-between gap-2 border-b border-line bg-ground px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
             <div className="min-w-0">
-              <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold">
+              <h2 id={titleId} className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-2xl leading-tight tracking-tight">
                 <Sparkles size={17} aria-hidden="true" className="shrink-0 text-accent" />
                 问 AI
-                <span className="hidden text-[12px] font-normal text-muted md:inline">Ctrl K</span>
+                <kbd className="tabular-nums hidden rounded-row border border-line px-1.5 font-sans text-[13px] tracking-normal text-muted md:inline">Ctrl K</kbd>
               </h2>
-              <p className="mt-0.5 text-[13px] text-muted">基于当前页面快速提问（已接入智慧库）</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">基于当前页面快速提问（已接入智慧库）</p>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {session && (
                 <button
                   type="button"
@@ -159,7 +159,7 @@ export function QuickAskPanel() {
                     close();
                     navigate(`/?session=${encodeURIComponent(session.id)}`);
                   }}
-                  className="inline-flex h-8 items-center rounded-row px-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
+                  className="editorial-press inline-flex min-h-11 items-center whitespace-nowrap rounded-control px-2 text-[13px] font-medium text-accent hover:bg-surface"
                 >
                   在首页继续
                 </button>
@@ -168,7 +168,7 @@ export function QuickAskPanel() {
                 type="button"
                 aria-label="关闭问 AI 面板"
                 onClick={close}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:text-text"
+                className="editorial-press flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text"
               >
                 <X size={20} aria-hidden="true" />
               </button>
@@ -176,8 +176,8 @@ export function QuickAskPanel() {
           </header>
 
           {contextVisible && (
-            <div className="shrink-0 border-b border-line px-4 py-2">
-              <div className="flex min-w-0 items-center gap-2 rounded-row bg-surface pl-3 pr-1 text-sm text-muted">
+            <div className="shrink-0 px-4 pt-3">
+              <div className="flex min-w-0 items-center gap-2 rounded-control border border-line bg-[color:color-mix(in_srgb,var(--surface)_80%,transparent)] pl-3 pr-1 text-[13px] text-muted">
                 <span className="min-w-0 flex-1 truncate" title={`上下文：${contextText}`}>
                   上下文：{contextText}
                 </span>
@@ -185,7 +185,7 @@ export function QuickAskPanel() {
                   type="button"
                   aria-label="关闭当前上下文（本次不发送）"
                   onClick={() => setDismissedKey(contextKey)}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-muted transition-colors duration-150 hover:bg-active hover:text-text"
+                  className="editorial-press flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-active hover:text-text"
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -207,22 +207,21 @@ export function QuickAskPanel() {
                 <p className="text-negative">{initError}</p>
                 <Button
                   variant="secondary"
-                  className="mt-3"
+                  className="editorial-press mt-3"
                   onClick={retryInitialize}
                 >
                   重试
                 </Button>
               </div>
             ) : !messages.length && !streaming ? (
-              <div className="flex h-full flex-col items-center justify-center px-4 py-10 text-center">
-                <Sparkles size={28} aria-hidden="true" className="text-accent" />
-                <p className="mt-3 text-sm font-medium text-text">有问题，随时问</p>
-                <p className="mt-1 text-[13px] leading-6 text-muted">
+              <div className="mx-auto flex min-h-full max-w-[32ch] flex-col justify-center px-2 py-8">
+                <p className="font-display text-2xl leading-tight tracking-tight text-text">有问题，随时问</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">
                   当前页面会自动作为上下文，例如「这里的定义怎么理解？」
                 </p>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-5">
                 {messages.map((message, index) => (
                   <MessageBubble key={message.id || index} message={message} />
                 ))}
@@ -236,15 +235,15 @@ export function QuickAskPanel() {
             )}
           </div>
 
-          <div className="shrink-0 border-t border-line p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2">
             {locked ? <p role="status" data-exam-ask-lock className="py-2 text-[13px] text-muted">{EXAM_ASK_LOCK_TEXT}</p> : <>
             {sendError && <p role="alert" className="mb-2 text-[13px] text-negative">{sendError}</p>}
-            <div className="flex items-end gap-2">
+            <div className="editorial-surface flex min-w-0 items-end gap-2 rounded-panel border border-line bg-ground p-1.5 focus-within:border-accent">
               <textarea
                 ref={inputRef}
                 aria-label="问 AI 输入框"
                 rows={1}
-                className="min-h-11 max-h-32 w-full min-w-0 resize-none !text-base"
+                className="min-h-11 max-h-32 w-full min-w-0 resize-none !border-0 !bg-transparent !px-2 !py-2.5 !text-base !shadow-none focus:!outline-none focus-visible:!outline-none"
                 value={draft}
                 disabled={!session || loadingSession || Boolean(initError)}
                 placeholder="输入你的问题…"
@@ -260,7 +259,7 @@ export function QuickAskPanel() {
                 <Button
                   variant="secondary"
                   aria-label="停止生成"
-                  className="h-11 w-11 shrink-0 !px-0"
+                  className="editorial-press h-11 w-11 shrink-0 !px-0"
                   onClick={stop}
                 >
                   <Square size={15} aria-hidden="true" />
@@ -268,7 +267,7 @@ export function QuickAskPanel() {
               ) : (
                 <Button
                   aria-label="发送"
-                  className="h-11 w-11 shrink-0 !px-0"
+                  className="editorial-press h-11 w-11 shrink-0 !px-0"
                   disabled={!session || loadingSession || Boolean(initError) || !draft.trim()}
                   onClick={() => void send()}
                 >
@@ -276,7 +275,7 @@ export function QuickAskPanel() {
                 </Button>
               )}
             </div>
-            <p className="mt-1.5 text-[12px] text-muted">Enter 发送 · Shift+Enter 换行</p>
+            <p className="mt-1.5 px-1 text-[13px] text-muted">Enter 发送 · Shift+Enter 换行</p>
             </>}
           </div>
         </section>

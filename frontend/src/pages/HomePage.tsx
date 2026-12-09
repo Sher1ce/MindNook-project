@@ -12,6 +12,9 @@ import { SubjectModal } from "../components/SubjectModal";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { DAILY_XP_GOAL, readTodayXp, touchToday } from "../utils/streak";
 
+const taskLinkClass = "editorial-press flex min-h-10 items-center justify-between gap-2 rounded-row px-2 text-[13px] hover:underline";
+const statLinkClass = "editorial-card-hover editorial-press min-w-0 rounded-row border border-line bg-ground px-1 py-3";
+
 /** 首页（/）：全屏 Antigravity 风格对话主画布 + 右侧滑出学习总览检查栏。 */
 export function HomePage() {
   const navigate = useNavigate();
@@ -75,7 +78,14 @@ export function HomePage() {
       : undefined;
 
   const rightPanel = (
-    <div className="space-y-5 pt-1">
+    <div className="home-editorial editorial-ui mx-auto w-full max-w-xl space-y-5 px-1 pt-3">
+      <header className="border-b border-line pb-4">
+        <h2 className="font-display text-2xl font-normal leading-tight tracking-[-0.02em]">
+          今天，继续学习
+        </h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-muted">接续课程，查看今天的练习与进度。</p>
+      </header>
+
       <OnboardingGuide
         documentCount={stats?.documents ?? null}
         subjectCount={subjectCount}
@@ -85,28 +95,28 @@ export function HomePage() {
       />
 
       {/* 1. 继续学习（含下一讲具体标题） */}
-      <section className="border-b border-line/70 pb-4">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted">继续学习</span>
-          {activeCourse && <span className="num text-xs font-medium text-accent">{courseProgress}%</span>}
+      <section className="editorial-surface rounded-panel border border-line bg-ground p-3.5">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="font-sans text-[13px] font-medium text-muted">继续学习</h3>
+          {activeCourse && <span className="tabular-nums shrink-0 text-[13px] font-medium text-accent">{courseProgress}%</span>}
         </div>
         {heroCourse ? (
           <>
-            <h2 className="line-clamp-2 text-sm font-medium text-text">{heroCourse.title}</h2>
-            {heroCourse.meta && <p className="mt-1 line-clamp-2 text-xs text-muted">{heroCourse.meta}</p>}
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-ground">
-              <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${courseProgress}%` }} />
+            <p className="line-clamp-2 break-words text-sm font-medium text-text">{heroCourse.title}</p>
+            {heroCourse.meta && <p className="tabular-nums mt-1 line-clamp-2 break-words text-[13px] text-muted">{heroCourse.meta}</p>}
+            <div className="mt-3 h-1 overflow-hidden rounded-full bg-surface">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${courseProgress}%` }} />
             </div>
             <Link
               to={heroCourse.href}
-              className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+              className="editorial-press mt-2 inline-flex min-h-8 items-center gap-1 text-[13px] font-medium text-accent hover:underline"
             >
               {heroCourse.action}课程 <ArrowRight size={12} />
             </Link>
           </>
         ) : (
-          <Link to="/subjects" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
-            前往学科选择课程 <ArrowRight size={12} />
+          <Link to="/courses" className="editorial-press inline-flex min-h-8 items-center gap-1 text-[13px] font-medium text-accent hover:underline">
+            前往课程选择 <ArrowRight size={12} />
           </Link>
         )}
       </section>
@@ -120,28 +130,28 @@ export function HomePage() {
       />
 
       {/* 3. 今日待办 */}
-      <section className="border-b border-line/70 pb-4">
-        <h2 className="mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
-          <Clock size={12} /> 今日待办
-        </h2>
-        <div className="space-y-1 text-xs">
+      <section>
+        <h3 className="mb-1 flex items-center gap-1.5 font-sans text-sm font-medium text-text">
+          <Clock size={14} className="text-muted" aria-hidden="true" /> 今日待办
+        </h3>
+        <div className="divide-y divide-line border-y border-line">
           <Link
             to="/practice"
-            className="flex items-center justify-between rounded-row px-2 py-1.5 transition-colors hover:bg-ground"
+            className={taskLinkClass}
           >
             <span className="text-text">到期错题复习</span>
-            <span className="num font-medium text-accent">{reviewDue} 题</span>
+            <span className="tabular-nums shrink-0 font-medium text-accent">{reviewDue} 题</span>
           </Link>
           <Link
             to="/english"
-            className="flex items-center justify-between rounded-row px-2 py-1.5 transition-colors hover:bg-ground"
+            className={taskLinkClass}
           >
-            <span className="inline-flex items-center gap-1.5 text-text"><BookMarked size={12} className="text-muted" /> 单词打卡</span>
-            <span className="num text-muted">{wordbookStats?.total ?? 0} 词</span>
+            <span className="inline-flex items-center gap-1.5 text-text"><BookMarked size={12} className="text-muted" aria-hidden="true" /> 单词打卡</span>
+            <span className="tabular-nums shrink-0 text-muted">{wordbookStats?.total ?? 0} 词</span>
           </Link>
           <Link
             to="/practice?tab=quiz"
-            className="flex items-center justify-between gap-2 rounded-row px-2 py-1.5 text-sm transition-colors hover:bg-ground"
+            className={taskLinkClass}
           >
             <span className="text-text">考试自测</span>
             <span className="shrink-0 font-medium text-accent">生成新题</span>
@@ -149,32 +159,33 @@ export function HomePage() {
           {(pendingConfirm > 0 || failedDocs > 0) && (
             <Link
               to="/library"
-              className="flex items-center justify-between rounded-row px-2 py-1.5 transition-colors hover:bg-ground"
+              className={taskLinkClass}
             >
               <span className="text-text">资料待处理</span>
-              <span className="num font-medium text-warning">{pendingConfirm + failedDocs} 份</span>
+              <span className="tabular-nums shrink-0 font-medium text-warning">{pendingConfirm + failedDocs} 份</span>
             </Link>
           )}
         </div>
       </section>
 
       {/* 4. 学习概览 */}
-      <section className="border-b border-line/70 pb-4">
-        <div className="grid grid-cols-3 gap-1 text-center">
-          <Link to="/library" className="rounded-row py-2 transition-colors hover:bg-ground">
-            <FolderOpen size={14} className="mx-auto text-muted" />
-            <p className="num mt-1 text-sm font-semibold text-text">{stats?.documents ?? documents.length}</p>
-            <p className="text-[11px] text-muted">资料</p>
+      <section>
+        <h3 className="mb-2 font-sans text-sm font-medium text-text">学习概览</h3>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <Link to="/library" className={statLinkClass}>
+            <FolderOpen size={14} className="mx-auto text-muted" aria-hidden="true" />
+            <p className="tabular-nums mt-1 break-words text-base font-medium text-text">{stats?.documents ?? documents.length}</p>
+            <p className="text-[13px] text-muted">资料</p>
           </Link>
-          <Link to="/knowledge/heatmap" className="rounded-row py-2 transition-colors hover:bg-ground">
-            <BookOpen size={14} className="mx-auto text-muted" />
-            <p className="num mt-1 text-sm font-semibold text-text">{knowledgeCount ?? stats?.cards ?? 0}</p>
-            <p className="text-[11px] text-muted">知识点</p>
+          <Link to="/knowledge/heatmap" className={statLinkClass}>
+            <BookOpen size={14} className="mx-auto text-muted" aria-hidden="true" />
+            <p className="tabular-nums mt-1 break-words text-base font-medium text-text">{knowledgeCount ?? stats?.cards ?? 0}</p>
+            <p className="text-[13px] text-muted">知识点</p>
           </Link>
-          <Link to="/english" className="rounded-row py-2 transition-colors hover:bg-ground">
-            <Sparkles size={14} className="mx-auto text-muted" />
-            <p className="num mt-1 text-sm font-semibold text-text">{wordbookStats?.total ?? 0}</p>
-            <p className="text-[11px] text-muted">生词本</p>
+          <Link to="/english" className={statLinkClass}>
+            <Sparkles size={14} className="mx-auto text-muted" aria-hidden="true" />
+            <p className="tabular-nums mt-1 break-words text-base font-medium text-text">{wordbookStats?.total ?? 0}</p>
+            <p className="text-[13px] text-muted">生词本</p>
           </Link>
         </div>
       </section>
@@ -182,21 +193,21 @@ export function HomePage() {
       {/* 5. 最近资料快捷列表 */}
       <section className="pb-2">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted">最近资料</span>
-          <Link to="/library" className="text-[11px] text-accent hover:underline">
+          <h3 className="font-sans text-sm font-medium text-text">最近资料</h3>
+          <Link to="/library" className="editorial-press tabular-nums text-[13px] text-accent hover:underline">
             全部 ({documents.length})
           </Link>
         </div>
         {!recentDocs.length ? (
-          <p className="text-xs text-muted">暂无资料，去资料库上传一份即可开始。</p>
+          <p className="text-[13px] text-muted">暂无资料，去资料库上传一份即可开始。</p>
         ) : (
-          <ul className="space-y-1 text-xs">
+          <ul className="divide-y divide-line border-y border-line text-[13px]">
             {recentDocs.map((doc) => (
               <li key={doc.id}>
                 <Link
                   to={`/library?document=${encodeURIComponent(doc.id)}`}
                   title={doc.title}
-                  className="flex items-center gap-2 rounded-row px-2 py-1.5 text-text transition-colors hover:bg-ground"
+                  className="editorial-press flex min-h-10 items-center gap-2 rounded-row px-2 text-text hover:underline"
                 >
                   <FileText size={12} className="shrink-0 text-muted" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{doc.title}</span>

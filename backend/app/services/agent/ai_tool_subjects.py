@@ -9,6 +9,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ...config import get_settings
+from ..platform.user_llm_secrets import bind_worker_llm_context, resolve_effective_llm_config
 from ...llm import LLMNotConfigured
 from ...models.memory_models import LearnerMemory
 from ...models import KnowledgePoint, PaperAnalysis, Subject, WritingTask
@@ -157,15 +158,18 @@ def grade_english_essay(db: Session, user_id: str, args: GradeEnglishEssayArgs) 
         "overall": "当前仅检查字数与分段。"
         + (f"字数低于 {minimum} 词的常见练习目标。" if words < minimum else ""),
     }
-    if os.environ.get("TESTING") == "1" or not get_settings().deepseek_api_key.strip():
+    if os.environ.get("TESTING") == "1":
         return ToolOutput(fallback)
 
     payload = {"type": "essay", "direction": "zh2en", "level": level,
                "prompt": (prompt or "自由写作")[:1200], "content": args.content}
     try:
         # Reuse the grader below the persistence boundary of grade_submission.
-        report = writing._request(writing.prompts.WRITING_GRADE, payload,
-                                  lambda raw: writing.normalize_report(raw, "essay"))
+        with bind_worker_llm_context(db, user_id):
+            if not resolve_effective_llm_config(get_settings()).api_key:
+                return ToolOutput(fallback)
+            report = writing._request(writing.prompts.WRITING_GRADE, payload,
+                                      lambda raw: writing.normalize_report(raw, "essay"))
     except (HTTPException, LLMNotConfigured):
         return ToolOutput(fallback)
     report.pop("reference", None)

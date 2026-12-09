@@ -6,7 +6,7 @@ import { Button } from "./Button";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
 import { useToast } from "./Toast";
-import { documentFileAccept, documentFileFormats } from "./library/LibraryUploadZone";
+import { AiEnhanceCheckbox, documentFileAccept, documentFileFormats } from "./library/LibraryUploadZone";
 export type ImportMode = "text" | "url" | "arxiv" | "web";
 const titles = { text: "粘贴文本", url: "网页链接", arxiv: "arXiv 检索", web: "联网搜索" };
 function domain(url: string) {
@@ -19,6 +19,7 @@ function domain(url: string) {
 export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: ImportMode; onClose: () => void; onImported: (document: Document) => Promise<void>; subjectId?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [aiEnhance, setAiEnhance] = useState(false);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [tags, setTags] = useState("");
@@ -83,7 +84,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
     setBusy(true);
     setErrors((old) => ({ ...old, file: "" }));
     try {
-      const document = await api.upload(file, tags, subjectId, { auto_classify: true });
+      const document = await api.uploadDocument(file, tags, subjectId, { auto_classify: true, aiEnhance });
       await onImported(document);
       onClose();
     } catch (error) {
@@ -155,6 +156,7 @@ export function ImportModal({ mode, onClose, onImported, subjectId }: { mode: Im
             />
           </label>
           <p id="import-file-formats" className="text-sm text-muted">支持 {documentFileFormats}。</p>
+          <AiEnhanceCheckbox checked={aiEnhance} disabled={busy} onChange={setAiEnhance} />
           {errors.file && <p role="alert" className="break-words text-sm text-negative">{errors.file}</p>}
         </div>
       )}

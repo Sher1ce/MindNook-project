@@ -6,6 +6,7 @@ from contextlib import closing
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from ...db import get_db
@@ -17,7 +18,7 @@ from ...schemas import (
     CourseLessonPatch, CourseLessonState, CourseOut, CoursePatch, CourseProgress, CourseTutorIn,
     CourseStateIn, CourseTutorOut, OK,
 )
-from ...services.teaching import course_bootstrap, courses
+from ...services.teaching import course_bootstrap, courses, lesson_refiner
 from ...services.platform import prompts
 from ...services.agent import research
 from ...services.platform.auth_context import current_user_id
@@ -27,7 +28,9 @@ from ...services.teaching.course_bootstrap import (
     CourseBootstrapIn,
     CourseBootstrapOut,
 )
-from ...services.teaching.exam_guard import guard_output
+from ...services.teaching.exam_guard import guard, guard_output
+from ...services.teaching.lesson_refiner import LessonRegenerateIn, MicroCheckGradeIn, MicroCheckGradeOut
+from ...services.teaching.teaching_visualization import INTERACTIVE_ANIMATION_RULE
 from ...services.materials.documents import owned
 
 router = APIRouter(prefix="/courses", tags=["课程"])
@@ -38,9 +41,13 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+class CourseGenerateRequest(CourseGenerateIn):
+    title: str | None = Field(default=None, max_length=200)
+
+
 @router.post("/generate", response_model=CourseDetail)
-def generate_course(body: CourseGenerateIn, db: Session = Depends(get_db)):
-    return courses.course_detail(db, courses.generate_course(db, body))
+def generate_course(body: CourseGenerateRequest, db: Session = Depends(get_db)):
+    return courses.course_detail(db, courses.generate_course(db, body, title=body.title))
 
 
 @router.post("/bootstrap", response_model=CourseBootstrapOut)
@@ -50,12 +57,19 @@ def bootstrap_course(body: CourseBootstrapIn, db: Session = Depends(get_db)):
 
 @router.get("", response_model=list[CourseOut])
 def list_courses(db: Session = Depends(get_db)):
+    lesson_refiner.heal_unassigned_subjects(db, current_user_id())
     return courses.course_list(db)
+
+
+@router.post("/heal-subjects", response_model=dict[str, int])
+def heal_subjects(db: Session = Depends(get_db)):
+    return lesson_refiner.heal_unassigned_subjects(db, current_user_id())
 
 
 @router.get("/page")
 def list_course_page(limit: int = Query(default=50, ge=1, le=200),
                      after: str | None = None, db: Session = Depends(get_db)):
+    lesson_refiner.heal_unassigned_subjects(db, current_user_id())
     return courses.course_page(db, limit, after)
 
 
@@ -83,6 +97,13 @@ def delete_course(course_id: str, db: Session = Depends(get_db)):
     return OK()
 
 
+@router.post("/{course_id}/regenerate", response_model=CourseDetail)
+def regenerate_course(course_id: str, db: Session = Depends(get_db)):
+    course = owned(db, Course, course_id)
+    guard(db)
+    return lesson_refiner.regenerate_course_content(db, course)
+
+
 @router.get("/{course_id}/progress", response_model=CourseProgress)
 def get_progress(course_id: str, db: Session = Depends(get_db)):
     return courses.progress(db, owned(db, Course, course_id))
@@ -93,6 +114,24 @@ def patch_lesson(course_id: str, lesson_id: str, body: CourseLessonPatch,
                  db: Session = Depends(get_db)):
     course = owned(db, Course, course_id)
     return courses.update_lesson(db, course, courses.lesson_for(db, course, lesson_id), body)
+
+
+@router.post("/{course_id}/lessons/{lesson_id}/regenerate", response_model=CourseLessonOut)
+def regenerate_lesson(course_id: str, lesson_id: str, body: LessonRegenerateIn | None = None,
+                      db: Session = Depends(get_db)):
+    course = owned(db, Course, course_id)
+    lesson = courses.lesson_for(db, course, lesson_id)
+    guard(db)
+    return lesson_refiner.regenerate_lesson_content(db, course, lesson, body or LessonRegenerateIn())
+
+
+@router.post("/{course_id}/lessons/{lesson_id}/micro-check", response_model=MicroCheckGradeOut)
+def grade_lesson_micro_check(
+    course_id: str, lesson_id: str, body: MicroCheckGradeIn, db: Session = Depends(get_db),
+):
+    course = owned(db, Course, course_id)
+    lesson = courses.lesson_for(db, course, lesson_id)
+    return lesson_refiner.grade_lesson_micro_check(db, course, lesson, body)
 
 
 @router.post(
@@ -172,7 +211,7 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
         document_ids=list(course.source_document_ids or []) or None,
         web_search="off",
         mode="tutor",
-        extra_context=prompts.course_tutor_context(course, lesson),
+        extra_context=f"{INTERACTIVE_ANIMATION_RULE}\n{prompts.course_tutor_context(course, lesson)}",
     )
     db.commit()
     if not body.stream:

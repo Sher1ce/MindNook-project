@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ...config import ROOT_DIR, get_settings
+from ...schemas.agent_actions import MAX_CHAT_IMAGES
 from ..materials import ocr, ocr_layout
 from .ai_contract import CODE_INVALID_ARGS, ToolError, ToolOutput
 from ..platform.auth_context import current_user_id, safe_user_slug
@@ -46,7 +47,7 @@ def stage_chat_images(data_urls: list[str], user_id: str | None = None) -> list[
     if not data_urls:
         return staged
     image_dir = _chat_image_dir(user_id)
-    for raw_url in data_urls[:3]:
+    for raw_url in data_urls[:MAX_CHAT_IMAGES]:
         text = (raw_url or "").strip()
         match = _DATA_URL_RE.match(text)
         if not match:

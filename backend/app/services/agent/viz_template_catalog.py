@@ -1,7 +1,9 @@
 """Static guidance and offline HTML references for the visualization tool."""
 
 _GUIDANCE = (
-    "模板可改写、自创。沿用宿主暖白纸面变量与控件，禁止深色背景、LaTeX、外链与网络请求。"
+    "若为注意力矩阵（matrix-attention）、协议/状态步进（stepper-flow）或函数曲线（function-plot），优先输出 ```viz-scene JSON。"
+    "自由画板可改写或自创 ```interactive-html，背景必须透明或使用 var(--ground)/var(--surface) 融入当前主题，严禁在浅色背景里硬编码黑底。"
+    "可使用内联 JS 与 window.MindNookViz.setupCanvas(canvas)，禁止外链与网络请求。"
     "数学和物理图对齐具体方程，标轴、振幅、夹角、辅助线与图例。"
     '连续参数用 .param-group 组合 <input type="range" class="slider"> 和 .num-input，双向实时同步。'
     "播放/暂停用 requestAnimationFrame 连续插值或渐进展开，禁止仅靠 setInterval 跳整数帧。"

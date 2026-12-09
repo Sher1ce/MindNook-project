@@ -42,6 +42,7 @@ MANAGED_ENV_KEYS = (
     "DEEPSEEK_FAST_MODEL",
     "VISION_MODEL",
     "TAVILY_API_KEY",
+    "ALLOW_SHARED_LLM_FALLBACK",
 )
 
 
@@ -69,10 +70,17 @@ class Settings(BaseSettings):
     vision_base_url: str = ""
     vision_timeout: float = Field(default=30.0, ge=5, le=90)
     tavily_api_key: str = ""
+    allow_shared_llm_fallback: bool = True
     chat_web_coverage_threshold: float = Field(default=0.34, ge=0.1, le=0.9)
     web_usage_daily_limit: int = Field(default=50, ge=0, le=100000)
     embeddings: str = "auto"
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
+    cloud_embedding_base_url: str = ""
+    cloud_embedding_api_key: str = ""
+    cloud_embedding_model: str = "BAAI/bge-m3"
+    cloud_rerank_base_url: str = ""
+    cloud_rerank_api_key: str = ""
+    cloud_rerank_model: str = "BAAI/bge-reranker-v2-m3"
     hf_endpoint: str = ""
     host: str = "127.0.0.1"
     port: int = 8000

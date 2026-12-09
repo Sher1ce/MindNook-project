@@ -101,15 +101,43 @@ def parse_html(html: str) -> list[ParsedPage]:
     return [ParsedPage(text, "正文")] if text else []
 
 
-MAX_PDF_OCR_PAGES = 20
-MAX_PDF_OCR_SECONDS = 30.0
+MAX_PDF_OCR_PAGES = 60
+MAX_PDF_OCR_SECONDS = 120.0
+MAX_AI_ENHANCE_PAGES = 20
 
 
-def parse_pdf(path: Path) -> list[ParsedPage]:
+def _native_markdown(path: Path, indices: list[int]) -> dict[int, str]:
+    if not indices:
+        return {}
+    from .pdf_quality import RENDER_LOCK
+
+    try:
+        # PyMuPDF also backs the PDF renderer and cannot run across threads.
+        with RENDER_LOCK:
+            import pymupdf4llm
+
+            chunks = pymupdf4llm.to_markdown(
+                str(path), pages=indices, page_chunks=True, use_ocr=False,
+            )
+        if len(chunks) != len(indices):
+            return {}
+        result = {}
+        for index, chunk in zip(indices, chunks):
+            markdown = decode_symbol_pua(chunk["text"]).strip()
+            if markdown and not re.fullmatch(r"[-\s]+", markdown):
+                result[index] = markdown
+        return result
+    except Exception:
+        # Keep pdfplumber text when the optional converter cannot handle the PDF.
+        return {}
+
+
+def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
     from ...config import get_settings
     from .pdf_layout import rebuild_lines
-    from .pdf_quality import inspect_page, recover_page
+    from .pdf_quality import OCR_BUDGET_WARNING, inspect_page, recover_page
     pages: list[ParsedPage] = []
+    native_indices = []
     try:
         limits.check_bytes(path.stat().st_size)
         with path.open("rb") as stream:
@@ -118,31 +146,42 @@ def parse_pdf(path: Path) -> list[ParsedPage]:
                     raise ParseError("PDF 页数超过处理上限，请拆分后重试")
         with pdfplumber.open(str(path)) as pdf:
             ocr_pages_used = 0
+            ai_pages_used = 0
             ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
             ocr_enabled = bool(get_settings().pdf_ocr_fallback)
             for index, page in enumerate(pdf.pages, 1):
                 lines = rebuild_lines(page.chars, page.edges)
-                quality = inspect_page(page.chars, lines)
-                needs_ocr = bool(quality["missing_symbols"] or quality["pua_count"] or not lines)
-                if quality["speculative_radical_only"] or not needs_ocr:
-                    warnings = list(quality["warnings"])
-                    source = "pdf_layout"
-                elif ocr_enabled and (ocr_pages_used >= MAX_PDF_OCR_PAGES or time.monotonic() > ocr_deadline):
-                    warnings = list(quality["warnings"])
-                    warnings.append("本地 OCR 兜底已达单次预算上限，该页采用快速文字提取")
-                    source = "pdf_layout"
+                image_count = len(getattr(page, "images", []) or [])
+                quality = inspect_page(page.chars, lines, image_count)
+                use_vision = ai_enhance and ai_pages_used < MAX_AI_ENHANCE_PAGES
+                warnings = list(quality["warnings"])
+                source = "pdf_layout"
+                if not quality["needs_ocr"]:
+                    native_indices.append(index - 1)
+                elif (ocr_enabled or ai_enhance) and (
+                    ocr_pages_used >= MAX_PDF_OCR_PAGES or time.monotonic() >= ocr_deadline
+                    or (ai_enhance and not use_vision and not ocr_enabled)
+                ):
+                    warnings.append(OCR_BUDGET_WARNING)
+                    source = "ocr_pending"
                 else:
-                    lines, warnings, source = recover_page(page, lines, quality)
-                    if ocr_enabled:
-                        ocr_pages_used += 1
-                text = clean_text('\n'.join(line['text'] for line in lines))
+                    if use_vision:
+                        ai_pages_used += 1
+                        lines, warnings, source = recover_page(page, lines, quality, ai_enhance=True)
+                    else:
+                        lines, warnings, source = recover_page(page, lines, quality)
+                    ocr_pages_used += bool(ocr_enabled or use_vision)
+                text = lines[0]["text"] if source == "vision_ocr" else clean_text('\n'.join(line['text'] for line in lines))
                 if not text:
                     warnings.append("解析质量警告：该页未提取到文字")
                 pages.append(ParsedPage(text, f"p.{index}",
                                         [f"p.{index}：{warning}" for warning in warnings], source))
+        for index, markdown in _native_markdown(path, native_indices).items():
+            pages[index].text = markdown
+            pages[index].source = "pdf_markdown"
     except Exception as exc:  # 加密 / 损坏 / 不支持的 PDF
         raise ParseError(f"PDF 解析失败：{exc}") from exc
-    return pages if any(page.text for page in pages) else []
+    return pages if any(page.text or page.source == "ocr_pending" for page in pages) else []
 
 
 _PPTX_SLIDE = re.compile(r"ppt/slides/slide([1-9][0-9]{0,8})\.xml")
@@ -151,6 +190,8 @@ _PPTX_MAX_ENTRIES = 2048
 _PPTX_MAX_EXPANDED = 64 * 1024 * 1024
 _PPTX_MAX_MEMBER = 16 * 1024 * 1024
 _PPTX_MAX_XML = 2 * 1024 * 1024
+_PPTX_MAX_OCR_IMAGES = 20
+_PPTX_MAX_OCR_SECONDS = 30.0
 _PPTX_MEDIA = re.compile(r"ppt/media/(?:[^/\\:%?#\x00-\x1f]+/)*[^/\\:%?#\x00-\x1f]+")
 
 
@@ -279,7 +320,8 @@ def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
             slides = sorted((int(match[1]), name) for name in names if (match := _PPTX_SLIDE.fullmatch(name)))
             pages = []
             ocr_images_used = 0
-            ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
+            ocr_image_limit = min(_PPTX_MAX_OCR_IMAGES, MAX_PDF_OCR_PAGES)
+            ocr_deadline = time.monotonic() + min(_PPTX_MAX_OCR_SECONDS, MAX_PDF_OCR_SECONDS)
             for number, name in slides:
                 lines = _pptx_lines(_pptx_xml(archive, name))
                 rels_path = f"ppt/slides/_rels/{PurePosixPath(name).name}.rels"
@@ -288,7 +330,7 @@ def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
                 notes = _pptx_lines(_pptx_xml(archive, notes_path), notes=True) if notes_path in names else []
                 if rels and sum(len("".join(line.split())) for line in lines) < 12:
                     for image in _pptx_images(archive, rels, names):
-                        if ocr_images_used >= MAX_PDF_OCR_PAGES or time.monotonic() >= ocr_deadline:
+                        if ocr_images_used >= ocr_image_limit or time.monotonic() >= ocr_deadline:
                             break
                         ocr_images_used += 1
                         if text := _pptx_image_text(archive, image, ocr_deadline):
@@ -304,11 +346,18 @@ def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
         raise ParseError("PPTX 文件损坏或无法读取，请重新另存为 .pptx 后上传") from exc
 
 
-def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
+def parse_file(path: Path, source_type: str, ai_enhance: bool = False) -> list[ParsedPage]:
     try:
         limits.check_bytes(path.stat().st_size)
         if source_type == "image":
             limits.check_image(path)
+            warnings = []
+            if ai_enhance:
+                from .ocr_vision import try_vision_markdown
+                markdown, warning = try_vision_markdown(path)
+                if markdown:
+                    return [ParsedPage(markdown, "截图正文", source="vision_ocr")]
+                warnings.append(warning)
             blocks = ocr_layout.build_layout(ocr.extract_items(path), *ocr.image_size(path))["blocks"]
             pages = []
             body = "\n".join(block["text"] for block in blocks
@@ -326,12 +375,15 @@ def parse_file(path: Path, source_type: str) -> list[ParsedPage]:
                     body_added = True
             if not pages:
                 raise ParseError("图片中未识别到文字")
+            pages[0].warnings.extend(warnings)
             return pages
         if source_type == "pptx":
             return parse_pptx(path)
         if source_type in {"pdf", "arxiv"}:
-            pages = parse_pdf(path)
-            if sum(len(page.text) for page in pages) < 50:
+            pages = parse_pdf(path, ai_enhance=True) if ai_enhance else parse_pdf(path)
+            if sum(len(page.text) for page in pages) < 50 and not any(
+                page.source in {"ocr_pending", "ocr_fallback", "vision_ocr"} for page in pages
+            ):
                 raise ParseError("可能是扫描版 PDF，未提取到文字")
             return pages
         if source_type == "docx":

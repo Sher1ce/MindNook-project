@@ -1,5 +1,7 @@
 @import "./styles/s4.css";
 @import "./styles/s5.css";
+@import "./styles/editorial.css";
+@import "./styles/landing.css";
 @import "/katex/katex.min.css";
 @config "./tailwind.config.js";
 
@@ -13,10 +15,10 @@
 @tailwind utilities;
 
 :root {
-  --ground: #ffffff; --canvas: #f9fafb; --surface: #f9f9f9;
-  --border: #eaeaea; --rule: #f3f3f3; --control-border: #d9d9d6;
-  --text: #1f201d; --muted: #636361; --accent: #333431; --accent-ink: #ffffff;
-  --active: #efefed;
+  --ground: #ffffff; --canvas: #faf9f5; --surface: #f5f0e8;
+  --border: #e6dfd8; --rule: #ebe6df; --control-border: #d8cfc4;
+  --text: #141413; --muted: #6c6a64; --accent: #2f5d50; --accent-ink: #ffffff;
+  --active: #efe9de;
   --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
   --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
   --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
@@ -30,7 +32,8 @@
   --font-display: "Instrument Serif", "Songti SC", "SimSun", "Noto Serif SC", serif;
   --font-mono: var(--font-sans);
   --radius-panel: 12px; --radius-control: 8px; --radius-row: 8px;
-  --shadow-float: 0 8px 24px rgba(20,20,19,.10), 0 2px 6px rgba(20,20,19,.06);
+  --shadow-card: 0 1px 2px rgba(20,20,19,.045), 0 3px 8px rgba(20,20,19,.025);
+  --shadow-float: 0 0 0 1px rgba(20,20,19,.04), 0 6px 18px rgba(20,20,19,.09), 0 1px 3px rgba(20,20,19,.06);
   --sidebar: var(--ground); --sidebar-border: var(--border);
   --sidebar-text: var(--text); --sidebar-muted: var(--muted);
   --sidebar-active: var(--active); --sidebar-active-text: var(--text);
@@ -50,6 +53,10 @@
 }
 
 /* 晴日 B-lite：明亮浅底 + 饱和主色 + 大圆角 + 无衬线标题 */
+:root:is([data-theme="sunny"], [data-theme="night"], [data-theme="mist"], [data-theme="cartoon"]) {
+  --shadow-card: 0 1px 2px rgba(20,24,18,.03);
+  --shadow-float: 0 8px 24px rgba(20,20,19,.10), 0 2px 6px rgba(20,20,19,.06);
+}
 :root[data-theme="sunny"] {
   --ground: #ffffff; --canvas: #eff8ff; --surface: #f6fbff;
   --border: #dbe7f5; --rule: #e8f1fa; --control-border: #c7d8ec;
@@ -69,21 +76,25 @@
   --illus-glow: none;
 }
 
-/* 夜幕 C-lite：浅灰画布 + 深色侧栏 + 电光蓝 + 锐利小圆角 + 等宽数字 */
+/* 夜幕：深色石墨画布 + 翠绿强调 + 锐利小圆角 + 等宽数字 */
 :root[data-theme="night"] {
-  --ground: #ffffff; --canvas: #f2f4f6; --surface: #f7f8fa;
-  --border: #e3e6ea; --rule: #eceef1; --control-border: #d2d7dd;
-  --text: #12161a; --muted: #5b6672; --accent: #1565e0; --accent-ink: #ffffff;
-  --active: #e6ecf5;
-  --status-positive: #1c7a4d; --status-negative: #c23b3b; --status-warning: #9a6a10;
-  --status-corrected: #1565e0;
+  color-scheme: dark;
+  --ground: #14161a; --canvas: #0c0d0f; --surface: #1b1e24;
+  --border: #262b34; --rule: #1f242c; --control-border: #323946;
+  --text: #f3f5f8; --muted: #8e98a8; --accent: #10b981; --accent-ink: #07130f;
+  --active: #252a33;
+  --status-positive: #67d7a3; --status-negative: #ffa1a1; --status-warning: #f0c879;
+  --status-corrected: #96c7ff;
+  --mastery-0-ink: #a5adbb; --mastery-1-ink: #8ed3ed; --mastery-2-ink: #93bcff;
+  --mastery-3-ink: #6ce1ae; --mastery-4-ink: #83d08e; --mastery-5-ink: #f0c879;
+  --border-strong: var(--control-border);
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
-  --sidebar: #1b1f24; --sidebar-border: #2a3038;
-  --sidebar-text: #e8ebee; --sidebar-muted: #9aa4af;
-  --sidebar-active: #2a323c; --sidebar-active-text: #ffffff;
-  --sidebar-accent: #7db8ff;
+  --sidebar: #101216; --sidebar-border: #1e232b;
+  --sidebar-text: #f3f5f8; --sidebar-muted: #8e98a8;
+  --sidebar-active: #1f242d; --sidebar-active-text: #ffffff;
+  --sidebar-accent: #34d399;
   /* 夜幕：极简线性插画 + 微弱发光；填色透明，只留线。 */
   --illus-outline: #7db8ff; --illus-paper: transparent; --illus-shine: #d8ecff;
   --illus-green: transparent; --illus-yellow: transparent; --illus-orange: transparent;
@@ -156,7 +167,7 @@
   }
   textarea { @apply rounded-row; }
   input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
-  ::selection { background: color-mix(in srgb, var(--accent) 18%, white); color: var(--text); }
+  ::selection { background: color-mix(in srgb, var(--accent) 24%, var(--ground)); color: var(--text); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { @apply rounded-control border-2 border-solid border-transparent bg-control bg-clip-content; }
@@ -220,9 +231,9 @@
   .nav-link { @apply text-muted; }
   .nav-link[aria-current="page"] { @apply border-transparent bg-accent font-semibold text-accent-ink; border-radius: 8px; }
   .filter-pill[aria-pressed="true"] { @apply border-transparent bg-active font-medium text-text; }
-  .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, white); }
-  .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, white); }
-  .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, white); }
+  .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, var(--ground)); }
+  .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, var(--ground)); }
+  .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, var(--ground)); }
   /* Duolingo 激励型（B）：粗描边 + 主色胶囊 + 闯关卡片。换肤时只变 token，不改布局。 */
   .b-card { border: 2px solid var(--border-strong); border-radius: var(--radius-panel); background: var(--ground); }
   .b-card-hover:hover { border-color: var(--accent); }
@@ -493,9 +504,6 @@ aside[aria-label="应用侧栏"] .nav-link { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { background: var(--sidebar-active); color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .nav-link[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
 aside[aria-label="应用侧栏"] :focus-visible { outline-color: var(--sidebar-accent) !important; }
-.auth-hero-panel {
-  background-image: radial-gradient(circle at top right, color-mix(in srgb, var(--accent) 8%, transparent), transparent 58%);
-}
 
 /* 内容区（Markdown/助教）标题保持正文无衬线，避免衬线合成粗体失真 */
 .markdown h1, .markdown h2, .markdown h3,

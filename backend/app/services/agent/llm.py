@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 _PRECISION_INTENT = re.compile(
     r"推导|证明|公式|算式|方程|极限|导数|求导|微分|积分|泰勒|矩阵|函数|编程|代码|算法|"
-    r"画(?:个|张|一个|一张)?图|绘图|作图|画板|曲线|图像|图形|图示|动画|可视化|interactive-html|"
+    r"画(?:个|张|一个|一张)?图|绘图|作图|画板|曲线|图像|图形|图示|动画|可视化|viz-scene|interactive-html|"
     r"(?<![a-z0-9_])(?:python|javascript|typescript|sql|latex|svg|canvas)(?![a-z0-9_])",
     re.IGNORECASE,
 )
@@ -30,6 +30,7 @@ def resolve_chat_temperature(*, mode: str = "tutor", question: str = "", has_ima
     if has_tools or json_mode:
         return 0.15
     if (mode == "material" or has_images or has_sources or _PRECISION_INTENT.search(question)
+            or "viz-scene" in assistant_preview.casefold()
             or "interactive-html" in assistant_preview.casefold()):
         return 0.40
     return 0.55

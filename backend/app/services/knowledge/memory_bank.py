@@ -26,7 +26,8 @@ from ...schemas.ai_assistant import QueryLearnerMemoryArgs
 from . import memory_bank_ops
 from ..agent.ai_contract import CODE_FORBIDDEN, ToolError, ToolOutput, iso_utc, safe_error_code
 from ..platform.auth_context import current_user_id
-from .memory_lifecycle import add_or_reuse_memory, supersede_conflicting_core_preferences
+from .memory_lifecycle import add_or_reuse_memory, supersede_conflicting_core_preferences, wakeup_candidates
+from .memory_self_manage import select_wakeup_memories
 
 __all__ = [
     "ArchiveSessionIn", "ConsolidateIn", "ConsolidateOut", "MemoryCreateIn",
@@ -80,7 +81,9 @@ def _normalize_error_tag(tag: str | None, fallback_text: str = "") -> str | None
     code = safe_error_code(fallback_text)
     return None if code == "unknown" else code
 
-def create_memory(db: Session, body: MemoryCreateIn, user_id: str | None = None) -> LearnerMemory:
+def create_memory(
+    db: Session, body: MemoryCreateIn, user_id: str | None = None, *, reconcile_observation: bool = False,
+) -> LearnerMemory:
     uid = user_id or current_user_id()
     refs = _ensure_owned_refs(
         db, uid, subject_id=body.subject_id, chapter_id=body.chapter_id,
@@ -101,7 +104,29 @@ def create_memory(db: Session, body: MemoryCreateIn, user_id: str | None = None)
         attempt_count=body.attempt_count, occurrence_count=body.occurrence_count,
         source_ref=body.source_ref, detail=body.detail or {},
     )
-    return add_or_reuse_memory(db, row, body.model_fields_set, match_title=bool(body.title))
+    return add_or_reuse_memory(db, row, body.model_fields_set, match_title=bool(body.title),
+                               reconcile_observation=reconcile_observation)
+
+
+def wakeup_harness_notes(factory, user_id: str, subject_id: str | None = None) -> list[dict[str, str]]:
+    """Project a bounded set of attributable memory notes without touching the chat transaction."""
+    try:
+        with factory() as db:
+            notes = []
+            for row in wakeup_candidates(db, user_id, subject_id):
+                summary = " ".join(f"{row.title[:22]} {row.summary}".split())
+                note = {"source_ref": f"memory:{row.id}", "summary": ""}
+                room = 98 - len(json.dumps(note, ensure_ascii=False, separators=(",", ":")))
+                while room > 0 and summary:
+                    note["summary"] = summary[:room]
+                    if len(json.dumps(note, ensure_ascii=False, separators=(",", ":"))) <= 98:
+                        notes.append(note)
+                        break
+                    room -= 1
+            return notes
+    except Exception:
+        logger.debug("对话记忆唤醒失败", exc_info=True)
+        return []
 
 def list_memories(
     db: Session, *, user_id: str | None = None, tier: str | None = None,
@@ -380,6 +405,12 @@ def query_learner_memory(db: Session, user_id: str, args: QueryLearnerMemoryArgs
         if chapter is None or chapter.user_id != user_id:
             raise ToolError(CODE_FORBIDDEN, "未找到指定章节")
 
-    return memory_bank_ops.query_legacy_memories(
+    result = memory_bank_ops.query_legacy_memories(
         db, user_id, args, tiers=MEMORY_TIERS, format_timestamp=iso_utc,
     )
+    if not any((args.query, args.subject_id, args.chapter_id, args.tier, args.event_kind, args.include_resolved)):
+        wakeups = select_wakeup_memories(db, user_id, min(5, args.limit))
+        if wakeups:
+            result.data["wakeup_memory_ids"] = [memory.id for memory in wakeups]
+            result.empty = False
+    return result

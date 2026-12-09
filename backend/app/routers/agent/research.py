@@ -10,12 +10,19 @@ from sqlalchemy.orm import Session
 from ...db import get_db
 from ...models import Document
 from ...schemas import ResearchIngestIn, ResearchIngestOut
+from ...services.agent import research
 from ...services.materials import documents as service
 from ...services.platform import limits
 from ...services.platform.auth_context import current_user_id
+from ...services.platform.user_llm_secrets import resolve_effective_llm_config
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/research", tags=["研究"])
+
+
+@router.get("/web-usage")
+def web_usage(db: Session = Depends(get_db)):
+    return research.web_usage_status(db, resolve_effective_llm_config())
 
 
 def download(url: str):

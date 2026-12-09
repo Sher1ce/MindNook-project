@@ -31,8 +31,11 @@ TOOL_NAMES = {"search_knowledge_points", "search_chunks", "get_mastery",
               "get_mistakes", "get_review_due", "get_learning_path", "query_learner_memory",
               "list_documents", "list_courses", "get_document_outline", "read_document_section",
               "verify_math", "get_wisdom_status", "grade_english_essay", "lookup_vocab", "get_paper_summary",
-              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions", "remember_learner_memory", "ocr_extract_image", "workspace_list", "workspace_read", "workspace_write", "get_viz_template", "get_topic_snapshot", "run_code_sandbox"}
+              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions", "remember_learner_memory", "ocr_extract_image", "workspace_list", "workspace_read", "workspace_write", "get_viz_template", "get_topic_snapshot", "run_code_sandbox",
+              "create_english_study_plan", "navigate_to_page", "create_study_course", "save_text_to_library",
+              "update_course_outline", "upsert_lesson_content", "list_knowledge_points", "web_search"}
 ENVELOPE_KEYS = {"status", "data", "as_of_utc", "source_versions", "truncated"}
+OPTIONAL_ENVELOPE_KEYS = {"reason_code", "retryable", "elapsed_ms"}
 
 
 # ---- 调用与造数 ----
@@ -47,7 +50,11 @@ def call(client, name, arguments=None, budget_session_id=None):
 
 
 def assert_envelope(body):
-    assert set(body) in (ENVELOPE_KEYS, ENVELOPE_KEYS | {"reason_code"}), body
+    assert ENVELOPE_KEYS <= set(body) <= ENVELOPE_KEYS | OPTIONAL_ENVELOPE_KEYS, body
+    if "elapsed_ms" in body:
+        assert isinstance(body["elapsed_ms"], float) and body["elapsed_ms"] >= 0
+    if "retryable" in body:
+        assert isinstance(body["retryable"], bool)
     assert body["as_of_utc"].endswith("Z")
     assert isinstance(body["source_versions"], list)
     assert isinstance(body["truncated"], bool)
@@ -65,6 +72,7 @@ def failure(client, name, arguments=None, *, status, code):
     body = assert_envelope(call(client, name, arguments))
     assert body["status"] == status, body
     assert body["reason_code"] == code, body
+    assert body["retryable"] is (code in {"TIMEOUT", "UNAVAILABLE"})
     assert body["data"] is None
     assert body["source_versions"] == []
     assert body["truncated"] is False
@@ -161,6 +169,7 @@ def test_registry_envelope_and_unknown_tool(client, db_session):
     point = make_point(db_session, "信封点")
     body = success(client, "get_mastery", {"point_id": point.id})
     assert body["status"] == "ok"
+    assert body["elapsed_ms"] >= 0
     assert body["truncated"] is False and body["source_versions"] == []
     empty = success(client, "get_review_due", {})
     assert empty["status"] == "empty" and empty["data"]["total"] == 0
@@ -238,8 +247,8 @@ def test_search_chunks_contract(client, db_session):
     assert set(data) == {"items", "total_returned"}
     assert 1 <= data["total_returned"] <= 4
     item = data["items"][0]
-    assert set(item) == {"chunk_id", "text", "locator", "doc_id", "title",
-                         "version", "source_ref"}
+    assert set(item) - {"parent_context"} == {"chunk_id", "text", "locator", "doc_id", "title",
+                                             "version", "source_ref"}
     assert (item["doc_id"], item["title"]) == (document["id"], "应力集中讲义")
     assert item["locator"] and "应力集中" in item["text"]
     assert item["source_ref"] == f"chunk:{item['chunk_id']}"
@@ -494,6 +503,7 @@ def test_timeout_is_structured_not_500(client, monkeypatch):
                            user_id="local", timeout=0.05)
     assert result["status"] == "unavailable"
     assert result["reason_code"] == "TIMEOUT"
+    assert result["retryable"] is True
     assert result["data"] is None
 
 

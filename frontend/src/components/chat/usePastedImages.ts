@@ -11,7 +11,8 @@ export interface PastedImageItem {
   error?: string;
 }
 
-const MAX_PASTED_IMAGES = 3;
+const MAX_PASTED_IMAGES = 9;
+const NO_IMAGES: PastedImageItem[] = [];
 const EXT_BY_MIME: Record<string, string> = {
   "image/png": ".png",
   "image/jpeg": ".jpg",
@@ -50,11 +51,17 @@ export function extractClipboardImages(clipboardData: DataTransfer | null): File
 }
 
 /** 管理对话输入框中的粘贴/拖拽/上传图片与自动 OCR 识图。 */
-export function usePastedImages() {
+export function usePastedImages(maxImages = MAX_PASTED_IMAGES, draftKey = "") {
   const toast = useToast();
-  const [images, setImages] = useState<PastedImageItem[]>([]);
-  const imagesRef = useRef<PastedImageItem[]>([]);
-  imagesRef.current = images;
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, PastedImageItem[]>>(() => new Map());
+  const draftsRef = useRef(new Map<string, PastedImageItem[]>());
+  const images = drafts.get(draftKey) ?? NO_IMAGES;
+  const setImages = useCallback((update: (old: PastedImageItem[]) => PastedImageItem[]) => {
+    const next = new Map(draftsRef.current);
+    next.set(draftKey, update(next.get(draftKey) ?? []));
+    draftsRef.current = next;
+    setDrafts(next);
+  }, [draftKey]);
   const urlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -81,7 +88,7 @@ export function usePastedImages() {
         prev.map((item) => (item.id === id ? { ...item, status: "error", error: msg } : item)),
       );
     }
-  }, []);
+  }, [setImages]);
 
   const addFiles = useCallback(
     (rawFiles: File[]) => {
@@ -97,13 +104,13 @@ export function usePastedImages() {
       }
       if (!valid.length) return;
 
-      const remaining = MAX_PASTED_IMAGES - imagesRef.current.length;
+      const remaining = maxImages - (draftsRef.current.get(draftKey)?.length ?? 0);
       if (remaining <= 0) {
-        toast(`单次最多附加 ${MAX_PASTED_IMAGES} 张图片`);
+        toast(`单次最多附加 ${maxImages} 张图片`);
         return;
       }
       const accepted = valid.slice(0, remaining);
-      if (valid.length > remaining) toast(`单次最多附加 ${MAX_PASTED_IMAGES} 张图片，已截取前 ${remaining} 张`);
+      if (valid.length > remaining) toast(`单次最多附加 ${maxImages} 张图片，已截取前 ${remaining} 张`);
 
       const created: PastedImageItem[] = accepted.map((file) => {
         const previewUrl = URL.createObjectURL(file);
@@ -117,12 +124,12 @@ export function usePastedImages() {
         };
       });
 
-      setImages((prev) => [...prev, ...created].slice(0, MAX_PASTED_IMAGES));
+      setImages((prev) => [...prev, ...created]);
       for (const item of created) {
         void encodeOne(item.id, item.file);
       }
     },
-    [encodeOne, toast],
+    [draftKey, encodeOne, maxImages, setImages, toast],
   );
 
   const handlePaste = useCallback(
@@ -144,7 +151,7 @@ export function usePastedImages() {
       }
       return prev.filter((item) => item.id !== id);
     });
-  }, []);
+  }, [setImages]);
 
   const clearImages = useCallback(() => {
     setImages((prev) => {
@@ -154,7 +161,7 @@ export function usePastedImages() {
       }
       return [];
     });
-  }, []);
+  }, [setImages]);
 
   const hasReading = images.some((item) => item.status === "reading");
   const hasReadyImages = images.some((item) => item.status === "ready" && item.dataUrl.length > 0);

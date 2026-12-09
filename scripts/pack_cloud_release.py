@@ -1,18 +1,24 @@
 """Build a clean source tarball for Alibaba Cloud ECS deployment."""
 from __future__ import annotations
 
+import os
 import secrets
 import tarfile
+from io import BytesIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "dist" / "cloud-release"
 OUT_TAR = OUT_DIR / "MindNook-cloud-src.tar.gz"
 DESKTOP_ZIP = ROOT / "dist" / "downloads" / "MindNook-Windows-Desktop.zip"
+UPDATE_SCRIPT = Path("scripts/update_cloud.sh")
 
-SKIP_PARTS = {
+SKIP_ANY_DIRS = {
     ".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
-    "node_modules", "dist", "build", "data", "logs", ".agent-collab", ".taste-skill", ".b2_tmp",
+    "node_modules",
+}
+SKIP_ROOT_DIRS = {
+    "dist", "build", "data", "logs", ".agent-collab", ".taste-skill", ".b2_tmp",
     "samples", "docs", "tests",
 }
 SKIP_FILES = {".env", ".env.local"}
@@ -20,7 +26,9 @@ SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".zip"}
 
 
 def should_include(rel: Path) -> bool:
-    if any(part in SKIP_PARTS for part in rel.parts):
+    if any(part in SKIP_ANY_DIRS for part in rel.parts):
+        return False
+    if rel.parts and rel.parts[0] in SKIP_ROOT_DIRS:
         return False
     if rel.name in SKIP_FILES:
         return False
@@ -31,17 +39,44 @@ def should_include(rel: Path) -> bool:
     return True
 
 
+def _iter_source_files() -> list[Path]:
+    collected: list[Path] = []
+    for root_str, dirnames, filenames in os.walk(ROOT, topdown=True, onerror=lambda _err: None):
+        root_path = Path(root_str)
+        rel_root = root_path.relative_to(ROOT)
+        kept_dirs: list[str] = []
+        for dirname in dirnames:
+            if dirname in SKIP_ANY_DIRS or dirname.startswith(".pytest-") or dirname.startswith("Projectsstudy-agent"):
+                continue
+            if rel_root == Path(".") and dirname in SKIP_ROOT_DIRS:
+                continue
+            if rel_root == Path("frontend") and dirname == "dist":
+                continue
+            kept_dirs.append(dirname)
+        dirnames[:] = kept_dirs
+        for filename in filenames:
+            file_path = root_path / filename
+            if should_include(file_path.relative_to(ROOT)):
+                collected.append(file_path)
+    collected.sort()
+    return collected
+
+
 def build_tarball() -> tuple[Path, int]:
+    updater = ROOT / UPDATE_SCRIPT
+    updater_content = updater.read_bytes().replace(b"\r\n", b"\n")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     count = 0
     with tarfile.open(OUT_TAR, "w:gz") as tar:
-        for path in sorted(ROOT.rglob("*")):
-            if not path.is_file():
-                continue
+        for path in _iter_source_files():
             rel = path.relative_to(ROOT)
-            if not should_include(rel):
-                continue
-            tar.add(path, arcname=rel.as_posix())
+            if rel == UPDATE_SCRIPT:
+                entry = tar.gettarinfo(str(path), rel.as_posix())
+                entry.size = len(updater_content)
+                entry.mode = 0o755
+                tar.addfile(entry, BytesIO(updater_content))
+            else:
+                tar.add(path, arcname=rel.as_posix())
             count += 1
     return OUT_TAR, count
 

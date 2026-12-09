@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { api } from "../api/client";
 import type { Course } from "../api/types";
 import { Button } from "../components/Button";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { CourseCard } from "../components/CourseCard";
 import { CourseBootstrapModal } from "../components/CourseBootstrapModal";
 import { CourseWizardModal } from "../components/CourseWizardModal";
@@ -25,6 +26,7 @@ export function CoursesPage() {
   const [pending, setPending] = useState(pendingCourseGeneration);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
+  const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const requests = useMemo(() => new CourseRequestGate(), []);
 
   const load = useCallback(async (after?: string) => {
@@ -71,6 +73,16 @@ export function CoursesPage() {
       document.removeEventListener("visibilitychange", visible);
     };
   }, [load, requests]);
+
+  async function deleteCourse(course: Course) {
+    await api.deleteCourse(course.id);
+    requests.cancel();
+    setCourses(current => current.filter(item => item.id !== course.id));
+    setTotal(current => Math.max(0, current - 1));
+    setLoading(false);
+    toast("课程已删除", "success");
+    if (cursor === course.id) void load();
+  }
 
   return (
     <>
@@ -122,7 +134,7 @@ export function CoursesPage() {
         />
       ) : (
         <div className="stagger-list grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {courses.map((course) => <CourseCard key={course.id} course={course} />)}
+          {courses.map((course) => <CourseCard key={course.id} course={course} onDelete={setCourseToDelete} />)}
         </div>
       )}
 
@@ -130,6 +142,16 @@ export function CoursesPage() {
         <Button variant="secondary" onClick={() => void load(cursor)}>加载更多课程</Button>
         <span className="text-sm text-muted">已显示 {courses.length} / {total} 门</span>
       </div>}
+
+      {courseToDelete && (
+        <ConfirmActionDialog
+          title="删除课程"
+          description={`确定删除《${courseToDelete.title}》及其课时？此操作无法撤销。`}
+          confirmLabel="删除课程"
+          onConfirm={() => deleteCourse(courseToDelete)}
+          onClose={() => setCourseToDelete(null)}
+        />
+      )}
 
       {wizard && (
         <CourseWizardModal

@@ -2,18 +2,13 @@ import { useEffect, useId, useState } from "react";
 import { api } from "../api/client";
 import type { LLMConfig } from "../api/types";
 import { Button } from "./Button";
+import { LLM_PRESETS, PersonalLLMConfigPanel } from "./PersonalLLMConfigPanel";
 import { useToast } from "./Toast";
-
-const PRESETS = [
-  { label: "DeepSeek 默认", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", vision: true },
-  { label: "DeepSeek 推理", baseUrl: "https://api.deepseek.com", model: "deepseek-reasoner", vision: false },
-  { label: "智谱免费 (GLM-4-Flash)", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", vision: false },
-  { label: "OpenAI 兼容", baseUrl: "https://api.openai.com/v1", model: "gpt-4o", vision: true },
-] as const;
 
 export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const toast = useToast();
   const fastModelId = useId();
+  const fallbackHintId = useId();
   const [config, setConfig] = useState<LLMConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -23,7 +18,8 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const [model, setModel] = useState("deepseek-chat");
   const [fastModel, setFastModel] = useState("");
   const [visionEnabled, setVisionEnabled] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [allowSharedFallback, setAllowSharedFallback] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(true);
   const [tavilyKey, setTavilyKey] = useState("");
 
   useEffect(() => {
@@ -36,6 +32,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
         setModel(data.model || "deepseek-chat");
         setFastModel(data.fast_model ?? "");
         setVisionEnabled(Boolean(data.vision_enabled));
+        setAllowSharedFallback(data.allow_shared_llm_fallback ?? true);
       })
       .catch((error) => {
         if (live) toast(error);
@@ -58,6 +55,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
         model: model.trim() || "deepseek-chat",
         fast_model: fastModel.trim(),
         vision_enabled: visionEnabled,
+        allow_shared_llm_fallback: allowSharedFallback,
         tavily_api_key: options?.clearTavilyKey ? null : tavilyKey.trim() || null,
         clear_tavily_key: Boolean(options?.clearTavilyKey),
       });
@@ -68,6 +66,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       setModel(updated.model);
       setFastModel(updated.fast_model ?? "");
       setVisionEnabled(updated.vision_enabled);
+      setAllowSharedFallback(updated.allow_shared_llm_fallback ?? allowSharedFallback);
       toast("模型与密钥配置已保存并立即生效。", "success");
       onSaved?.();
     } catch (error) {
@@ -78,37 +77,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   }
 
   if (!loading && config && config.can_edit === false) {
-    return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
-          <div>
-            <h2 className="text-base font-semibold text-text">模型与 API 密钥</h2>
-            <p className="mt-1 text-xs text-muted">当前处于云端托管模式，主模型与密钥由管理员统一维护。</p>
-          </div>
-          <span className="rounded-control border border-accent/30 bg-surface px-2.5 py-1 text-xs font-medium text-accent">
-            {config.configured ? "云端模型已就绪" : "等待管理员配置密钥"}
-          </span>
-        </div>
-        <dl className="divide-y divide-line border-t border-b border-line text-sm">
-          <div className="flex items-center justify-between gap-3 py-2.5">
-            <dt className="font-medium text-text">当前主模型</dt>
-            <dd className="text-muted">{config.model || "未指定"}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 py-2.5">
-            <dt className="shrink-0 font-medium text-text">轻量快模型</dt>
-            <dd className="min-w-0 break-words text-right text-muted">{config.fast_model || "复用主模型"}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 py-2.5">
-            <dt className="font-medium text-text">识图能力</dt>
-            <dd className="text-muted">{config.vision_enabled ? "多模态识图" : "离线 OCR"}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 py-2.5">
-            <dt className="font-medium text-text">联网检索</dt>
-            <dd className="text-muted">{config.tavily_configured ? "已由管理员开启" : "未开启"}</dd>
-          </div>
-        </dl>
-      </div>
-    );
+    return <PersonalLLMConfigPanel onSaved={onSaved} />;
   }
 
   return (
@@ -131,7 +100,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted">快速预设</span>
-        {PRESETS.map((preset) => (
+        {LLM_PRESETS.map((preset) => (
           <button
             key={preset.label}
             type="button"
@@ -143,7 +112,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             }}
             className="rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-text transition-colors hover:border-accent"
           >
-            {preset.label}
+            {"adminLabel" in preset ? preset.adminLabel : preset.label}
           </button>
         ))}
       </div>
@@ -236,6 +205,23 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             </span>
           </label>
         </div>
+        <label className="flex items-start gap-2.5 py-3.5">
+          <input
+            type="checkbox"
+            role="switch"
+            className="mt-1"
+            checked={allowSharedFallback}
+            disabled={loading || saving}
+            aria-describedby={fallbackHintId}
+            onChange={(event) => setAllowSharedFallback(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium text-text">允许普通成员使用站点共享体验额度</span>
+            <span id={fallbackHintId} className="mt-1 block text-sm text-muted">
+              关闭后，未配置个人密钥的普通成员将无法消耗你的共享额度
+            </span>
+          </span>
+        </label>
       </div>
 
       <div>
@@ -250,8 +236,18 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
         {showAdvanced && (
           <div className="mt-3 space-y-3 rounded-row border border-line bg-surface p-3.5 text-sm">
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-text">
-                联网搜索 Tavily 密钥（可选 · {config?.tavily_configured ? `已配置 ${config.tavily_key_masked}` : "未配置"}）
+              <span className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-text">
+                <span>
+                  联网搜索 Tavily 密钥（可选 · {config?.tavily_configured ? `已配置 ${config.tavily_key_masked}` : "未配置"}）
+                </span>
+                <a
+                  href="https://app.tavily.com/home"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-accent hover:underline"
+                >
+                  前往 Tavily 免费获取 ↗
+                </a>
               </span>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -270,6 +266,14 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                 )}
               </div>
             </label>
+            <details className="rounded-control border border-line bg-ground px-3 py-2 text-xs leading-5 text-muted">
+              <summary className="w-fit cursor-pointer font-medium text-text">1 分钟免费配置 Tavily 教程</summary>
+              <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                <li>点击上方「前往 Tavily 免费获取」，使用邮箱或 GitHub / Google 登录（每月免费 1,000 次检索）。</li>
+                <li>在 API Keys 区域生成并复制 <code className="rounded bg-surface px-1 py-0.5 text-[11px] text-text">tvly-</code> 开头的密钥。</li>
+                <li>粘贴到上方输入框后点击「保存配置」，全站联网检索即刻生效。</li>
+              </ol>
+            </details>
             {config?.data_dir && (
               <p className="text-xs text-muted">
                 本地数据目录：<code className="rounded bg-ground px-1.5 py-0.5 text-text">{config.data_dir}</code>

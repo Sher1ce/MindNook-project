@@ -3,7 +3,7 @@
 FROM node:20-alpine AS frontend
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+RUN npm ci --registry=https://registry.npmmirror.com
 COPY frontend/ ./
 RUN npm run build
 
@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i 's/deb.debian.org/mirrors.aliyun.com/g' /etc/apt/sources.list.d/debian.sources && apt-get update && apt-get install -y --no-install-recommends \
     sqlite3 \
     libglib2.0-0 \
     libgl1 \
@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd -u 1000 -g mindnook -m -s /bin/sh mindnook
 
 COPY requirements-cloud.txt ./requirements-cloud.txt
-RUN pip install --no-cache-dir -r requirements-cloud.txt
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements-cloud.txt
 
 COPY backend/ ./backend/
 COPY --from=frontend /app/frontend/dist ./frontend/dist

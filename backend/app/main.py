@@ -30,6 +30,7 @@ from .routers.system.auth import router as auth
 from .routers.agent.chat import router as chat
 from .routers.review.checkin import router as checkin
 from .routers.system.data import router as data_portability
+from .routers.system.feedback import router as feedback
 from .routers.materials.documents import router as documents
 from .routers.materials.ocr import router as ocr
 from .routers.teaching.quizzes import router as quizzes
@@ -137,10 +138,14 @@ class SPAFiles(StaticFiles):
             response = await super().get_response(path, scope)
         except HTTPException as exc:
             if exc.status_code == 404 and scope["method"] in {"GET", "HEAD"}:
-                return FileResponse(Path(self.directory) / "index.html")
+                return FileResponse(Path(self.directory) / "index.html", headers={"Cache-Control": "no-cache"})
             raise
         if response.status_code == 404 and scope["method"] in {"GET", "HEAD"}:
-            return FileResponse(Path(self.directory) / "index.html")
+            return FileResponse(Path(self.directory) / "index.html", headers={"Cache-Control": "no-cache"})
+        if normalized in {"", "index.html"}:
+            response.headers["Cache-Control"] = "no-cache"
+        elif normalized == "sw.js":
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return response
 
 
@@ -148,7 +153,7 @@ def create_app(dist_dir=None) -> FastAPI:
     cloud_auth = get_settings().auth_enabled
     application = FastAPI(
         title="MindNook",
-        version="3.0.0",
+        version="3.5.0",
         lifespan=lifespan,
         docs_url=None if cloud_auth else "/docs",
         redoc_url=None if cloud_auth else "/redoc",
@@ -169,7 +174,7 @@ def create_app(dist_dir=None) -> FastAPI:
                    knowledge, mistakes, cram, word_plan, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
-                   data_portability, memories, wisdom, workspace, auth):
+                   data_portability, memories, wisdom, workspace, auth, feedback):
         application.include_router(router, prefix="/api")
     application.include_router(checkin)
 

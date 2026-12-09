@@ -46,7 +46,7 @@ const navGroups: NavGroup[] = [
     key: "learn",
     label: "学习",
     items: [
-      { to: "/subjects", label: "课程学习", Icon: GraduationCap },
+      { to: "/courses", label: "课程学习", Icon: GraduationCap, match: (p) => p === "/courses" || p.startsWith("/courses/") },
       { to: "/practice", label: "巩固自测", Icon: ClipboardList },
       { to: "/english", label: "单词作文", Icon: BookMarked },
     ],
@@ -57,7 +57,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: "/knowledge/heatmap", label: "掌握热力图", Icon: Flame },
       { to: "/memories", label: "智慧库", Icon: Brain, match: (p) => p === "/memories" || p === "/wisdom" },
-      { to: "/notes/archive", label: "学习档案", Icon: Archive, match: (p) => p === "/notes/archive" || p === "/workspace" },
+      { to: "/notes/archive", label: "笔记与收藏", Icon: Archive, match: (p) => p === "/notes/archive" || p === "/workspace" },
       { to: "/library", label: "资料库", Icon: FolderOpen },
     ],
   },
@@ -107,7 +107,7 @@ function Navigation({
   const [creatingSession, setCreatingSession] = useState(false);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
-  const version = !health?.version || health.version.startsWith("Beta") ? "v3.0" : health.version;
+  const version = !health?.version || health.version.startsWith("Beta") ? "v3.5" : health.version;
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";

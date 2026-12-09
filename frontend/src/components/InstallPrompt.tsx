@@ -105,7 +105,7 @@ export function InstallPrompt() {
     } finally { setInstalling(false); }
   };
 
-  const showInstall = !installed && prompt && ["/", "/library", "/settings"].includes(pathname);
+  const showInstall = !installed && prompt && ["/library", "/settings"].includes(pathname);
   return <>
     {showInstall && footer && createPortal(
       <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-panel border border-line bg-ground p-4" aria-label="安装应用">

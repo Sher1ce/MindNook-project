@@ -1,16 +1,19 @@
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextvars import copy_context
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import httpx
 import trafilatura
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
 
-from ...config import get_settings
 from ..materials import downloads
 from ..materials.parsing import clean_text
+from ..platform.user_llm_secrets import resolve_effective_llm_config
 
 
 class SearchNotConfigured(Exception):
@@ -28,17 +31,21 @@ class WebSearchError(SearchError):
 
 
 class PageFetchError(SearchError):
-    """网页正文抓取失败；reason 用于降级原因（timeout/error/blocked/empty）。"""
+    """网页正文抓取失败；reason 区分超时、访问限制与无正文。"""
 
     def __init__(self, message: str, *, reason: str = "error"):
         super().__init__(message)
         self.reason = reason
 
 
+class _FreeSearchError(SearchError, SearchNotConfigured):
+    """Preserve the legacy missing-Tavily exception on total provider failure."""
+
+
 def search_web(query: str, max_results: int = 5, timeout: float | None = None) -> list[dict]:
-    key = get_settings().tavily_api_key.strip()
-    if not key:
-        raise SearchNotConfigured("未配置 TAVILY_API_KEY，请前往 tavily.com 申请并在 .env 中填写后重启")
+    key = resolve_effective_llm_config().tavily_api_key
+    if not key.strip():
+        return _search_free(query, max_results, timeout)
     try:
         response = httpx.post(
             "https://api.tavily.com/search",
@@ -60,7 +67,7 @@ def search_for_chat(query: str, max_results: int = 5, timeout: float = 8.0) -> l
     # HTTPX 的 timeout 分别约束网络各阶段；额外限制总等待时间，慢速响应也不能阻塞对话。
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chat-web-search")
     try:
-        future = executor.submit(search_web, query, max_results, timeout=timeout)
+        future = executor.submit(copy_context().run, search_web, query, max_results, timeout=timeout)
         return future.result(timeout=timeout)
     except Exception as exc:
         timed_out = isinstance(exc, (TimeoutError, httpx.TimeoutException)) or isinstance(
@@ -68,19 +75,153 @@ def search_for_chat(query: str, max_results: int = 5, timeout: float = 8.0) -> l
         )
         raise WebSearchError("对话联网搜索失败", timed_out=timed_out) from exc
     finally:
-        # 超时后不等待工作线程退出；线程只做一次 HTTP 请求，不接触数据库，也不重试。
         executor.shutdown(wait=False, cancel_futures=True)
+
+
+_PUBLIC_SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="public-search")
+_PUBLIC_HEADERS = {"User-Agent": "MindNook/1.0 (https://mindnook.cn)"}
+_ACADEMIC_QUERY = re.compile(
+    r"数学|定理|微积分|极限|积分|方程|代数|几何|洛必达|泰勒|拉格朗日|傅里叶|"
+    r"计算机|算法|编程|机器学习|深度学习|人工智能|神经网络|大模型|物理|量子|相对论|"
+    r"\b(?:arxiv|math(?:ematics)?|theorem|calculus|algebra|fourier|taylor|lagrange|"
+    r"equations?|algorithms?|computer science|programming|machine learning|deep learning|"
+    r"artificial intelligence|ai|llms?|transformers?|neural networks?|physics|quantum|relativity)\b",
+    re.IGNORECASE,
+)
+_ATOM = "{http://www.w3.org/2005/Atom}"
+
+
+def _public_get(url: str, params: dict, deadline: float) -> httpx.Response:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    response = httpx.get(url, params=params, headers=_PUBLIC_HEADERS, timeout=remaining)
+    response.raise_for_status()
+    return response
+
+
+def _public_result(title: str, url: str, snippet: str, rank: int) -> dict:
+    return {
+        "title": " ".join(title.split())[:300],
+        "url": url,
+        "snippet": " ".join(BeautifulSoup(snippet, "html.parser").get_text(" ").split())[:1000],
+        "score": 1.0 / (1 + rank),
+    }
+
+
+def _search_wikipedia(query: str, limit: int, deadline: float, language: str) -> list[dict]:
+    host = f"https://{language}.wikipedia.org"
+    response = _public_get(f"{host}/w/rest.php/v1/search/page", {"q": query, "limit": limit}, deadline)
+    pages = response.json()["pages"]
+    if not isinstance(pages, list):
+        raise ValueError("Wikipedia pages must be a list")
+    return [_public_result(
+        item["title"], f"{host}/wiki/{quote(item['key'], safe='')}", item.get("excerpt") or "", index,
+    ) for index, item in enumerate(pages[:limit])]
+
+
+def _search_arxiv(query: str, limit: int, deadline: float) -> list[dict]:
+    terms = re.findall(r"[^\W_]+", query)[:12]
+    response = _public_get("https://export.arxiv.org/api/query", {
+        "search_query": " AND ".join(f'all:"{term}"' for term in terms),
+        "max_results": limit,
+    }, deadline)
+    root = ET.fromstring(response.content)
+    if root.tag != f"{_ATOM}feed":
+        raise ValueError("arXiv response must be an Atom feed")
+    results = []
+    for index, entry in enumerate(root.findall(f"{_ATOM}entry")[:limit]):
+        url = entry.findtext(f"{_ATOM}id", "")
+        if not re.fullmatch(r"https?://arxiv\.org/abs/[\w./-]+", url):
+            continue
+        title = entry.findtext(f"{_ATOM}title", "")
+        if title:
+            results.append(_public_result(
+                title, url.replace("http://", "https://", 1), entry.findtext(f"{_ATOM}summary", ""), index,
+            ))
+    return results
+
+
+def _search_crossref(query: str, limit: int, deadline: float) -> list[dict]:
+    response = _public_get("https://api.crossref.org/works", {
+        "query.bibliographic": query, "rows": limit, "select": "title,DOI,abstract",
+    }, deadline)
+    items = response.json()["message"]["items"]
+    if not isinstance(items, list):
+        raise ValueError("Crossref items must be a list")
+    return [_public_result(
+        item["title"][0], f"https://doi.org/{quote(item['DOI'], safe='/')}", item.get("abstract") or "", index,
+    ) for index, item in enumerate(items[:limit]) if item.get("title") and item.get("DOI")]
+
+
+def _collect_searches(futures: list, deadline: float) -> tuple[list[list[dict]], bool]:
+    done, pending = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
+    for future in pending:
+        future.cancel()
+    completed = []
+    timed_out = bool(pending)
+    for future in futures:
+        if future in done:
+            try:
+                completed.append(future.result())
+            except (TimeoutError, httpx.TimeoutException):
+                timed_out = True
+            except Exception:
+                # A provider failure must not discard other providers' results.
+                continue
+    return completed, timed_out
+
+
+def _search_free(query: str, max_results: int, timeout: float | None) -> list[dict]:
+    query = query.strip()[:400]
+    limit = min(max_results, 20)
+    if not query or limit <= 0:
+        return []
+    budget = min(5.0, timeout) if timeout is not None else 5.0
+    start = time.monotonic()
+    deadline = start + budget
+    primary_deadline = start + min(2.5, budget * 0.65)
+    prefer_chinese = bool(re.search(r"[\u3400-\u9fff]", query))
+    languages = ("zh", "en") if prefer_chinese else ("en", "zh")
+    futures = [_PUBLIC_SEARCH_EXECUTOR.submit(_search_wikipedia, query, limit, primary_deadline, language)
+               for language in languages]
+    if _ACADEMIC_QUERY.search(query):
+        futures.insert(1, _PUBLIC_SEARCH_EXECUTOR.submit(_search_arxiv, query, limit, primary_deadline))
+    completed, timed_out = _collect_searches(futures, primary_deadline)
+    if not any(completed) and time.monotonic() < deadline:
+        fallback = _PUBLIC_SEARCH_EXECUTOR.submit(_search_crossref, query, limit, deadline)
+        results, fallback_timeout = _collect_searches([fallback], deadline)
+        completed.extend(results)
+        timed_out = timed_out or fallback_timeout
+    if not completed:
+        error = _FreeSearchError("免费联网搜索暂不可用，请稍后重试")
+        if timed_out or time.monotonic() >= deadline:
+            raise error from TimeoutError()
+        raise error
+    unique: dict[str, dict] = {}
+    for group in completed:
+        for result in group:
+            url = result["url"]
+            if url not in unique or result["score"] > unique[url]["score"]:
+                unique[url] = result
+    return sorted(unique.values(), key=lambda result: result["score"], reverse=True)[:limit]
 
 
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_PAGE_TEXT = 50_000
 MAX_PAGE_REDIRECTS = 5
+WAF_FALLBACK_NOTE = "目标网站存在防爬限制，已降级使用搜索摘要"
 PAGE_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/125.0 Safari/537.36 AI-learner/1.7"
 )
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _CHARSET_RE = re.compile(r"charset\s*=\s*[\"']?([\w.-]+)", re.IGNORECASE)
+_WAF_TITLE = re.compile(
+    r"(?:^\s*|[> :])(?:403\s+forbidden|405\s+(?:method\s+)?not\s+allowed|just a moment|"
+    r"attention required.*cloudflare|access denied|request blocked|访问被拦截|网站防火墙|Web应用防火墙)",
+    re.IGNORECASE,
+)
 _PAGE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="page-fetch")
 
 
@@ -112,6 +253,18 @@ def _extract_page(html: str) -> tuple[str, str]:
             element.decompose()
         extracted = soup.get_text(separator="\n")
     return title.strip()[:300], clean_text(extracted)[:MAX_PAGE_TEXT]
+
+
+def _has_waf_challenge(html: str) -> bool:
+    head = html[:64 * 1024]
+    markers = ("/cdn-cgi/challenge-platform/", "window._cf_chl_opt", "aliyunwaf", "aliyungf",
+               "waf.aliyun.com", "errors.aliyun.com", "waf error page",
+               "当前访问请求存在安全风险", "您的请求已被防火墙拦截")
+    lowered = head.lower()
+    if any(marker in lowered for marker in markers):
+        return True
+    title = re.search(r"<(?:title|h1)\b[^>]*>([^<]+)", head, re.IGNORECASE)
+    return title is not None and _WAF_TITLE.search(title[1]) is not None
 
 
 def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tuple[int, dict, bytes]:
@@ -180,6 +333,8 @@ def _fetch_page(url: str, deadline: float) -> dict:
                 except (httpx.InvalidURL, ValueError) as exc:
                     raise PageFetchError("网页重定向地址格式不正确", reason="blocked") from exc
                 continue
+            if status in {403, 405} or headers.get("cf-mitigated", "").lower() == "challenge":
+                raise PageFetchError(WAF_FALLBACK_NOTE, reason="waf")
             if status >= 400:
                 raise PageFetchError(f"网页返回状态码 {status}", reason="error")
             content_type = headers.get("content-type", "").lower()
@@ -189,6 +344,8 @@ def _fetch_page(url: str, deadline: float) -> dict:
             ):
                 raise PageFetchError("网页不是可阅读的文本内容", reason="blocked")
             html = _decode_html(raw, content_type)
+            if _has_waf_challenge(html):
+                raise PageFetchError(WAF_FALLBACK_NOTE, reason="waf")
             title, text = _extract_page(html)
             _remaining(deadline)
             if not text:

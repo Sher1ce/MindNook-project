@@ -6,6 +6,7 @@ import { api, ApiError } from "../api/client";
 import type { Course } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { CourseStatusBadge, LessonStatusBadge } from "../components/CourseStatusBadge";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
@@ -26,6 +27,7 @@ export function CourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ courseId: string; action: "delete" | "regenerate" } | null>(null);
   // A new course route starts with a fresh request sequence and version floor.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requests = useMemo(() => new CourseRequestGate(), [courseId]);
@@ -98,18 +100,53 @@ export function CourseDetailPage() {
   const remaining = Math.max(0, total - completed);
   const next = nextCourseLesson(course);
   const lessonHref = (lessonId: string) => `/courses/${course.id}/lessons/${lessonId}`;
+  const action = confirmation?.courseId === course.id ? confirmation.action : null;
+  const actionLabel = action === "delete" ? "删除课程" : "重新生成课程";
+
+  async function confirmCourseAction() {
+    const request = requests.begin();
+    if (action === "delete") {
+      await api.deleteCourse(courseId);
+      if (!request.current()) return;
+      toast("课程已删除", "success");
+      navigate("/courses");
+      return;
+    }
+    const updated = await api.regenerateCourse(courseId);
+    if (!request.current()) return;
+    if (requests.acceptVersion(updated.stable_version)) setCourse(old => acceptCourse(old, updated, courseId));
+    toast("课程已重新生成", "success");
+  }
 
   return (
     <>
       <PageHeader
         title={course.title}
         description={`${course.subject_name ?? "未分学科"} · 共 ${total} 课时`}
-        secondaryActions={(
+        secondaryActions={<>
+          <Button variant="secondary" onClick={() => setConfirmation({ courseId, action: "regenerate" })}>
+            重新生成课程
+          </Button>
+          <Button variant="secondary" className="hover:text-negative" onClick={() => setConfirmation({ courseId, action: "delete" })}>
+            删除课程
+          </Button>
           <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
             全部课程
           </Link>
-        )}
+        </>}
       />
+
+      {action && (
+        <ConfirmActionDialog
+          title={actionLabel}
+          description={action === "delete"
+            ? `确定删除《${course.title}》及其课时？此操作无法撤销。`
+            : `重新生成《${course.title}》会替换全部课时并重置课程进度。确定继续吗？`}
+          confirmLabel={actionLabel}
+          onConfirm={confirmCourseAction}
+          onClose={() => setConfirmation(current => current === confirmation ? null : current)}
+        />
+      )}
 
       <Card className="mb-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">

@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import timedelta
+from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import HTTPException
+from pydantic import ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,13 +16,15 @@ from ...models.memory_models import LearnerMemory
 from ...models import (
     AiNote, ChatCardDraft, ChatDrill, ChatMessage, Course, CourseLesson,
     KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, MistakeState, Question,
-    LearningEvent, ReviewItem, Subject, now,
+    LearningEvent, ReviewItem, Subject, WordGoal, now,
 )
 from ...schemas.agent_actions import (
     STATIC_ROUTES, DraftArgs, DraftOut, DrillGrade, GradeDrillArgs,
     InChatDrill, PullDrillArgs, RememberMemoryArgs, WorkspaceAction, WorkspaceArgs,
 )
 from ...models.wisdom_models import WisdomNode
+from ...schemas.ai_assistant import StrictArgs
+from ..review import word_plan
 from ..teaching import exam_guard, exam_mode
 from .ai_contract import CODE_FORBIDDEN, CODE_INVALID_ARGS, ToolError, ToolOutput
 from .chat_save import _sync_workspace
@@ -50,6 +54,83 @@ _WORKSPACE_LABELS = {
     "paper-compare": "多篇对比",
     "packs": "知识包",
 }
+_PAGE_TITLES = {
+    "/": "首页", "/english": "英语学习", "/courses": "课程学习", "/practice": "巩固自测",
+    "/practice?tab=today": "今日任务", "/practice?tab=quiz": "刷题自测", "/practice?tab=cram": "考试救急",
+    "/library": "资料库", "/papers": "论文分析", "/papers/compare": "论文对比", "/knowledge": "知识点",
+    "/knowledge/heatmap": "掌握热力图", "/memories": "智慧库", "/notes/archive": "笔记与收藏",
+    "/subjects": "学科", "/ocr": "识图", "/cards": "复习卡", "/settings": "设置",
+}
+
+
+class NavigateToPageArgs(StrictArgs):
+    model_config = ConfigDict(str_strip_whitespace=False)
+    url: str = Field(min_length=1, max_length=80)
+
+
+class EnglishStudyPlanArgs(StrictArgs):
+    book: Literal["CET4", "CET6"] | None = None
+    target_per_week: int | None = Field(None, ge=1, le=5000, strict=True)
+    start_date: date | None = None
+    deadline: date | None = None
+
+
+def navigate_to_page(_db: Session, _user_id: str, args: NavigateToPageArgs) -> ToolOutput:
+    title = _PAGE_TITLES.get(args.url)
+    if title is None and re.fullmatch(r"/courses/[A-Za-z0-9_-]{1,64}", args.url):
+        title = "课程详情"
+    if title is None:
+        raise ToolError(CODE_INVALID_ARGS, "请选择允许的 MindNook 页面")
+    return ToolOutput({"url": args.url, "title": title, "description": f"在 MindNook 中查看{title}", "cta": f"打开{title}"})
+
+
+def create_english_study_plan(db: Session, user_id: str, args: EnglishStudyPlanArgs) -> ToolOutput:
+    with word_plan.transaction(db):
+        word_plan.lock_user(db, user_id)
+        exam_mode.lock(db)
+        _check_not_exam(db)
+        active = db.scalar(select(WordGoal).where(WordGoal.user_id == user_id, WordGoal.status == "active")
+                           .order_by(WordGoal.created_at.desc(), WordGoal.id).limit(1))
+        settings = {"book": "CET4", "target_per_week": 100, "start_date": word_plan.today(), "deadline": None}
+        if active is not None:
+            settings.update({key: getattr(active, key) for key in settings})
+        settings.update({key: value for key, value in args.model_dump(exclude_none=True).items()})
+        if settings["deadline"] and settings["deadline"] < settings["start_date"]:
+            raise ToolError(CODE_INVALID_ARGS, "截止日不能早于起始日")
+        plan = EnglishStudyPlanArgs(**settings)
+        goal = (word_plan.goal_out(active) if active is not None
+                and all(getattr(active, key) == value for key, value in settings.items())
+                else word_plan.create_goal(db, user_id, plan))
+    summary = f"{goal['book']} 单词，每周 {goal['target_per_week']} 词，从 {goal['start_date']} 开始"
+    if goal["deadline"]:
+        summary += f"，截止 {goal['deadline']}"
+    return ToolOutput({"plan_id": goal["id"], "plan": plan.model_dump(mode="json"),
+                       "summary": summary, "action_url": "/english"})
+
+
+def page_links(data: dict) -> dict[str, str]:
+    if "action_url" in data:
+        return {data["action_url"]: "查看英语学习计划"}
+    return {data["url"]: data["cta"]}
+
+
+def append_page_links(chunks, links: dict[str, str]):
+    if not links:
+        return chunks
+
+    def linked_answer():
+        tail = ""
+        found = set()
+        for chunk in chunks:
+            segment = tail + chunk
+            found.update(url for url in links if f"]({url})" in segment)
+            tail = segment[-84:]
+            yield chunk
+        missing = [f"[{cta}]({url})" for url, cta in links.items() if url not in found]
+        if missing:
+            yield "\n\n" + " · ".join(missing)
+
+    return tuple(linked_answer()) if isinstance(chunks, tuple) else linked_answer()
 
 
 def _check_not_exam(db: Session) -> None:
@@ -451,6 +532,10 @@ def bind_message_artifacts(db: Session, user_id: str, message: ChatMessage, dril
 
 
 TOOL_DEFINITIONS = (
+    ("create_english_study_plan", "用户要求制定或调整英语学习计划时保存单词目标。缺省沿用现有目标，新计划默认 CET4、每周 100 词。",
+     EnglishStudyPlanArgs, create_english_study_plan),
+    ("navigate_to_page", "按用户意图提供站内直达链接。可用路径：" + "、".join((*_PAGE_TITLES, "/courses/{id}")),
+     NavigateToPageArgs, navigate_to_page),
     ("pull_mistake_drill", "从错题/待复测库拉取隔离答案的对话内重测题", PullDrillArgs, pull_mistake_drill),
     ("grade_and_record", "对用户在对话内提交的重测答案进行确定性判分并写入学习证据", GradeDrillArgs, grade_and_record),
     ("save_note_or_card_draft", "将对话中总结的内容保存为学习档案草稿或复习卡草稿", DraftArgs, save_note_or_card_draft),

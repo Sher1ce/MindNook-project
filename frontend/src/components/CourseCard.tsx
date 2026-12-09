@@ -1,4 +1,4 @@
-import { BookOpen } from "lucide-react";
+import { BookOpen, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Course } from "../api/types";
 import { courseLessonCount, coursePercent, formatCourseDate } from "../utils/courses";
@@ -7,19 +7,19 @@ import { Card } from "./Card";
 import { CourseStatusBadge } from "./CourseStatusBadge";
 import { ProgressBar } from "./ProgressBar";
 
-export function CourseCard({ course }: { course: Course }) {
+export function CourseCard({ course, onDelete }: { course: Course; onDelete?: (course: Course) => void }) {
   const total = courseLessonCount(course);
   const percent = coursePercent(course);
   const updated = formatCourseDate(course.updated_at ?? course.created_at);
   const summary = course.goal ?? course.description;
-  return (
+  const link = (
     <Link
       to={`/courses/${course.id}`}
-      className="block min-w-0 rounded-panel"
+      className="block h-full min-w-0 rounded-panel"
       aria-label={`打开课程：${course.title}`}
     >
       <Card interactive className="flex h-full flex-col gap-3">
-        <div className="flex items-start justify-between gap-3">
+        <div className={`flex items-start justify-between gap-3 ${onDelete ? "min-h-8 items-center pr-10" : ""}`}>
           <span className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
             <span className="subject-dot" style={subjectStyle(course.subject_id)} aria-hidden="true" />
             <span title={course.subject_name ?? "未分学科"} className="truncate">{course.subject_name ?? "未分学科"}</span>
@@ -44,5 +44,24 @@ export function CourseCard({ course }: { course: Course }) {
         </div>
       </Card>
     </Link>
+  );
+  if (!onDelete) return link;
+  return (
+    <div className="relative min-w-0">
+      {link}
+      <button
+        type="button"
+        aria-label="删除课程"
+        title="删除课程"
+        className="absolute right-5 top-5 inline-flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-negative"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onDelete(course);
+        }}
+      >
+        <Trash2 size={16} aria-hidden="true" />
+      </button>
+    </div>
   );
 }

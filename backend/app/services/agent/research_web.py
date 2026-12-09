@@ -75,9 +75,12 @@ def _select_sources(query: str, pages: list[dict]) -> list[dict]:
     for page in pages:
         if budget <= 0:
             break
-        excerpt = select_paragraphs(query, page["text"])
+        fallback_note = page.get("fallback_note")
+        excerpt = page["text"] if fallback_note else select_paragraphs(query, page["text"])
         if not excerpt:
             continue
+        if fallback_note:
+            excerpt = f"{fallback_note}。摘要：{excerpt}"
         excerpt = excerpt[:budget]
         selected.append({
             "index": len(selected) + 1,
@@ -87,6 +90,7 @@ def _select_sources(query: str, pages: list[dict]) -> list[dict]:
             "fetched_at": page["fetched_at"],
             "snippet": page["snippet"][:500],
             "excerpt": excerpt,
+            "fallback_note": fallback_note,
         })
         budget -= len(excerpt)
     return selected
@@ -118,6 +122,11 @@ def _fetch_pages(targets):
             continue
         try:
             yield result, future.result()
+        except websearch.PageFetchError as exc:
+            if exc.reason == "waf":
+                yield result, {"text": result["snippet"].strip(), "fallback_note": websearch.WAF_FALLBACK_NOTE}
+            else:
+                logger.info("研究助理抓取网页失败：%s", exc)
         except Exception as exc:
             logger.info("研究助理抓取网页失败：%s", exc)
 
@@ -181,7 +190,13 @@ def search_and_fetch(plan, queries, reserve, usage_today):
         for result, page in _fetch_pages(targets):
             if not isinstance(page, dict) or not isinstance(page.get("text"), str):
                 continue
-            plan.pages_read += 1
+            fallback_note = page.get("fallback_note")
+            if fallback_note:
+                if plan.fetch_note is None:
+                    plan.fetch_note = fallback_note
+                    yield {"stage": "fetch", "detail": fallback_note}
+            else:
+                plan.pages_read += 1
             title = page.get("title")
             pages.append({
                 **result,
@@ -189,6 +204,7 @@ def search_and_fetch(plan, queries, reserve, usage_today):
                 "url": clean_web_url(page.get("url")) or result["url"],
                 "fetched_at": _utc_iso(page.get("fetched_at")),
                 "text": page["text"],
+                "fallback_note": fallback_note,
             })
         query = " ".join([plan.question] + queries)
         plan.sources = _select_sources(query, pages)

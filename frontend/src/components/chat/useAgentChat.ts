@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type {
   ChatMessage,
@@ -7,6 +7,8 @@ import type {
   Document,
   ResearchMeta,
   ResearchMode,
+  ResponseStyle,
+  ThoughtDetail,
   WisdomDiagnosisSummary,
   WisdomMicroCheckSubmitResponse,
   WisdomStreamEvent,
@@ -41,18 +43,57 @@ function notifySessionsChanged() {
   window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
 }
 
+const EMPTY_MESSAGES: ChatMessage[] = [];
+
+function readPreference<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return allowed.find((value) => value === saved) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function savePreference(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* 使用本次会话偏好 */ }
+}
+
 export function useAgentChat() {
   const toast = useToast();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [current, setCurrent] = useState<ChatSession | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messageHistory, setMessageHistory] = useState<Record<string, ChatMessage[]>>({});
+  const historyRef = useRef(messageHistory);
+  useLayoutEffect(() => { historyRef.current = messageHistory; }, [messageHistory]);
+  const currentIdRef = useRef<string | null>(null);
+  const messages = current ? messageHistory[current.id] ?? EMPTY_MESSAGES : EMPTY_MESSAGES;
+  const setSessionMessages = useCallback((id: string, update: SetStateAction<ChatMessage[]>) => {
+    setMessageHistory((old) => {
+      const next = typeof update === "function" ? update(old[id] ?? EMPTY_MESSAGES) : update;
+      return next === old[id] ? old : { ...old, [id]: next };
+    });
+  }, []);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
   const [answerMode, setAnswerMode] = useState<ResearchMode>(() => readChatMode());
   const [webMode, setWebMode] = useState<ChatWebMode>(() => readChatWebMode());
   const [usage, setUsage] = useState<WebUsage>(() => readWebUsage());
   const [title, setTitle] = useState("");
-  const [draft, setDraft] = useState("");
+  const draftsRef = useRef(new Map<string, string>());
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(draftsRef.current);
+  const draft = (current && drafts.get(current.id)) ?? "";
+  const setSessionDraft = useCallback((id: string, update: SetStateAction<string>) => {
+    const next = new Map(draftsRef.current);
+    next.set(id, typeof update === "function" ? update(next.get(id) ?? "") : update);
+    draftsRef.current = next;
+    setDrafts(next);
+  }, []);
+  const setDraft = (text: string) => { if (current) setSessionDraft(current.id, text); };
+  const [responseStyle, setResponseStyle] = useState<ResponseStyle>(() =>
+    readPreference("chat_response_style", ["auto", "concise", "detailed"], "auto"));
+  const [thoughtDetail, setThoughtDetail] = useState<ThoughtDetail>(() =>
+    readPreference("chat_thought_detail", ["minimal", "standard", "full"], "standard"));
+  const [unlimitedUsage, setUnlimitedUsage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [messageLoading, setMessageLoading] = useState(false);
@@ -76,17 +117,30 @@ export function useAgentChat() {
     if (element) element.scrollTo({ top: element.scrollHeight, behavior });
   }, []);
 
+  const usageRequest = useRef(0);
   const updateUsage = useCallback((meta: ResearchMeta) => {
     if (typeof meta.usage_today !== "number" && typeof meta.usage_limit !== "number") return;
     const previous = readWebUsage();
     setUsage(saveWebUsage(meta.usage_today ?? previous.used, meta.usage_limit ?? previous.limit));
   }, []);
 
-  const { sending, stream, send, cancelStream, disposeStream } = useAgentChatStream({
-    current, scope, answerMode, webMode, draft, busy, messageLoading, messageError,
-    followRef, textarea, setCurrent, setSessions, setMessages, setDraft, setFollowing,
+  const refreshUsage = useCallback(async () => {
+    const request = ++usageRequest.current;
+    try {
+      const result = await api.webUsage();
+      if (request !== usageRequest.current) return;
+      setUnlimitedUsage(result.usage_limit === null);
+      updateUsage({ usage_today: result.usage_today, usage_limit: result.usage_limit ?? undefined });
+    } catch {
+      if (request === usageRequest.current) setUsage(readWebUsage());
+    }
+  }, [updateUsage]);
+
+  const { sending, stream, activeSessionIds, send, cancelStream, disposeStream } = useAgentChatStream({
+    current, scope, answerMode, webMode, responseStyle, draft, busy, messageLoading, messageError,
+    followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef, setFollowing,
     setActiveWisdom, setActiveDiagnosis, setTopActions,
-    scrollToBottom, notifySessionsChanged, updateUsage, toast,
+    scrollToBottom, notifySessionsChanged, updateUsage, refreshUsage, toast,
   });
 
   const changeWebMode = (next: ChatWebMode) => { setWebMode(next); saveChatWebMode(next); };
@@ -133,7 +187,8 @@ export function useAgentChat() {
   const dismissDiagnosis = useCallback(() => { setActiveDiagnosis(null); }, []);
 
   const choose = useCallback(async (session: ChatSession) => {
-    cancelStream();
+    const cached = historyRef.current[session.id];
+    currentIdRef.current = session.id;
     setActiveWisdom(null);
     setActiveDiagnosis(null);
     const sequence = ++switching.current;
@@ -141,8 +196,8 @@ export function useAgentChat() {
     setSessionsOpen(false);
     setTitle(session.title);
     setScope(session.document_ids);
-    setMessages([]);
-    setMessageLoading(true);
+    setTopActions([]);
+    setMessageLoading(cached === undefined);
     setMessageError(false);
     followRef.current = true;
     setFollowing(true);
@@ -152,30 +207,52 @@ export function useAgentChat() {
         api.activeWisdomDiagnosis(session.id).catch(() => null),
       ]);
       if (sequence === switching.current) {
-        setMessages(data.filter(Boolean).map(normalizeMessage));
-        const summary = toActiveDiagnosisSummary(diag);
-        setActiveDiagnosis(summary);
-        const restored = toRestoredDiagnosisWisdom(diag, summary);
-        if (restored) setActiveWisdom(restored);
+        const saved = data.filter(Boolean).map(normalizeMessage);
+        const applyRefresh = () => {
+          setSessionMessages(session.id, (old) => {
+            // A send or edit after this request started takes precedence over the snapshot.
+            if (sequence !== switching.current || (cached && old !== cached)) return old;
+            const savedIds = new Set(saved.map((item) => item.id));
+            const localById = new Map(old.map((item) => [item.id, item]));
+            const next = [
+              ...saved.map((item) => {
+                const local = localById.get(item.id);
+                if (!local) return item;
+                const merged = { ...item, stages: local.stages ?? item.stages, trace_elapsed_ms: local.trace_elapsed_ms };
+                const keys = Object.keys({ ...local, ...merged }) as (keyof ChatMessage)[];
+                return keys.every((key) => JSON.stringify(local[key]) === JSON.stringify(merged[key])) ? local : merged;
+              }),
+              ...old.filter((item) => !savedIds.has(item.id) && /^(user|assistant)-\d+-/.test(item.id)),
+            ];
+            return next.length === old.length && next.every((item, index) => item === old[index]) ? old : next;
+          });
+          const summary = toActiveDiagnosisSummary(diag);
+          setActiveDiagnosis((old) => sequence === switching.current ? old ?? summary : old);
+          const restored = toRestoredDiagnosisWisdom(diag, summary);
+          if (restored) setActiveWisdom((old) => sequence === switching.current ? old ?? restored : old);
+        };
+        if (cached) startTransition(applyRefresh);
+        else applyRefresh();
       }
     } catch (error) {
-      if (sequence === switching.current) { toast(error); setMessageError(true); }
+      if (!cached && sequence === switching.current) { toast(error); setMessageError(true); }
     } finally {
-      if (sequence === switching.current) setMessageLoading(false);
+      if (!cached && sequence === switching.current) setMessageLoading(false);
     }
-  }, [cancelStream, toast]);
+  }, [setSessionMessages, toast]);
 
   const [searchParams] = useSearchParams();
+  const { key: locationKey } = useLocation();
   const deepLinkSession = searchParams.get("session");
   const deepLinkChosen = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!deepLinkSession || deepLinkChosen.current === deepLinkSession) return;
+    if (!deepLinkSession || deepLinkChosen.current === locationKey) return;
     const target = sessions.find((item) => item.id === deepLinkSession);
-    if (!target || current?.id === target.id) return;
-    deepLinkChosen.current = deepLinkSession;
-    void choose(target);
-  }, [deepLinkSession, sessions, current?.id, choose]);
+    if (!target) return;
+    deepLinkChosen.current = locationKey;
+    if (current?.id !== target.id) void choose(target);
+  }, [deepLinkSession, locationKey, sessions, current?.id, choose]);
 
   const initialize = useCallback(async () => {
     setLoading(true);
@@ -215,7 +292,21 @@ export function useAgentChat() {
     return () => window.removeEventListener("ai-learner:sessions-changed", onExternalChange);
   }, [choose, current]);
 
-  useEffect(() => disposeStream, [disposeStream]);
+  const activeSessionKey = JSON.stringify(sessions
+    .filter((session) => activeSessionIds.includes(session.id)
+      && sessions.filter((item) => item.title === session.title).length === 1)
+    .map((session) => session.title));
+
+  useEffect(() => () => {
+    disposeStream();
+    window.dispatchEvent(new CustomEvent<string[]>("mindnook:streaming-titles", { detail: [] }));
+  }, [disposeStream]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("mindnook:streaming-titles", { detail: JSON.parse(activeSessionKey) }));
+  }, [activeSessionKey]);
+
+  useEffect(() => { void refreshUsage(); }, [refreshUsage]);
 
   useEffect(() => {
     followRef.current = true;
@@ -275,7 +366,7 @@ export function useAgentChat() {
     setBusy(true);
     try {
       const session = await api.renameSession(current.id, title.trim());
-      setCurrent(session);
+      setCurrent((old) => old?.id === session.id ? session : old);
       setSessions((list) => list.map((item) => (item.id === session.id ? session : item)));
       notifySessionsChanged();
     } catch (error) {
@@ -298,7 +389,10 @@ export function useAgentChat() {
     if (!session) return;
     setBusy(true);
     try {
+      cancelStream(session.id, false);
       await api.deleteSession(session.id);
+      draftsRef.current.delete(session.id);
+      setMessageHistory(({ [session.id]: _removed, ...rest }) => rest);
       const list = sessions.filter((item) => item.id !== session.id);
       setSessions(list);
       if (current?.id === session.id) {
@@ -322,20 +416,22 @@ export function useAgentChat() {
     void send({ content: buildVariantPrompt(question, answer), mode: "tutor" });
   }
 
-  async function truncateFromMessage(message: ChatMessage): Promise<boolean> {
-    if (!current || busy || sending || loading || messageLoading || messageEditLock.current) return false;
+  async function truncateFromMessage(message: ChatMessage, sessionId: string): Promise<boolean> {
     const targetIndex = messages.findIndex((item) => item.id === message.id);
     if (targetIndex < 0) return false;
     messageEditLock.current = true;
     try {
-      const res = await api.deleteChatMessage(current.id, message.id, true);
-      const removed = res.deleted_count || (messages.length - targetIndex);
-      setMessages((old) => old.slice(0, targetIndex));
-      setSessions((old) => old.map((s) => (
-        s.id === current.id ? { ...s, message_count: Math.max(0, s.message_count - removed) } : s
-      )));
-      setActiveWisdom(null);
-      setTopActions([]);
+      if (!message.id.startsWith("user-")) {
+        const result = await api.deleteChatMessage(sessionId, message.id);
+        setSessions((old) => old.map((session) => session.id === sessionId
+          ? { ...session, message_count: Math.max(0, session.message_count - result.deleted_count) }
+          : session));
+      }
+      setSessionMessages(sessionId, (old) => old.slice(0, targetIndex));
+      if (currentIdRef.current === sessionId) {
+        setActiveWisdom(null);
+        setTopActions([]);
+      }
       notifySessionsChanged();
       return true;
     } catch (error) {
@@ -346,27 +442,39 @@ export function useAgentChat() {
     }
   }
 
-  async function recallMessage(message: ChatMessage) {
-    if (!(await truncateFromMessage(message))) return;
-    setDraft(message.content);
+  async function recallMessage(messageId: string) {
+    if (!current || busy || messageLoading || messageEditLock.current) return;
+    const sessionId = current.id;
+    const pending = stream?.user.id === messageId ? stream.user : null;
+    const message = pending ?? messages.find((item) => item.id === messageId && item.role === "user");
+    if (!message) return;
+    cancelStream(sessionId, false);
+    if (!pending && !(await truncateFromMessage(message, sessionId))) return;
+    setSessionDraft(sessionId, message.content);
     toast("已撤回到输入框", "success");
-    requestAnimationFrame(() => textarea.current?.focus());
+    if (currentIdRef.current === sessionId) textarea.current?.focus();
   }
 
   async function editMessage(message: ChatMessage, nextContent: string) {
     const trimmed = nextContent.trim();
-    if (!trimmed || !(await truncateFromMessage(message))) return;
-    await send({ content: trimmed });
+    if (!current || !trimmed || busy || sending || messageLoading || messageEditLock.current) return;
+    if (await truncateFromMessage(message, current.id)) {
+      if (currentIdRef.current === current.id) await send({ content: trimmed });
+      else setSessionDraft(current.id, trimmed);
+    }
   }
 
-  const locked = busy || sending || loading;
-  const exhausted = usage.used >= usage.limit;
+  const locked = busy || loading;
+  const exhausted = !unlimitedUsage && usage.used >= usage.limit;
 
   return {
     sessions, current, messages, documents, scope, setScope,
-    answerMode, changeMode, webMode, changeWebMode, usage, exhausted,
+    answerMode, changeMode, webMode, changeWebMode, usage, exhausted, unlimitedUsage,
+    responseStyle, thoughtDetail,
+    changeResponseStyle: (value: ResponseStyle) => { setResponseStyle(value); savePreference("chat_response_style", value); },
+    changeThoughtDetail: (value: ThoughtDetail) => { setThoughtDetail(value); savePreference("chat_thought_detail", value); },
     title, setTitle, draft, setDraft, loading, busy, sending,
-    messageLoading, messageError, initError, stream, activeWisdom, setActiveWisdom,
+    messageLoading, messageError, initError, stream, activeSessionIds, cancelStream, activeWisdom, setActiveWisdom,
     activeDiagnosis, exitingDiagnosis, syncDiagnosisFromCheck, exitDiagnosis, dismissDiagnosis,
     clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, topActions, dismissActions, following,
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
