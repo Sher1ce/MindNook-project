@@ -11,6 +11,8 @@ from ...config import get_settings
 from ...db import get_db
 from ...models import KnowledgePoint, ReviewItem, TodayKnowledgeCompletion, UserWord, WordReview, now
 from ...schemas import OK, Output, Timestamp
+from ...schemas.quick_review import QuickReviewItem, QuickReviewQuestion, QuickReviewStart
+from ...services.review import quick_review
 from ...services.platform.auth_context import current_user_id
 from ...services.materials.documents import owned
 from ...services.knowledge.knowledge import point_groups
@@ -20,6 +22,15 @@ from ...services.review.review_queue import due_queue
 from ...services.platform import entry_compat
 
 router = APIRouter(prefix="/today", tags=["今日任务"])
+
+@router.get("/quick-review", response_model=list[QuickReviewItem])
+def quick_review_items(db: Session = Depends(get_db)):
+    return quick_review.candidates(db)
+
+
+@router.post("/quick-review/start", response_model=QuickReviewQuestion)
+def start_quick_review(body: QuickReviewStart, db: Session = Depends(get_db)):
+    return quick_review.start(db, body.target_id)
 
 
 class TodayTask(Output):

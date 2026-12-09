@@ -74,7 +74,7 @@ def generate_json(llm, prompt: str, payload: dict, hits, item_type):
     sources = _source_texts(hits)
     adapter = TypeAdapter(list[item_type])
     messages = [{"role": "system", "content": prompt},
-                {"role": "user", "content": prompts.generation_message(payload, hits)}]
+                {"role": "user", "content": prompts.generation_message(payload, hits, verbatim=True)}]
     chat = getattr(llm, "chat_once", None) or llm.chat
     for attempt in range(2):
         content = chat(messages, json_mode=True, max_tokens=6000)
@@ -140,7 +140,7 @@ def generate_questions(payload: dict, hits):
         # original reference fields, never attempt-derived grading feedback.
         original.pop("explanation", None)
     messages = [{"role": "system", "content": prompts.QUIZ},
-                {"role": "user", "content": prompts.generation_message(safe_payload, hits)}]
+                {"role": "user", "content": prompts.generation_message(safe_payload, hits, verbatim=True)}]
     try:
         result = orchestrator.run_question_pipeline(
             messages, get_llm(), validate,

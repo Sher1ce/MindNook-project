@@ -1,7 +1,7 @@
 """Test course generation, management, migration, and tutoring."""
 import json
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, BoundedSemaphore
 
 import anyio
 import pytest
@@ -17,6 +17,7 @@ from app.models import Course, CourseLesson
 from app.schemas import CourseTutorIn
 from app.services.teaching import courses
 from app.services.agent import research
+from app.services.platform import heavy_work
 
 TUTOR_ANSWER = """## 考查要点
 本题主要考查本课核心公式的适用条件，需要掌握公式成立的前提。
@@ -332,6 +333,8 @@ def test_generate_request_id_returns_current_owned_course(client, document, monk
 
 
 def test_generate_concurrent_request_id(client, document, monkeypatch):
+    # Exercise the database race independently of single-worker admission.
+    monkeypatch.setattr(heavy_work, "_slots", BoundedSemaphore(2))
     barrier = Barrier(2)
     original = FakeLLM.chat
 

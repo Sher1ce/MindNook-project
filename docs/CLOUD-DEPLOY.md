@@ -53,6 +53,32 @@ chown -R 1000:1000 /opt/mindnook/data
 
 ---
 
+### 每日 SQLite 快照
+
+现有 `backup_cloud.sh` 继续归档数据库、上传文件、工作区和配置。每日 SQLite 快照独立写入
+`/var/lib/mindnook/sqlite-snapshots`。它以 SQLite 只读连接复制在线数据库（包含 WAL 中已提交的事务），
+通过完整性检查后原子发布为 `study-daily-YYYY-MM-DD.sqlite3`。同日复跑替换当天快照，成功发布后保留
+服务器当地日期的当天及此前六天，仅清理该目录内以此格式命名的旧快照文件。
+
+在宿主机使用 Python 3.10 或更新版本。运行计划任务的账号需要数据库及 WAL/SHM 的读取权限，以及
+快照目录的写入权限。准备权限为 `0700` 的快照目录后，使用运行计划任务的账号执行预览命令。
+
+```bash
+/usr/bin/python3 /opt/mindnook/scripts/backup_sqlite_daily.py --dry-run
+```
+
+以下为该账号的 crontab 示例，每天服务器当地时间 03:30 运行，与 04:00 全量备份错开。
+`flock` 避免定时任务重叠。需要手动发布时，可执行同一行中从 `/usr/bin/flock` 开始的命令。
+
+```cron
+30 3 * * * /usr/bin/flock -n /var/lib/mindnook/sqlite-snapshots/.cron.lock /usr/bin/python3 /opt/mindnook/scripts/backup_sqlite_daily.py --apply >> /var/lib/mindnook/sqlite-snapshots/cron.log 2>&1
+```
+
+可通过 `--db` 和 `--output-dir` 覆盖路径。恢复前可使用 SQLite 对选中的快照运行
+`PRAGMA integrity_check`。快照只包含 SQLite 数据库，恢复上传原件和工作区仍需相应的全量备份。
+
+---
+
 ## 三、老师 / 同学使用方式
 
 - **网页端**：直接访问 `https://mindnook.cn`，点击「邀请码注册」输入管理员发放的邀请码即可注册，账号数据、上传资料、学习工作区与对话历史各自完全隔离。

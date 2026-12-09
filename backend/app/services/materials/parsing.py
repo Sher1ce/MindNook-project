@@ -17,6 +17,7 @@ from pdfminer.pdfpage import PDFPage
 
 from . import ocr, ocr_layout
 from ..platform import limits
+from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, guard_heavy_work
 
 
 class ParseError(Exception):
@@ -132,6 +133,7 @@ def _native_markdown(path: Path, indices: list[int]) -> dict[int, str]:
         return {}
 
 
+@guard_heavy_work(PDF_WORK)
 def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
     from ...config import get_settings
     from .pdf_layout import rebuild_lines
@@ -400,7 +402,7 @@ def parse_file(path: Path, source_type: str, ai_enhance: bool = False) -> list[P
         if source_type in {"md", "txt", "text", "pack"}:
             return parse_text(text)
         raise ParseError(f"暂不支持的文件类型：{source_type}")
-    except ParseError:
+    except (HeavyWorkBusy, ParseError):
         raise
     except Exception as exc:
         raise ParseError(f"解析失败：{exc}") from exc

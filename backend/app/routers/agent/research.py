@@ -11,6 +11,7 @@ from ...db import get_db
 from ...models import Document
 from ...schemas import ResearchIngestIn, ResearchIngestOut
 from ...services.agent import research
+from ...services.materials import document_ingest
 from ...services.materials import documents as service
 from ...services.platform import limits
 from ...services.platform.auth_context import current_user_id
@@ -86,10 +87,6 @@ def ingest_url(body: ResearchIngestIn, db: Session = Depends(get_db)):
     title = BeautifulSoup(response.text, "html.parser").title
     if title and title.get_text(strip=True):
         document.title = title.get_text(strip=True)[:200]
+    document.ingest_classification_mode = document_ingest.classification_mode(document, body.subject_id is None)
     document = service.save_and_index(db, document, response.text.encode("utf-8"), ".html")
-    if body.subject_id is None:
-        # 复用现有文档入库的自动归类：高置信直接写入，低置信返回 needs_confirmation + candidates。
-        result = service.ingestion_out(db, document, auto_classify=True)
-    else:
-        result = service.document_out(db, document)
-    return _out(result, already_exists=False)
+    return _out(document_ingest.ingestion_out(db, document), already_exists=False)

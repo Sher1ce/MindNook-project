@@ -6,6 +6,7 @@ import type { Course, Document, Stats, WordbookStats } from "../api/types";
 import { AssistantHints } from "../components/assistant/AssistantHints";
 import { AgentWorkspace } from "../components/chat/AgentWorkspace";
 import { CheckinCard } from "../components/home/CheckinCard";
+import { QuickReviewCard } from "../components/home/QuickReviewCard";
 import { courseHeroItem } from "../components/home/ContinueLearningStrip";
 import { OnboardingGuide } from "../components/OnboardingGuide";
 import { SubjectModal } from "../components/SubjectModal";
@@ -225,6 +226,7 @@ export function HomePage() {
   return (
     <>
       <AgentWorkspace
+        topContent={<QuickReviewCard />}
         embedded
         rightOpen={rightOpen}
         rightSummary={rightSummary}

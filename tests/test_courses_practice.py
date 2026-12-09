@@ -305,7 +305,10 @@ def test_foreign_lesson_and_quiz_links_are_rejected(client, document):
 
 
 def test_stable_version_and_progress_snapshots(client, document):
-    data = generate_course(client, document)
+    # Keep the list endpoint focused on progress by creating a course with its subject assigned.
+    subject = client.post("/api/subjects", json={"name": "材料力学"})
+    assert subject.status_code == 200
+    data = generate_course(client, document, subject_id=subject.json()["id"])
     assert data["stable_version"] == data["progress"]["stable_version"] == 1
     path = f"/api/courses/{data['id']}"
     lesson_path = f"{path}/lessons/{data['lessons'][0]['id']}"

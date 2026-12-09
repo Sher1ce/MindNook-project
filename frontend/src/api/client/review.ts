@@ -3,6 +3,12 @@ import { id, json, remove, request } from "./core";
 import type { Card, EvidenceContext, RetentionAnswer, RetentionDueItem, RetentionSummary, ReviewAttempt, ReviewHistory, ReviewItem, ReviewStats, ReviewSubject } from "../types";
 
 export const reviewApi = {
+  quickReview: () => request<QuickReviewItem[]>("/today/quick-review"),
+  startQuickReview: (targetId: string) => request<QuickReviewQuestion>("/today/quick-review/start", json("POST", { target_id: targetId })),
+  submitQuickReview: (key: string, answer: string, idempotencyKey: string) =>
+    request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", {
+      answer, used_hint: false, used_answer: false, idempotency_key: idempotencyKey,
+    })),
   reviewItems: async (due = true, limit = 50, itemId?: string, subjectId?: string, ignoreQuota = false, quota?: number) => {
     const items = await request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ignore_quota: String(ignoreQuota), ...(itemId ? { item_id: itemId } : {}), ...(subjectId ? { subject_id: subjectId } : {}), ...(quota === undefined ? {} : { quota: String(quota) }) })}`);
     return items;
@@ -33,3 +39,6 @@ export const reviewApi = {
   generateCards: (document_ids: string[], count: number) => request<Card[]>("/cards/generate", json("POST", { document_ids, count })),
   deleteCard: (key: string) => remove(`/cards/${id(key)}`),
 };
+
+export type QuickReviewItem = { id: string; title: string; reason: string; available: boolean };
+export type QuickReviewQuestion = { review_id: string; stem: string; options: { key: string; text: string }[] };

@@ -18,11 +18,13 @@ SKIP_ANY_DIRS = {
     "node_modules",
 }
 SKIP_ROOT_DIRS = {
-    "dist", "build", "data", "logs", ".agent-collab", ".taste-skill", ".b2_tmp",
+    "dist", "build", "data", "backups", "logs", ".agent-collab", ".taste-skill", ".b2_tmp",
     "samples", "docs", "tests",
 }
-SKIP_FILES = {".env", ".env.local"}
-SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".zip"}
+SKIP_SUFFIXES = {
+    ".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".db-journal", ".zip",
+    ".key", ".pem", ".crt", ".p12", ".pfx", ".sqlite", ".sqlite3", ".log",
+}
 
 
 def should_include(rel: Path) -> bool:
@@ -30,11 +32,12 @@ def should_include(rel: Path) -> bool:
         return False
     if rel.parts and rel.parts[0] in SKIP_ROOT_DIRS:
         return False
-    if rel.name in SKIP_FILES:
+    name = rel.name.lower()
+    if (name == ".env" or name.startswith(".env.")) and not name.endswith(".example"):
         return False
     if rel.suffix.lower() in SKIP_SUFFIXES:
         return False
-    if rel.parts[:2] == ("frontend", "dist"):
+    if rel.parts[:2] in {("frontend", "dist"), ("scripts", "data")}:
         return False
     return True
 
@@ -50,13 +53,13 @@ def _iter_source_files() -> list[Path]:
                 continue
             if rel_root == Path(".") and dirname in SKIP_ROOT_DIRS:
                 continue
-            if rel_root == Path("frontend") and dirname == "dist":
+            if (rel_root / dirname).parts in {("frontend", "dist"), ("scripts", "data")}:
                 continue
             kept_dirs.append(dirname)
         dirnames[:] = kept_dirs
         for filename in filenames:
             file_path = root_path / filename
-            if should_include(file_path.relative_to(ROOT)):
+            if not file_path.is_symlink() and should_include(file_path.relative_to(ROOT)):
                 collected.append(file_path)
     collected.sort()
     return collected

@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,13 +26,14 @@ from ...models import (
     LessonPoint,
     Subject,
 )
-from ...schemas import CourseDetail, CourseLessonOut, CourseProgress  # noqa: F401 — needed for model_rebuild
-from ...schemas.common import Output
+from ...schemas.course_bootstrap import (
+    AttachMaterialIn, AttachMaterialOut, BootstrapPointOut, CourseBootstrapIn, CourseBootstrapOut,
+)
+from .course_generation import CourseGenerationTimeout, course_generation, time_left
 from .courses import (
     _existing_course,
     _guard_tool_write,
     _json_object,
-    _time_left,
     _touch,
     compute_progress,
     course_detail,
@@ -79,46 +80,7 @@ class GeneralSyllabus(BaseModel):
     model_config = ConfigDict(extra="ignore")
     description: str = Field(min_length=1, max_length=1000)
     lessons: list[GeneralLesson] = Field(min_length=3, max_length=10)
-class CourseBootstrapIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    request_id: str | None = Field(default=None, min_length=1, max_length=200)
-    subject_id: str | None = Field(default=None, min_length=1, max_length=64)
-    mode: Literal["outline_only", "exam_reverse", "hybrid"] = "outline_only"
-    title: str | None = Field(default=None, max_length=200)
-    textbook_title: str | None = Field(default=None, max_length=200)
-    isbn: str | None = Field(default=None, max_length=40)
-    toc_text: str | None = Field(default=None, max_length=12000)
-    exam_text: str | None = Field(default=None, max_length=20000)
-    document_ids: list[str] = Field(default_factory=list, max_length=20)
-    goal: str | None = Field(default=None, max_length=500)
-    duration_hours: int = Field(default=8, ge=1, le=40)
-class AttachMaterialIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    document_id: str | None = Field(default=None, min_length=1, max_length=64)
-    document_ids: list[str] = Field(default_factory=list, max_length=10)
-    append_content: bool = True
-class BootstrapPointOut(Output):
-    id: str
-    name: str
-    lesson_id: str
-    importance: int
 
-class CourseBootstrapOut(CourseDetail):
-    mode: str
-    scope_boundary: str = ""
-    coverage_gaps: list[str] = Field(default_factory=list)
-    created_knowledge_points: list[BootstrapPointOut] = Field(default_factory=list)
-
-class AttachMaterialOut(Output):
-    course_id: str
-    lesson: CourseLessonOut
-    course_grounding_mode: str
-    attached_document_ids: list[str] = Field(default_factory=list)
-    upgraded_blocks: int = 0
-
-
-CourseBootstrapOut.model_rebuild()
-AttachMaterialOut.model_rebuild()
 
 def _collect_document_text(db: Session, user_id: str, document_ids: list[str], limit_chars: int = 8000) -> str:
     if not document_ids:
@@ -251,6 +213,8 @@ def _expand_lesson(model, context: dict, lesson: GeneralLesson, timeout) -> bool
                 raise ValueError("讲义正文过短")
             lesson.content_md = markdown
             return True
+        except CourseGenerationTimeout:
+            raise
         except (LLMError, TimeoutError, ValueError, TypeError, AttributeError) as exc:
             if attempt < 2:
                 time.sleep(0.8 * (attempt + 1))
@@ -268,7 +232,7 @@ def _general_course_plan(body: CourseBootstrapIn, deadline: float | None, *, off
     boundary = "仅依据课程标题和目标使用[通用]知识，未核对教材原文。"
     context = {"title": title, "goal": goal, "lesson_count": count}
     def timeout() -> float:
-        return min(120.0, _time_left(deadline)) if deadline is not None else 90.0
+        return time_left(deadline) if deadline is not None else 90.0
 
     syllabus = None
     if not offline:
@@ -290,6 +254,8 @@ def _general_course_plan(body: CourseBootstrapIn, deadline: float | None, *, off
                 raise ValueError("课程章节过少或存在空白目标、检查题或知识点")
             result.lessons = list(unique.values())[:8]
             syllabus = result
+        except CourseGenerationTimeout:
+            raise
         except (LLMError, TimeoutError, ValueError, TypeError) as exc:
             logger.warning("general_course_generation_fallback error=%s cause=%r", exc, exc.__cause__)
     degraded, partial_fallback = syllabus is None, False
@@ -391,6 +357,13 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn, *, deadline: float | 
     if existing is not None:
         return _bootstrap_replay(db, existing)
 
+    with course_generation(db, deadline) as expires:
+        return _bootstrap_course(db, body, user_id, doc_ids, general=general,
+                                 deadline=expires, from_tool=deadline is not None)
+
+
+def _bootstrap_course(db: Session, body: CourseBootstrapIn, user_id: str, doc_ids: list[str], *,
+                      general: bool, deadline: float, from_tool: bool) -> CourseBootstrapOut:
     doc_text = _collect_document_text(db, user_id, doc_ids)
     db.rollback()  # 关闭读事务，模型返回后直接进入课程写事务。
     toc_text = (body.toc_text or "").strip()
@@ -423,6 +396,7 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn, *, deadline: float | 
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                 ],
                 json_mode=True,
+                timeout=time_left(deadline),
             )
             parsed = json.loads(raw)
             if isinstance(parsed, dict) and isinstance(parsed.get("lessons"), list) and parsed["lessons"]:
@@ -445,6 +419,8 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn, *, deadline: float | 
         **({"degraded": plan["degraded"]} if "degraded" in plan else {}),
     }
 
+    time_left(deadline)
+    _guard_tool_write(db, deadline if from_tool else None)
     resolved_subject_id = _resolve_auto_subject_id(db, user_id, body.subject_id, course_title or (body.goal or ""))
     course = Course(
         request_id=body.request_id, user_id=user_id, title=course_title,
@@ -457,7 +433,6 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn, *, deadline: float | 
         grounding_mode=body.mode,
         bootstrap_meta=bootstrap_meta,
     )
-    _guard_tool_write(db, deadline)
     db.add(course)
     try:
         db.flush()
@@ -531,9 +506,8 @@ def bootstrap_course(db: Session, body: CourseBootstrapIn, *, deadline: float | 
                 BootstrapPointOut(id=kp.id, name=kp.name, lesson_id=lesson.id, importance=kp.importance)
             )
 
-    if deadline is not None:
-        db.flush()
-        _time_left(deadline)
+    db.flush()
+    time_left(deadline)
     db.commit()
     db.refresh(course)
     detail = course_detail(db, course)

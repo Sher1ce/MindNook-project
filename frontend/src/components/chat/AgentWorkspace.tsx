@@ -25,6 +25,7 @@ const STARTER_PROMPTS = [
 ];
 
 interface AgentWorkspaceProps {
+  topContent?: ReactNode;
   embedded?: boolean;
   rightSidebar?: ReactNode;
   rightOpen?: boolean;
@@ -33,6 +34,7 @@ interface AgentWorkspaceProps {
 }
 
 export function AgentWorkspace({
+  topContent,
   rightSidebar,
   rightOpen = false,
   rightSummary,
@@ -319,6 +321,7 @@ export function AgentWorkspace({
         </div>
       )}
 
+      {topContent}
       <div className="agent-split relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <div className={"agent-workbench flex min-h-0 min-w-0 flex-1 flex-col" + (empty ? " agent-workbench-empty" : "")}>
           {chat.activeWisdom?.degraded && (

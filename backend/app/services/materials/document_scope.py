@@ -6,7 +6,7 @@ subject_id / chapter_id。本模块按现有事实反推课程与课时归属，
 归属硬写入资料表（也避免迁移）。
 
 证据与分数（越高越强）：
-1. `Course.source_document_ids` 直接列明该资料：+4（课程来源）
+1. `Course.source_document_ids` 直接列明该资料：+6（课程来源）
 2. 标题/文件名里的 `lesson-NN` 或「第N讲」命中课时 order_index：课时 +3
 3. 标题/文件名包含课时标题（规范化后 ≥4 字符）：课时 +2
 4. 章节名命中课时标题：课时 +1；章节名「第N讲」命中 order_index：课时 +1
@@ -25,7 +25,7 @@ from ...models import Chapter, Course, CourseLesson, Document
 
 MAX_BATCH = 50
 _NORMALIZE = re.compile(r"[\s\-_·:：,，.。、/\\|（）()【】\[\]「」『』\"'`]+")
-_LESSON_TOKEN = re.compile(r"lesson[-_ ]?0*(\d+)", re.I)
+_LESSON_TOKEN = re.compile(r"lesson[-_ ]?0*([0-9]{1,4})(?![0-9])", re.I)
 _CHINESE_LESSON = re.compile(r"第\s*([0-9零〇一二三四五六七八九十两]+)\s*讲")
 _CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3,
               "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
@@ -39,8 +39,8 @@ def _number(value: str | None) -> int | None:
     value = (value or "").strip()
     if not value:
         return None
-    if value.isdigit():
-        return int(value)
+    if value.isdecimal():
+        return int(value) if len(value) <= 4 else None
     if value == "十":
         return 10
     if "十" in value:
@@ -124,10 +124,10 @@ def _confidence(source_hit: bool, lesson: CourseLesson | None, reason: str | Non
 
 def scope_of(document: Document, courses: list[Course],
              lessons_by_course: dict[str, list[CourseLesson]],
-             chapters: dict[str, Chapter]) -> dict:
+             chapters: dict[str, Chapter], *, recommend: bool = False) -> dict:
     """单份资料的归属；无法判定返回 None 字段 + reason。"""
     chapter = chapters.get(document.chapter_id) if document.chapter_id else None
-    chapter_text = chapter.name if chapter is not None else ""
+    chapter_text = chapter.name if chapter is not None and chapter.subject_id == document.subject_id else ""
     title_text = " ".join(filter(None, [document.title, document.filename]))
     marker = lesson_number(title_text)
     if document.subject_id is None:
@@ -138,10 +138,12 @@ def scope_of(document: Document, courses: list[Course],
         lesson, lesson_score, lesson_reason = _best_lesson(
             title_text, chapter_text, marker, lessons_by_course.get(course.id, []))
         source = _source_hit(document, course)
-        if not source and not lesson_score:
+        course_title = _normalize(course.title)
+        title_hit = recommend and len(course_title) >= 2 and course_title in _normalize(title_text)
+        if not source and not lesson_score and not title_hit:
             continue
-        score = (4 if source else 0) + lesson_score
-        candidates.append((score, course, lesson, lesson_reason, source))
+        score = (6 if source else 0) + lesson_score + (2 if title_hit else 0)
+        candidates.append((score, course, lesson, lesson_reason or ("course_title" if title_hit else None), source))
     if not candidates:
         mismatched = any(course.subject_id != document.subject_id
                          and _source_hit(document, course) for course in courses)
@@ -152,9 +154,32 @@ def scope_of(document: Document, courses: list[Course],
     ambiguous = sum(1 for item in candidates if item[0] == score) > 1
     reason = "ambiguous" if ambiguous else (
         "course_source" if source else (lesson_reason or "unidentified"))
-    return _result(document.id, course.id,
-                   lesson.id if lesson is not None else None,
-                   _confidence(source, lesson, lesson_reason, ambiguous), reason)
+    result = _result(document.id, course.id, lesson.id if lesson is not None else None,
+                     _confidence(source, lesson, lesson_reason, ambiguous), reason)
+    if recommend:
+        result.update(course_title=course.title, lesson_title=lesson.title if lesson else None)
+    return result
+
+
+def scopes_for_documents(db: Session, user_id: str, documents: list[Document], *,
+                         subject_id: str | None = None, recommend: bool = False) -> list[dict]:
+    if not documents:
+        return []
+    courses = select(Course).where(Course.user_id == user_id)
+    if subject_id is not None:
+        courses = courses.where(Course.subject_id == subject_id)
+    course_rows = list(db.scalars(courses.order_by(Course.created_at, Course.id)))
+    lessons_by_course: dict[str, list[CourseLesson]] = {}
+    if course_rows:
+        for lesson in db.scalars(select(CourseLesson).where(
+                CourseLesson.course_id.in_([course.id for course in course_rows]),
+                CourseLesson.user_id == user_id,
+        ).order_by(CourseLesson.order_index, CourseLesson.id)):
+            lessons_by_course.setdefault(lesson.course_id, []).append(lesson)
+    chapter_ids = {document.chapter_id for document in documents if document.chapter_id}
+    chapters = {row.id: row for row in db.scalars(select(Chapter).where(
+        Chapter.id.in_(chapter_ids), Chapter.user_id == user_id))} if chapter_ids else {}
+    return [scope_of(doc, course_rows, lessons_by_course, chapters, recommend=recommend) for doc in documents]
 
 
 def _result(document_id: str, course_id: str | None, lesson_id: str | None,
@@ -164,36 +189,18 @@ def _result(document_id: str, course_id: str | None, lesson_id: str | None,
 
 
 def resolve_scopes(db: Session, user_id: str, *, subject_id: str | None = None,
-                   limit: int = MAX_BATCH) -> list[dict]:
+                   limit: int = MAX_BATCH, visible_only: bool = False) -> list[dict]:
     """批量解析资料归属；固定 4 条查询（资料/课程/课时/章节），与文档数无关。"""
     limit = max(1, min(int(limit), MAX_BATCH))
     document_query = select(Document).where(Document.user_id == user_id)
     if subject_id is not None:
         document_query = document_query.where(Document.subject_id == subject_id)
+    if visible_only:
+        document_query = document_query.where(Document.superseded_by.is_(None))
     documents = list(db.scalars(
         document_query.order_by(Document.created_at.desc(), Document.id.desc())
         .limit(limit)))
-    if not documents:
-        return []
-    # 全量用户课程（本地规模小）：跨学科来源命中要能识别回来，不静默归属。
-    course_query = select(Course).where(Course.user_id == user_id)
-    if subject_id is not None:
-        course_query = course_query.where(Course.subject_id == subject_id)
-    courses = list(db.scalars(course_query.order_by(Course.created_at, Course.id)))
-    lessons_by_course: dict[str, list[CourseLesson]] = {}
-    course_ids = [course.id for course in courses]
-    if course_ids:
-        for lesson in db.scalars(select(CourseLesson).where(
-                CourseLesson.course_id.in_(course_ids)).order_by(
-                CourseLesson.order_index, CourseLesson.id)):
-            lessons_by_course.setdefault(lesson.course_id, []).append(lesson)
-    chapters: dict[str, Chapter] = {}
-    chapter_ids = {document.chapter_id for document in documents if document.chapter_id}
-    if chapter_ids:
-        chapters = {chapter.id: chapter for chapter in db.scalars(select(Chapter).where(
-            Chapter.id.in_(chapter_ids), Chapter.user_id == user_id))}
-    return [scope_of(document, courses, lessons_by_course, chapters)
-            for document in documents]
+    return scopes_for_documents(db, user_id, documents, subject_id=subject_id)
 
 
 __all__ = ["MAX_BATCH", "lesson_number", "chapter_lesson", "scope_of", "resolve_scopes"]

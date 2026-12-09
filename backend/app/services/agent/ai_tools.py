@@ -111,6 +111,7 @@ _EXECUTOR_WORKERS = 4
 MAX_DEBUG_BUDGETS = 64
 MAX_WEAK_REASONS = 3
 _EXECUTOR = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS, thread_name_prefix="ai-tool")
+_COURSE_DISPATCH_SLOT = threading.BoundedSemaphore(1)
 _BUDGETS: dict[tuple[str, str], ToolBudget] = {}
 _BUDGET_LOCK = threading.Lock()
 
@@ -411,7 +412,8 @@ def call(name: str, arguments: Any, *, user_id: str,
         _LOGGER.info("AI 工具参数不合法: %s %s", name, validation_message(exc))
         return _failure(name, started, as_of, CODE_INVALID_ARGS,
                         args_hash, user_id, budget)
-    if name == "create_study_course":
+    course_job = name == "create_study_course"
+    if course_job:
         if timeout is None:
             timeout = COURSE_CREATE_TOOL_TIMEOUT_SECONDS
         effective_timeout = normalize_timeout(timeout, max_timeout=COURSE_CREATE_TOOL_TIMEOUT_SECONDS)
@@ -419,9 +421,19 @@ def call(name: str, arguments: Any, *, user_id: str,
         if timeout is None and name == "web_search":
             timeout = WEB_SEARCH_TIMEOUT_SECONDS
         effective_timeout = normalize_timeout(timeout)
-    future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
-                              time.monotonic() + effective_timeout, bound_user_llm_override(),
-                              current_user_role())
+    if course_job and not _COURSE_DISPATCH_SLOT.acquire(blocking=False):
+        return _failure(name, started, as_of, CODE_UNAVAILABLE, args_hash, user_id, budget)
+    try:
+        future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
+                                  time.monotonic() + effective_timeout, bound_user_llm_override(),
+                                  current_user_role())
+    except BaseException:
+        if course_job:
+            _COURSE_DISPATCH_SLOT.release()
+        raise
+    if course_job:
+        # A response timeout may leave the synchronous worker running.
+        future.add_done_callback(lambda _: _COURSE_DISPATCH_SLOT.release())
     try:
         output = future.result(timeout=effective_timeout)
     except FuturesTimeout:

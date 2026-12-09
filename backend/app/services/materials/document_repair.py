@@ -19,6 +19,7 @@ from ...models.curation_models import CurationRetiredChunk, active_chunk
 from ...models import Chunk, Document, new_id, now
 from . import curation_changes, documents, ocr, ocr_vision, pdf_quality, text_clean
 from ..platform import limits
+from ..platform.heavy_work import PDF_WORK, guard_heavy_work
 from .chunking import OVERLAP, chunk_pages
 from .document_profiles import bump_wisdom_revision
 from .parsing import ParsedPage, _native_markdown, clean_text
@@ -76,6 +77,7 @@ def _png(image) -> bytes:
         return output.getvalue()
 
 
+@guard_heavy_work(PDF_WORK)
 def render_pdf_page_png(pdf_path: Path, page_number: int, *, dpi: int = 150) -> bytes:
     if dpi <= 0:
         raise ValueError("DPI 必须为正数")
@@ -237,6 +239,7 @@ def _page_layout(
     return page_text, origins, blocked
 
 
+@guard_heavy_work(PDF_WORK)
 def identify_weak_pdf_pages(db: Session, document: Document) -> list[int]:
     by_page = _group_chunks(_active_chunks(db, document))
     path = pdf_upload_path(document)
@@ -345,6 +348,7 @@ def _write_chunks(db: Session, document: Document, chunks: list[Chunk],
     return kept
 
 
+@guard_heavy_work(PDF_WORK)
 def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
                           page_numbers: list[int] | None = None, max_pages: int = 10,
                           use_vision: bool = False) -> dict:

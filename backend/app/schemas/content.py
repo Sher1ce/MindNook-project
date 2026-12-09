@@ -250,7 +250,7 @@ class ArchiveJobPage(Output):
 
 class TextIn(BaseModel):
     chapter_id: str | None = None
-    auto_classify: bool = False
+    auto_classify: bool | None = None
     subject_id: str | None = None
     title: Nonempty
     text: Nonempty

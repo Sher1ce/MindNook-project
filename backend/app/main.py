@@ -5,7 +5,7 @@
 the recovery loop on shutdown.
 """
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -72,6 +72,7 @@ from .services.agent.websearch import SearchError, SearchNotConfigured
 from .services.platform.limits import ResourceLimitError
 from .services.platform.auth_service import AuthMiddleware
 from .services.platform.license_guard import TrialLicense, load_trial_license
+from .services.teaching.course_generation import CourseGenerationTimeout
 from .request_limits import UploadBudgetMiddleware
 
 logger = logging.getLogger(__name__)
@@ -108,8 +109,9 @@ async def lifespan(app: FastAPI):
     db.init_db()
     from .services.materials import archive as archive_service
     from .services.materials import curation as curation_service, curation_queue
-    from .services.materials import documents as document_service
-    document_service.recover_processing_documents()
+    from .services.materials import document_ingest
+    document_ingest.set_background_index_paused(False)
+    document_ingest.recover_processing_documents()
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="persistent-jobs") as recovery:
         curation_queue.set_scheduler(recovery.submit)
         for job_id in archive_service.recover_jobs():
@@ -117,15 +119,19 @@ async def lifespan(app: FastAPI):
         for job_id in curation_service.recover_jobs():
             curation_queue.submit_job(job_id)
         curation_recovery = asyncio.create_task(curation_queue.recovery_loop())
+        ingest_recovery = asyncio.create_task(document_ingest.retry_background_index())
         try:
             yield
         finally:
+            document_ingest.set_background_index_paused(True)
+            ingest_recovery.cancel()
             curation_recovery.cancel()
             try:
-                await curation_recovery
-            except asyncio.CancelledError:
-                pass
-            curation_queue.set_scheduler(None)
+                for task in (ingest_recovery, curation_recovery):
+                    with suppress(asyncio.CancelledError):
+                        await task
+            finally:
+                curation_queue.set_scheduler(None)
 
 
 class SPAFiles(StaticFiles):
@@ -207,6 +213,10 @@ def create_app(dist_dir=None) -> FastAPI:
     async def llm_error(request: Request, exc: LLMError):
         return JSONResponse(status_code=503 if isinstance(exc, LLMNotConfigured) else 502,
                             content={"detail": str(exc)})
+
+    @application.exception_handler(CourseGenerationTimeout)
+    async def course_timeout(request: Request, exc: CourseGenerationTimeout):
+        return JSONResponse(status_code=504, content={"detail": str(exc)})
 
     @application.exception_handler(SearchNotConfigured)
     async def no_search(request: Request, exc: SearchNotConfigured):

@@ -20,6 +20,16 @@ export interface ClassificationSelection {
   knowledge_point_ids: string[];
 }
 
+export interface CourseRecommendation {
+  document_id: string;
+  course_id: string | null;
+  lesson_id: string | null;
+  confidence: number;
+  reason: string;
+  course_title?: string | null;
+  lesson_title?: string | null;
+}
+
 export interface Classification extends Partial<ClassificationSelection> {
   auto?: boolean;
   subject_name?: string | null;
@@ -28,7 +38,9 @@ export interface Classification extends Partial<ClassificationSelection> {
   confidence?: number;
   reason?: string;
   needs_confirmation?: boolean;
+  degraded?: boolean;
   candidates?: ClassificationCandidates;
+  course_recommendation?: CourseRecommendation | null;
 }
 
 export interface ClassificationResponse {

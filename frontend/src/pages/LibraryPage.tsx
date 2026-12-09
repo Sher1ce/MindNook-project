@@ -90,6 +90,8 @@ export function LibraryPage() {
   const [scopes, setScopes] = useState<Map<string, DocumentScope>>(() => new Map());
   const activeSubject = subjects.find((subject) => subject.id === subjectId);
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [loadSeq, setLoadSeq] = useState(0);
+  const hasProcessing = documents.some((d) => d.status === "processing");
   const [courses, setCourses] = useState<Course[]>([]);
   const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
   useEffect(() => {
@@ -162,11 +164,27 @@ export function LibraryPage() {
     void api.listChapters(uploadSubjectId).then((data) => { if (active) setChapters(data); }).catch((error: unknown) => { if (active) setChapterError(error instanceof Error ? error.message : "章节加载失败"); });
     return () => { active = false; };
   }, [uploadSubjectId, chapterRetry]);
+  const onDetailResolved = useCallback(() => {
+    refresh();
+    void loadSubjects();
+    setChapterRetry((n) => n + 1);
+  }, [refresh, loadSubjects]);
   const {
     busy, uploadState, uploadFailures, upload, operate, repairWeakPages,
-    classifiedDocuments, pendingClassification, setResolvedClassifications, received,
+    uploadItems, pendingClassification, setResolvedClassifications,
+    received, markManualSelection, dismissUploadItem,
     selected, setSelected, toggleSelect, selectMany, runBulk, runBulkDelete,
-  } = useLibraryActions({ uploadSubjectId, chapterId, toast, refresh, loadSubjects });
+  } = useLibraryActions({
+    uploadSubjectId,
+    chapterId,
+    documents,
+    loadSeq,
+    hasProcessing,
+    toast,
+    refresh,
+    loadSubjects,
+    onDetailResolved,
+  });
   const [aiEnhance, setAiEnhance] = useState(false);
   const uploading = useRef(false);
   async function uploadFiles(files: FileList | File[]) {
@@ -191,6 +209,7 @@ export function LibraryPage() {
         : await api.listDocuments({ q, tag, subjectId });
       if (current !== generation.current.value) return;
       setDocuments([...docs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+      setLoadSeq((seq) => seq + 1);
       setAllTags((old) => Array.from(new Set([...old, ...docs.flatMap((d) => d.tags)])));
       setFailed(false);
     } catch (error) {
@@ -207,7 +226,6 @@ export function LibraryPage() {
       current.value++;
     };
   }, [load, refreshVersion]);
-  const hasProcessing = documents.some((d) => d.status === "processing");
   const wasProcessing = useRef(false);
   useEffect(() => {
     if (wasProcessing.current && !hasProcessing) { reloadCategories(); void loadSubjects(); }
@@ -299,7 +317,61 @@ export function LibraryPage() {
           {uploadState.label}（{uploadState.pct}%）
         </div>
       )}
-      {classifiedDocuments.map((document) => <div key={document.id}><p className="mb-1 text-[13px] text-muted">{document.title}</p><ClassificationFlow response={document} recordId={document.id} kind="document" automatic canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === document.id)} onResolved={() => setResolvedClassifications((old) => [...old, document.id])} onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} /></div>)}
+      {uploadItems.map((item) => {
+        const doc = item.document;
+        if (item.phase === "processing" || item.phase === "loading_detail") {
+          return (
+            <div key={doc.id} role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-row border border-line bg-ground px-3.5 py-2.5 text-sm text-muted">
+              <Spinner />
+              <span className="min-w-0 flex-1 break-words">
+                <strong className="font-medium text-text">{doc.title}</strong> · 后台解析与智能归类中…
+              </span>
+            </div>
+          );
+        }
+        if (item.phase === "failed") {
+          return (
+            <div key={doc.id} role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-negative/40 bg-ground px-3.5 py-2.5 text-sm text-negative">
+              <span className="min-w-0 flex-1 break-words">
+                <strong className="font-medium">{doc.title}</strong>：{item.error || "后台解析失败，请重试"}
+              </span>
+              <Button variant="secondary" className="!min-h-8 shrink-0 !px-2.5 text-xs" onClick={() => dismissUploadItem(doc.id)}>知道了</Button>
+            </div>
+          );
+        }
+        if (!item.manualLocked && !doc.classification && !doc.needs_confirmation) {
+          return (
+            <div key={doc.id} role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-line bg-ground px-3.5 py-2.5 text-sm text-muted">
+              <span className="min-w-0 flex-1 break-words">
+                <strong className="font-medium text-text">{doc.title}</strong> · 已解析完成{doc.subject_name ? `（${doc.subject_name}，暂无自动归类建议）` : "（暂无自动归类建议）"}
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button variant="secondary" className="!min-h-8 !px-2.5 text-xs" onClick={() => setMoving(doc)}>选择学科</Button>
+                <Button variant="ghost" className="!min-h-8 !px-2 text-xs" onClick={() => dismissUploadItem(doc.id)}>收起</Button>
+              </div>
+            </div>
+          );
+        }
+        return (
+          <div key={doc.id}>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 flex-1 break-words text-[13px] text-muted">{doc.title}</p>
+              <button type="button" className="shrink-0 text-xs text-muted hover:text-text" onClick={() => dismissUploadItem(doc.id)}>收起</button>
+            </div>
+            <ClassificationFlow
+              response={doc}
+              recordId={doc.id}
+              kind="document"
+              automatic
+              manualLocked={item.manualLocked}
+              canConfirm={!mode && !busy && (!pendingClassification || pendingClassification.id === doc.id)}
+              onManualApplied={(sel) => markManualSelection(doc.id, { subjectId: sel.subject_id, chapterId: sel.chapter_id })}
+              onResolved={() => setResolvedClassifications((old) => (old.includes(doc.id) ? old : [...old, doc.id]))}
+              onUpdated={async () => { refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }}
+            />
+          </div>
+        );
+      })}
         <div className="mb-3 flex min-w-0 items-center gap-2 xl:hidden">
         <div ref={subjectFilters} onScroll={updateSubjectScroll} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-2" aria-label="按学科筛选">
           <Button variant="secondary" className="filter-pill shrink-0" aria-pressed={!subjectId && !categoryId} onClick={() => filter("subject", "")}>全部资料</Button>
@@ -424,9 +496,9 @@ export function LibraryPage() {
       {mode && <ImportModal mode={mode} subjectId={uploadSubjectId} onClose={() => setMode(null)} onImported={async (document) => { received(document); refresh(); await loadSubjects(); setChapterRetry((n) => n + 1); }} />}
       {creatingCategory && <CategoryEditDialog mode="create" categories={categories} parent={activeCategory} onClose={() => setCreatingCategory(false)} onSaved={reloadAll} />}
       {creatingSubject && <SubjectModal onClose={() => setCreatingSubject(false)} onSaved={() => void loadSubjects()} />}
-      {moving && <DocumentMoveDialog document={moving} subjects={subjects} categories={categories} onClose={() => setMoving(null)} onMoved={async () => { refresh(); await loadSubjects(); }} />}
-      {deleting && <DocumentDeleteDialog document={deleting} onClose={() => setDeleting(null)} onDeleted={async () => { refresh(); await loadSubjects(); }} />}
-      {bulkMoving && <BulkMoveDialog documents={documents.filter((doc) => selected.has(doc.id))} subjects={subjects} onClose={() => setBulkMoving(false)} onMoved={async () => { setSelected(new Set()); refresh(); await loadSubjects(); }} />}
+      {moving && <DocumentMoveDialog document={moving} subjects={subjects} categories={categories} onClose={() => setMoving(null)} onMoved={async () => { markManualSelection(moving.id); refresh(); await loadSubjects(); }} />}
+      {deleting && <DocumentDeleteDialog document={deleting} onClose={() => setDeleting(null)} onDeleted={async () => { dismissUploadItem(deleting.id); refresh(); await loadSubjects(); }} />}
+      {bulkMoving && <BulkMoveDialog documents={documents.filter((doc) => selected.has(doc.id))} subjects={subjects} onClose={() => setBulkMoving(false)} onMoved={async () => { selected.forEach((docId) => markManualSelection(docId)); setSelected(new Set()); refresh(); await loadSubjects(); }} />}
       {assisting && <DocumentAssistantModal document={assisting} onClose={() => setAssisting(null)} onApplied={async () => { refresh(); await loadSubjects(); }} />}
       {deduping && <DuplicateMergeModal subjectId={subjectId} documents={documents} onClose={() => setDeduping(false)} onMerged={async () => { refresh(); await loadSubjects(); }} />}
       {autoOrganizing && <AutoOrganizeModal subjectId={subjectId} subjectName={activeSubject?.name} documents={documents} onClose={() => setAutoOrganizing(false)} onApplied={async () => { setAutoOrganizing(false); refresh(); await loadSubjects(); }} />}

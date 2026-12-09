@@ -1,7 +1,7 @@
 """批次 B：极简建课与薄资料教学（拍目录/报书名 + 历年真题反推考纲 + 随学随拍 Just-in-Time Grounding）全链路测试。"""
 from concurrent.futures import ThreadPoolExecutor
 import json
-from threading import Barrier
+from threading import Barrier, BoundedSemaphore
 
 from sqlalchemy import select
 
@@ -9,9 +9,12 @@ from app.llm import LLMNotConfigured
 from app.models import Course, CourseLesson, KnowledgePoint, KnowledgePrerequisite, LessonPoint, Subject
 from app.services.teaching import course_bootstrap
 from app.services.agent import research
+from app.services.platform import heavy_work
 
 
 def test_bootstrap_concurrent_requests_replay_one_course(client, db_session, monkeypatch):
+    # Exercise the database race independently of single-worker admission.
+    monkeypatch.setattr(heavy_work, "_slots", BoundedSemaphore(2))
     rendezvous = Barrier(2, timeout=10)
 
     class SynchronizedModel:

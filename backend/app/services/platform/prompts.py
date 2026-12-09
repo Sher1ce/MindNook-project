@@ -332,8 +332,9 @@ def web_reading_context(pages: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def generation_message(payload: dict, hits) -> str:
-    return json.dumps({**payload, "sources": [hit.source() for hit in hits]}, ensure_ascii=False)
+def generation_message(payload: dict, hits, *, verbatim: bool = False) -> str:
+    sources = [{**hit.source(), "text": hit.chunk.text} if verbatim else hit.source() for hit in hits]
+    return json.dumps({**payload, "sources": sources}, ensure_ascii=False)
 
 
 def retry_message() -> dict:

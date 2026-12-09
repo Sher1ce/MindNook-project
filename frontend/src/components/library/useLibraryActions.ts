@@ -1,30 +1,217 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Document } from "../../api/types";
 import { imageFileError, isSupportedImage } from "../../utils/imageFiles";
 import type { useToast } from "../Toast";
 import { excludeLegacyPpt } from "./LibraryUploadZone";
 
+export interface UploadClassificationItem {
+  document: Document;
+  phase: "processing" | "loading_detail" | "ready" | "failed";
+  submittedAtLoadSeq: number;
+  manualLocked: boolean;
+  error?: string;
+}
+
 interface LibraryActionOptions {
   uploadSubjectId?: string;
   chapterId: string;
+  documents: Document[];
+  loadSeq: number;
+  hasProcessing: boolean;
   toast: ReturnType<typeof useToast>;
   refresh: () => void;
   loadSubjects: () => Promise<void>;
+  onDetailResolved?: () => void;
 }
 
-export function useLibraryActions({ uploadSubjectId, chapterId, toast, refresh, loadSubjects }: LibraryActionOptions) {
+export function useLibraryActions({
+  uploadSubjectId,
+  chapterId,
+  documents,
+  loadSeq,
+  hasProcessing,
+  toast,
+  refresh,
+  loadSubjects,
+  onDetailResolved,
+}: LibraryActionOptions) {
   const [busy, setBusy] = useState(false);
   const [uploadState, setUploadState] = useState<{ pct: number; label: string } | null>(null);
   const [uploadFailures, setUploadFailures] = useState<{ file: File; error: string }[]>([]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [classifiedDocuments, setClassifiedDocuments] = useState<Document[]>([]);
+  const [uploadItems, setUploadItems] = useState<UploadClassificationItem[]>([]);
   const [resolvedClassifications, setResolvedClassifications] = useState<string[]>([]);
-  const pendingClassification = classifiedDocuments.find((d) => (d.needs_confirmation || d.classification?.needs_confirmation) && !resolvedClassifications.includes(d.id));
+  const loadSeqRef = useRef(loadSeq);
+  loadSeqRef.current = loadSeq;
+  const mountedRef = useRef(true);
+  const inFlightDetailRef = useRef<Set<string>>(new Set());
+  const manualLockedIdsRef = useRef<Set<string>>(new Set());
+  const onDetailResolvedRef = useRef(onDetailResolved);
+  onDetailResolvedRef.current = onDetailResolved;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const classifiedDocuments = uploadItems
+    .filter((item) => item.phase === "ready")
+    .map((item) => item.document);
+  const pendingClassification = uploadItems.find(
+    (item) =>
+      item.phase === "ready" &&
+      !item.manualLocked &&
+      (item.document.needs_confirmation || item.document.classification?.needs_confirmation) &&
+      !resolvedClassifications.includes(item.document.id),
+  )?.document;
 
   function received(document: Document) {
-    if (document.classification || document.needs_confirmation) setClassifiedDocuments((old) => [document, ...old.filter((d) => d.id !== document.id)]);
+    const manualLocked = manualLockedIdsRef.current.has(document.id);
+    if (document.status === "processing") {
+      setUploadItems((old) => [
+        { document, phase: "processing", submittedAtLoadSeq: loadSeqRef.current, manualLocked },
+        ...old.filter((item) => item.document.id !== document.id),
+      ]);
+      return;
+    }
+    if (document.status === "failed") {
+      setUploadItems((old) => [
+        { document, phase: "failed", submittedAtLoadSeq: loadSeqRef.current, manualLocked: false, error: document.error || "导入失败，请重试。" },
+        ...old.filter((item) => item.document.id !== document.id),
+      ]);
+      return;
+    }
+    if (document.classification || document.needs_confirmation) {
+      setUploadItems((old) => {
+        const existing = old.find((item) => item.document.id === document.id);
+        if (existing?.manualLocked || manualLocked) return old;
+        return [
+          { document, phase: "ready", submittedAtLoadSeq: loadSeqRef.current, manualLocked: false },
+          ...old.filter((item) => item.document.id !== document.id),
+        ];
+      });
+    }
   }
+
+  function markManualSelection(documentId: string, patch?: { subjectId?: string | null; chapterId?: string | null }) {
+    manualLockedIdsRef.current.add(documentId);
+    setResolvedClassifications((old) => (old.includes(documentId) ? old : [...old, documentId]));
+    setUploadItems((old) => old.map((item) => {
+      if (item.document.id !== documentId) return item;
+      return {
+        ...item,
+        manualLocked: true,
+        document: patch
+          ? {
+            ...item.document,
+            ...(patch.subjectId !== undefined ? { subject_id: patch.subjectId } : {}),
+            ...(patch.chapterId !== undefined ? { chapter_id: patch.chapterId } : {}),
+            classification: null,
+            needs_confirmation: false,
+          }
+          : item.document,
+      };
+    }));
+  }
+
+  function dismissUploadItem(documentId: string) {
+    setResolvedClassifications((old) => (old.includes(documentId) ? old : [...old, documentId]));
+    setUploadItems((old) => old.filter((item) => item.document.id !== documentId));
+  }
+
+  useEffect(() => {
+    if (loadSeq === 0) return;
+    const toFetch: UploadClassificationItem[] = [];
+    for (const item of uploadItems) {
+      if (item.phase !== "processing") continue;
+      if (loadSeq <= item.submittedAtLoadSeq) continue;
+      const latest = documents.find((doc) => doc.id === item.document.id);
+      if (latest && latest.status === "processing") continue;
+      if (latest && latest.status === "failed") continue;
+      if (!inFlightDetailRef.current.has(item.document.id)) {
+        toFetch.push(item);
+      }
+    }
+    const fetchIds = new Set(toFetch.map((item) => item.document.id));
+    setUploadItems((old) => {
+      let changed = false;
+      const next = old.map((item) => {
+        const latest = documents.find((doc) => doc.id === item.document.id);
+        if (item.phase === "ready" && item.manualLocked && latest && (
+          latest.subject_id !== item.document.subject_id ||
+          latest.chapter_id !== item.document.chapter_id
+        )) {
+          changed = true;
+          return {
+            ...item,
+            document: { ...latest, classification: null, needs_confirmation: false },
+          };
+        }
+        if (item.phase !== "processing" || loadSeq <= item.submittedAtLoadSeq) return item;
+        if (latest && latest.status === "processing") return item;
+        if (latest && latest.status === "failed") {
+          changed = true;
+          return { ...item, document: latest, phase: "failed" as const, error: latest.error || "后台解析失败，请重试" };
+        }
+        if (fetchIds.has(item.document.id)) {
+          changed = true;
+          return { ...item, ...(latest ? { document: latest } : {}), phase: "loading_detail" as const };
+        }
+        return item;
+      });
+      return changed ? next : old;
+    });
+
+    for (const item of toFetch) {
+      const docId = item.document.id;
+      inFlightDetailRef.current.add(docId);
+      void api.document(docId)
+        .then((detail) => {
+          if (!mountedRef.current) return;
+          setUploadItems((old) => old.map((cur) => {
+            if (cur.document.id !== docId) return cur;
+            if (cur.manualLocked || manualLockedIdsRef.current.has(docId)) {
+              return {
+                ...cur,
+                phase: detail.status === "failed" ? "failed" : "ready",
+                manualLocked: true,
+                error: detail.status === "failed" ? (detail.error || "后台解析失败，请重试") : undefined,
+                document: {
+                  ...detail,
+                  subject_id: cur.document.subject_id ?? detail.subject_id,
+                  chapter_id: cur.document.chapter_id ?? detail.chapter_id,
+                  classification: null,
+                  needs_confirmation: false,
+                },
+              };
+            }
+            if (detail.status === "failed") {
+              return { ...cur, document: detail, phase: "failed", error: detail.error || "后台解析失败，请重试" };
+            }
+            if (detail.status === "processing") {
+              return hasProcessing
+                ? { ...cur, document: detail, phase: "processing", submittedAtLoadSeq: loadSeq }
+                : { ...cur, document: detail, phase: "ready" };
+            }
+            return { ...cur, document: detail, phase: "ready", error: undefined };
+          }));
+          if (detail.status === "ready") {
+            onDetailResolvedRef.current?.();
+          }
+        })
+        .catch((err) => {
+          if (!mountedRef.current) return;
+          const msg = err instanceof Error ? err.message : "获取归类结果失败";
+          setUploadItems((old) => old.map((cur) => (
+            cur.document.id === docId ? { ...cur, phase: "failed", error: msg } : cur
+          )));
+        })
+        .finally(() => {
+          inFlightDetailRef.current.delete(docId);
+        });
+    }
+  }, [loadSeq, documents, hasProcessing, uploadItems]);
 
   async function upload(files: FileList | File[]) {
     if (busy) return;
@@ -131,7 +318,8 @@ export function useLibraryActions({ uploadSubjectId, chapterId, toast, refresh, 
 
   return {
     busy, uploadState, uploadFailures, upload, operate, repairWeakPages,
-    classifiedDocuments, pendingClassification, setResolvedClassifications, received,
+    uploadItems, classifiedDocuments, pendingClassification, setResolvedClassifications,
+    received, markManualSelection, dismissUploadItem,
     selected, setSelected, toggleSelect, selectMany, runBulk, runBulkDelete,
   };
 }

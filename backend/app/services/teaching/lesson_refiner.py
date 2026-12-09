@@ -17,6 +17,7 @@ from ..knowledge.knowledge_evidence import add_evidence, recompute_understanding
 from .course_bootstrap import (
     CourseBootstrapIn, _bootstrap_point, _collect_document_text, _general_course_plan, _resolve_auto_subject_id,
 )
+from .course_generation import course_generation, time_left
 from .courses import (
     _guard_tool_write, _json_object, _touch, course_detail, course_lessons, course_status, grounding_notice_for,
     lesson_for, lesson_minutes, lesson_out, progress,
@@ -176,6 +177,11 @@ def grade_lesson_micro_check(
 def regenerate_lesson_content(
     db: Session, course: Course, lesson: CourseLesson, body: LessonRegenerateIn,
 ) -> CourseLessonOut:
+    with course_generation(db) as deadline:
+        return _regenerate_lesson_content(db, course, lesson, body, deadline)
+
+
+def _regenerate_lesson_content(db, course, lesson, body, deadline) -> CourseLessonOut:
     attached_ids = list(dict.fromkeys(lesson.attached_document_ids or []))
     source_ids = [doc_id for doc_id in (course.source_document_ids or []) if doc_id not in attached_ids]
     material_parts = [
@@ -203,11 +209,12 @@ def regenerate_lesson_content(
     try:
         llm = get_fast_llm()
         try:
-            raw = llm.chat_once(messages, json_mode=True, max_tokens=4000, timeout=90.0)
+            raw = llm.chat_once(messages, json_mode=True, max_tokens=4000, timeout=min(90.0, time_left(deadline)))
         except LLMError:
-            raw = llm.chat_once(messages, json_mode=False, max_tokens=4000, timeout=90.0)
+            raw = llm.chat_once(messages, json_mode=False, max_tokens=4000, timeout=min(90.0, time_left(deadline)))
         draft = _parse_draft(raw)
     except (LLMError, ValueError) as exc:
+        time_left(deadline)
         raise HTTPException(502, "本节讲义生成失败，请稍后重试") from exc
 
     guard_output(db)
@@ -233,6 +240,8 @@ def regenerate_lesson_content(
     if (course.bootstrap_meta or {}).get("degraded") is True:
         course.bootstrap_meta = {**course.bootstrap_meta, "degraded": False}
     try:
+        db.flush()
+        time_left(deadline)
         db.commit()
     except StaleDataError as exc:
         db.rollback()
@@ -248,12 +257,15 @@ def _course_duration(course: Course, lessons: list[CourseLesson]) -> int:
     return max(1, min(40, round(minutes / 60))) if minutes else 8
 
 
-def _commit_course_edit(db: Session, course: Course) -> None:
+def _commit_course_edit(db: Session, course: Course, *, deadline: float | None = None) -> None:
     meta = dict(course.bootstrap_meta or {})
     meta.pop("partial_fallback", None)
     course.bootstrap_meta = {**meta, "degraded": False}
     _touch(course)
     try:
+        if deadline is not None:
+            db.flush()
+            time_left(deadline)
         db.commit()
     except StaleDataError as exc:
         db.rollback()
@@ -261,14 +273,21 @@ def _commit_course_edit(db: Session, course: Course) -> None:
 
 
 def regenerate_course_content(db: Session, course: Course) -> CourseDetail:
+    with course_generation(db) as deadline:
+        return _regenerate_course_content(db, course, deadline)
+
+
+def _regenerate_course_content(db, course, deadline) -> CourseDetail:
     course_id, version = course.id, course.stable_version
     duration = _course_duration(course, course_lessons(db, course))
     body = CourseBootstrapIn(title=course.title[:200], goal=(course.goal or "")[:500], duration_hours=duration)
     db.rollback()  # 生成期间释放数据库事务。
     try:
-        plan = _general_course_plan(body, None)
-    except (LLMError, TimeoutError, ValueError, TypeError) as exc:
+        plan = _general_course_plan(body, deadline)
+    except (LLMError, ValueError, TypeError) as exc:
+        time_left(deadline)
         raise HTTPException(502, "课程重新生成失败，请稍后重试") from exc
+    time_left(deadline)
     if plan.get("degraded") or not plan.get("lessons"):
         raise HTTPException(502, "课程重新生成失败，请稍后重试")
     guard_output(db)
@@ -305,7 +324,7 @@ def regenerate_course_content(db: Session, course: Course) -> CourseDetail:
             seen.add(name)
             point = _bootstrap_point(db, course.user_id, course.subject_id, name, point_def, lesson.title)
             db.add(LessonPoint(lesson_id=lesson.id, point_id=point.id, order_index=len(seen) - 1))
-    _commit_course_edit(db, course)
+    _commit_course_edit(db, course, deadline=deadline)
     return course_detail(db, course)
 
 

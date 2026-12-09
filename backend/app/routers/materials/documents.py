@@ -1,4 +1,5 @@
 import logging
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from time import perf_counter
@@ -22,11 +23,12 @@ from ...schemas import (
     DocumentDetail, DocumentMergeIn, DocumentMergeOut, DocumentOut, DocumentPatch,
     DocumentSummaryOut, DuplicateCandidatesOut, OK, SummarizeOut, TextIn, URLIn,
 )
-from ...services.materials import document_assistant, document_organizer, document_repair
+from ...services.materials import document_assistant, document_ingest, document_organizer, document_repair
 from ...services.materials import documents as service
 from ...services.materials import ocr
 from ...services.platform import limits
 from ...services.platform.auth_context import current_user_id
+from ...services.platform.heavy_work import PDF_WORK, heavy_work_slot
 from ...services.materials.downloads import download
 from ...services.knowledge.knowledge import point_out, points_for_document
 from ...services.materials.parsing import ParseError, parse_pptx
@@ -64,7 +66,7 @@ def list_documents(q: str = "", tag: str = "", subject_id: str | None = None,
 @router.post("/upload", response_model=DocumentOut)
 def upload_document(file: UploadFile = File(...), tags: str = Form(""),
                     subject_id: str | None = Form(None),
-                    chapter_id: str | None = Form(None), auto_classify: bool = Form(False),
+                    chapter_id: str | None = Form(None), auto_classify: bool | None = Form(None),
                     background: bool = Form(False),
                     db: Session = Depends(get_db), ai_enhance: bool = Form(False)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
@@ -74,6 +76,20 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
     image = ocr.is_image(filename)
     if not image and suffix not in {".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm"}:
         raise HTTPException(422, "仅支持 PDF、DOCX、PPTX、Markdown、TXT 和 HTML 文件")
+    # Limit synchronous PDF work before copying the spooled upload into memory.
+    slot = heavy_work_slot(PDF_WORK) if suffix == ".pdf" and not background else nullcontext()
+    with slot:
+        document = _ingest_upload(db, file, filename, suffix, image=image, tags=tags, subject_id=subject_id,
+                                  chapter_id=chapter_id, auto_classify=auto_classify, background=background,
+                                  ai_enhance=ai_enhance)
+    if background:
+        return service.document_out(db, document)
+    return document_ingest.ingestion_out(db, document)
+
+
+def _ingest_upload(db: Session, file: UploadFile, filename: str, suffix: str, *, image: bool, tags: str,
+                   subject_id: str | None, chapter_id: str | None, auto_classify: bool | None,
+                   background: bool, ai_enhance: bool) -> Document:
     content = file.file.read((ocr.MAX_IMAGE_BYTES if image else limits.MAX_DOCUMENT_BYTES) + 1)
     if image and len(content) > ocr.MAX_IMAGE_BYTES:
         raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
@@ -96,20 +112,21 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
         tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
         subject_id=subject_id, chapter_id=chapter_id,
     )
+    document.ingest_classification_mode = document_ingest.classification_mode(document, auto_classify)
     if background:
         saved = service.save_for_background_index(db, document, content, suffix)
         if saved.status == "processing":
-            service.enqueue_background_index(saved.id, auto_classify=auto_classify, ai_enhance=ai_enhance is True)
-        return service.document_out(db, saved)
-    indexed = service.save_and_index(db, document, content, suffix, ai_enhance=ai_enhance is True)
-    return service.ingestion_out(db, indexed, auto_classify)
+            document_ingest.enqueue_background_index(saved.id, ai_enhance=ai_enhance is True)
+        return saved
+    return service.save_and_index(db, document, content, suffix, ai_enhance=ai_enhance is True)
 
 
 @router.post("/text", response_model=DocumentOut)
 def ingest_text(body: TextIn, db: Session = Depends(get_db)):
     document = service.new_document(db, title=body.title, source_type="text", tags=body.tags, source_url=body.source_url,
                                     subject_id=body.subject_id, chapter_id=body.chapter_id)
-    return service.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"), body.auto_classify)
+    document.ingest_classification_mode = document_ingest.classification_mode(document, body.auto_classify)
+    return document_ingest.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"))
 
 
 @router.get("/scopes")
@@ -209,7 +226,8 @@ def download_document(db: Session, url: str, source_type: str, title: str | None
         content, suffix = response.text.encode("utf-8"), ".html"
     else:
         content, suffix = response.content, ".pdf"
-    return service.ingestion_out(db, service.save_and_index(db, document, content, suffix), auto_classify)
+    document.ingest_classification_mode = document_ingest.classification_mode(document, auto_classify)
+    return document_ingest.ingestion_out(db, service.save_and_index(db, document, content, suffix))
 
 
 @router.post("/ingest-url", response_model=DocumentOut)
@@ -232,7 +250,8 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
                       for index, chunk in enumerate(chunks))[:500]
     return DocumentDetail(**service.document_out(db, document).model_dump(), preview=preview,
                           has_clean=bool(document.content_clean),
-                          clean_stats=document.clean_stats or None)
+                          clean_stats=document.clean_stats or None).model_copy(
+                              update={"classification": document_ingest.classification_result(db, document)})
 
 
 @router.get("/{document_id}/content")

@@ -1,9 +1,6 @@
 import logging
 import re
-from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
-from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from ...models.curation_models import CurationRetiredChunk, active_chunk
 from ...config import ROOT_DIR, get_settings
-from ...models import ArchiveJob, Chapter, Chunk, Course, CourseLesson, Document, PaperComparison, Subject, new_id, now
+from ...models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Subject, new_id, now
 from ...schemas import DocumentOut, DocumentPatch
-from ..platform.auth_context import bind_user_context, bound_user_id, current_user_id, safe_user_slug
+from ..platform.auth_context import current_user_id, safe_user_slug
+from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, heavy_work_slot
 from . import embeddings, text_clean
 from ..platform.limits import check_bytes
 from .chunking import chunk_pages
@@ -27,6 +25,7 @@ STORAGE_ROOT = ROOT_DIR
 
 logger = logging.getLogger(__name__)
 ANSWER_ROLES = ("answer", "answers", "answer_key", "answer-key", "solution", "solutions")
+_PDF_TYPES = {"pdf", "arxiv"}
 _ANSWER_NAME = re.compile(r"答案|解答|answer[\s_-]*key|solutions?\s*(?:\.|$)", re.I)
 _ANSWER_HEADING = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:参考答案|标准答案|答案(?:与解析)?|习题解答|answer[\s_-]*key)"
@@ -162,7 +161,7 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
     return [DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
            if key not in {"chunk_count", "folded_count", "subject_name", "raw_available", "chapter_name",
-                          "classification", "stale", "warnings"}},
+                          "classification", "stale", "status", "warnings"}},
         **{**states[document.id],
            "warnings": filter_actionable_warnings((document.warnings or []) +
                states[document.id].get("warnings", []))},
@@ -170,31 +169,14 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
         raw_available=raw_path(document) is not None,
         subject_name=subjects.get(document.subject_id), chunk_count=counts[document.id][0],
         folded_count=counts[document.id][1],
+        status="processing" if document.status == "ready" and document.ingest_classification_mode else document.status,
     ) for document in documents]
 
 
 def visible_document_scopes(db: Session, user_id: str, subject_id: str | None, limit: int):
-    from .document_scope import scope_of
+    from .document_scope import resolve_scopes
 
-    documents = select(Document).where(Document.user_id == user_id, Document.superseded_by.is_(None))
-    courses = select(Course).where(Course.user_id == user_id)
-    if subject_id is not None:
-        documents = documents.where(Document.subject_id == subject_id)
-        courses = courses.where(Course.subject_id == subject_id)
-    rows = db.scalars(documents.order_by(Document.created_at.desc(), Document.id.desc()).limit(limit)).all()
-    if not rows:
-        return []
-    course_rows = db.scalars(courses.order_by(Course.created_at, Course.id)).all()
-    lessons_by_course = defaultdict(list)
-    if course_rows:
-        for lesson in db.scalars(select(CourseLesson).where(
-                CourseLesson.course_id.in_([course.id for course in course_rows])
-        ).order_by(CourseLesson.order_index, CourseLesson.id)):
-            lessons_by_course[lesson.course_id].append(lesson)
-    chapter_ids = {row.chapter_id for row in rows if row.chapter_id}
-    chapters = {chapter.id: chapter for chapter in db.scalars(select(Chapter).where(
-        Chapter.id.in_(chapter_ids), Chapter.user_id == user_id))} if chapter_ids else {}
-    return [scope_of(row, course_rows, lessons_by_course, chapters) for row in rows]
+    return resolve_scopes(db, user_id, subject_id=subject_id, limit=limit, visible_only=True)
 
 
 def search_visible_content(db: Session, user_id: str, query: str, subject_id: str | None, limit: int):
@@ -311,6 +293,14 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
     replace=True（清洗层重索引）：先硬删除该文档全部旧片段与 FTS（含历史退休行），
     再写入新片段，保证 (document_id, ordinal) 全表唯一、重复重索引不增行。
     """
+    slot = heavy_work_slot(PDF_WORK) if prepared is None and document.source_type in _PDF_TYPES else nullcontext()
+    with slot:
+        return _index_document(session, document, commit=commit, prepared=prepared,
+                               replace=replace, ai_enhance=ai_enhance)
+
+
+def _index_document(session: Session, document: Document, *, commit: bool, prepared,
+                    replace: bool, ai_enhance: bool) -> Document:
     identifier = document.id
     previous_status = document.status
     try:
@@ -370,6 +360,9 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
             session.commit()
         else:
             session.flush()
+    except HeavyWorkBusy:
+        session.rollback()
+        raise
     except Exception as exc:
         logger.warning("document_index_failed document_id=%s source_type=%s commit=%s error=%s",
                        identifier, document.source_type, commit, type(exc).__name__)
@@ -420,6 +413,9 @@ def patch_document(session: Session, user_id: str, document_id: str, body: Docum
             preserve_answer_role(document)
         scope_changed = (subject_id != document.subject_id) or (chapter_id != document.chapter_id)
         document.subject_id, document.chapter_id = subject_id, chapter_id
+        if body.model_fields_set & {"subject_id", "chapter_id"}:
+            document.ingest_classification_mode = None
+            document.ingest_classification = None
         for key, value in body.model_dump(exclude_none=True, exclude={"subject_id", "chapter_id"}).items():
             setattr(document, key, value)
         if scope_changed:
@@ -443,9 +439,6 @@ def new_document(session: Session, *, title: str, source_type: str,
         source_url=source_url, tags=tags or [], subject_id=subject_id, chapter_id=chapter_id,
     )
     return document
-
-
-_INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="doc-ingest")
 
 
 def _persist_upload_file(session: Session, document: Document, content: bytes, suffix: str, *, commit: bool) -> bool:
@@ -488,9 +481,11 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
 
 def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
                    *, commit: bool = True, prepared=None, ai_enhance: bool = False) -> Document:
-    if not _persist_upload_file(session, document, content, suffix, commit=commit):
-        return document
-    return index_document(session, document, commit=commit, prepared=prepared, ai_enhance=ai_enhance)
+    slot = heavy_work_slot(PDF_WORK) if prepared is None and document.source_type in _PDF_TYPES else nullcontext()
+    with slot:
+        if not _persist_upload_file(session, document, content, suffix, commit=commit):
+            return document
+        return index_document(session, document, commit=commit, prepared=prepared, ai_enhance=ai_enhance)
 
 
 def save_for_background_index(session: Session, document: Document, content: bytes, suffix: str) -> Document:
@@ -499,89 +494,3 @@ def save_for_background_index(session: Session, document: Document, content: byt
     document.error = None
     _persist_upload_file(session, document, content, suffix, commit=True)
     return document
-
-
-def _apply_auto_classification(session: Session, document: Document) -> tuple[dict, bool]:
-    from .classify import classify
-
-    text_content = "\n".join(session.scalars(select(Chunk.text).where(
-        Chunk.document_id == document.id, active_chunk()).order_by(Chunk.ordinal).limit(8)))
-    result = classify(session, document.user_id, document.title + "\n" + text_content, "document")
-    auto = result.get("confidence", 0) >= 0.75 and bool(result.get("subject_id"))
-    auto = auto and document.subject_id in (None, result.get("subject_id"))
-    auto = auto and document.chapter_id in (None, result.get("chapter_id"))
-    if auto:
-        document.subject_id = result["subject_id"]
-        document.chapter_id = result.get("chapter_id")
-        from ...models import KnowledgePoint
-        from ..knowledge.knowledge import link_document
-        for identifier in result.get("knowledge_point_ids", []):
-            point = session.get(KnowledgePoint, identifier)
-            if point and point.user_id == document.user_id and point.subject_id == document.subject_id:
-                link_document(point, document.id)
-        session.commit()
-    return result, auto
-
-
-def _run_background_index(document_id: str, auto_classify: bool, ai_enhance: bool = False) -> None:
-    from ... import db as app_db
-
-    with app_db.SessionLocal() as session:
-        document = session.get(Document, document_id)
-        if document is None or document.status != "processing":
-            return
-        same_user = ai_enhance and bound_user_id() == document.user_id
-        with (nullcontext() if same_user else bind_user_context(document.user_id)):
-            try:
-                indexed = index_document(session, document, commit=True, ai_enhance=ai_enhance)
-                if auto_classify and indexed.status == "ready":
-                    _apply_auto_classification(session, indexed)
-            except Exception as exc:
-                logger.warning("background_index_failed document_id=%s error=%s", document_id, type(exc).__name__)
-                session.rollback()
-                doc = session.get(Document, document_id)
-                if doc is not None and doc.status == "processing":
-                    doc.status = "failed"
-                    doc.error = str(exc) if isinstance(exc, ParseError) else "后台文档索引失败，请重试"
-                    doc.updated_at = now()
-                    session.commit()
-
-
-def enqueue_background_index(document_id: str, *, auto_classify: bool = False, ai_enhance: bool = False) -> None:
-    if ai_enhance:
-        # Vision settings are resolved from the submitting user's request context.
-        _INGEST_EXECUTOR.submit(copy_context().run, _run_background_index, document_id, auto_classify, True)
-    else:
-        _INGEST_EXECUTOR.submit(_run_background_index, document_id, auto_classify)
-
-
-def recover_processing_documents() -> int:
-    """应用启动时恢复上次中断的 processing 文档：有原件重新入队，无原件标失败。"""
-    from ... import db as app_db
-
-    recovered = 0
-    with app_db.SessionLocal() as session:
-        pending = list(session.scalars(select(Document).where(Document.status == "processing")))
-        changed = False
-        for doc in pending:
-            if _stored_upload_path(doc) is not None:
-                enqueue_background_index(doc.id, auto_classify=False)
-                recovered += 1
-            else:
-                doc.status = "failed"
-                doc.error = "原文件缺失，请重新上传"
-                doc.updated_at = now()
-                changed = True
-        if changed:
-            session.commit()
-    return recovered
-
-
-def ingestion_out(session, document, auto_classify=False):
-    from .classify import classification_out
-
-    result = None
-    if auto_classify and document.status == "ready":
-        raw_result, auto = _apply_auto_classification(session, document)
-        result = classification_out(raw_result, auto)
-    return document_out(session, document).model_copy(update={"classification": result})

@@ -14,6 +14,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ..platform.heavy_work import COURSE_TIMEOUT_SECONDS
+
 # ---------------------------------------------------------------------------
 # ToolResult 信封（裁决 §4.2）
 # ---------------------------------------------------------------------------
@@ -32,7 +34,7 @@ DATA_RESERVE_BYTES = 512
 DEFAULT_TOOL_TIMEOUT_SECONDS = 2.0
 MIN_TOOL_TIMEOUT_SECONDS = 0.01
 MAX_TOOL_TIMEOUT_SECONDS = 30.0
-COURSE_CREATE_TOOL_TIMEOUT_SECONDS = 120.0
+COURSE_CREATE_TOOL_TIMEOUT_SECONDS = COURSE_TIMEOUT_SECONDS
 
 # 工具级 reason_code（调试端点与后续运行时共用，前后端按字符串对齐）。
 CODE_INVALID_ARGS = "INVALID_ARGS"
