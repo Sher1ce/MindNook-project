@@ -144,12 +144,14 @@ class SPAFiles(StaticFiles):
             response = await super().get_response(path, scope)
         except HTTPException as exc:
             if exc.status_code == 404 and scope["method"] in {"GET", "HEAD"}:
-                return FileResponse(Path(self.directory) / "index.html", headers={"Cache-Control": "no-cache"})
+                return FileResponse(Path(self.directory) / "index.html",
+                                    headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
             raise
         if response.status_code == 404 and scope["method"] in {"GET", "HEAD"}:
-            return FileResponse(Path(self.directory) / "index.html", headers={"Cache-Control": "no-cache"})
+            return FileResponse(Path(self.directory) / "index.html",
+                                headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
         if normalized in {"", "index.html"}:
-            response.headers["Cache-Control"] = "no-cache"
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         elif normalized == "sw.js":
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return response

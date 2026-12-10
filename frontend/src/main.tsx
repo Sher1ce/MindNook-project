@@ -14,6 +14,20 @@ import "./index.css";
 
 initTheme();
 
+// 部署新版本后若旧页面懒加载分片失效，自动无感刷新拉取最新入口（10 秒内最多触发一次防循环）。
+window.addEventListener("vite:preloadError", () => {
+  try {
+    const key = "mindnook.chunk_reload_at";
+    const last = Number(sessionStorage.getItem(key) || "0");
+    if (Date.now() - last > 10_000) {
+      sessionStorage.setItem(key, String(Date.now()));
+      window.location.reload();
+    }
+  } catch {
+    window.location.reload();
+  }
+});
+
 function AppRoot() {
   const { loading, authEnabled, authenticated, user } = useAuth();
   if (loading || (authEnabled && !authenticated)) {

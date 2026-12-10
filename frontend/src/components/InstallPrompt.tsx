@@ -54,7 +54,24 @@ export function InstallPrompt() {
     let live = true;
     let registration: ServiceWorkerRegistration | undefined;
     let worker: ServiceWorker | null = null;
-    const onController = () => { if (refreshRequested.current) window.location.reload(); };
+    const isTyping = () => {
+      const el = document.activeElement;
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || (el as HTMLElement).isContentEditable;
+    };
+    const safeReload = () => {
+      try {
+        const key = "mindnook.sw_reload_at";
+        const last = Number(sessionStorage.getItem(key) || "0");
+        if (Date.now() - last < 15_000) return;
+        sessionStorage.setItem(key, String(Date.now()));
+      } catch { /* ignore storage restrictions */ }
+      window.location.reload();
+    };
+    const onController = () => {
+      if (refreshRequested.current || !isTyping()) safeReload();
+    };
     const onState = () => {
       if (live && worker?.state === "installed" && navigator.serviceWorker.controller) {
         setWaiting(registration?.waiting ?? worker);
@@ -79,8 +96,9 @@ export function InstallPrompt() {
       result.addEventListener("updatefound", onUpdate);
       onUpdate();
     }).catch(error => console.warn("PWA registration failed", error));
-    const timer = window.setInterval(check, 60 * 60 * 1000);
+    const timer = window.setInterval(check, 5 * 60 * 1000);
     document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
     window.addEventListener("online", check);
     return () => {
       live = false;
@@ -89,6 +107,7 @@ export function InstallPrompt() {
       worker?.removeEventListener("statechange", onState);
       navigator.serviceWorker.removeEventListener("controllerchange", onController);
       document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
       window.removeEventListener("online", check);
     };
   }, []);

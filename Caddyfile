@@ -16,7 +16,8 @@ www.mindnook.cn {
 	header /fonts/* Cache-Control "public, max-age=31536000, immutable"
 	header /katex/* Cache-Control "public, max-age=31536000, immutable"
 	header /sw.js Cache-Control "no-cache, no-store, must-revalidate"
-	header /index.html Cache-Control "no-cache"
+	header / Cache-Control "no-cache, no-store, must-revalidate"
+	header /index.html Cache-Control "no-cache, no-store, must-revalidate"
 
 	request_body {
 		max_size 64MB
