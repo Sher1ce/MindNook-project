@@ -212,7 +212,11 @@ def _no_hits(queries: list[str], started: float, reason: str) -> list[list[Hit]]
 
 
 def _expand_hits(session: Session, base, hits_by_query: dict, *, filter_unsafe: bool) -> None:
-    centers = {hit.chunk.id: hit.chunk for hits in hits_by_query.values() for hit in hits}
+    centers = {
+        hit.chunk.id: hit.chunk
+        for hits in hits_by_query.values() for hit in hits
+        if hit.chunk.section_id is not None or hit.chunk.heading
+    }
     keys = sorted({(chunk.document_id, chunk.ordinal + offset) for chunk in centers.values() for offset in (-1, 1)})
     neighbors = {}
     for start in range(0, len(keys), 250):
@@ -225,7 +229,7 @@ def _expand_hits(session: Session, base, hits_by_query: dict, *, filter_unsafe: 
     contexts = {identifier: _parent_context(chunk, neighbors) for identifier, chunk in centers.items()}
     for hits in hits_by_query.values():
         for hit in hits:
-            hit.parent_context = contexts[hit.chunk.id]
+            hit.parent_context = contexts.get(hit.chunk.id, "")
 
 
 def _parent_context(center: Chunk, neighbors: dict[tuple[str, int], Chunk]) -> str:

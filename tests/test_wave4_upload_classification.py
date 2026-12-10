@@ -82,7 +82,12 @@ def test_ambiguous_notes_opt_out_and_explicit_scope(client, catalog, monkeypatch
     assert ambiguous["classification"]["needs_confirmation"] is True
     skipped = note(client, "Elasticity", "Stress concentration", auto_classify=False)
     assert skipped["subject_id"] is skipped["classification"] is None
-    assigned = note(client, "Elasticity", "Stress concentration", subject_id=other.id)
+    duplicate = client.post("/api/documents/text", json={
+        "title": "Elasticity", "text": "Stress concentration", "subject_id": other.id,
+    })
+    assert duplicate.status_code == 409
+    assert detail(client, skipped["id"])["subject_id"] is None
+    assigned = note(client, "Elasticity", "Stress concentration at a notch", subject_id=other.id)
     assert assigned["subject_id"] == other.id and assigned["classification"]["chapter_id"] is None
     assert assigned["classification"]["course_recommendation"] is None
     pinned = note(client, "Chemistry", "Chemistry", chapter_id=chapter.id, auto_classify=True)
