@@ -175,7 +175,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 机器读取区每行严格一个项目相对完整路径。类型限 router/service/migration/package，域限教/知/复/资/入/聊/shared。
 
 <!-- architecture-inventory:start -->
-| `backend/app/services/review/quick_review.py` | 复 | service | Wave4 首页 Top3 到期复习与记忆弱点聚合，开测复用 SRS，判分沿既有证据入口 |
+| `backend/app/services/review/quick_review.py` | 复 | service | 首页优先取三项到期复习，未满时才查询记忆弱点；开测复用 SRS |
+| `backend/app/services/review/review_metadata.py` | 复 | service | 快测与复习共用知识点、同用户教材片段定位和独立正确复习计数，按原始作答去重 |
 | `backend/app/routers/review/word_plan.py` | 复 | router | Q1 目标、稳定日计划、两阶段会话及独立每周随堂测 |
 | `backend/app/services/review/word_plan.py` | 复 | service | 配额派生、稳定分组、按周抽测与数据库事务串行化 |
 | `backend/app/services/review/word_sessions.py` | 复 | service | 两阶段状态机、服务端判分、知域证据/SRS 编排及幂等结算 |
@@ -424,6 +425,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 
 <!-- architecture-dependencies:start -->
 | `backend/app/services/review/quick_review.py` | 知 `backend/app/services/knowledge/memory_self_manage.py`<br>shared `backend/app/services/platform/auth_context.py`<br>教 `backend/app/services/teaching/exam_guard.py` |
+| `backend/app/services/review/review_metadata.py` | 知 `backend/app/services/knowledge/knowledge.py` |
 下表登记跨域直接导入，含函数内导入。域以模块清单为准。
 
 | 调用方完整路径 | 跨域直接导入（目标域与完整路径） |

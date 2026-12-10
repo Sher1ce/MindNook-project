@@ -112,7 +112,7 @@ def test_due_filter_subject_time_and_timezone(client, blocks, monkeypatch):
 
 
 @pytest.mark.parametrize("answer,correct,action", [
-    ("变量是对象的标签", True, "已巩固"), ("变量是固定类型的盒子", False, "建议回看块"),
+    ("变量是对象的标签", True, "本次复测通过"), ("变量是固定类型的盒子", False, "建议回看块"),
 ])
 def test_submit_grade_persistence_and_retry(client, blocks, llm, answer, correct, action):
     check = schedule(client, blocks[0])

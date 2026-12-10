@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Lightbulb, Send, SkipForward, X } from "lucide-react";
+import { ArrowRight, Check, Lightbulb, Send, SkipForward, X } from "lucide-react";
 import { api } from "../../api/client";
 import type {
   MicroCheckOutcome,
@@ -160,7 +160,7 @@ export function MicroCheckCard({
       </div>
 
       {hint && (
-        <div className="mt-3 rounded-row border border-line/70 bg-ground px-3 py-2 text-xs leading-relaxed text-muted">
+        <div className="mn-reveal mt-3 rounded-row border border-line/70 bg-ground px-3 py-2 text-xs leading-relaxed text-muted">
           <span className="mr-1.5 font-medium text-text">提示：</span>
           <span>{hint}</span>
         </div>
@@ -180,16 +180,18 @@ export function MicroCheckCard({
                     aria-checked={selected}
                     disabled={submitting || skipLoading}
                     onClick={() => setAnswer(opt.key)}
-                    className={`flex w-full items-start gap-2.5 rounded-row border px-3 py-2 text-left text-sm transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                    className={`mn-press flex w-full items-start gap-2.5 rounded-row border px-3 py-2 text-left text-sm transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                       selected
                         ? "border-accent bg-ground font-medium text-text"
                         : "border-line/70 bg-ground/70 text-text hover:border-control hover:bg-ground"
                     }`}
                   >
                     <span
-                      className={`mt-1 h-3 w-3 shrink-0 rounded-full border transition-colors ${selected ? "border-accent bg-accent" : "border-control bg-transparent"}`}
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${selected ? "border-accent bg-accent text-accent-ink" : "border-control bg-transparent"}`}
                       aria-hidden="true"
-                    />
+                    >
+                      {selected && <Check size={10} strokeWidth={2.75} className="mn-check-pop" />}
+                    </span>
                     <span className="min-w-0 flex-1 break-words">{`${opt.key}. ${opt.text}`}</span>
                   </button>
                 );
@@ -237,7 +239,7 @@ export function MicroCheckCard({
       )}
 
       {skipped && !result && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-line/60 bg-ground px-3 py-2 text-xs text-muted">
+        <div className="mn-reveal mt-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-line/60 bg-ground px-3 py-2 text-xs text-muted">
           <span>已跳过本步微检验，可直接继续看讲解。</span>
           {showContinue && (
             <button type="button" onClick={onContinueExplain} className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
@@ -248,7 +250,7 @@ export function MicroCheckCard({
       )}
 
       {result && outcomeInfo && (
-        <div className="mt-3 space-y-2 rounded-row border border-line/70 bg-ground px-3.5 py-2.5">
+        <div className="mn-reveal mt-3 space-y-2 rounded-row border border-line/70 bg-ground px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`inline-flex items-center rounded-control px-2 py-0.5 text-xs font-medium ${outcomeInfo.className}`}>
               {outcomeInfo.label}

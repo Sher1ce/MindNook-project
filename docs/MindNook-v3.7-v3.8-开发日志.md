@@ -52,6 +52,53 @@
 
 ---
 
-## 四、前端与动画美化升级方案（Claude Sonnet 5.5 规划中）
+## 四、前端与动画美化升级方案（Claude Sonnet 5.5 只读方案，已归档）
 
-> 待 `Claude Sonnet 5.5` 返回后补充完整组件设计、动效规范与实施排期。
+> 结合 `impeccable`、`emil-design-eng`、`animate`、`choreograph`、`ui-motion-patterns`、`design-taste-frontend` 六项设计 Skill，严格保留 `paper / night / mist` 三套主题、备案号 `渝ICP备2026031528号` 与单文件 `<= 600` 行红线。
+
+### 1. 现状诊断（影响高级感的 5 处关键问题）
+1. **「昨天错的那一步」缺少视觉主角**：`QuickReviewCard.tsx` 限高滚动、每项同权重按钮、作答提交反馈仅一行文字，选项缺非颜色对勾。
+2. **首页右侧概览缺少层级**：6 块等权重靠发丝线分割；`CheckinCard.tsx` 存在渐变底与 uppercase 等 AI 味残留，且“到期错题”与快测重复。
+3. **动效体系分裂且触及 Layout 属性**：CSS keyframe 与 Motion 混用、`!animate-none` 硬压；`Layout.tsx` `padding-left`、`index.css` `grid-template-columns`、dock `layout="position"` 触发主线程重排；右栏展开同时折叠侧栏并重排聊天正文；`prefers-reduced-motion` 粗暴抹杀全部过渡。
+4. **资料库与讲义阅读质感待收口**：资料库列表前叠 4～5 层控件、复选框触屏不可见、骨架屏 `h-48` 跳动；`LessonPage.tsx` 首屏先见工具按钮；`night` 主题代码块用 `bg-text text-ground` 偏刺眼。
+5. **交互画板需从“看演示”升级为“教学三步闭环”**：桌面端工具栏默认隐藏、`放大` 弹窗新建 iframe 导致操纵状态丢失、`vizHostRuntime.ts` 圆角硬编码且缺少预测/操纵/观察协议。
+
+### 2. 分波落地路线
+- **Phase 1（1–2 天，高颜值低成本 polish，不改业务行为）**：
+  - 新建 `styles/motion.css`（统一时长 `--dur-press/fast/base/sheet` 与 `--tint-*` 派生底色，`index.css` 仅加 `@import` 保持 `<= 600` 行）；
+  - 降级列表 `hover`（去 `translateY` 与浮影）、`prefers-reduced-motion` 改为“保 opacity 去位移”；
+  - `Skeleton variant="rows"` 消除资料库与讲义跳动；资料库行补元信息与触屏复选框；`CheckinCard` 去渐变与 uppercase；
+  - 新建 `styles/lesson.css` 优化 `.markdown-lesson` 排版与 `night` 代码块；画板工具栏常显、骨架等高、选项补非颜色对勾。
+- **Phase 2（3–5 天，v3.8 闭环交互重构，需先拆分 `AgentWorkspace.tsx` ≤450 行）**：
+  - `QuickReviewCard` 升级为 `LoopCard`（`components/home/loop/*`）：三态同卡切换（主角续做卡 → `role=radiogroup` 键盘无动画作答态 + `self_reported_guess` → 正向巩固/温和错因讲解判分态），390px 手机端底部专注抽屉；
+  - 右栏 `<1280px` 覆盖式展开不折叠侧栏（待确认）；资料库控件收拢为单行；讲义工具下移、底部吸底操作条、CSS `scroll()` 阅读进度条及 `<Link viewTransition>` 下钻。
+- **Phase 3（3–5 天，画板“预测 → 操纵 → 迁移验算”三步卡）**：
+  - 拆分 `vizHostRuntime.ts` 为 `components/viz/runtime/{theme,style,sdk,protocol}.ts`，补齐 `--radius-*` / `--status-*` / `--subject-*`；
+  - 扩展 `mindnook:phase` / `canvas-interact` / `canvas-outcome` / `canvas-state` 协议，实现同 iframe `clip-path` 原地放大不丢操纵状态，并联动 LoopCard 提交迁移作答证据。
+
+---
+
+## 五、v3.8 P0 后端复习闭环与前端 Phase 1 升级落地（2026-12-10）
+
+### 1. v3.8 P0 后端复习闭环与快测性能优化（Codex `gpt-6.2-sol` 实现）
+- **快测 2C2G 查询优化与白名单元数据透传**：
+  - [quick_review.py](file:///D:/Projects/study-agent/backend/app/services/review/quick_review.py) 在 SRS 到期队列凑满 3 题后直接提前返回，跳过 `LearnerMemory` 活跃记忆全表读取与 Python 排序。
+  - 新增模块 [review_metadata.py](file:///D:/Projects/study-agent/backend/app/services/review/review_metadata.py) 与契约 [quick_review.py (schema)](file:///D:/Projects/study-agent/backend/app/schemas/quick_review.py)（已登记至 [ARCHITECTURE.md](file:///D:/Projects/study-agent/docs/ARCHITECTURE.md)），为首页快测列表和开测响应补充 `knowledge_point_id`、`knowledge_point_name`、`source_document_id`、`source_locator`、`independent_count`，答案与解析继续严格留在服务端。
+- **独立证据与延迟复测语义对齐**：
+  - 对齐 [review.py (router)](file:///D:/Projects/study-agent/backend/app/routers/review/review.py)、[srs.py](file:///D:/Projects/study-agent/backend/app/services/review/srs.py)、[retention.py](file:///D:/Projects/study-agent/backend/app/services/review/retention.py) 与 [knowledge_evidence.py](file:///D:/Projects/study-agent/backend/app/services/knowledge/knowledge_evidence.py)：提示作答或靠猜作答（`self_reported_guess`）保留原始记录但不计入独立做对次数；同一幂等键重试复用原回执；延迟复测与正式六档掌握度边界分离。
+
+### 2. 前端 Phase 1：保留交互动效活力与体验打磨（Antigravity 实现）
+- **动效体系与课时阅读质感**：
+  - 新增 [motion.css](file:///D:/Projects/study-agent/frontend/src/styles/motion.css) 与 [lesson.css](file:///D:/Projects/study-agent/frontend/src/styles/lesson.css)，并在 [index.css](file:///D:/Projects/study-agent/frontend/src/index.css) 顶部引入（全文件保持 `<= 600` 行）：提供基于合成器属性（`transform` / `opacity`）的 `.mn-press`、`.mn-card-lift`、`.mn-reveal`、`.mn-check-pop` 与 `.mn-skeleton`；保留 `prefers-reduced-motion` 下克制的状态渐变并移除位移循环。
+  - [lesson.css](file:///D:/Projects/study-agent/frontend/src/styles/lesson.css) 修正 `night` 主题代码块刺眼亮底问题，配合 [MarkdownAnswer.tsx](file:///D:/Projects/study-agent/frontend/src/components/MarkdownAnswer.tsx)、[MarkdownAnswerBody.tsx](file:///D:/Projects/study-agent/frontend/src/components/MarkdownAnswerBody.tsx) 与 [LessonPage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/LessonPage.tsx) 接入 `.markdown-lesson` 排版与纯 CSS `scroll()` 课时阅读进度条。
+- **骨架屏、资料库与首页精简**：
+  - [Skeleton.tsx](file:///D:/Projects/study-agent/frontend/src/components/Skeleton.tsx) 新增 `variant="rows"` 结构化行骨架，并在 [LibraryPage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/LibraryPage.tsx) 替换原 `h-48` 色块；[DocumentGroupList.tsx](file:///D:/Projects/study-agent/frontend/src/components/library/DocumentGroupList.tsx) 补齐类型/分块元信息并通过 `.mn-touch-visible` 保证触屏复选框常显。
+  - [CheckinCard.tsx](file:///D:/Projects/study-agent/frontend/src/components/home/CheckinCard.tsx) 移除海报渐变与全大写标签；[HomePage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/HomePage.tsx) 将概览统计合并为紧凑三分栏并补充平滑进度条与卡片悬停反馈。
+- **快测闭环、微检验与交互画板**：
+  - [review.ts (client)](file:///D:/Projects/study-agent/frontend/src/api/client/review.ts)、[review.ts (types)](file:///D:/Projects/study-agent/frontend/src/api/types/review.ts) 与 [QuickReviewCard.tsx](file:///D:/Projects/study-agent/frontend/src/components/home/QuickReviewCard.tsx) 消费后端新增字段，选择题隐藏冗余文本框并补齐非颜色对勾动效，提交后展示下次复测天数、累计独立做对次数与直达资料原文链接。
+  - [MicroCheckCard.tsx](file:///D:/Projects/study-agent/frontend/src/components/chat/MicroCheckCard.tsx) 补齐对勾弹入与面板展开动效；[InteractiveCanvasCard.tsx](file:///D:/Projects/study-agent/frontend/src/components/InteractiveCanvasCard.tsx) 与 [vizHostRuntime.ts](file:///D:/Projects/study-agent/frontend/src/components/vizHostRuntime.ts) 统一等高骨架与桌面端常显工具栏，去除 `transition-[height]` 高度抖动并补全语义主题变量透传。
+
+### 3. 门禁与验收记录（2026-12-10）
+- 统一门禁 `post_codex_gate.py --tests tests/test_wave4_quick_review.py tests/test_review.py tests/test_b2_mistake_states.py tests/test_retention.py tests/test_retention_loop.py tests/test_knowledge_evidence.py tests/test_rag_eval.py --frontend` 全项 `[PASS]`：
+  - `lines`（全部 `<= 600` 行）、`arch`（0 错误）、`ruff`、`pytest`（**93 passed**）、`tsc`、`lint`、`build` 全绿。
+  - 已知既有基线说明：扩展回归中 [test_b1_evidence.py:166](file:///D:/Projects/study-agent/tests/test_b1_evidence.py:166) 要求证据接口返回原始答案（已在 `HEAD` 基线复现，与本次改动无关）。

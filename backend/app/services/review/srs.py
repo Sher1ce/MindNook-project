@@ -14,30 +14,30 @@ def review_date(timestamp):
 
 
 def schedule(item, correct: bool, quality: int | None = None,
-             confidence_level: str | None = None):
+             confidence_level: str | None = None, *, used_hint: bool = False):
     db = object_session(item) if hasattr(item, "_sa_instance_state") else None
     fields = ("interval_days", "ease", "wrong_count", "due_at", "last_reviewed_at", "status",
               "consecutive_correct", "last_review_date", "reviews_today")
     if db is None:
-        return _schedule(item, correct, quality, confidence_level)
+        return _schedule(item, correct, quality, confidence_level, used_hint=used_hint)
     state = SimpleNamespace(**{field: getattr(item, field) for field in fields})
-    _schedule(state, correct, quality, confidence_level)
+    _schedule(state, correct, quality, confidence_level, used_hint=used_hint)
     return atomic_update(db, item, {field: getattr(state, field) for field in fields
                                    if field != "wrong_count"},
                          {"wrong_count": state.wrong_count - item.wrong_count})
 
 
 def _schedule(item, correct: bool, quality: int | None = None,
-              confidence_level: str | None = None):
+              confidence_level: str | None = None, *, used_hint: bool = False):
     timestamp = now()
     day = review_date(timestamp)
     count = (getattr(item, "reviews_today", 0) or 0) if getattr(item, "last_review_date", None) == day else 0
     item.reviews_today = count + 1
     item.last_review_date = day
     passed = correct if quality is None else quality >= 3
-    if passed and confidence_level in {"guessed", "eliminated"}:
-        # 防“蒙对/排除法”伪掌握：做对但信心不足时不盲目拉长复习间隔，也不晋级 mastered
-        item.consecutive_correct = 0 if confidence_level == "guessed" else min(
+    if passed and (used_hint or confidence_level in {"guessed", "eliminated"}):
+        # 用提示、蒙对或排除法答对时，保留明日复习。
+        item.consecutive_correct = 0 if used_hint or confidence_level == "guessed" else min(
             getattr(item, "consecutive_correct", 0) or 0, 1
         )
         item.interval_days = 1

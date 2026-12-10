@@ -114,8 +114,8 @@ def test_review_independent_grade_and_assistance_not_self_rating(client, db_sess
     result = client.post(f"/api/knowledge-points/{point.id}/recompute").json()
     assert result["score"] == 0 and result["independent_correct_count"] == 0
     db_session.refresh(item)
-    # Existing SRS self-rating rules are preserved.
-    assert item.consecutive_correct == 2 and item.interval_days == 3
+    # The unassisted self-rating can schedule a review, while a hint restarts the streak.
+    assert item.consecutive_correct == 0 and item.interval_days == 1
 
 
 def test_recompute_idempotent_and_never_changes_srs(client, db_session, linked):

@@ -50,10 +50,14 @@ export interface ReviewHistory {
 
 export interface ReviewAttempt {
   correct: boolean;
+  consecutive_correct?: number;
   next_due_at: string;
   interval_days: number;
   ease: number;
   status: "learning" | "mastered";
+  independent_count?: number | null;
+  source_document_id?: string | null;
+  source_locator?: string | null;
 }
 
 export interface Card {

@@ -181,7 +181,7 @@ export function CheckinCard({
   return (
     <section className="border-b border-line/70 pb-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+        <span className="flex items-center gap-1 text-xs font-medium text-muted">
           <Flame size={12} className="text-accent" /> 每日打卡
         </span>
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -245,7 +245,7 @@ export function CheckinCard({
             <p className="py-10 text-center text-sm text-muted">正在生成你的专属学习海报…</p>
           ) : (
             <div className="space-y-4">
-              <div className="overflow-hidden rounded-panel border border-accent/25 bg-gradient-to-br from-accent/12 via-ground to-canvas p-5 shadow-card">
+              <div className="overflow-hidden rounded-panel border border-line border-t-2 border-t-accent bg-ground p-5 shadow-card">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <img src="/icon.svg" alt="" aria-hidden="true" width={24} height={24} className="rounded" />

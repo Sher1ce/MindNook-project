@@ -12,7 +12,7 @@ export function MarkdownAnswer({
 }: {
   content: string;
   citations?: Citation[];
-  variant?: "default" | "tutor";
+  variant?: "default" | "tutor" | "lesson";
 }) {
   return <MarkdownAnswerBody content={content} citations={citations} variant={variant} />;
 }

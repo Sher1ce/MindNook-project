@@ -15,6 +15,16 @@ export const VIZ_THEME_TOKENS = [
   "--positive",
   "--negative",
   "--warning",
+  "--status-positive",
+  "--status-negative",
+  "--status-warning",
+  "--subject-blue",
+  "--subject-teal",
+  "--subject-ochre",
+  "--subject-rose",
+  "--radius-panel",
+  "--radius-control",
+  "--radius-row",
 ] as const;
 
 export interface ThemeState {
@@ -32,7 +42,10 @@ export function readVizThemeState(): ThemeState {
   }
   if (!tokens["--line"] && tokens["--border"]) tokens["--line"] = tokens["--border"];
   if (!tokens["--bg"] && tokens["--canvas"]) tokens["--bg"] = tokens["--canvas"];
-  if (!tokens["--warn"] && tokens["--warning"]) tokens["--warn"] = tokens["--warning"];
+  if (!tokens["--positive"] && tokens["--status-positive"]) tokens["--positive"] = tokens["--status-positive"];
+  if (!tokens["--negative"] && tokens["--status-negative"]) tokens["--negative"] = tokens["--status-negative"];
+  if (!tokens["--warn"]) tokens["--warn"] = tokens["--warning"] || tokens["--status-warning"] || "";
+  if (!tokens["--warning"] && tokens["--status-warning"]) tokens["--warning"] = tokens["--status-warning"];
   const ground = tokens["--ground"] || "#ffffff";
   const rgb = ground.match(/[a-f\d]{2}/gi)?.map((part) => parseInt(part, 16));
   const isDark = Boolean(rgb?.length === 3 && rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 < 128);
@@ -53,7 +66,8 @@ export function buildVizPreviewStyle(themeCss: string): string {
     ".card,.mn-card{background:var(--surface,#f5f0e8);border:1px solid var(--line,var(--border,#e6dfd8));border-radius:12px;padding:14px;color:var(--text,#141413);display:flex;flex-direction:column;gap:10px}",
     ".controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}",
     ".param-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid var(--line,var(--border,#e6dfd8));background:var(--bg,var(--canvas,#faf9f5));font-size:13px}",
-    ".btn,.mn-btn,.seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:5px 12px;border-radius:999px;border:1px solid var(--control-border,var(--line,#e6dfd8));background:var(--ground,#fff);color:var(--text,#141413);font:inherit;font-size:12px;font-weight:500;cursor:pointer;transition:border-color .15s,background-color .15s,color .15s}",
+    ".btn,.mn-btn,.seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:5px 12px;border-radius:999px;border:1px solid var(--control-border,var(--line,#e6dfd8));background:var(--ground,#fff);color:var(--text,#141413);font:inherit;font-size:12px;font-weight:500;cursor:pointer;transition:transform .12s ease,border-color .15s,background-color .15s,color .15s}",
+    ".btn:active:not(:disabled),.mn-btn:active:not(:disabled),.seg button:active:not(:disabled){transform:scale(.97)}",
     ".btn:hover:not(:disabled),.mn-btn:hover:not(:disabled),.seg button:hover:not(:disabled){border-color:var(--accent,#2f5d50);color:var(--accent,#2f5d50)}",
     ".btn:disabled,.mn-btn:disabled{opacity:.45;cursor:not-allowed}",
     ".btn-primary,.mn-btn-primary,.seg button.active{background:var(--accent,#2f5d50);color:var(--accent-ink,#fff);border-color:var(--accent,#2f5d50)}",

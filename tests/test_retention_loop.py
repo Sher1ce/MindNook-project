@@ -207,7 +207,7 @@ def test_summary_rates_failed_recent_and_fake_llm_grading(client, blocks, llm):
         events = list(session.scalars(select(LearningEvent).where(LearningEvent.kind == "retention")))
         assert len(events) == 2
         assert sum(event.correct is True for event in events) == 1
-        assert events[0].detail["next_action"] in {"已巩固", "建议回看块"}
+        assert events[0].detail["next_action"] in {"本次复测通过", "建议回看块"}
 
 
 def test_summary_seven_day_window_and_isolation(client, blocks):

@@ -198,24 +198,32 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
     return row
 
 
+def is_reported_guess(value):
+    return value == "guess" or value is True
+
+
 def record_question_evidence(db, question, *, source, correct, used_hint=False,
                              used_answer=False, duration_ms=None, difficulty=None,
                              dedupe_key=None, created_at=None, detail=None,
-                             confidence_level=None, self_note=None):
+                             confidence_level=None, self_note=None, self_reported_guess=None):
     from .knowledge import points_for_question
     key = dedupe_key or "answer:" + str(uuid4())
     lucky_guess = correct is True and confidence_level in {"guessed", "eliminated"}
-    independent = (not used_hint and not used_answer) and not lucky_guess
+    independent = not (used_hint or used_answer or lucky_guess or is_reported_guess(self_reported_guess))
     merged_detail = sanitize_evidence_detail(detail)
     if confidence_level is not None:
         merged_detail["confidence_level"] = confidence_level
-    for point in points_for_question(db, question):
+    if self_reported_guess is not None:
+        merged_detail["self_reported_guess"] = self_reported_guess
+    points = points_for_question(db, question)
+    for point in points:
         add_evidence(db, point, source=source, correct=correct,
             independent=independent, used_hint=used_hint,
             used_answer=used_answer, question_id=question.id, dedupe_key=key,
             duration_ms=duration_ms, difficulty=question.difficulty or difficulty,
             created_at=created_at, detail=merged_detail)
         recompute_understanding(db, point, backfill=False)
+    return bool(points)
 
 
 def record_chat_micro_evidence(
@@ -284,7 +292,8 @@ def record_chat_micro_evidence(
 
 
 def _independence(data):
-    if data.get("used_hint") is True or data.get("used_answer") is True:
+    if (data.get("used_hint") is True or data.get("used_answer") is True
+            or is_reported_guess(data.get("self_reported_guess"))):
         return False
     if "independent" in data:
         return data["independent"] if type(data["independent"]) is bool else None

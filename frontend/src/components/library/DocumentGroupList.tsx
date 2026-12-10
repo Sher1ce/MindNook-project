@@ -5,7 +5,22 @@ import { subjectStyle } from "../../utils/colors";
 import { ActionMenu } from "../ActionMenu";
 import { Badge } from "../Badge";
 
-/** 单份资料极简行：只展示标题、来源学科（可选）与异常提醒；正常资料零噪音。 */
+const SOURCE_TYPE_LABELS: Partial<Record<Document["source_type"], string>> = {
+  pdf: "PDF",
+  docx: "Word",
+  pptx: "PPT",
+  md: "Markdown",
+  txt: "文本",
+  html: "网页",
+  url: "链接",
+  text: "笔记",
+  arxiv: "arXiv",
+  image: "图片",
+  archive: "归档",
+  pack: "课程包",
+};
+
+/** 单份资料极简行：只展示标题、来源学科与轻量元数据（类型/分块），并保留异常提醒。 */
 function MinimalRow({
   row,
   subjectName,
@@ -42,19 +57,25 @@ function MinimalRow({
   const isProcessing = doc.status === "processing";
   const hasWarning = row.anomalies.includes("warning");
   const hasDuplicate = row.anomalies.includes("duplicate");
+  const typeLabel = SOURCE_TYPE_LABELS[doc.source_type] ?? doc.source_type.toUpperCase();
+  const metaParts: string[] = [];
+  if (showSubjectTag && subjectName) metaParts.push(subjectName);
+  metaParts.push(typeLabel);
+  if (doc.chunk_count > 0) metaParts.push(`${doc.chunk_count} 段`);
+  else if (doc.char_count > 0) metaParts.push(`${Math.max(1, Math.round(doc.char_count / 1000))} 千字`);
 
   return (
     <li
       className={clsx(
-        "group/row flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-surface/50",
+        "group/row flex min-w-0 items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-surface/65",
         selected && "bg-active",
       )}
     >
       <input
         type="checkbox"
         className={clsx(
-          "h-4 w-4 shrink-0 accent-accent transition-opacity",
-          batchActive || selected ? "opacity-100" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
+          "h-4 w-4 shrink-0 accent-accent transition-opacity duration-150",
+          batchActive || selected ? "opacity-100" : "mn-touch-visible opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
         )}
         checked={selected}
         disabled={busy}
@@ -65,19 +86,17 @@ function MinimalRow({
       <button
         type="button"
         onClick={() => onPreview(doc)}
-        className="min-w-0 flex-1 text-left focus-visible:outline-none"
+        className="mn-press min-w-0 flex-1 text-left focus-visible:outline-none"
       >
-        <span className="block truncate text-sm font-medium text-text group-hover/row:text-accent">
+        <span className="block truncate text-sm font-medium text-text transition-colors duration-150 group-hover/row:text-accent">
           {doc.title}
         </span>
-        {(showSubjectTag && subjectName) && (
-          <span className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted">
-            {doc.subject_id && (
-              <span className="subject-dot" style={subjectStyle(doc.subject_id)} aria-hidden="true" />
-            )}
-            <span>{subjectName}</span>
-          </span>
-        )}
+        <span className="mt-0.5 inline-flex flex-wrap items-center gap-1.5 text-xs text-muted tabular-nums">
+          {showSubjectTag && subjectName && doc.subject_id && (
+            <span className="subject-dot" style={subjectStyle(doc.subject_id)} aria-hidden="true" />
+          )}
+          <span>{metaParts.join(" · ")}</span>
+        </span>
       </button>
 
       <div className="flex shrink-0 items-center gap-2">

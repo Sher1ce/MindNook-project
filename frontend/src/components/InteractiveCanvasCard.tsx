@@ -180,7 +180,7 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
     URL.revokeObjectURL(url);
   };
 
-  const pillBtn = "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50";
+  const pillBtn = "mn-press inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50";
   if (failed) {
     return (
       <div role="status" className="my-3 flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground p-3 text-sm">
@@ -206,22 +206,25 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
 
   if (streaming || !preview) {
     return (
-      <div role="status" className="my-3 rounded-panel border border-line bg-ground p-4">
+      <div role="status" className="my-3 rounded-panel border border-line bg-ground p-4" style={{ minHeight: `${DEFAULT_FRAME_HEIGHT}px` }}>
         <div className="mb-3 flex items-center gap-2 text-[13px] text-muted">
           <Sparkles size={14} className="animate-pulse text-accent" aria-hidden="true" />
           <span>正在构建交互演示…</span>
         </div>
-        <div className="space-y-2.5 animate-pulse">
+        <div className="progress-indeterminate mb-3 h-1 w-full overflow-hidden rounded-full bg-surface">
+          <span className="block h-full w-1/3 rounded-full bg-accent" />
+        </div>
+        <div className="mn-skeleton space-y-2.5">
           <div className="h-4 w-1/3 rounded bg-surface" />
-          <div className="h-32 w-full rounded-lg bg-surface" />
+          <div className="h-[172px] w-full rounded-lg bg-surface" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="group/canvas relative my-3 overflow-hidden rounded-panel border border-line bg-ground">
-      <div className="mb-1 flex flex-wrap items-center justify-end gap-0.5 border-b border-line/70 bg-canvas/80 px-2 py-1 sm:pointer-events-none sm:absolute sm:right-2.5 sm:top-2.5 sm:z-10 sm:mb-0 sm:rounded-full sm:border sm:border-line sm:bg-ground/90 sm:px-1.5 sm:py-0.5 sm:opacity-0 sm:shadow-sm sm:backdrop-blur-sm sm:transition-opacity sm:duration-150 sm:group-hover/canvas:pointer-events-auto sm:group-hover/canvas:opacity-100 sm:group-focus-within/canvas:pointer-events-auto sm:group-focus-within/canvas:opacity-100">
+    <div className="group/canvas mn-reveal relative my-3 overflow-hidden rounded-panel border border-line bg-ground">
+      <div className="mb-1 flex flex-wrap items-center justify-end gap-0.5 border-b border-line/70 bg-canvas/80 px-2 py-1 sm:absolute sm:right-2.5 sm:top-2.5 sm:z-10 sm:mb-0 sm:rounded-full sm:border sm:border-line sm:bg-ground/90 sm:px-1.5 sm:py-0.5 sm:opacity-85 sm:shadow-sm sm:backdrop-blur-sm sm:transition-opacity sm:duration-150 sm:group-hover/canvas:opacity-100 sm:group-focus-within/canvas:opacity-100">
         {sendFixPrompt && (
           <button
             type="button"
@@ -253,7 +256,7 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
         srcDoc={preview.html}
         onError={() => setLoadFailed(true)}
         style={{ height: `${frameHeight}px` }}
-        className="block w-full overflow-hidden border-0 transition-[height] duration-200 ease-out motion-reduce:transition-none"
+        className="block w-full overflow-hidden border-0"
       />
       {zoom && (
         <Modal title={preview.title} onClose={() => setZoom(false)}>

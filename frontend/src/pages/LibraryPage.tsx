@@ -448,7 +448,7 @@ export function LibraryPage() {
         onClear={() => setSelected(new Set())}
       />
       {loading ? (
-        <Skeleton rowClassName="h-48" label="加载资料中…" />
+        <Skeleton variant="rows" rows={5} label="加载资料中…" />
       ) : failed ? (
         <EmptyState title="资料加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : !visibleDocs.length ? (

@@ -79,6 +79,7 @@ class ReviewOut(Output):
 class AttemptIn(EvidenceContext):
     answer: str
     quality: Literal[0, 1, 3, 5] | None = None
+    self_reported_guess: str | bool | None = None
     plan_context: "PlanContext | None" = None
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
@@ -91,6 +92,10 @@ class AttemptOut(Output):
     ease: float
     status: Literal["learning", "mastered"]
     attempt_ref: "AttemptRef | None" = None
+    evidence_recorded: bool | None = None
+    independent_count: int | None = Field(default=None, description="本题已记录的独立正确复习次数")
+    source_document_id: str | None = None
+    source_locator: str | None = None
 
 
 class ReviewStats(Output):

@@ -40,5 +40,23 @@ export const reviewApi = {
   deleteCard: (key: string) => remove(`/cards/${id(key)}`),
 };
 
-export type QuickReviewItem = { id: string; title: string; reason: string; available: boolean };
-export type QuickReviewQuestion = { review_id: string; stem: string; options: { key: string; text: string }[] };
+export type QuickReviewMetadata = {
+  knowledge_point_id?: string | null;
+  knowledge_point_name?: string | null;
+  source_document_id?: string | null;
+  source_locator?: string | null;
+  independent_count?: number;
+};
+
+export type QuickReviewItem = QuickReviewMetadata & {
+  id: string;
+  title: string;
+  reason: string;
+  available: boolean;
+};
+
+export type QuickReviewQuestion = QuickReviewMetadata & {
+  review_id: string;
+  stem: string;
+  options: { key: string; text: string }[];
+};

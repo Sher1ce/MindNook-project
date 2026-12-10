@@ -13,8 +13,8 @@ import { SubjectModal } from "../components/SubjectModal";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { DAILY_XP_GOAL, readTodayXp, touchToday } from "../utils/streak";
 
-const taskLinkClass = "editorial-press flex min-h-10 items-center justify-between gap-2 rounded-row px-2 text-[13px] hover:underline";
-const statLinkClass = "editorial-card-hover editorial-press min-w-0 rounded-row border border-line bg-ground px-1 py-3";
+const taskLinkClass = "mn-press flex min-h-10 items-center justify-between gap-2 rounded-row px-2 text-[13px] transition-colors hover:bg-surface/60 hover:underline";
+const statLinkClass = "mn-press min-w-0 px-2 py-2.5 text-center transition-colors hover:bg-surface/65";
 
 /** 首页（/）：全屏 Antigravity 风格对话主画布 + 右侧滑出学习总览检查栏。 */
 export function HomePage() {
@@ -96,7 +96,7 @@ export function HomePage() {
       />
 
       {/* 1. 继续学习（含下一讲具体标题） */}
-      <section className="editorial-surface rounded-panel border border-line bg-ground p-3.5">
+      <section className="editorial-surface mn-card-lift rounded-panel border border-line bg-ground p-3.5">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="font-sans text-[13px] font-medium text-muted">继续学习</h3>
           {activeCourse && <span className="tabular-nums shrink-0 text-[13px] font-medium text-accent">{courseProgress}%</span>}
@@ -106,7 +106,7 @@ export function HomePage() {
             <p className="line-clamp-2 break-words text-sm font-medium text-text">{heroCourse.title}</p>
             {heroCourse.meta && <p className="tabular-nums mt-1 line-clamp-2 break-words text-[13px] text-muted">{heroCourse.meta}</p>}
             <div className="mt-3 h-1 overflow-hidden rounded-full bg-surface">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${courseProgress}%` }} />
+              <div className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out" style={{ width: `${courseProgress}%` }} />
             </div>
             <Link
               to={heroCourse.href}
@@ -172,21 +172,27 @@ export function HomePage() {
       {/* 4. 学习概览 */}
       <section>
         <h3 className="mb-2 font-sans text-sm font-medium text-text">学习概览</h3>
-        <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-panel border border-line bg-ground">
           <Link to="/library" className={statLinkClass}>
-            <FolderOpen size={14} className="mx-auto text-muted" aria-hidden="true" />
-            <p className="tabular-nums mt-1 break-words text-base font-medium text-text">{stats?.documents ?? documents.length}</p>
-            <p className="text-[13px] text-muted">资料</p>
+            <div className="inline-flex items-center justify-center gap-1 text-muted">
+              <FolderOpen size={12} aria-hidden="true" />
+              <span className="text-[12px]">资料</span>
+            </div>
+            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{stats?.documents ?? documents.length}</p>
           </Link>
           <Link to="/knowledge/heatmap" className={statLinkClass}>
-            <BookOpen size={14} className="mx-auto text-muted" aria-hidden="true" />
-            <p className="tabular-nums mt-1 break-words text-base font-medium text-text">{knowledgeCount ?? stats?.cards ?? 0}</p>
-            <p className="text-[13px] text-muted">知识点</p>
+            <div className="inline-flex items-center justify-center gap-1 text-muted">
+              <BookOpen size={12} aria-hidden="true" />
+              <span className="text-[12px]">知识点</span>
+            </div>
+            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{knowledgeCount ?? stats?.cards ?? 0}</p>
           </Link>
           <Link to="/english" className={statLinkClass}>
-            <Sparkles size={14} className="mx-auto text-muted" aria-hidden="true" />
-            <p className="tabular-nums mt-1 break-words text-base font-medium text-text">{wordbookStats?.total ?? 0}</p>
-            <p className="text-[13px] text-muted">生词本</p>
+            <div className="inline-flex items-center justify-center gap-1 text-muted">
+              <Sparkles size={12} aria-hidden="true" />
+              <span className="text-[12px]">生词本</span>
+            </div>
+            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{wordbookStats?.total ?? 0}</p>
           </Link>
         </div>
       </section>

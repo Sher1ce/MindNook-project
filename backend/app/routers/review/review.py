@@ -15,10 +15,11 @@ from ...services.platform.auth_context import current_user_id
 from ...services.materials.documents import owned
 from ...services.teaching.quiz import grade_question
 from ...services.review.srs import review_date, schedule
+from ...services.review.review_metadata import review_metadata
 from ...services.review.review_queue import due_queue, is_due, quota_for, review_rows, reviewed_today
 from ...services.knowledge.knowledge import points_for_question, touch
 from ...services.platform.concurrency import atomic_update
-from ...services.knowledge.knowledge_evidence import record_question_evidence
+from ...services.knowledge.knowledge_evidence import is_reported_guess, record_question_evidence
 from ...services.platform import idempotency
 from ...services.teaching.plan_execution import validate_plan_context
 from ...services.platform import entry_compat
@@ -81,8 +82,10 @@ def attempt_review(item_id: str, body: AttemptIn, db: Session = Depends(get_db),
     key = idempotency.request_key(idempotency_key, body.idempotency_key)
     if key is None and body.plan_context is not None:
         key = "plan:" + body.plan_context.task_id
+    # Existing clients can replay keys written before the optional guess field existed.
+    excluded = {"self_reported_guess"} if body.self_reported_guess is None else set()
     try:
-        return idempotency.execute(db, "review_attempt:" + item_id, key, body.model_dump(),
+        return idempotency.execute(db, "review_attempt:" + item_id, key, body.model_dump(exclude=excluded),
                                    lambda: _attempt_review(db, item_id, body))
     except HTTPException as exc:
         if exc.status_code == 409 and isinstance(exc.detail, str) and "不同的请求内容" in exc.detail:
@@ -103,8 +106,11 @@ def _attempt_review(db, item_id, body):
     if body.plan_context is None:
         db.commit()
     grade = grade_question(question, body.answer)
-    schedule(item, grade.correct, body.quality, body.confidence_level)
-    for kp in points_for_question(db, question):
+    guessed = is_reported_guess(body.self_reported_guess)
+    confidence = "guessed" if guessed else body.confidence_level
+    schedule(item, grade.correct, body.quality, confidence, used_hint=body.used_hint)
+    points = points_for_question(db, question)
+    for kp in points:
         touch(kp, correct=grade.correct if body.quality is None else body.quality >= 3)
     history = ReviewHistory(
         user_id=item.user_id, review_item_id=item.id, answer=body.answer, correct=grade.correct,
@@ -114,21 +120,21 @@ def _attempt_review(db, item_id, body):
     db.add(history)
     db.flush()
     used_answer = body.used_answer or revealed
-    record_question_evidence(
+    evidence_recorded = record_question_evidence(
         db, question, source="review", correct=grade.correct,
         dedupe_key="review:" + history.id, created_at=history.created_at,
         detail={"origin_table": "review_history", "origin_id": history.id,
                 "answer": body.answer, "question_summary": question.stem,
                 "plan_srs_admitted": [obligation for obligation in (plan_snapshot or {}).get("obligations", [])
                                       if obligation.get("kind") == "srs"]},
-        **body.model_copy(update={"used_answer": used_answer}).model_dump(
+        **body.model_copy(update={"used_answer": used_answer, "confidence_level": confidence}).model_dump(
             exclude={"answer", "quality", "plan_context", "idempotency_key"}),
     )
-    if (grade.correct and body.confidence_level in {"guessed", "eliminated"}) or (body.self_note and body.self_note.strip()):
+    if (grade.correct and confidence in {"guessed", "eliminated"}) or (body.self_note and body.self_note.strip()):
         from ...services.knowledge.memory_bank import record_self_eval_memory
         record_self_eval_memory(
             db, user_id=item.user_id, question=question, correct=grade.correct,
-            confidence_level=body.confidence_level, self_note=body.self_note,
+            confidence_level=confidence, self_note=body.self_note,
             source_ref=f"review_history:{history.id}",
         )
     if not grade.correct:
@@ -137,7 +143,7 @@ def _attempt_review(db, item_id, body):
         record_wrong_answer(
             db, user_id=item.user_id, kind="review_history", ref_id=history.id,
             question=question, answer=body.answer, graded=True, correct=False,
-            independent=not body.used_hint and not used_answer,
+            independent=not (body.used_hint or used_answer or guessed),
             subject_id=subject_id_for_question(db, question),
             occurred_at=history.created_at, source="review",
             reference_answer=question.answer, explanation=question.explanation,
@@ -153,10 +159,12 @@ def _attempt_review(db, item_id, body):
         urgent_title=f"复习答错：{question.stem[:40]}",
         urgent_summary=f"review_item:{item.id}",
     )
-    db.commit()
+    metadata = review_metadata(db, question, points=points, document_id=item.document_id)
     return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,
                       interval_days=item.interval_days, ease=item.ease, status=item.status,
+                      evidence_recorded=evidence_recorded, independent_count=metadata["independent_count"],
+                      source_document_id=metadata["source_document_id"], source_locator=metadata["source_locator"],
                       attempt_ref={"kind": "review_history", "id": history.id,
                                    "question_key": question.id})
 

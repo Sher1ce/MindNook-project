@@ -2,6 +2,8 @@
 @import "./styles/s5.css";
 @import "./styles/editorial.css";
 @import "./styles/landing.css";
+@import "./styles/motion.css";
+@import "./styles/lesson.css";
 @import "/katex/katex.min.css";
 @config "./tailwind.config.js";
 
@@ -470,7 +472,13 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 160ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 120ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 120ms !important;
+  }
   .animate-spin, .animate-pulse, .animate-bounce, .animate-ping { animation: none !important; }
   .stagger-list > :nth-child(-n+6), .page-content > :nth-child(n) { animation-name: fade-in; }
   .animate-fade-up, .animate-panel-in, .animate-toast-in, .stagger-enter, .animate-bounce-in, .animate-star-pop, .animate-drawer-right, .animate-drawer-right-out, .animate-popover-down, .animate-popover-up { animation-name: fade-in; }

@@ -357,8 +357,9 @@ export function LessonPage() {
               </section>
             )}
             {lesson.content_md.trim() ? (
-              <article aria-label="课时内容">
-                <MarkdownAnswer content={lesson.content_md} />
+              <article aria-label="课时内容" className="relative">
+                <div className="lesson-read-progress -mx-4 mb-3 sm:-mx-6" aria-hidden="true"><span /></div>
+                <MarkdownAnswer content={lesson.content_md} variant="lesson" />
               </article>
             ) : (
               <div className="rounded-row bg-surface px-4 py-8 text-center">

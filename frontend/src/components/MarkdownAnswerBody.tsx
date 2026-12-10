@@ -397,12 +397,13 @@ export default memo(function MarkdownAnswerBody({
 }: {
   content: string;
   citations?: Citation[];
-  variant?: "default" | "tutor";
+  variant?: "default" | "tutor" | "lesson";
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const variantClass = variant === "tutor" ? "markdown-tutor" : variant === "lesson" ? "markdown-lesson" : "";
   return (
     <>
-      <div className={`markdown ${variant === "tutor" ? "markdown-tutor" : ""}`}>
+      <div className={`markdown ${variantClass}`.trim()}>
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkMath, inlineLinksPlugin]}
           rehypePlugins={[[rehypeKatex, {

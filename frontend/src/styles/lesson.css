@@ -1,0 +1,95 @@
+/* Lesson typography, night-friendly code blocks & pure-CSS scroll progress. */
+:root[data-theme="night"] .markdown pre {
+  background: color-mix(in srgb, var(--surface) 88%, #000000);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+}
+
+:root[data-theme="night"] .markdown code {
+  background: color-mix(in srgb, var(--active) 85%, #000000);
+  color: var(--text);
+}
+
+.markdown-lesson {
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.markdown-lesson h2 {
+  margin-top: 1.75rem;
+  margin-bottom: 0.65rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.markdown-lesson > h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.markdown-lesson h3 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.45rem;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.markdown-lesson blockquote {
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  padding: 0.65rem 0.9rem;
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
+}
+
+.markdown-lesson table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.lesson-read-progress {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 2px;
+  width: 100%;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lesson-read-progress > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: var(--accent);
+}
+
+@supports (animation-timeline: scroll()) {
+  .lesson-read-progress > span {
+    animation: lesson-scroll-fill linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+
+@supports not (animation-timeline: scroll()) {
+  .lesson-read-progress {
+    display: none;
+  }
+}
+
+@keyframes lesson-scroll-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-read-progress {
+    display: none;
+  }
+}
