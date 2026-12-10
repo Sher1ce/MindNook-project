@@ -1,10 +1,10 @@
+"""?????????????????????"""
+import json
 import re
 import time
-import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import datetime, timezone
-from urllib.parse import quote
 
 import httpx
 import trafilatura
@@ -14,14 +14,9 @@ from fastapi import HTTPException
 from ..materials import downloads
 from ..materials.parsing import clean_text
 from ..platform.user_llm_secrets import resolve_effective_llm_config
-
-
-class SearchNotConfigured(Exception):
-    pass
-
-
-class SearchError(Exception):
-    pass
+from .web_search_sources import SearchError as SearchError
+from .web_search_sources import SearchNotConfigured as SearchNotConfigured
+from .web_search_sources import search_with_key
 
 
 class WebSearchError(SearchError):
@@ -33,34 +28,15 @@ class WebSearchError(SearchError):
 class PageFetchError(SearchError):
     """网页正文抓取失败；reason 区分超时、访问限制与无正文。"""
 
-    def __init__(self, message: str, *, reason: str = "error"):
+    def __init__(self, message: str, *, reason: str = "error", waf_url: str | None = None):
         super().__init__(message)
         self.reason = reason
-
-
-class _FreeSearchError(SearchError, SearchNotConfigured):
-    """Preserve the legacy missing-Tavily exception on total provider failure."""
+        self.waf_url = waf_url
 
 
 def search_web(query: str, max_results: int = 5, timeout: float | None = None) -> list[dict]:
-    key = resolve_effective_llm_config().tavily_api_key
-    if not key.strip():
-        return _search_free(query, max_results, timeout)
-    try:
-        response = httpx.post(
-            "https://api.tavily.com/search",
-            json={"api_key": key, "query": query, "max_results": max_results, "search_depth": "basic"},
-            timeout=20 if timeout is None else timeout,
-        )
-        response.raise_for_status()
-        results = response.json()["results"]
-        return [
-            {"title": result["title"], "url": result["url"],
-             "snippet": result.get("content", ""), "score": float(result.get("score", 0))}
-            for result in results[:max_results]
-        ]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        raise SearchError("联网搜索失败，请检查密钥或稍后重试") from exc
+    key = resolve_effective_llm_config().tavily_api_key.strip()
+    return search_with_key(key, query, max_results, timeout)
 
 
 def search_for_chat(query: str, max_results: int = 5, timeout: float = 8.0) -> list[dict]:
@@ -78,151 +54,26 @@ def search_for_chat(query: str, max_results: int = 5, timeout: float = 8.0) -> l
         executor.shutdown(wait=False, cancel_futures=True)
 
 
-_PUBLIC_SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="public-search")
-_PUBLIC_HEADERS = {"User-Agent": "MindNook/1.0 (https://mindnook.cn)"}
-_ACADEMIC_QUERY = re.compile(
-    r"数学|定理|微积分|极限|积分|方程|代数|几何|洛必达|泰勒|拉格朗日|傅里叶|"
-    r"计算机|算法|编程|机器学习|深度学习|人工智能|神经网络|大模型|物理|量子|相对论|"
-    r"\b(?:arxiv|math(?:ematics)?|theorem|calculus|algebra|fourier|taylor|lagrange|"
-    r"equations?|algorithms?|computer science|programming|machine learning|deep learning|"
-    r"artificial intelligence|ai|llms?|transformers?|neural networks?|physics|quantum|relativity)\b",
-    re.IGNORECASE,
-)
-_ATOM = "{http://www.w3.org/2005/Atom}"
-
-
-def _public_get(url: str, params: dict, deadline: float) -> httpx.Response:
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError
-    response = httpx.get(url, params=params, headers=_PUBLIC_HEADERS, timeout=remaining)
-    response.raise_for_status()
-    return response
-
-
-def _public_result(title: str, url: str, snippet: str, rank: int) -> dict:
-    return {
-        "title": " ".join(title.split())[:300],
-        "url": url,
-        "snippet": " ".join(BeautifulSoup(snippet, "html.parser").get_text(" ").split())[:1000],
-        "score": 1.0 / (1 + rank),
-    }
-
-
-def _search_wikipedia(query: str, limit: int, deadline: float, language: str) -> list[dict]:
-    host = f"https://{language}.wikipedia.org"
-    response = _public_get(f"{host}/w/rest.php/v1/search/page", {"q": query, "limit": limit}, deadline)
-    pages = response.json()["pages"]
-    if not isinstance(pages, list):
-        raise ValueError("Wikipedia pages must be a list")
-    return [_public_result(
-        item["title"], f"{host}/wiki/{quote(item['key'], safe='')}", item.get("excerpt") or "", index,
-    ) for index, item in enumerate(pages[:limit])]
-
-
-def _search_arxiv(query: str, limit: int, deadline: float) -> list[dict]:
-    terms = re.findall(r"[^\W_]+", query)[:12]
-    response = _public_get("https://export.arxiv.org/api/query", {
-        "search_query": " AND ".join(f'all:"{term}"' for term in terms),
-        "max_results": limit,
-    }, deadline)
-    root = ET.fromstring(response.content)
-    if root.tag != f"{_ATOM}feed":
-        raise ValueError("arXiv response must be an Atom feed")
-    results = []
-    for index, entry in enumerate(root.findall(f"{_ATOM}entry")[:limit]):
-        url = entry.findtext(f"{_ATOM}id", "")
-        if not re.fullmatch(r"https?://arxiv\.org/abs/[\w./-]+", url):
-            continue
-        title = entry.findtext(f"{_ATOM}title", "")
-        if title:
-            results.append(_public_result(
-                title, url.replace("http://", "https://", 1), entry.findtext(f"{_ATOM}summary", ""), index,
-            ))
-    return results
-
-
-def _search_crossref(query: str, limit: int, deadline: float) -> list[dict]:
-    response = _public_get("https://api.crossref.org/works", {
-        "query.bibliographic": query, "rows": limit, "select": "title,DOI,abstract",
-    }, deadline)
-    items = response.json()["message"]["items"]
-    if not isinstance(items, list):
-        raise ValueError("Crossref items must be a list")
-    return [_public_result(
-        item["title"][0], f"https://doi.org/{quote(item['DOI'], safe='/')}", item.get("abstract") or "", index,
-    ) for index, item in enumerate(items[:limit]) if item.get("title") and item.get("DOI")]
-
-
-def _collect_searches(futures: list, deadline: float) -> tuple[list[list[dict]], bool]:
-    done, pending = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
-    for future in pending:
-        future.cancel()
-    completed = []
-    timed_out = bool(pending)
-    for future in futures:
-        if future in done:
-            try:
-                completed.append(future.result())
-            except (TimeoutError, httpx.TimeoutException):
-                timed_out = True
-            except Exception:
-                # A provider failure must not discard other providers' results.
-                continue
-    return completed, timed_out
-
-
-def _search_free(query: str, max_results: int, timeout: float | None) -> list[dict]:
-    query = query.strip()[:400]
-    limit = min(max_results, 20)
-    if not query or limit <= 0:
-        return []
-    budget = min(5.0, timeout) if timeout is not None else 5.0
-    start = time.monotonic()
-    deadline = start + budget
-    primary_deadline = start + min(2.5, budget * 0.65)
-    prefer_chinese = bool(re.search(r"[\u3400-\u9fff]", query))
-    languages = ("zh", "en") if prefer_chinese else ("en", "zh")
-    futures = [_PUBLIC_SEARCH_EXECUTOR.submit(_search_wikipedia, query, limit, primary_deadline, language)
-               for language in languages]
-    if _ACADEMIC_QUERY.search(query):
-        futures.insert(1, _PUBLIC_SEARCH_EXECUTOR.submit(_search_arxiv, query, limit, primary_deadline))
-    completed, timed_out = _collect_searches(futures, primary_deadline)
-    if not any(completed) and time.monotonic() < deadline:
-        fallback = _PUBLIC_SEARCH_EXECUTOR.submit(_search_crossref, query, limit, deadline)
-        results, fallback_timeout = _collect_searches([fallback], deadline)
-        completed.extend(results)
-        timed_out = timed_out or fallback_timeout
-    if not completed:
-        error = _FreeSearchError("免费联网搜索暂不可用，请稍后重试")
-        if timed_out or time.monotonic() >= deadline:
-            raise error from TimeoutError()
-        raise error
-    unique: dict[str, dict] = {}
-    for group in completed:
-        for result in group:
-            url = result["url"]
-            if url not in unique or result["score"] > unique[url]["score"]:
-                unique[url] = result
-    return sorted(unique.values(), key=lambda result: result["score"], reverse=True)[:limit]
-
-
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_PAGE_TEXT = 50_000
 MAX_PAGE_REDIRECTS = 5
+_EXTRACT_TIMEOUT = 3.0
+_EXTRACT_MARGIN = 0.25
 WAF_FALLBACK_NOTE = "目标网站存在防爬限制，已降级使用搜索摘要"
 PAGE_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/125.0 Safari/537.36 AI-learner/1.7"
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+_WAF_STATUSES = {401, 403, 405, 406, 429}
 _CHARSET_RE = re.compile(r"charset\s*=\s*[\"']?([\w.-]+)", re.IGNORECASE)
 _WAF_TITLE = re.compile(
-    r"(?:^\s*|[> :])(?:403\s+forbidden|405\s+(?:method\s+)?not\s+allowed|just a moment|"
-    r"attention required.*cloudflare|access denied|request blocked|访问被拦截|网站防火墙|Web应用防火墙)",
+    r"(?:^\s*|[> :])(?:403\s+forbidden|405\s+(?:method\s+)?not\s+allowed|429\s+too\s+many\s+requests|just a moment|"
+    r"attention required.*cloudflare|access denied|request blocked|访问被拦截|访问受限|安全验证|人机验证|网站防火墙|Web应用防火墙)",
     re.IGNORECASE,
 )
 _PAGE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="page-fetch")
+_EXTRACT_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tavily-extract")
 
 
 def _remaining(deadline: float) -> float:
@@ -259,12 +110,33 @@ def _has_waf_challenge(html: str) -> bool:
     head = html[:64 * 1024]
     markers = ("/cdn-cgi/challenge-platform/", "window._cf_chl_opt", "aliyunwaf", "aliyungf",
                "waf.aliyun.com", "errors.aliyun.com", "waf error page",
-               "当前访问请求存在安全风险", "您的请求已被防火墙拦截")
+               "当前访问请求存在安全风险", "您的请求已被防火墙拦截",
+               "请开启javascript", "enable javascript and cookies to continue",
+               "verify you are human", "captcha-delivery", "geetest", "cf-turnstile")
     lowered = head.lower()
     if any(marker in lowered for marker in markers):
         return True
     title = re.search(r"<(?:title|h1)\b[^>]*>([^<]+)", head, re.IGNORECASE)
     return title is not None and _WAF_TITLE.search(title[1]) is not None
+
+
+def _read_page_bytes(response: httpx.Response, deadline: float) -> bytes:
+    declared = response.headers.get("content-length", "")
+    if declared.isdecimal() and (len(declared) > 10 or int(declared) > MAX_PAGE_BYTES):
+        raise PageFetchError("网页超过抓取大小上限", reason="blocked")
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise PageFetchError("网页未遵守非压缩传输要求", reason="blocked")
+    if response.is_stream_consumed:
+        if len(response.content) > MAX_PAGE_BYTES:
+            raise PageFetchError("网页超过抓取大小上限", reason="blocked")
+        return response.content
+    body = bytearray()
+    for block in response.iter_raw():
+        _remaining(deadline)
+        if len(body) + len(block) > MAX_PAGE_BYTES:
+            raise PageFetchError("网页超过抓取大小上限", reason="blocked")
+        body.extend(block)
+    return bytes(body)
 
 
 def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tuple[int, dict, bytes]:
@@ -273,6 +145,7 @@ def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tu
         "Host": target.netloc.decode("ascii"),
         "User-Agent": PAGE_USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         "Accept-Encoding": "identity",
     }
     with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
@@ -288,23 +161,7 @@ def _request_page(target: httpx.URL, addresses: list[str], timeout: float) -> tu
                     page_headers = {key.lower(): value for key, value in response.headers.items()}
                     if status in _REDIRECT_STATUSES or status >= 400:
                         return status, page_headers, b""
-                    declared = page_headers.get("content-length", "")
-                    if declared.isdecimal() and (len(declared) > 10 or int(declared) > MAX_PAGE_BYTES):
-                        raise PageFetchError("网页超过抓取大小上限", reason="blocked")
-                    if page_headers.get("content-encoding", "identity").lower() != "identity":
-                        raise PageFetchError("网页未遵守非压缩传输要求", reason="blocked")
-                    if response.is_stream_consumed:
-                        content = response.content
-                        if len(content) > MAX_PAGE_BYTES:
-                            raise PageFetchError("网页超过抓取大小上限", reason="blocked")
-                        return status, page_headers, content
-                    body = bytearray()
-                    for block in response.iter_raw():
-                        _remaining(deadline)
-                        if len(body) + len(block) > MAX_PAGE_BYTES:
-                            raise PageFetchError("网页超过抓取大小上限", reason="blocked")
-                        body.extend(block)
-                    return status, page_headers, bytes(body)
+                    return status, page_headers, _read_page_bytes(response, deadline)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 if index == len(addresses) - 1:
                     raise
@@ -333,8 +190,14 @@ def _fetch_page(url: str, deadline: float) -> dict:
                 except (httpx.InvalidURL, ValueError) as exc:
                     raise PageFetchError("网页重定向地址格式不正确", reason="blocked") from exc
                 continue
-            if status in {403, 405} or headers.get("cf-mitigated", "").lower() == "challenge":
-                raise PageFetchError(WAF_FALLBACK_NOTE, reason="waf")
+            if (
+                status in _WAF_STATUSES
+                or headers.get("cf-mitigated", "").lower() == "challenge"
+                or (status == 503 and "cloudflare" in headers.get("server", "").lower())
+            ):
+                # 只交接实际命中防爬且已经校验的公开地址。401 保留摘要降级。
+                waf_url = str(target.copy_with(fragment=None)) if status != 401 else None
+                raise PageFetchError(WAF_FALLBACK_NOTE, reason="waf", waf_url=waf_url)
             if status >= 400:
                 raise PageFetchError(f"网页返回状态码 {status}", reason="error")
             content_type = headers.get("content-type", "").lower()
@@ -345,7 +208,9 @@ def _fetch_page(url: str, deadline: float) -> dict:
                 raise PageFetchError("网页不是可阅读的文本内容", reason="blocked")
             html = _decode_html(raw, content_type)
             if _has_waf_challenge(html):
-                raise PageFetchError(WAF_FALLBACK_NOTE, reason="waf")
+                raise PageFetchError(
+                    WAF_FALLBACK_NOTE, reason="waf", waf_url=str(target.copy_with(fragment=None)),
+                )
             title, text = _extract_page(html)
             _remaining(deadline)
             if not text:
@@ -375,4 +240,50 @@ def fetch_page(url: str, timeout: float = 8.0) -> dict:
     except TimeoutError as exc:
         future.cancel()
         raise PageFetchError("网页抓取超时", reason="timeout") from exc
+
+
+def _request_extract(key: str, urls: list[str], deadline: float) -> dict[str, dict]:
+    remaining = _remaining(deadline)
+    if remaining < 1.0 + _EXTRACT_MARGIN:
+        return {}
+    with httpx.Client(follow_redirects=False) as client, client.stream(
+        "POST", "https://api.tavily.com/extract",
+        headers={"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"},
+        json={"urls": urls, "extract_depth": "basic", "format": "text", "timeout": remaining - _EXTRACT_MARGIN},
+        timeout=remaining,
+    ) as response:
+        response.raise_for_status()
+        payload = json.loads(_read_page_bytes(response, deadline))
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        return {}
+    pages = {}
+    requested = set(urls)
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        url, raw = result.get("url"), result.get("raw_content")
+        if not isinstance(url, str) or url not in requested or not isinstance(raw, str):
+            continue
+        text = clean_text(raw[:MAX_PAGE_TEXT]).strip()
+        if text and not (_has_waf_challenge(text) or _WAF_TITLE.search(text.partition("\n")[0])):
+            pages[url] = {"url": url, "text": text}
+    return pages
+
+
+def extract_waf_pages(urls: list[str], deadline: float) -> dict[str, dict]:
+    """使用 Tavily 补读直连时已通过校验且命中 WAF 的地址。"""
+    deadline = min(deadline, time.monotonic() + _EXTRACT_TIMEOUT)
+    if not urls or deadline - time.monotonic() < 1.0 + _EXTRACT_MARGIN:
+        return {}
+    key = resolve_effective_llm_config().tavily_api_key.strip()
+    if not key:
+        return {}
+    future = _EXTRACT_EXECUTOR.submit(_request_extract, key, urls, deadline)
+    try:
+        return future.result(timeout=_remaining(deadline))
+    except (TimeoutError, httpx.HTTPError, PageFetchError, ValueError):
+        return {}
+    finally:
+        future.cancel()
 

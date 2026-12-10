@@ -375,7 +375,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/teaching/exam_guard.py` | 教 | service | 持久考试问答/可视化锁及辅助答案入口守卫 |
 | `backend/app/services/materials/quotes.py` | 资 | service | 北京时间日确定性名言、偏好/收藏和种子导入 |
 | `backend/app/services/agent/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答 |
-| `backend/app/services/agent/research_web.py` | 聊 | service | 网页检索、抓取校验与限额选段 |
+| `backend/app/services/agent/research_web.py` | 聊 | service | 研究联网额度、公开域优先抓取、限额降级与引用选段 |
 | `backend/app/services/agent/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
 | `backend/app/services/agent/harness_graph.py` | 聊 | service | LangGraph 上下文压缩、有来源的偏好注入、工具生命周期事件、数学验算与画板修复 |
 | `backend/app/services/agent/harness_subagents.py` | 聊 | service | 通过 LangGraph Send 并行运行已授权的专项任务，按调度顺序合并结果和事件 |
@@ -404,7 +404,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/teaching/teaching_visualization.py` | 教 | service | F2 审核绑定、附件过滤、公开讲解快照投影与摘要 |
 | `backend/app/services/materials/text_clean.py` | 入 | service | 入库净化：emoji/颜文字/装饰/零宽/页眉页脚删除，公式代码表格保留，未识别字形标记计数 |
 | `backend/app/services/teaching/variants.py` | 教 | service | 同知识点单题变式校验，成功后写入并关联父题/材料 |
-| `backend/app/services/agent/websearch.py` | 聊 | service | 外部搜索和总时限正文抓取，支撑答疑与资料采纳 |
+| `backend/app/services/agent/web_search_sources.py` | 聊 | service | Tavily 与 Wikipedia、arXiv、Crossref 的检索、限时融合和故障降级 |
+| `backend/app/services/agent/websearch.py` | 聊 | service | 搜索入口与用户密钥解析，网页直连校验、正文提取及 Tavily Extract 兜底 |
 | `backend/app/services/review/wordbook.py` | 复 | service | ECDICT、生词快照/例句和独立单词调度，不借用知识点六档 |
 | `backend/app/services/teaching/writing.py` | 教 | service | 四六级写作出题、固定配分校正批改及个人统计 |
 | `backend/app/services/knowledge/notes_agent.py` | 知 | service | Q11 章节笔记生成、两次供应商预算、草稿确认与复习关联 |
@@ -453,7 +454,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 2. 教学：`routers/teaching/learning` 协调课程/讲解/难度，调用 `quiz` 判分、`knowledge_evidence`（知）和 `mistake_states`（复）记账；`session_machine` 维护冻结会话并调用知域回填。模型自由文本与前端不拥有状态判定权。
 3. 练习/复习：测验入口写判分/证据并送错答进复域；复习入口同时推进 SRS、旧 mastery 计数、统一证据及三态。它们是不同事实，不能合并成一个状态字段。
 4. 计划：`daily_plan` 共用 `learning_suggest.resolve_learning_target` 顺序，组合六档与复域到期/复做，校验来源/预算。`routers/review/today` 旧队列仍存在，其完成标记与新计划签名预算记账尚未合并。
-5. 答疑：聊天→研究助理→本地检索（资）/联网搜索（聊，借入域下载/清洗）→引用过滤→SSE；消息保存可跨资/知域写入，不据聊天存在认证掌握。
+5. 答疑：聊天→研究助理→本地检索（资）/联网搜索（聊）→引用过滤→SSE。`websearch` 把检索交给 `web_search_sources`，学术和权威来源查询并行补充公开源，Tavily 失败时转公开源。`research_web` 优先直连公开学术/政府域，WAF 触发后在共享时限内最多把两个已验证的公开地址交给 Tavily Extract，缺正文时使用搜索摘要。直连逐跳复用入域下载校验。消息保存可跨资/知域写入，不据聊天存在认证掌握。
 6. 归档/报告：`archive` 读取知识/复习并回写材料索引；`summarize` 是文档摘要，`summarizer` 是学习归纳草稿，不能仅按名称合并。`learning_report`↔`insights` 有包含函数内导入的双向依赖。
 7. 到期事实：`due_service`（shared，R7 M1）只读归一化复域 review_items / learning_events 排期 / mistake_states 复做候选为统一 DueItem 与诊断，不写库、不扣配额；`R7_PLAN_ENABLED` 默认关闭，旧入口仍走原实现。
 8. AI 工具层：`routers/agent/ai`（聊）→ `ai_tools`（shared）在独立线程/独立会话中只读调用知域六档与证据计数、复域错题与统一到期事实、资域检索（`retrieval` 显式 user_id）；写操作仍走原有确认流程，不进入工具层。
@@ -462,7 +463,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 
 <!-- architecture-dependencies:start -->
 | `backend/app/services/review/quick_review.py` | 知 `backend/app/services/knowledge/memory_self_manage.py`<br>shared `backend/app/services/platform/auth_context.py`<br>教 `backend/app/services/teaching/exam_guard.py` |
-以下 133 个模块共 361 条跨域直接导入由 AST 提取，包含函数内导入。域以模块清单为准。
+下表登记跨域直接导入，含函数内导入。域以模块清单为准。
 
 | 调用方完整路径 | 跨域直接导入（目标域与完整路径） |
 |---|---|
@@ -523,7 +524,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/research.py` | 知 `backend/app/services/knowledge/profile.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/auth_service.py`<br>shared `backend/app/services/platform/coverage.py`<br>shared `backend/app/services/platform/prompts.py`<br>shared `backend/app/services/wisdom/wisdom_micro_checks.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py`<br>shared `backend/app/services/wisdom/wisdom_router.py` |
 | `backend/app/services/agent/research_web.py` | shared `backend/app/services/platform/coverage.py` |
 | `backend/app/services/agent/viz_templates.py` | shared `backend/app/services/agent/ai_contract.py` |
-| `backend/app/services/agent/websearch.py` | 入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/parsing.py` |
+| `backend/app/services/agent/web_search_sources.py` | 无跨域直接导入 |
+| `backend/app/services/agent/websearch.py` | 入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/parsing.py`<br>shared `backend/app/services/platform/user_llm_secrets.py` |
 | `backend/app/services/agent/workspace.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/knowledge/insights.py` | shared `backend/app/services/platform/auth_context.py`<br>复 `backend/app/services/review/mistake_states.py` |
 | `backend/app/services/knowledge/knowledge.py` | shared `backend/app/services/platform/concurrency.py` |

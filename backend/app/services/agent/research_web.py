@@ -6,20 +6,23 @@ from datetime import datetime, timezone
 from time import monotonic
 from urllib.parse import urlparse
 
-from . import websearch
 from ..platform.coverage import query_terms
+from . import websearch
 
 logger = logging.getLogger(__name__)
 
 MAX_SEARCHES = 2
 MAX_RESULTS = 5
 MAX_PAGES = 3
+MAX_EXTRACT_URLS = 2
 MAX_CONTEXT_CHARS = 6000
 MAX_PAGE_EXCERPT = 2400
 PARAGRAPHS_PER_PAGE = 4
 MAX_QUERY_LENGTH = 120
 SEARCH_TIMEOUT = 8.0
 FETCH_TIMEOUT = 8.0
+_PUBLIC_DOMAINS = ("wikipedia.org", "arxiv.org", "doi.org")
+_ACADEMIC_SUFFIXES = (".edu", ".gov", ".edu.cn", ".gov.cn", ".ac.uk", ".gov.uk")
 
 
 def clean_web_url(value) -> str | None:
@@ -45,6 +48,15 @@ def domain_of(url: str) -> str:
         return urlparse(url).netloc[:200]
     except ValueError:
         return ""
+
+
+def _fetch_priority(result: dict) -> int:
+    host = (urlparse(result["url"]).hostname or "").rstrip(".")
+    if host.endswith(_ACADEMIC_SUFFIXES) or any(
+        host == domain or host.endswith(f".{domain}") for domain in _PUBLIC_DOMAINS
+    ):
+        return 0
+    return 1
 
 
 def select_paragraphs(query: str, text: str, limit: int = PARAGRAPHS_PER_PAGE) -> str:
@@ -102,9 +114,7 @@ def _utc_iso(value) -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _fetch_pages(targets):
-    deadline = monotonic() + FETCH_TIMEOUT * 1.5
-
+def _fetch_pages(targets, deadline):
     def fetch(url):
         remaining = deadline - monotonic()
         if remaining > 0:
@@ -124,11 +134,56 @@ def _fetch_pages(targets):
             yield result, future.result()
         except websearch.PageFetchError as exc:
             if exc.reason == "waf":
-                yield result, {"text": result["snippet"].strip(), "fallback_note": websearch.WAF_FALLBACK_NOTE}
+                yield result, exc
             else:
                 logger.info("研究助理抓取网页失败：%s", exc)
         except Exception as exc:
             logger.info("研究助理抓取网页失败：%s", exc)
+
+
+def _readable_page(page) -> bool:
+    return isinstance(page, dict) and isinstance(page.get("text"), str) and bool(page["text"].strip())
+
+
+def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
+    outcomes = list(_fetch_pages(targets, deadline))
+    direct_count = sum(_readable_page(page) for _, page in outcomes)
+    remaining = min(MAX_PAGES - plan.pages_read - direct_count, MAX_EXTRACT_URLS - len(extract_attempts))
+    waf_urls = dict.fromkeys(
+        page.waf_url for _, page in outcomes
+        if isinstance(page, websearch.PageFetchError) and page.waf_url and page.waf_url not in extract_attempts
+    )
+    extract_urls = list(waf_urls)[:max(0, remaining)]
+    extract_attempts.update(extract_urls)
+    extracted = websearch.extract_waf_pages(extract_urls, deadline) if extract_urls else {}
+
+    for result, page in outcomes:
+        fallback_note = None
+        if isinstance(page, websearch.PageFetchError):
+            page = extracted.get(page.waf_url)
+            if page is None:
+                page = {"text": result["snippet"].strip()}
+                fallback_note = websearch.WAF_FALLBACK_NOTE
+        if not _readable_page(page):
+            continue
+        if fallback_note:
+            if plan.fetch_note is None:
+                plan.fetch_note = fallback_note
+                yield {"stage": "fetch", "detail": fallback_note}
+        elif plan.pages_read >= MAX_PAGES:
+            continue
+        else:
+            plan.pages_read += 1
+        title = page.get("title")
+        pages.append({
+            **result,
+            "title": (title[:200] if isinstance(title, str) and title else result["title"]),
+            "url": clean_web_url(page.get("url")) or result["url"],
+            "fetched_at": _utc_iso(page.get("fetched_at")),
+            "text": page["text"],
+            "fallback_note": fallback_note,
+        })
+    return any(isinstance(page, websearch.PageFetchError) for _, page in outcomes)
 
 
 def search_and_fetch(plan, queries, reserve, usage_today):
@@ -183,29 +238,18 @@ def search_and_fetch(plan, queries, reserve, usage_today):
     else:
         plan.results = results
         pages = []
-        targets = results[:MAX_PAGES]
+        extract_attempts = set()
+        deadline = monotonic() + FETCH_TIMEOUT * 1.5
+        ranked = sorted(results, key=_fetch_priority)
+        targets = ranked[:MAX_PAGES]
         for index in range(len(targets)):
             yield {"stage": "fetch", "detail": f"正在阅读第 {index + 1} 页网页…",
                    "page": index + 1, "total": len(targets)}
-        for result, page in _fetch_pages(targets):
-            if not isinstance(page, dict) or not isinstance(page.get("text"), str):
-                continue
-            fallback_note = page.get("fallback_note")
-            if fallback_note:
-                if plan.fetch_note is None:
-                    plan.fetch_note = fallback_note
-                    yield {"stage": "fetch", "detail": fallback_note}
-            else:
-                plan.pages_read += 1
-            title = page.get("title")
-            pages.append({
-                **result,
-                "title": (title[:200] if isinstance(title, str) and title else result["title"]),
-                "url": clean_web_url(page.get("url")) or result["url"],
-                "fetched_at": _utc_iso(page.get("fetched_at")),
-                "text": page["text"],
-                "fallback_note": fallback_note,
-            })
+        had_waf = yield from _append_fetched_pages(plan, targets, pages, deadline, extract_attempts)
+        extra_targets = ranked[MAX_PAGES:MAX_RESULTS]
+        if had_waf and plan.pages_read < MAX_PAGES and extra_targets and monotonic() < deadline:
+            yield from _append_fetched_pages(plan, extra_targets, pages, deadline, extract_attempts)
+        pages.sort(key=lambda page: page.get("fallback_note") is not None)
         query = " ".join([plan.question] + queries)
         plan.sources = _select_sources(query, pages)
         if plan.sources:

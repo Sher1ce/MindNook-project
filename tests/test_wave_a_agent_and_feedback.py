@@ -248,6 +248,7 @@ def test_research_uses_snippet_when_publisher_blocks_fetch(client, monkeypatch, 
     monkeypatch.setattr(websearch, "_request_page", lambda *args: (
         status, {"content-type": "text/html"}, f"{html}<p>BLOCK_PAGE_ONLY</p>".encode(),
     ))
+    monkeypatch.setattr(websearch, "extract_waf_pages", lambda *args: {})
     response = client.post(f"{create_session(client)}/stream", json={"content": "搜索教材", "web_search": "fallback"})
     assert response.status_code == 200, response.text
     assert websearch.WAF_FALLBACK_NOTE in response.text
