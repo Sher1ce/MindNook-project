@@ -9,7 +9,7 @@ import type { CategorizedSubject } from "../api/categories";
 import { documentsForSubjects } from "../api/categories";
 import { Button } from "../components/Button";
 import { LibraryEmptyState } from "../components/library/LibraryEmptyState";
-import { AiEnhanceCheckbox, documentFileAccept } from "../components/library/LibraryUploadZone";
+import { DocumentUploadAiToggle, documentFileAccept } from "../components/library/LibraryUploadZone";
 import { withAiEnhancedUploads } from "../api/client/documents";
 import { DocumentPreviewDrawer } from "../components/library/DocumentPreviewDrawer";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
@@ -270,11 +270,9 @@ export function LibraryPage() {
       <PageHeader
         title="资料库"
         description={`${scopeLabel} · ${visibleDocs.length} 份`}
-        secondaryActions={<>
-          <Button disabled={busy} onClick={() => fileRef.current?.click()}><Plus size={15} /> 上传资料</Button>
-          <Button variant="secondary" disabled={busy} onClick={() => setAutoOrganizing(true)}>一键智能整理</Button>
-        </>}
+        primaryAction={<Button disabled={busy} onClick={() => fileRef.current?.click()}><Plus size={15} /> 上传资料</Button>}
         overflowActions={<>
+          <button disabled={busy} onClick={() => setAutoOrganizing(true)}>一键智能整理</button>
           <button disabled={busy} onClick={() => setDeduping(true)}>智能去重</button>
           <button disabled={busy} onClick={() => setMode("text")}>导入文本</button>
           <button disabled={busy} onClick={() => setMode("url")}>导入网页链接</button>
@@ -282,9 +280,6 @@ export function LibraryPage() {
           <button onClick={() => setCreatingCategory(true)}>新建分类</button>
         </>}
       />
-      <div className="mb-4">
-        <AiEnhanceCheckbox checked={aiEnhance} disabled={busy} onChange={setAiEnhance} />
-      </div>
       <LibraryCategoryLayout
         categories={categories} loading={categoriesLoading} error={categoriesError}
         selectedId={activeCategory?.id ?? null} subjects={subjects} progress={categoryProgress}
@@ -396,8 +391,8 @@ export function LibraryPage() {
           <Button variant="secondary" disabled={busy} onClick={() => void uploadFiles([failure.file])}>重试上传</Button>
         </div>)}
       </section>}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-0 flex-1">
+      <div role="toolbar" aria-label="资料库工具栏" className="mb-3 flex flex-wrap items-center gap-2 rounded-panel border border-line bg-ground px-3 py-2">
+        <label className="relative min-w-[180px] flex-1">
           <Search size={15} className="absolute left-3 top-2.5 text-muted" aria-hidden="true" />
           <input
             aria-label="搜索资料"
@@ -415,6 +410,7 @@ export function LibraryPage() {
             ))}
           </select>
         )}
+        <DocumentUploadAiToggle checked={aiEnhance} disabled={busy} onChange={setAiEnhance} />
         <Button
           variant="secondary"
           className="!min-h-9 !px-3 text-xs"

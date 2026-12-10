@@ -93,3 +93,19 @@
     display: none;
   }
 }
+
+@media (max-width: 767px) {
+  body:has(.lesson-sticky-actions) button[aria-controls="quick-ask-panel"] {
+    bottom: calc(var(--mobile-bottom-nav-height, 64px) + 124px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@supports (view-transition-name: none) {
+  @media (prefers-reduced-motion: no-preference) {
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation-duration: 180ms;
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  }
+}

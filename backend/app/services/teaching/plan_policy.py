@@ -12,7 +12,7 @@ from . import daily_plan as legacy
 from ..review.due_service import KIND_RANK, KINDS, scan_due
 from ..knowledge.mastery_policy import level_index, progress_percent
 from ..knowledge.profile import read_profile
-from ..review.srs import review_date
+from ..review.srs import next_slot, review_date
 
 
 def merge_legacy_due(reviews, redos):
@@ -80,7 +80,7 @@ def _candidate(db, due, user_id, day):
     if due.kind == "srs":
         item = db.get(ReviewItem, identifier)
         question = db.get(Question, item.question_id)
-        slot = (item.reviews_today or 0) + 1 if item.last_review_date == day else 1
+        slot = next_slot(item, day)
         action_kind, kind = "review_item", "review"
         question_key = question.id
     elif due.kind == "mistake_redo":

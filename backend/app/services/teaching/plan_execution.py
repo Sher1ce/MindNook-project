@@ -9,7 +9,8 @@ from sqlalchemy.exc import OperationalError
 from ...models import (Chunk, Course, Document, KnowledgePoint, LearningEvent, LectureBlock,
                       MistakeState, Question, ReviewItem, UserSettings, UserWord, now)
 from .daily_plan import error, read_task_token, _snapshot_hash
-from ..review.srs import review_date
+from ..review.review_metadata import public_options
+from ..review.srs import next_slot, review_date
 
 
 def begin_write(db):
@@ -118,6 +119,11 @@ def validate_execution(db, user_id, snapshot, day, *, enforce_quota=False):
         if len(refs) != 1 or refs[0].get("kind") != "question":
             changed()
         kind, identifier = "question", refs[0].get("id")
+    if not action and snapshot.get("kind") == "review":
+        refs = snapshot.get("question_refs") or []
+        if len(refs) != 1 or refs[0].get("kind") != "review_item":
+            changed()
+        kind, identifier = "review_item", refs[0].get("id")
     obligations = snapshot.get("obligations") or []
     # Check all merged obligations, not merely the visible primary action.
     for obligation in obligations:
@@ -125,7 +131,7 @@ def validate_execution(db, user_id, snapshot, day, *, enforce_quota=False):
         if fact_kind == "srs":
             item = owned(db, ReviewItem, ref_id, user_id)
             owned(db, Question, item.question_id, user_id)
-            slot = item.reviews_today + 1 if item.last_review_date == day else 1
+            slot = next_slot(item, day)
             if (slot > 2 or slot != obligation.get("slot", 1) or item.due_at > now()
                     or obligation.get("question_key") != item.question_id):
                 changed()
@@ -148,7 +154,7 @@ def validate_execution(db, user_id, snapshot, day, *, enforce_quota=False):
         item = owned(db, ReviewItem, identifier, user_id)
         question = owned(db, Question, item.question_id, user_id)
         check_question_source(db, question, snapshot)
-        return {"prompt": question.stem, "options": question.options or []}
+        return {"prompt": question.stem, "options": public_options(question.options)}
     if kind == "retention_check":
         check = owned(db, LearningEvent, identifier, user_id)
         block_id = check.block_id or (check.detail or {}).get("block_id")
@@ -203,6 +209,9 @@ def validate_plan_context(db, *, user_id, plan_context, action_kind, ref_id, loc
     permitted = action == {"kind": action_kind, "ref_id": ref_id}
     if not action and action_kind == "question" and snapshot.get("kind") == "practice":
         permitted = any(ref.get("kind") == "question" and ref.get("id") == ref_id
+                        for ref in snapshot.get("question_refs") or [])
+    if not action and action_kind == "review_item" and snapshot.get("kind") == "review":
+        permitted = any(ref.get("kind") == "review_item" and ref.get("id") == ref_id
                         for ref in snapshot.get("question_refs") or [])
     if action_kind == "lesson" and permitted and snapshot.get("kind") != "watch":
         allowed = {str(ref.get("question_key") or ref.get("id"))

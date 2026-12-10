@@ -46,7 +46,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -91,7 +91,23 @@
   }
   .mn-reveal,
   .mn-check-pop,
-  .mn-skeleton {
+  .mn-skeleton,
+  .mn-canvas-zoomed {
     animation: none !important;
+  }
+}
+
+.mn-canvas-zoomed {
+  animation: mn-canvas-clip-in var(--dur-base) var(--ease-snappy) backwards;
+}
+
+@keyframes mn-canvas-clip-in {
+  from {
+    opacity: 0.72;
+    clip-path: inset(4% round var(--radius-panel, 12px));
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0% round var(--radius-panel, 12px));
   }
 }

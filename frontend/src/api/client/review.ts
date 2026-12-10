@@ -5,9 +5,24 @@ import type { Card, EvidenceContext, RetentionAnswer, RetentionDueItem, Retentio
 export const reviewApi = {
   quickReview: () => request<QuickReviewItem[]>("/today/quick-review"),
   startQuickReview: (targetId: string) => request<QuickReviewQuestion>("/today/quick-review/start", json("POST", { target_id: targetId })),
-  submitQuickReview: (key: string, answer: string, idempotencyKey: string) =>
+  submitQuickReview: (
+    key: string,
+    answer: string,
+    idempotencyKey: string,
+    options?: {
+      reviewToken?: string | null;
+      selfReportedGuess?: boolean;
+      usedHint?: boolean;
+      usedAnswer?: boolean;
+    },
+  ) =>
     request<ReviewAttempt>(`/review/items/${id(key)}/attempt`, json("POST", {
-      answer, used_hint: false, used_answer: false, idempotency_key: idempotencyKey,
+      answer,
+      used_hint: options?.usedHint ?? false,
+      used_answer: options?.usedAnswer ?? false,
+      ...(options?.selfReportedGuess !== undefined ? { self_reported_guess: options.selfReportedGuess } : {}),
+      ...(options?.reviewToken ? { review_token: options.reviewToken } : {}),
+      idempotency_key: idempotencyKey,
     })),
   reviewItems: async (due = true, limit = 50, itemId?: string, subjectId?: string, ignoreQuota = false, quota?: number) => {
     const items = await request<ReviewItem[]>(`/review/items?${new URLSearchParams({ due: String(due), limit: String(limit), ignore_quota: String(ignoreQuota), ...(itemId ? { item_id: itemId } : {}), ...(subjectId ? { subject_id: subjectId } : {}), ...(quota === undefined ? {} : { quota: String(quota) }) })}`);
@@ -59,4 +74,5 @@ export type QuickReviewQuestion = QuickReviewMetadata & {
   review_id: string;
   stem: string;
   options: { key: string; text: string }[];
+  review_token?: string | null;
 };

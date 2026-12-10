@@ -23,6 +23,36 @@ export function AiEnhanceCheckbox({ checked, disabled, onChange }: {
   );
 }
 
+/** 收拢进工具栏的紧凑 AI 加强开关，保留完整无障碍说明。 */
+export function DocumentUploadAiToggle({ checked, disabled, onChange }: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const hint = useId();
+  return (
+    <label
+      title="启用多模态大模型识图转写扫描版 PDF/公式，未配置视觉模型时自动回退本地 RapidOCR"
+      className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-control border px-2.5 text-[13px] transition-colors ${
+        checked ? "border-accent bg-active font-medium text-text" : "border-control bg-ground text-muted hover:text-text"
+      } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <input
+        type="checkbox"
+        className="h-3.5 w-3.5 shrink-0 accent-accent"
+        checked={checked}
+        disabled={disabled}
+        aria-label="使用 AI 加强"
+        aria-describedby={hint}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+      />
+      <span className="whitespace-nowrap">AI 加强</span>
+      <span id={hint} className="sr-only">启用多模态大模型识图转写扫描版 PDF/公式，未配置视觉模型时自动回退本地 RapidOCR</span>
+    </label>
+  );
+}
+
 export function excludeLegacyPpt(files: FileList | File[], toast: (message: string) => void): File[] {
   return Array.from(files).filter((file) => {
     if (!/\.ppt$/i.test(file.name)) return true;

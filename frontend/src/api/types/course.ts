@@ -134,3 +134,47 @@ export interface AttachMaterialOut {
   attached_document_ids: string[];
   upgraded_blocks: number;
 }
+
+export type SlopeTransferKind = "slope_sign" | "slope_value";
+
+export interface SlopeTransferBoardConfig {
+  id: "calculus_tangent";
+  function?: "square";
+  initial_x?: number;
+  min_x?: number;
+  max_x?: number;
+  step?: number;
+  [key: string]: unknown;
+}
+
+export interface SlopeTransferStartOut {
+  transfer_token: string;
+  kind: SlopeTransferKind;
+  prediction: {
+    prompt?: string;
+    stem?: string;
+    options?: { key: string; text: string }[];
+  };
+  board: SlopeTransferBoardConfig;
+  question: {
+    stem: string;
+    options: { key: string; text: string }[];
+  };
+  evidence_eligible: boolean;
+}
+
+export interface SlopeTransferAttemptIn {
+  transfer_token: string;
+  answer: string;
+  used_hint?: boolean;
+  used_answer?: boolean;
+  self_reported_guess?: boolean;
+}
+
+export interface SlopeTransferAttemptOut {
+  correct: boolean;
+  evidence_recorded: boolean;
+  source_document_id?: string | null;
+  source_locator?: string | null;
+  feedback?: string | null;
+}

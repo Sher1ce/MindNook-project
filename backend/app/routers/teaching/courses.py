@@ -18,7 +18,8 @@ from ...schemas import (
     CourseLessonPatch, CourseLessonState, CourseOut, CoursePatch, CourseProgress, CourseTutorIn,
     CourseStateIn, CourseTutorOut, OK,
 )
-from ...services.teaching import course_bootstrap, courses, lesson_refiner
+from ...schemas.slope_transfer import SlopeTransferAttempt, SlopeTransferIn, SlopeTransferOut, SlopeTransferResult
+from ...services.teaching import course_bootstrap, courses, lesson_refiner, slope_transfer
 from ...services.platform import prompts
 from ...services.agent import research
 from ...services.platform.auth_context import current_user_id
@@ -43,6 +44,16 @@ def _sse(event: str, data: dict) -> str:
 
 class CourseGenerateRequest(CourseGenerateIn):
     title: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/{course_id}/slope-transfer/start", response_model=SlopeTransferOut)
+def start_slope_transfer(course_id: str, body: SlopeTransferIn, db: Session = Depends(get_db)):
+    return slope_transfer.start(db, course_id, body.kind)
+
+
+@router.post("/{course_id}/slope-transfer/attempt", response_model=SlopeTransferResult)
+def submit_slope_transfer(course_id: str, body: SlopeTransferAttempt, db: Session = Depends(get_db)):
+    return slope_transfer.submit(db, course_id, body)
 
 
 @router.post("/generate", response_model=CourseDetail)

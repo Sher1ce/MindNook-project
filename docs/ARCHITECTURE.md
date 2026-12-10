@@ -172,11 +172,16 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 
 ## 完整模块归属
 
+v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执。复习历史、排期、既有证据入口与轮次回执同事务提交，R7 完成账继续校验原作答引用。微积分迁移使用教域白名单契约 `backend/app/schemas/slope_transfer.py`，复用课程题库、判分、考试锁及 `IdempotentRequest` 存服务端题面绑定与回执。公开字段见 [v3.8 Phase 2/3 API 契约](checkpoints/v3.8-phase23-api.md)。
+
 机器读取区每行严格一个项目相对完整路径。类型限 router/service/migration/package，域限教/知/复/资/入/聊/shared。
 
 <!-- architecture-inventory:start -->
 | `backend/app/services/review/quick_review.py` | 复 | service | 首页优先取三项到期复习，未满时才查询记忆弱点；开测复用 SRS |
+| `backend/app/services/review/review_obligation.py` | 复 | service | 复习轮次令牌、到期校验与 R7 同一 SRS 义务标识 |
+| `backend/app/services/review/review_attempt.py` | 复 | service | 复习判分、SRS 排期、证据与跨入口回执的原子提交 |
 | `backend/app/services/review/review_metadata.py` | 复 | service | 快测与复习共用知识点、同用户教材片段定位和独立正确复习计数，按原始作答去重 |
+| `backend/app/services/teaching/slope_transfer.py` | 教 | service | 微积分斜率画板的可信配置、迁移题绑定、判分与证据资格校验 |
 | `backend/app/routers/review/word_plan.py` | 复 | router | Q1 目标、稳定日计划、两阶段会话及独立每周随堂测 |
 | `backend/app/services/review/word_plan.py` | 复 | service | 配额派生、稳定分组、按周抽测与数据库事务串行化 |
 | `backend/app/services/review/word_sessions.py` | 复 | service | 两阶段状态机、服务端判分、知域证据/SRS 编排及幂等结算 |

@@ -43,16 +43,8 @@ html { -webkit-tap-highlight-color: transparent; }
 
 .editorial-ui a { text-underline-offset: .2em; }
 
-aside[aria-hidden="true"] > div > .home-editorial { visibility: hidden; }
-
 @media (width < 768px) {
   .auth-editorial input { font-size: 16px; }
-  aside[aria-hidden="false"]:has(> div > .home-editorial) {
-    display: block;
-    width: 100%;
-  }
-  aside:has(> div > .home-editorial) > div { width: 100%; }
-  div:has(> aside[aria-hidden="false"] > div > .home-editorial) > div { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

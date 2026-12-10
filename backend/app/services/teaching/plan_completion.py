@@ -63,8 +63,20 @@ def read_completions(db, user_id, day):
 
 def task_content(db, *, user_id, task_id, task_token):
     _, day, snapshot = token_payload(user_id, task_id, task_token)
+    action = snapshot.get("action")
+    review = snapshot.get("kind") == "review"
+    if review:
+        from .exam_guard import guard
+
+        guard(db)
     content = validate_execution(db, user_id, snapshot, day)
-    return {"task_id": task_id, "action": snapshot.get("action"), "source": snapshot.get("source"),
+    if review:
+        from ..review.review_obligation import token_for
+
+        item_id = action["ref_id"] if action else snapshot["question_refs"][0]["id"]
+        item = owned(db, ReviewItem, item_id, user_id)
+        content["review_token"] = token_for(item, now())
+    return {"task_id": task_id, "action": action, "source": snapshot.get("source"),
             "block_id": snapshot.get("block_id"), **content}
 
 

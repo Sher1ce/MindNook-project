@@ -13,6 +13,10 @@ def review_date(timestamp):
     return (timestamp + timedelta(hours=8)).date()
 
 
+def next_slot(item, day):
+    return (item.reviews_today or 0) + 1 if item.last_review_date == day else 1
+
+
 def schedule(item, correct: bool, quality: int | None = None,
              confidence_level: str | None = None, *, used_hint: bool = False):
     db = object_session(item) if hasattr(item, "_sa_instance_state") else None
@@ -31,8 +35,8 @@ def _schedule(item, correct: bool, quality: int | None = None,
               confidence_level: str | None = None, *, used_hint: bool = False):
     timestamp = now()
     day = review_date(timestamp)
-    count = (getattr(item, "reviews_today", 0) or 0) if getattr(item, "last_review_date", None) == day else 0
-    item.reviews_today = count + 1
+    item.reviews_today = ((getattr(item, "reviews_today", 0) or 0) + 1
+                          if getattr(item, "last_review_date", None) == day else 1)
     item.last_review_date = day
     passed = correct if quality is None else quality >= 3
     if passed and (used_hint or confidence_level in {"guessed", "eliminated"}):

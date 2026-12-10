@@ -1,9 +1,16 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { Download, HelpCircle, Maximize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
+import { Download, HelpCircle, Maximize2, Minimize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { api } from "../api/client";
-import { Modal } from "./Modal";
 import { useToast } from "./Toast";
-import { buildVizPreviewStyle, buildVizSdkScript, readVizThemeState } from "./vizHostRuntime";
+import {
+  buildVizPreviewStyle,
+  buildVizSdkScript,
+  parseVizHostMessage,
+  postVizOutboundMessage,
+  readVizThemeState,
+  type VizHostInboundMessage,
+  type VizPhase,
+} from "./vizHostRuntime";
 
 export const CanvasPreviewContext = createContext<{
   streaming?: boolean;
@@ -86,12 +93,27 @@ function parsePreview(source: string, reduce: boolean, canvasId: string): { html
 type Preview = { html: string; title: string };
 type PreviewAttempt = { source: string; key: number; preview: Preview | null };
 
-export function InteractiveCanvasCard({ source, rawScript = false }: { source: string; rawScript?: boolean }) {
+export function InteractiveCanvasCard({
+  source,
+  rawScript = false,
+  phase,
+  onProtocolMessage,
+  hideWorkspaceSave = false,
+}: {
+  source: string;
+  rawScript?: boolean;
+  phase?: VizPhase;
+  onProtocolMessage?: (message: VizHostInboundMessage) => void;
+  hideWorkspaceSave?: boolean;
+}) {
   const notify = useToast();
   const canvasId = useId();
   const { streaming, regenerate, sendFixPrompt } = useContext(CanvasPreviewContext);
   const frame = useRef<HTMLIFrameElement>(null);
-  const zoomFrame = useRef<HTMLIFrameElement>(null);
+  const zoomBtnRef = useRef<HTMLButtonElement>(null);
+  const protocolCallbackRef = useRef(onProtocolMessage);
+  protocolCallbackRef.current = onProtocolMessage;
+
   const [attempt, setAttempt] = useState<PreviewAttempt | null>(null);
   const [runKey, setRunKey] = useState(0);
   const [zoom, setZoom] = useState(false);
@@ -117,9 +139,12 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
     preference.addEventListener("change", render);
     const syncTheme = () => {
       const next = readVizThemeState();
-      const payload = { type: "mindnook:theme-change", id: canvasId, tokens: next.tokens, isDark: next.isDark };
-      frame.current?.contentWindow?.postMessage(payload, "*");
-      zoomFrame.current?.contentWindow?.postMessage(payload, "*");
+      postVizOutboundMessage(frame.current?.contentWindow, {
+        type: "mindnook:theme-change",
+        id: canvasId,
+        tokens: next.tokens,
+        isDark: next.isDark,
+      });
     };
     const themeObserver = new MutationObserver(syncTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
@@ -130,30 +155,60 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
   }, [source, runKey, rawScript, streaming, canvasId]);
 
   useEffect(() => {
+    if (!phase) return;
+    postVizOutboundMessage(frame.current?.contentWindow, {
+      type: "mindnook:phase",
+      id: canvasId,
+      phase,
+    });
+  }, [phase, canvasId]);
+
+  useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (!event.source || (event.source !== frame.current?.contentWindow && event.source !== zoomFrame.current?.contentWindow)) return;
-      const data = event.data as { type?: string; id?: string; height?: unknown; message?: unknown } | null;
-      if (!data || data.id !== canvasId) return;
-      if (data.type === "mindnook:canvas-error") {
-        setRuntimeError((typeof data.message === "string" && data.message.slice(0, 240)) || "脚本运行错误");
+      const msg = parseVizHostMessage(event, frame.current?.contentWindow, canvasId);
+      if (!msg) return;
+      if (msg.type === "mindnook:canvas-error") {
+        setRuntimeError(msg.message);
         setZoom(false);
         return;
       }
-      if (data.type === "mindnook:canvas-height") {
-        const raw = Number(data.height);
-        if (Number.isFinite(raw) && raw > 0) {
-          setFrameHeight(Math.min(MAX_FRAME_HEIGHT, Math.max(MIN_FRAME_HEIGHT, Math.ceil(raw))));
-        }
+      if (msg.type === "mindnook:canvas-height") {
+        setFrameHeight(Math.min(MAX_FRAME_HEIGHT, Math.max(MIN_FRAME_HEIGHT, Math.ceil(msg.height))));
+        return;
       }
+      if (msg.type === "mindnook:canvas-escape") {
+        setZoom(false);
+        requestAnimationFrame(() => zoomBtnRef.current?.focus({ preventScroll: true }));
+        return;
+      }
+      protocolCallbackRef.current?.(msg);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [canvasId]);
 
+  useEffect(() => {
+    if (!zoom) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setZoom(false);
+        requestAnimationFrame(() => zoomBtnRef.current?.focus({ preventScroll: true }));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [zoom]);
+
   const current = attempt?.source === source && attempt.key === runKey ? attempt : null;
   const preview = current?.preview;
   const renderError = runtimeError || (loadFailed ? "渲染失败" : "");
   const failed = !streaming && (rawScript || (current !== null && !preview) || renderError);
+
   const save = async () => {
     if (!preview) return;
     const name = preview.title.replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^[._]+|[._]+$/g, "") || "交互演示";
@@ -180,6 +235,14 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
     URL.revokeObjectURL(url);
   };
 
+  const toggleZoom = () => {
+    setZoom((prev) => {
+      const next = !prev;
+      if (!next) requestAnimationFrame(() => zoomBtnRef.current?.focus({ preventScroll: true }));
+      return next;
+    });
+  };
+
   const pillBtn = "mn-press inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50";
   if (failed) {
     return (
@@ -190,14 +253,20 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
           <p className="break-words text-[13px] text-muted">{renderError || "请重新生成可直接预览的 HTML 或 SVG 动画。"}</p>
         </div>
         {renderError && sendFixPrompt && (
-          <button type="button" className={pillBtn} onClick={() => sendFixPrompt(
-            "刚才生成的交互画板运行报错：" + renderError + "，请修复这段代码并重新输出。",
-          )}>
+          <button
+            type="button"
+            className={pillBtn}
+            onClick={() => sendFixPrompt("刚才生成的交互画板运行报错：" + renderError + "，请修复这段代码并重新输出。")}
+          >
             把报错发给 AI 修复
           </button>
         )}
-        <button type="button" className={pillBtn} onClick={regenerate ?? (() => setRunKey((key) => key + 1))}
-          disabled={rawScript && !regenerate}>
+        <button
+          type="button"
+          className={pillBtn}
+          onClick={regenerate ?? (() => setRunKey((key) => key + 1))}
+          disabled={rawScript && !regenerate}
+        >
           <RotateCcw size={13} aria-hidden="true" />{regenerate ? "重新生成" : "重试预览"}
         </button>
       </div>
@@ -223,54 +292,79 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
   }
 
   return (
-    <div className="group/canvas mn-reveal relative my-3 overflow-hidden rounded-panel border border-line bg-ground">
-      <div className="mb-1 flex flex-wrap items-center justify-end gap-0.5 border-b border-line/70 bg-canvas/80 px-2 py-1 sm:absolute sm:right-2.5 sm:top-2.5 sm:z-10 sm:mb-0 sm:rounded-full sm:border sm:border-line sm:bg-ground/90 sm:px-1.5 sm:py-0.5 sm:opacity-85 sm:shadow-sm sm:backdrop-blur-sm sm:transition-opacity sm:duration-150 sm:group-hover/canvas:opacity-100 sm:group-focus-within/canvas:opacity-100">
-        {sendFixPrompt && (
-          <button
-            type="button"
-            className={pillBtn}
-            onClick={() => sendFixPrompt(`请结合刚才「${preview.title}」的交互演示，出 1 道概念理解小题检验我是否真正掌握了。`)}
-          >
-            <HelpCircle size={12} aria-hidden="true" />出题检验
-          </button>
-        )}
-        <button type="button" className={pillBtn} onClick={() => setRunKey((key) => key + 1)}>
-          <RotateCcw size={12} aria-hidden="true" />重播
-        </button>
-        <button type="button" className={pillBtn} aria-label="放大查看" onClick={() => setZoom(true)}>
-          <Maximize2 size={12} aria-hidden="true" />放大
-        </button>
-        <button type="button" className={pillBtn} onClick={exportHtml}>
-          <Download size={12} aria-hidden="true" />导出 HTML
-        </button>
-        <button type="button" className={pillBtn} disabled={saving} onClick={() => void save()}>
-          <Save size={12} aria-hidden="true" />存工作区
-        </button>
-      </div>
-      <iframe
-        key={runKey}
-        ref={frame}
-        title={preview.title}
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        srcDoc={preview.html}
-        onError={() => setLoadFailed(true)}
-        style={{ height: `${frameHeight}px` }}
-        className="block w-full overflow-hidden border-0"
-      />
+    <div className="relative my-3" style={zoom ? { minHeight: `${frameHeight}px` } : undefined}>
       {zoom && (
-        <Modal title={preview.title} onClose={() => setZoom(false)}>
-          <iframe
-            ref={zoomFrame}
-            title={preview.title + "（放大）"}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            srcDoc={preview.html}
-            onError={() => { setLoadFailed(true); setZoom(false); }}
-            className="block h-[65dvh] w-full border-0"
-          />
-        </Modal>
+        <div
+          className="fixed inset-0 z-40 bg-text/35 backdrop-blur-[2px]"
+          onClick={toggleZoom}
+          aria-hidden="true"
+        />
       )}
+      <div
+        role={zoom ? "dialog" : undefined}
+        aria-modal={zoom ? true : undefined}
+        aria-label={zoom ? preview.title : undefined}
+        className={
+          zoom
+            ? "mn-canvas-zoomed fixed inset-3 z-50 flex flex-col overflow-hidden rounded-panel border border-line bg-ground shadow-float sm:inset-6"
+            : "group/canvas mn-reveal relative overflow-hidden rounded-panel border border-line bg-ground"
+        }
+      >
+        <div
+          className={
+            zoom
+              ? "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas/90 px-3 py-2"
+              : "mb-1 flex flex-wrap items-center justify-end gap-0.5 border-b border-line/70 bg-canvas/80 px-2 py-1 sm:absolute sm:right-2.5 sm:top-2.5 sm:z-10 sm:mb-0 sm:rounded-full sm:border sm:border-line sm:bg-ground/90 sm:px-1.5 sm:py-0.5 sm:opacity-85 sm:shadow-sm sm:backdrop-blur-sm sm:transition-opacity sm:duration-150 sm:group-hover/canvas:opacity-100 sm:group-focus-within/canvas:opacity-100"
+          }
+        >
+          {zoom && <span className="min-w-0 truncate text-sm font-medium text-text">{preview.title}</span>}
+          <div className="flex flex-wrap items-center gap-0.5">
+            {sendFixPrompt && (
+              <button
+                type="button"
+                className={pillBtn}
+                onClick={() => sendFixPrompt(`请结合刚才「${preview.title}」的交互演示，出 1 道概念理解小题检验我是否真正掌握了。`)}
+              >
+                <HelpCircle size={12} aria-hidden="true" />出题检验
+              </button>
+            )}
+            <button type="button" className={pillBtn} onClick={() => setRunKey((key) => key + 1)}>
+              <RotateCcw size={12} aria-hidden="true" />重播
+            </button>
+            <button
+              ref={zoomBtnRef}
+              type="button"
+              className={pillBtn}
+              aria-label={zoom ? "退出放大" : "放大查看"}
+              onClick={toggleZoom}
+            >
+              {zoom ? <Minimize2 size={12} aria-hidden="true" /> : <Maximize2 size={12} aria-hidden="true" />}
+              {zoom ? "退出放大" : "放大"}
+            </button>
+            <button type="button" className={pillBtn} onClick={exportHtml}>
+              <Download size={12} aria-hidden="true" />导出 HTML
+            </button>
+            {!hideWorkspaceSave && (
+              <button type="button" className={pillBtn} disabled={saving} onClick={() => void save()}>
+                <Save size={12} aria-hidden="true" />存工作区
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 同一个 iframe 实例原地切换样式，放大/退出放大均保留内部操纵与动画状态 */}
+        <iframe
+          key={runKey}
+          ref={frame}
+          title={preview.title}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          srcDoc={preview.html}
+          onError={() => setLoadFailed(true)}
+          style={zoom ? undefined : { height: `${frameHeight}px` }}
+          className={zoom ? "block min-h-0 w-full flex-1 border-0" : "block w-full overflow-hidden border-0"}
+        />
+      </div>
     </div>
   );
 }

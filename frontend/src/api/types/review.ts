@@ -48,6 +48,8 @@ export interface ReviewHistory {
   created_at: string;
 }
 
+export type ReviewErrorCause = "concept" | "step" | "condition" | "method" | "calculation";
+
 export interface ReviewAttempt {
   correct: boolean;
   consecutive_correct?: number;
@@ -55,9 +57,12 @@ export interface ReviewAttempt {
   interval_days: number;
   ease: number;
   status: "learning" | "mastered";
+  attempt_ref?: { kind: string; id: string; question_key?: string } | null;
+  evidence_recorded?: boolean | null;
   independent_count?: number | null;
   source_document_id?: string | null;
   source_locator?: string | null;
+  error_cause?: ReviewErrorCause | string | null;
 }
 
 export interface Card {

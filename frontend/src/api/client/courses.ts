@@ -1,7 +1,23 @@
 // API 客户端：courses 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { ApiError, StreamUnsupportedError, consumeEventStream, id, json, normalizeCitations, remove, request } from "./core";
 import type { ChatStreamHandlers, ChatStreamResult } from "./core";
-import type { AttachMaterialOut, Citation, Course, CourseBootstrapInput, CourseBootstrapOut, CourseGenerateInput, CourseLesson, CourseLessonState, CourseTutorInput, CourseTutorReply, Quiz } from "../types";
+import type {
+  AttachMaterialOut,
+  Citation,
+  Course,
+  CourseBootstrapInput,
+  CourseBootstrapOut,
+  CourseGenerateInput,
+  CourseLesson,
+  CourseLessonState,
+  CourseTutorInput,
+  CourseTutorReply,
+  Quiz,
+  SlopeTransferAttemptIn,
+  SlopeTransferAttemptOut,
+  SlopeTransferKind,
+  SlopeTransferStartOut,
+} from "../types";
 import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLesson, normalizeLessonState } from "../../utils/courses";
 
 // ---- 课程生成（S2） ----
@@ -271,6 +287,26 @@ export async function gradeLessonMicroCheck(
   return request(`${coursePath(courseId)}/lessons/${id(lessonId)}/micro-check`, json("POST", body));
 }
 
+export async function startSlopeTransfer(
+  courseId: string,
+  kind: SlopeTransferKind,
+): Promise<SlopeTransferStartOut> {
+  return request<SlopeTransferStartOut>(
+    `${coursePath(courseId)}/slope-transfer/start`,
+    json("POST", { kind }),
+  );
+}
+
+export async function attemptSlopeTransfer(
+  courseId: string,
+  body: SlopeTransferAttemptIn,
+): Promise<SlopeTransferAttemptOut> {
+  return request<SlopeTransferAttemptOut>(
+    `${coursePath(courseId)}/slope-transfer/attempt`,
+    json("POST", body),
+  );
+}
+
 export const coursesApi = {
   courses: listCourses,
   coursePage: listCoursePage,
@@ -283,6 +319,8 @@ export const coursesApi = {
   attachLessonMaterial,
   regenerateLesson,
   gradeLessonMicroCheck,
+  startSlopeTransfer,
+  attemptSlopeTransfer,
   startLesson: startCourseLesson,
   completeLesson: completeCourseLesson,
   lessonExercise: generateCourseExercise,

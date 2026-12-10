@@ -10,6 +10,7 @@ import { CourseTutorPanel } from "../components/CourseTutorPanel";
 import { EmptyState } from "../components/EmptyState";
 import { LessonQuiz } from "../components/LessonQuiz";
 import { LessonMicroCheckPanel } from "../components/LessonMicroCheckPanel";
+import { SlopeTransferPilotCard } from "../components/viz/pilot/SlopeTransferPilotCard";
 import { LessonAttachMaterialModal } from "../components/LessonAttachMaterialModal";
 import { LessonStatusBadge } from "../components/CourseStatusBadge";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
@@ -19,6 +20,7 @@ import { useToast } from "../components/Toast";
 import { courseErrorMessage, formatMinutes, nextCourseLesson } from "../utils/courses";
 
 import { acceptCourse, applyLessonState, CourseRequestGate } from "../utils/courseRequests";
+import { canUseViewTransition } from "../utils/viewTransition";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
 type RegenerationMode = "rewrite" | "expand_examples";
@@ -300,7 +302,7 @@ export function LessonPage() {
 
   return (
     <>
-      <Link to={`/courses/${courseId}`} className="mb-4 inline-flex min-h-11 max-w-full items-center gap-1.5 text-[13px] text-muted md:min-h-0">
+      <Link to={`/courses/${courseId}`} viewTransition={canUseViewTransition()} className="mb-4 inline-flex min-h-11 max-w-full items-center gap-1.5 text-[13px] text-muted md:min-h-0">
         <ArrowLeft size={14} aria-hidden="true" />
         <span title={course.title} className="min-w-0 truncate">{course.title}</span>
       </Link>
@@ -325,24 +327,6 @@ export function LessonPage() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-6">
           <Card>
-            <div role="group" aria-label="讲义编辑" className="mb-4 flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                busy={regeneratingMode === "rewrite"}
-                disabled={regeneratingMode !== null}
-                onClick={() => void regenerateLesson("rewrite")}
-              >
-                {regeneratingMode === "rewrite" ? "正在重写本节…" : "AI 重写本节"}
-              </Button>
-              <Button
-                variant="secondary"
-                busy={regeneratingMode === "expand_examples"}
-                disabled={regeneratingMode !== null}
-                onClick={() => void regenerateLesson("expand_examples")}
-              >
-                {regeneratingMode === "expand_examples" ? "正在补充例题…" : "补充例题与代码"}
-              </Button>
-            </div>
             {lesson.objectives.length > 0 && (
               <section aria-labelledby="lesson-objectives" className="mb-5 rounded-row bg-surface p-4">
                 <h2 id="lesson-objectives" className="text-sm font-medium text-text">本节目标</h2>
@@ -368,9 +352,32 @@ export function LessonPage() {
                 <p className="mt-1 text-[13px] text-muted">可以生成本节讲义，或向 AI 提问。</p>
               </div>
             )}
+            <div role="group" aria-label="讲义编辑" className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+              <span className="text-[13px] text-muted">觉得讲得不够透彻？可微调本节讲义</span>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  busy={regeneratingMode === "rewrite"}
+                  disabled={regeneratingMode !== null}
+                  onClick={() => void regenerateLesson("rewrite")}
+                >
+                  {regeneratingMode === "rewrite" ? "正在重写本节…" : "AI 重写本节"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  busy={regeneratingMode === "expand_examples"}
+                  disabled={regeneratingMode !== null}
+                  onClick={() => void regenerateLesson("expand_examples")}
+                >
+                  {regeneratingMode === "expand_examples" ? "正在补充例题…" : "补充例题与代码"}
+                </Button>
+              </div>
+            </div>
           </Card>
 
           <LessonMicroCheckPanel courseId={courseId} lesson={lesson} />
+
+          {/^(微积分|calculus)/i.test(course.title.trim()) && <SlopeTransferPilotCard courseId={courseId} />}
 
           {exerciseBusy && (
             <Card>
@@ -405,11 +412,15 @@ export function LessonPage() {
             />
           )}
 
-          <Card>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            role="region"
+            aria-label="课时进度操作"
+            className="lesson-sticky-actions sticky bottom-[calc(var(--mobile-bottom-nav-height,64px)+8px+env(safe-area-inset-bottom))] z-20 rounded-panel border border-line bg-ground/95 px-3.5 py-2.5 shadow-float backdrop-blur-sm sm:px-4 sm:py-3 md:bottom-4"
+          >
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-text">{actionTitle}</p>
-                <p className="mt-1 text-[13px] leading-5 text-muted">{actionHint}</p>
+                <p className="mt-0.5 hidden text-[13px] leading-5 text-muted sm:block">{actionHint}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {lesson.status === "not_started" ? (
@@ -428,7 +439,7 @@ export function LessonPage() {
                       <Button variant="secondary" busy={exerciseBusy} disabled={submitting} onClick={() => void generateExercise()}>再练一套</Button>
                     )}
                     {completed ? (
-                      <Button onClick={() => navigate(nextHref)}>{next ? "下一课" : "返回课程"}</Button>
+                      <Button onClick={() => navigate(nextHref, { viewTransition: canUseViewTransition() })}>{next ? "下一课" : "返回课程"}</Button>
                     ) : (
                       <Button busy={completing} disabled={exerciseBusy || submitting || (!!lesson.quiz_id && !result)} variant={result ? "primary" : "secondary"} onClick={() => void markComplete(!lesson.quiz_id)}>
                         {result ? "按练习成绩完成" : "自主完成（自评）"}
@@ -438,7 +449,7 @@ export function LessonPage() {
                 )}
               </div>
             </div>
-          </Card>
+          </div>
 
           {completed && !notePromptDismissed && (
             <div

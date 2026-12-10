@@ -15,6 +15,7 @@ import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { subjectStyle } from "../utils/colors";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+import { canUseViewTransition } from "../utils/viewTransition";
 import {
   courseCompletedCount, courseErrorMessage, courseLessonCount, coursePercent, formatMinutes, nextCourseLesson,
 } from "../utils/courses";
@@ -182,7 +183,7 @@ export function CourseDetailPage() {
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {next
-              ? <Button onClick={() => navigate(lessonHref(next.id))}>继续学习<ArrowRight size={16} aria-hidden="true" /></Button>
+              ? <Button onClick={() => navigate(lessonHref(next.id), { viewTransition: canUseViewTransition() })}>继续学习<ArrowRight size={16} aria-hidden="true" /></Button>
               : total > 0 && completed >= total
                 ? <span className="badge-positive inline-flex items-center rounded-control px-3 py-2 text-[13px]">全部课时已完成</span>
                 : null}
@@ -204,6 +205,7 @@ export function CourseDetailPage() {
                   <li key={lesson.id}>
                     <Link
                       to={lessonHref(lesson.id)}
+                      viewTransition={canUseViewTransition()}
                       className="group flex items-center gap-3 px-4 py-4 transition-colors duration-150 ease-out hover:bg-surface sm:gap-4 sm:px-5"
                     >
                       <span className="num w-6 shrink-0 text-[13px] text-muted" aria-hidden="true">

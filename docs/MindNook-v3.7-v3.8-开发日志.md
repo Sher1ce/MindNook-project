@@ -102,3 +102,34 @@
 - 统一门禁 `post_codex_gate.py --tests tests/test_wave4_quick_review.py tests/test_review.py tests/test_b2_mistake_states.py tests/test_retention.py tests/test_retention_loop.py tests/test_knowledge_evidence.py tests/test_rag_eval.py --frontend` 全项 `[PASS]`：
   - `lines`（全部 `<= 600` 行）、`arch`（0 错误）、`ruff`、`pytest`（**93 passed**）、`tsc`、`lint`、`build` 全绿。
   - 已知既有基线说明：扩展回归中 [test_b1_evidence.py:166](file:///D:/Projects/study-agent/tests/test_b1_evidence.py:166) 要求证据接口返回原始答案（已在 `HEAD` 基线复现，与本次改动无关）。
+
+## 六、v3.8 Phase 2 / 3 收口、文件分类树与门禁验收（2026-12-10，已完成）
+
+- 起点为 `main` 的 `051930b`。Sol 负责共享复习义务、回执和试点判分，Hydrogen 负责首页复习流程、右栏与画板交互，主协调负责验收和发版交接。
+- 首个教学试点选择微积分的切线斜率符号和斜率数值。预测、拖动和查看演示只推进界面流程。换条件后由学生提交的作答才进入服务端判分和证据判定，答案在作答前不可见。
+- 前端验收包含 390px、不同主题、键盘作答、猜测标记、失败重试、缩放不丢画板状态及减少动态效果偏好。后端验收包含跨入口完成回执、重复提交、提示和猜测语义、考试锁、用户隔离。
+- 新增 `tests/test_v38_rag_claim_support.py` 的离线标注样例，验证检索到的中值定理论断能补齐跨页条件、区分单点反例，并保证引用定位与作用域准确；定向测试及 Ruff 通过。该测试不衡量真实模型的论断正确率或拒答率。
+- 两条开发线均完成后执行统一门禁及隔离联调，再由 AGY 从验收版本打包上传并记录线上探活。
+
+### 交互设计协商
+
+Sonnet 5.5 主导设计，Hydrogen 对照 Phase 2 / 3 实现核对。参考 Claude Code 和 Codex 的信息层级、侧栏渐进披露和操作反馈，沿用 MindNook 的主题、排版与教学节奏。
+
+首轮草案把几项实质风险列为验收重点：窄屏右栏和资料来源共用覆盖区；按 Esc 只关闭最上层并归还焦点；同一画板放大不重载；切线横拖即时联动且尽量不拦截页面纵向滚动；步骤切换给键盘和读屏用户明确的当前位置。保留按压、勾选、判分和抽屉转场，减少遮罩模糊及导致布局重排的动画。Hydrogen 正逐项核对，待 Sonnet 基于反馈确定发布前范围。
+
+### 初版联调核对
+
+- Sol 已交付最终 [API 契约](checkpoints/v3.8-phase23-api.md)，报告 161 项定向测试通过。主协调独立复跑复习义务、画板判分、R7 执行和资料引用，共 30 项通过。前端 LoopCard 已回传轮次令牌，微积分试点已接入开测与提交接口。
+- Hydrogen 的初版通过 14 项隔离浏览器断言。整合验收还需覆盖首页作答后进入今日任务的状态、覆盖层的焦点和顺序、同一画板放大及触屏操作；最终改动合齐后再跑统一门禁。
+- Hydrogen 的第二轮在 390×844 隔离预览复现了三处发布前需处理的问题：焦点在画板 iframe 内时 Esc 未退出；带 transform 的祖先会让放大画板定位和可视区异常；触屏纵滑落在切线画布上时页面不滚，尝试 `pan-y` 后可滚但还需区分斜拖。Sonnet 正根据实测反馈收敛发布范围。
+- 共享回执与计划记账分别验收：后端测试覆盖首页与 R7 并发提交同一回执、显式传回执后的分钟去重。当前前端仍需核实实际入口如何消费该回执，以及完成后是否正确刷新今日任务，不能以该后端测试替代浏览器联调。
+
+### 最终收口与华为 ICT 大赛目录树整理（Antigravity 接手完成）
+- **交互细节收口**：
+  - [sdk.ts](file:///D:/Projects/study-agent/frontend/src/components/viz/runtime/sdk.ts)、[protocol.ts](file:///D:/Projects/study-agent/frontend/src/components/viz/runtime/protocol.ts) 与 [InteractiveCanvasCard.tsx](file:///D:/Projects/study-agent/frontend/src/components/InteractiveCanvasCard.tsx)：新增 `mindnook:canvas-escape` 跨帧通知，焦点在隔离画板内部时按 `Esc` 同样可退出放大态并归还焦点；将画布拖动 `touch-action` 收敛为 `pan-y`，避免移动端纵向页面滚动被画布完全拦截。
+  - [motion.css](file:///D:/Projects/study-agent/frontend/src/styles/motion.css)：将 `@keyframes mn-reveal-in` 终态收敛为 `transform: none`，消除动画结束后祖先元素残留包含块对 `fixed` 放大浮层的潜在定位影响。
+- **结构树与模块分类归档**：
+  - 新增 [PROJECT_TREE.md](file:///D:/Projects/study-agent/docs/PROJECT_TREE.md)，面向华为 ICT 大赛评审与团队协作，按「分层架构 + 业务域」对前后端、测试、门禁、运维脚本与文档体系进行树状索引与职责标注。
+- **最终门禁与浏览器验收（2026-12-10）**：
+  - `post_codex_gate.py --tests tests/test_v38_review_obligations.py tests/test_v38_slope_transfer.py tests/test_v38_rag_claim_support.py tests/test_wave4_quick_review.py tests/test_r7_plan_execution.py --frontend` 全项 `[PASS]`：`lines`（全部 `<= 600` 行）、`arch`（0 错误）、`ruff`、`pytest`（**30 passed**）、`tsc`、`lint`、`build` 全绿。
+  - 隔离浏览器端到端回归 [frontend_v38_phase23_browser.cjs](file:///D:/Projects/study-agent/tests/frontend_v38_phase23_browser.cjs) 全项通过（**14/14 passed**，覆盖 390px、键盘 `radiogroup`、覆盖式右栏、同 `iframe` 放大保状态、`calculus_tangent` 斜率迁移提交、CSP 兼容与 `prefers-reduced-motion`）。

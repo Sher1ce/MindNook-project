@@ -7,6 +7,11 @@ from . import exam_mode
 
 def guard(db):
     exam_mode.reconcile_expired(db)
+    guard_active(db)
+
+
+def guard_active(db):
+    """Check again inside a write reservation without committing it."""
     active = exam_mode.active_for(db)
     if active:
         raise HTTPException(409, {"code": "EXAM_ACTIVE", "attempt_id": active.id, "quiz_id": active.quiz_id})

@@ -27,3 +27,4 @@ class QuickReviewQuestion(QuickReviewMetadata):
     review_id: str
     stem: str
     options: list[Option]
+    review_token: str

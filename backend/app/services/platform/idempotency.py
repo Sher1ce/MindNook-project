@@ -42,29 +42,51 @@ def _insert_claim(db, user_id, scope, key, fingerprint, token):
     return inserted.rowcount == 1
 
 
+def fingerprint(payload):
+    return hashlib.sha256(json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+
+
+def completed(db, scope, key):
+    return db.scalar(select(IdempotentRequest).where(
+        IdempotentRequest.user_id == current_user_id(), IdempotentRequest.scope == scope,
+        IdempotentRequest.key == key, IdempotentRequest.status == "completed",
+    ))
+
+
+def save_completed(db, scope, key, payload_hash, result, *, identifier=None):
+    """Persist a receipt while the caller holds the write lock and owns the transaction."""
+    row = IdempotentRequest(
+        id=identifier or new_id(), user_id=current_user_id(), scope=scope, key=key,
+        payload_hash=payload_hash, token=new_id(), status="completed", lease_expires_at=now(),
+        response=jsonable_encoder(result),
+    )
+    db.add(row)
+    return row
+
+
 def execute(db, scope, key, payload, action):
     if key is None:
         result = action()
         db.commit()
         return result
     user_id = current_user_id()
-    fingerprint = hashlib.sha256(json.dumps(
-        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")).hexdigest()
+    payload_hash = fingerprint(payload)
     token = new_id()
     identity = (IdempotentRequest.user_id == user_id, IdempotentRequest.scope == scope,
                 IdempotentRequest.key == key)
     db.commit()
-    if not _insert_claim(db, user_id, scope, key, fingerprint, token):
+    if not _insert_claim(db, user_id, scope, key, payload_hash, token):
         deadline = monotonic() + WAIT_SECONDS
         while True:
             existing = db.scalar(select(IdempotentRequest).where(*identity)
                                  .execution_options(populate_existing=True))
             db.commit()
             if existing is None:
-                if _insert_claim(db, user_id, scope, key, fingerprint, token):
+                if _insert_claim(db, user_id, scope, key, payload_hash, token):
                     break
-            elif existing.payload_hash != fingerprint:
+            elif existing.payload_hash != payload_hash:
                 raise HTTPException(409, "该幂等键已用于不同的请求内容")
             elif existing.status == "completed":
                 return existing.response

@@ -63,8 +63,11 @@ def test_memory_start_reuses_srs_and_attempt_records_once(client, db_session):
     started = client.post("/api/today/quick-review/start", json={"target_id": item["id"]})
     assert started.status_code == 200, started.text
     body = started.json()
+    assert body["review_token"]
+    assert client.post("/api/today/quick-review/start", json={"target_id": item["id"]}).json() == body
     assert body == {
         "review_id": body["review_id"], "stem": "1+1=?", "options": [{"key": "A", "text": "2"}],
+        "review_token": body["review_token"],
         "knowledge_point_id": item["knowledge_point_id"], "knowledge_point_name": "极限",
         "source_document_id": question.source_document_id, "source_locator": "p.7#1", "independent_count": 0,
     }
