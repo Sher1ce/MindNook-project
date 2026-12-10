@@ -96,12 +96,13 @@ export function themeById(id: ThemeId): Theme {
 }
 
 function isThemeId(value: unknown): value is ThemeId {
-  return typeof value === "string" && (THEME_IDS as string[]).includes(value);
+  return typeof value === "string" && (THEME_IDS.includes(value as ThemeId) || value === "sunny" || value === "cartoon");
 }
 
 function readStoredTheme(): ThemeId | null {
   try {
-    return isThemeId(localStorage.getItem(STORAGE_KEY)) ? (localStorage.getItem(STORAGE_KEY) as ThemeId) : null;
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return isThemeId(stored) && THEME_IDS.includes(stored) ? stored : null;
   } catch {
     return null;
   }
@@ -110,12 +111,13 @@ function readStoredTheme(): ThemeId | null {
 /** 将主题写到 <html data-theme>，可选持久化到 localStorage。 */
 export function applyTheme(id: ThemeId, options: { persist?: boolean } = {}): void {
   const { persist = true } = options;
-  const active = themeById(id);
-  document.documentElement.dataset.theme = active.id;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", active.swatch.canvas);
+  const root = document.documentElement;
+  root.dataset.theme = id;
+  const canvas = getComputedStyle(root).getPropertyValue("--canvas").trim() || themeById(id).swatch.canvas;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
   if (persist) {
     try {
-      localStorage.setItem(STORAGE_KEY, active.id);
+      localStorage.setItem(STORAGE_KEY, id);
     } catch {
       // 存储不可用时仍可切换，只是不持久化。
     }
@@ -134,7 +136,7 @@ export function resolveTheme(): ThemeId {
  */
 export function initTheme(): void {
   const fromUrl = new URLSearchParams(window.location.search).get("theme");
-  if (isThemeId(fromUrl) || fromUrl === "sunny" || fromUrl === "cartoon") {
+  if (isThemeId(fromUrl)) {
     applyTheme(fromUrl, { persist: false });
     return;
   }

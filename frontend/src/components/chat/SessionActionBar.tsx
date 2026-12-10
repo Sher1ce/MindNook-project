@@ -9,7 +9,7 @@ const REASON_TEXT: Record<string, string> = {
   document_workbench: "资料工作台",
 };
 
-/** 会话上方 Codex 风格可选工作台建议条：仅作为视觉便利入口，支持一键跳转或关闭。 */
+/** 会话上方工作台可选建议条：仅作为视觉便利入口，支持一键跳转或关闭。 */
 export function SessionActionBar({
   items,
   onDismiss,

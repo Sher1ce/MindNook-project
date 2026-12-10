@@ -41,7 +41,6 @@ interface AgentChatStreamOptions {
   setSessionMessages: (id: string, update: SetStateAction<ChatMessage[]>) => void;
   setSessionDraft: (id: string, update: SetStateAction<string>) => void;
   currentIdRef: MutableRefObject<string | null>;
-  setFollowing: Dispatch<SetStateAction<boolean>>;
   setActiveWisdom: Dispatch<SetStateAction<WisdomStreamEvent | null>>;
   setActiveDiagnosis: Dispatch<SetStateAction<WisdomDiagnosisSummary | null>>;
   setTopActions: Dispatch<SetStateAction<WorkspaceAction[]>>;
@@ -54,7 +53,7 @@ interface AgentChatStreamOptions {
 
 export function useAgentChatStream({
   current, scope, answerMode, webMode, responseStyle, draft, busy, messageLoading, messageError,
-  followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef, setFollowing,
+  followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef,
   setActiveWisdom, setActiveDiagnosis, setTopActions,
   scrollToBottom, notifySessionsChanged, updateUsage, refreshUsage, toast,
 }: AgentChatStreamOptions) {
@@ -119,7 +118,6 @@ export function useAgentChatStream({
     setTopActions([]);
     if (fromDraft) setSessionDraft(sessionId, "");
     followRef.current = true;
-    setFollowing(true);
     const controller = new AbortController();
     const started = performance.now();
     const view: StreamView = { sessionId, user, assistant, activeStage: null, phase: "connecting" };

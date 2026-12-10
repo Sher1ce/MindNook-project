@@ -8,11 +8,14 @@ import {
 import { api } from "../api/client";
 import type { ChatSession, Health } from "../api/types";
 import { useAuth } from "../contexts/AuthContext";
+import { formatRelativeTime } from "../utils/formatRelativeTime";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { useToast } from "./Toast";
 
 const GROUPS_KEY = "ai_learner_sidebar_groups_v1";
 const DEFAULT_GROUPS: Record<string, boolean> = { learn: true, insights: true, tools: false, recent: true };
+const groupHeading = "group flex h-7 w-full items-center justify-between rounded-row px-2.5 text-[13px] font-medium text-muted hover:text-text";
+const groupChevron = "opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none";
 function loadOpenGroups(): Record<string, boolean> {
   try {
     const raw = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "null");
@@ -21,21 +24,6 @@ function loadOpenGroups(): Record<string, boolean> {
     /* ignore */
   }
   return DEFAULT_GROUPS;
-}
-
-function formatRelativeTime(iso?: string): string {
-  if (!iso) return "";
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return "";
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return "刚刚";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h`;
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 30) return `${diffDay}d`;
-  return `${Math.floor(diffDay / 30)}mo`;
 }
 
 type NavItem = { to: string; label: string; Icon: typeof Home; match?: (pathname: string, search: string) => boolean };
@@ -105,6 +93,7 @@ function Navigation({
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  const accountMenu = useRef<HTMLDetailsElement>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const version = !health?.version || health.version.startsWith("Beta") ? "v3.5" : health.version;
@@ -112,6 +101,8 @@ function Navigation({
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
   const activeSessionId = new URLSearchParams(search).get("session");
+  const accountName = user?.display_name || user?.username || "";
+  const dailyQuota = quota && `${quota.daily_chat_used}${quota.daily_chat_limit === null ? " 次" : `/${quota.daily_chat_limit}`}`;
 
   const loadRecentSessions = useCallback(() => {
     void api.sessions()
@@ -191,7 +182,7 @@ function Navigation({
         {closeButton}
       </div>
 
-      <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain py-2 ${slim ? "px-1.5" : "px-2.5"}`}>
+      <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain py-2 ${slim ? "px-1.5" : "px-2.5"}`}>
         <div className="space-y-0.5">
           <button type="button" aria-label="全局搜索" title="全局搜索 Ctrl+K" className={`${linkClass} w-full text-muted hover:bg-ground/70 focus-visible:ring-2 focus-visible:ring-accent`}
             onClick={() => { onNavigate?.(); onSearch(); }}>
@@ -203,129 +194,99 @@ function Navigation({
             <Home size={16} className="shrink-0" aria-hidden="true" />
             <span className={labelClass}>首页</span>
           </NavLink>
+          <button type="button" aria-label="新对话" title="新对话" className={`${linkClass} w-full disabled:opacity-50`}
+            disabled={creatingSession} onClick={() => void handleCreateSession()}>
+            <Plus size={16} className="shrink-0" aria-hidden="true" />
+            <span className={labelClass}>新对话</span>
+          </button>
         </div>
 
-        {/* Q2：最近对话置于顶部功能分组之上，支持随时一键新建与切换 */}
-        {!slim && (
+        {!slim && recentSessions.length > 0 && (
           <div>
-            <div className="mb-0.5 flex h-9 items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-active/65">
-              <button
-                type="button"
-                aria-expanded={openGroups.recent !== false}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleGroup("recent")}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-left transition-colors hover:text-text focus:outline-none"
-              >
-                <span>最近对话</span>
-                <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
-              </button>
-              <button
-                type="button"
-                aria-label="新建对话"
-                title="新建对话"
-                disabled={creatingSession}
-                onClick={() => void handleCreateSession()}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-ground/80 hover:text-text disabled:opacity-50"
-              >
-                <Plus size={14} />
-              </button>
-            </div>
-            <div
-              className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-                openGroups.recent !== false ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
-              }`}
-            >
-              <div className="min-h-0 max-h-48 space-y-0.5 overflow-y-auto overscroll-contain pl-2">
-                {recentSessions.length === 0 ? (
-                  <button
-                    type="button"
-                    disabled={creatingSession}
-                    onClick={() => void handleCreateSession()}
-                    className="flex h-8 w-full items-center gap-2 rounded-row px-2.5 text-left text-[13px] text-muted transition-colors hover:bg-active/75 hover:text-text"
+            <button type="button" aria-expanded={openGroups.recent !== false} className={groupHeading} onClick={() => toggleGroup("recent")}>
+              <span>最近对话</span>
+              <ChevronDown size={12} aria-hidden="true" className={`${groupChevron} ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
+            </button>
+            <div hidden={openGroups.recent === false} className="sidebar-group-content max-h-48 space-y-0.5 overflow-y-auto overscroll-contain pl-2">
+              {recentSessions.map((session) => {
+                const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
+                const isEditing = editingSessionId === session.id;
+                const relTime = formatRelativeTime(session.updated_at || session.created_at);
+                return (
+                  <div
+                    key={session.id}
+                    data-selected={active || undefined}
+                    className={`sidebar-session group/session flex items-center rounded-row border pr-1 ${
+                      active
+                        ? "border-transparent bg-active font-medium text-text"
+                        : "border-transparent text-muted hover:bg-active/75 hover:text-text"
+                    }`}
                   >
-                    <Plus size={14} className="shrink-0 opacity-75" aria-hidden="true" />
-                    <span>开始一段新对话</span>
-                  </button>
-                ) : recentSessions.map((session) => {
-                  const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
-                  const isEditing = editingSessionId === session.id;
-                  const relTime = formatRelativeTime(session.updated_at || session.created_at);
-                  return (
-                    <div
-                      key={session.id}
-                      className={`group/session flex items-center rounded-row border pr-1 transition-colors duration-150 ${
-                        active
-                          ? "border-line/80 bg-active font-medium text-text shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                          : "border-transparent text-muted hover:bg-active/75 hover:text-text"
-                      }`}
-                    >
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editingTitle}
-                          autoFocus
-                          maxLength={60}
-                          onChange={(e) => setEditingTitle(e.target.value)}
-                          onBlur={() => void commitRenameSession(session)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void commitRenameSession(session);
-                            else if (e.key === "Escape") setEditingSessionId(null);
+                    {isEditing ? (
+                      <input
+                        type="text"
+                        value={editingTitle}
+                        autoFocus
+                        maxLength={60}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onBlur={() => void commitRenameSession(session)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void commitRenameSession(session);
+                          else if (e.key === "Escape") setEditingSessionId(null);
+                        }}
+                        className="mx-1.5 my-0.5 h-7 min-w-0 flex-1 rounded border border-accent bg-surface px-2 text-[13px] text-text focus:outline-none"
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onNavigate?.();
+                            navigate(`/?session=${encodeURIComponent(session.id)}`);
                           }}
-                          className="mx-1.5 my-0.5 h-7 min-w-0 flex-1 rounded border border-accent bg-surface px-2 text-[13px] text-text focus:outline-none"
-                        />
-                      ) : (
-                        <>
+                          title={session.title}
+                          className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-inherit"
+                        >
+                          <MessageSquare size={14} className={`shrink-0 ${active ? "text-accent" : "opacity-75"}`} aria-hidden="true" />
+                          <span className="truncate">{session.title}</span>
+                        </button>
+                        {relTime && (
+                          <span className="sidebar-session-time num shrink-0 px-1.5 text-[11px] text-muted group-hover/session:hidden group-focus-within/session:hidden">
+                            {relTime}
+                          </span>
+                        )}
+                        <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
                           <button
                             type="button"
+                            aria-label={`重命名会话 ${session.title}`}
+                            title="重命名会话"
                             onClick={() => {
-                              onNavigate?.();
-                              navigate(`/?session=${encodeURIComponent(session.id)}`);
+                              setEditingSessionId(session.id);
+                              setEditingTitle(session.title);
                             }}
-                            title={session.title}
-                            className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-inherit"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
                           >
-                            <MessageSquare size={14} className="shrink-0 opacity-75" aria-hidden="true" />
-                            <span className="truncate">{session.title}</span>
+                            <Pencil size={11} />
                           </button>
-                          {relTime && (
-                            <span className="num shrink-0 px-1.5 text-[11px] text-muted/75 group-hover/session:hidden group-focus-within/session:hidden">
-                              {relTime}
-                            </span>
-                          )}
-                          <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
-                            <button
-                              type="button"
-                              aria-label={`重命名会话 ${session.title}`}
-                              title="重命名会话"
-                              onClick={() => {
-                                setEditingSessionId(session.id);
-                                setEditingTitle(session.title);
-                              }}
-                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
-                            >
-                              <Pencil size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`删除会话 ${session.title}`}
-                              title="删除会话"
-                              onClick={() => setDeletingSession(session)}
-                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-negative"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                          <button
+                            type="button"
+                            aria-label={`删除会话 ${session.title}`}
+                            title="删除会话"
+                            onClick={() => setDeletingSession(session)}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-negative"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
 
-        {/* 三组可折叠分类 + grid-rows 顺滑上补动画 */}
         {navGroups.map((group) => {
           const isOpen = openGroups[group.key] !== false;
           return (
@@ -334,106 +295,85 @@ function Navigation({
                 <button
                   type="button"
                   aria-expanded={isOpen}
-                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleGroup(group.key)}
-                  className="mb-0.5 flex h-9 w-full items-center justify-between rounded-row px-2.5 text-sm font-semibold text-text/90 transition-colors hover:bg-active/65 hover:text-text focus:outline-none"
+                  className={groupHeading}
                 >
                   <span>{group.label}</span>
-                  <ChevronDown size={14} className={`text-muted transition-transform duration-200 ${isOpen ? "" : "-rotate-90"}`} />
+                  <ChevronDown size={12} aria-hidden="true" className={`${groupChevron} ${isOpen ? "" : "-rotate-90"}`} />
                 </button>
               )}
-              <div
-                className={slim ? "space-y-0.5" : `grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-                  isOpen ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0"
-                }`}
-              >
-                <div className={slim ? "space-y-0.5" : "min-h-0 space-y-0.5 overflow-hidden pl-2"}>
-                  {group.items.map(({ to, label, Icon, match }) => {
-                    const customActive = match ? match(pathname, search) : undefined;
-                    if (customActive !== undefined) {
-                      return (
-                        <Link
-                          key={to}
-                          to={to}
-                          title={label}
-                          aria-label={label}
-                          aria-current={customActive ? "page" : undefined}
-                          className={`${linkClass}${customActive ? " active" : ""}`}
-                          onClick={onNavigate}
-                        >
-                          <Icon size={16} className="shrink-0" aria-hidden="true" />
-                          <span className={labelClass}>{label}</span>
-                        </Link>
-                      );
-                    }
+              <div hidden={!slim && !isOpen} className={slim ? "space-y-0.5" : "sidebar-group-content space-y-0.5 pl-2"}>
+                {group.items.map(({ to, label, Icon, match }) => {
+                  const customActive = match ? match(pathname, search) : undefined;
+                  if (customActive !== undefined) {
                     return (
-                      <NavLink key={to} to={to} title={label} aria-label={label} className={linkClass} onClick={onNavigate}>
+                      <Link
+                        key={to}
+                        to={to}
+                        title={label}
+                        aria-label={label}
+                        aria-current={customActive ? "page" : undefined}
+                        className={`${linkClass}${customActive ? " active" : ""}`}
+                        onClick={onNavigate}
+                      >
                         <Icon size={16} className="shrink-0" aria-hidden="true" />
                         <span className={labelClass}>{label}</span>
-                      </NavLink>
+                      </Link>
                     );
-                  })}
-                </div>
+                  }
+                  return (
+                    <NavLink key={to} to={to} title={label} aria-label={label} className={linkClass} onClick={onNavigate}>
+                      <Icon size={16} className="shrink-0" aria-hidden="true" />
+                      <span className={labelClass}>{label}</span>
+                    </NavLink>
+                  );
+                })}
               </div>
             </div>
           );
         })}
 
-        {/* 三组可折叠分类 + grid-rows 顺滑上补动画 */}
       </nav>
 
-      {/* 左下角：云端账号状态、设置与版本号 */}
-      <div className={`shrink-0 pb-3 pt-2 ${slim ? "px-1.5" : "px-2.5"}`}>
-        {authEnabled && user && !slim && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-row border border-line bg-ground/80 px-2.5 py-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-xs font-medium text-text" title={user.display_name || user.username}>
-                  {user.display_name || user.username}
-                </span>
-                <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-accent">
-                  {user.role === "admin" ? "管理员" : "成员"}
-                </span>
-              </div>
-              {quota && (
-                <p className="mt-0.5 text-[11px] text-muted">
-                  {quota.daily_chat_limit === null
-                    ? `今日对话 ${quota.daily_chat_used} 次`
-                    : `今日对话 ${quota.daily_chat_used}/${quota.daily_chat_limit}`}
-                </p>
-              )}
+      <div className={`shrink-0 pb-2 pt-1 ${slim ? "px-1.5" : "px-2.5"}`}>
+        {authEnabled && user && (
+          <details ref={accountMenu} className="relative mb-0.5" onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }} onKeyDown={(event) => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary title={accountName} aria-label={`${accountName}，账号选项${dailyQuota ? `，今日对话 ${dailyQuota}` : ""}`}
+              className={`${linkClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-active text-[11px] font-semibold text-accent" aria-hidden="true">
+                {Array.from(accountName.trim())[0]?.toLocaleUpperCase()}
+              </span>
+              {!slim && <>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text">{accountName}</span>
+                {dailyQuota && <span title={`今日对话 ${dailyQuota}`} className="num shrink-0 text-[11px] text-muted">{dailyQuota}</span>}
+              </>}
+            </summary>
+            <div className="absolute inset-x-0 bottom-full z-10 mb-1 rounded-control border border-line bg-ground p-0.5 shadow-float">
+              <button type="button" title="退出登录" aria-label="退出登录" onClick={() => {
+                if (accountMenu.current) accountMenu.current.open = false;
+                void logout().then(() => onNavigate?.()).catch(toast);
+              }} className={`flex h-8 w-full items-center gap-1.5 rounded-control text-[13px] text-text hover:bg-surface hover:text-negative ${slim ? "justify-center" : "px-2"}`}>
+                <LogOut size={14} aria-hidden="true" />
+                {!slim && "退出登录"}
+              </button>
             </div>
-            <button
-              type="button"
-              title="退出登录"
-              aria-label="退出登录"
-              onClick={() => {
-                void logout().then(() => onNavigate?.());
-              }}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface hover:text-negative"
-            >
-              <LogOut size={14} aria-hidden="true" />
-            </button>
-          </div>
+          </details>
         )}
-        {authEnabled && user && slim && (
-          <button
-            type="button"
-            title={`退出登录（${user.display_name || user.username}）`}
-            aria-label="退出登录"
-            onClick={() => {
-              void logout().then(() => onNavigate?.());
-            }}
-            className={`${linkClass} mb-0.5 w-full`}
-          >
-            <LogOut size={16} className="shrink-0" aria-hidden="true" />
-          </button>
-        )}
-        <NavLink to="/settings" title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
-          <Settings size={16} className="shrink-0" aria-hidden="true" />
-          <span className={labelClass}>设置</span>
-        </NavLink>
-        {!slim && <p className="num mt-2 px-2.5 text-[12px] text-muted/75">{version}</p>}
+        <div className={slim ? "space-y-0.5" : "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1"}>
+          <NavLink to="/settings" title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
+            <Settings size={15} className="shrink-0" aria-hidden="true" />
+            <span className={labelClass}>设置</span>
+          </NavLink>
+          {!slim && <span className="num max-w-12 truncate text-[11px] text-muted" title={version}>{version}</span>}
+        </div>
       </div>
 
       {deletingSession && (

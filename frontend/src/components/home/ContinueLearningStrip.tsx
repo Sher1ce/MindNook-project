@@ -13,6 +13,7 @@ type ContinueItem = {
   icon: ReactNode;
   dot?: CSSProperties;
   title: string;
+  lessonTitle?: string;
   meta: string;
   href: string;
   action: string;
@@ -50,6 +51,7 @@ function courseItem(course: Course): ContinueItem {
     icon: <BookOpen size={16} aria-hidden="true" />,
     dot: subjectStyle(course.subject_id),
     title: course.title,
+    lessonTitle,
     meta: percent > 0 ? `${meta} · ${percent}%` : meta,
     href: lessonId ? `${base}/lessons/${encodeURIComponent(lessonId)}` : base,
     action: lessonId ? "继续" : "查看",

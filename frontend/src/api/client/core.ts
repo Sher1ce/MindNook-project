@@ -406,6 +406,9 @@ export async function consumeEventStream(
         const stage: ResearchStage = {
           stage: typeof data.stage === "string" && data.stage ? data.stage : "generate",
           detail: typeof data.detail === "string" ? data.detail : undefined,
+          tools: Array.isArray(data.tools) ? data.tools.filter((tool): tool is string => typeof tool === "string") : undefined,
+          status: typeof data.status === "string" ? data.status : undefined,
+          reason_code: typeof data.reason_code === "string" ? data.reason_code : undefined,
           current: numberOrUndefined(data.current ?? data.i ?? data.index ?? data.search_index),
           total: numberOrUndefined(data.total ?? data.n ?? data.count ?? data.search_total),
           page: numberOrUndefined(data.page ?? data.page_number),

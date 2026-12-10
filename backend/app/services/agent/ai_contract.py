@@ -1,4 +1,4 @@
-"""AI 工具层共用契约（Codex 裁决 §4.2 / §7.1 / §7.3，shared 域）。
+"""AI 工具层共用契约（统一架构裁决 §4.2 / §7.1 / §7.3，shared 域）。
 
 集中 ToolResult 信封、工具级 reason_code、SafeErrorEnum 错因投影与预算计数，
 供 `ai_tools` 与后续 `ai_assistant_policy` 共用。本模块不读写业务表，也不持有会话。

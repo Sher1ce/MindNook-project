@@ -36,6 +36,8 @@ export interface ResearchStage {
   stage: ResearchStageName | string;
   detail?: string;
   tools?: string[];
+  status?: string;
+  reason_code?: string;
   current?: number;
   total?: number;
   page?: number;

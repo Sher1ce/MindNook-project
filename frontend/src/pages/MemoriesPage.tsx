@@ -17,7 +17,7 @@ type WisdomViewTab = "spine" | "memories";
 
 /**
  * 统一入口「智慧库」（AI 长期认知记忆检视与纠偏台）。
- * 默认展示 Antigravity 双栏「学科脉络」，可一键切回「全部记忆」审阅或调整四层长期记忆。
+ * 默认展示双栏「学科脉络」，可一键切回「全部记忆」审阅或调整四层长期记忆。
  */
 export function MemoriesPage() {
   const toast = useToast();

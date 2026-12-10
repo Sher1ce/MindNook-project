@@ -15,7 +15,7 @@ interface WisdomSpinePanelProps {
   onRebuild: () => void;
 }
 
-/** 智慧库左栏（Antigravity 极简浅边框列）：线性章节脉络节点 + 已标注用途资料精简列表。 */
+/** 智慧库左栏（极简浅边框列）：线性章节脉络节点 + 已标注用途资料精简列表。 */
 export function WisdomSpinePanel({
   nodes,
   selectedNodeId,

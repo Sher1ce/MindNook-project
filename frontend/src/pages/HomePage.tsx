@@ -16,7 +16,7 @@ import { DAILY_XP_GOAL, readTodayXp, touchToday } from "../utils/streak";
 const taskLinkClass = "mn-press flex min-h-10 items-center justify-between gap-2 rounded-row px-2 text-[13px] transition-colors hover:bg-surface/60 hover:underline";
 const statLinkClass = "mn-press min-w-0 px-2 py-2.5 text-center transition-colors hover:bg-surface/65";
 
-/** 首页（/）：全屏 Antigravity 风格对话主画布 + 右侧滑出学习总览检查栏。 */
+/** 首页（/）：全屏工作台风格对话主画布 + 右侧滑出学习总览检查栏。 */
 export function HomePage() {
   const navigate = useNavigate();
   useQuickAskRegister(null);
@@ -71,12 +71,6 @@ export function HomePage() {
   const recentDocs = [...documents]
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .slice(0, 4);
-
-  const rightSummary = reviewDue > 0
-    ? `${reviewDue} 待复习`
-    : heroCourse
-      ? "继续学习"
-      : undefined;
 
   const rightPanel = (
     <div className="home-editorial editorial-ui mx-auto w-full max-w-xl space-y-5 px-1 pt-3">
@@ -235,7 +229,14 @@ export function HomePage() {
         topContent={<QuickReviewCard />}
         embedded
         rightOpen={rightOpen}
-        rightSummary={rightSummary}
+        continueLearningHref={heroCourse?.href ?? "/courses"}
+        starterSuggestions={{
+          course: heroCourse ? {
+            title: heroCourse.lessonTitle ? `继续${heroCourse.lessonTitle}` : `${heroCourse.action}课程｜${heroCourse.title}`,
+            href: heroCourse.href,
+          } : undefined,
+          review: reviewDue > 0 ? { title: `复习 ${reviewDue} 道到期题`, href: "/practice?tab=review" } : undefined,
+        }}
         onToggleRight={() => setRightOpen((v) => !v)}
         rightSidebar={rightPanel}
       />

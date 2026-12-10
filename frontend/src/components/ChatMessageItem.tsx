@@ -1,12 +1,11 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, FileText, Globe, ListChecks, Pencil, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Check, ChevronDown, Copy, FileText, Globe, Pencil, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatMessage, Citation, Document, ResearchStage, ThoughtDetail } from "../api/types";
 import { Button } from "./Button";
 import { IngestSuggestions } from "./IngestSuggestions";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 import { stageText } from "./ResearchTrace";
-import { Spinner } from "./Spinner";
 import { useToast } from "./Toast";
 import { TutorActions, isTutorAnswer } from "./TutorActions";
 import { WebSources, webSearchStatus } from "./WebSources";
@@ -52,108 +51,111 @@ export function ChatMessageItem({
 
   if (message.role === "user") {
     return (
-      <div className="editorial-ui flex min-w-0 justify-end">
-        <div className={`editorial-enter min-w-0 rounded-panel border border-line bg-[color:color-mix(in_srgb,var(--surface)_90%,transparent)] px-3.5 py-2.5 sm:px-4 ${editing ? "w-full max-w-[92%]" : "max-w-[92%]"}`}>
-          <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p className="text-[13px] font-medium text-muted">你</p>
-            {!editing && (
-              <div className="flex flex-wrap items-center gap-1">
-                {message.content.trim() && (
-                  <button type="button" aria-label="复制消息" title="复制消息"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(message.content);
-                        toast("已复制消息", "success");
-                      } catch {
-                        toast("复制失败");
-                      }
-                    }}
-                    className="editorial-press inline-flex min-h-8 items-center rounded-control px-2 text-muted hover:bg-ground hover:text-text">
-                    <Copy size={13} aria-hidden="true" />
-                  </button>
-                )}
-                {onEditMessage && !isTempUser && !actionsDisabled && (
-                  <button
-                    type="button"
-                    aria-label="编辑并重发"
-                    title="编辑并重发"
-                    onClick={() => {
-                      setEditDraft(message.content);
-                      setEditing(true);
-                    }}
-                    className="editorial-press inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-text"
-                  >
-                    <Pencil size={11} aria-hidden="true" />
-                    <span>编辑</span>
-                  </button>
-                )}
-                {onRecall && (
-                  <button
-                    type="button"
-                    aria-label="撤回消息"
-                    title="撤回消息并退回输入框"
-                    onClick={() => onRecall(message.id)}
-                    className="editorial-press inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-negative"
-                  >
-                    <RotateCcw size={11} aria-hidden="true" />
-                    <span>撤回</span>
-                  </button>
-                )}
+      <div id={`chat-message-${message.id}`} className="editorial-ui flex min-w-0 scroll-mt-4 justify-end">
+        <div className={`group/user editorial-enter flex min-w-0 max-w-[92%] flex-col items-end ${editing ? "w-full" : ""}`}>
+          <div className={`agent-user-bubble max-w-full min-w-0 rounded-panel px-3.5 py-2.5 sm:px-4 ${editing ? "w-full" : ""}`}>
+            {message.images && message.images.length > 0 && (
+              <div className="mb-2 flex flex-wrap justify-end gap-2">
+                {message.images.map((src, i) => (
+                  <img
+                    key={i}
+                    src={src}
+                    alt={`附图 ${i + 1}`}
+                    className="h-20 w-20 cursor-zoom-in rounded-control border border-line object-cover"
+                    onClick={() => setPreview(src)}
+                  />
+                ))}
               </div>
             )}
-          </div>
-          {message.images && message.images.length > 0 && (
-            <div className="mb-2 flex flex-wrap justify-end gap-2">
-              {message.images.map((src, i) => (
-                <img
-                  key={i}
-                  src={src}
-                  alt={`附图 ${i + 1}`}
-                  className="h-20 w-20 cursor-zoom-in rounded-control border border-line object-cover"
-                  onClick={() => setPreview(src)}
-                />
-              ))}
-            </div>
-          )}
-          {editing ? (
-            <div className="space-y-2">
-              <textarea
-                aria-label="编辑消息内容"
-                rows={3}
-                value={editDraft}
-                autoFocus
-                onChange={(e) => setEditDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && editDraft.trim()) {
-                    e.preventDefault();
-                    setEditing(false);
-                    onEditMessage?.(message, editDraft.trim());
-                  } else if (e.key === "Escape") {
-                    setEditing(false);
-                  }
-                }}
-                className="w-full resize-y rounded-control border border-accent bg-ground px-3 py-2 text-sm text-text focus:outline-none"
-              />
-              <div className="flex justify-end gap-1.5">
-                <Button variant="ghost" className="editorial-press !min-h-8 !px-2.5" onClick={() => setEditing(false)}>
-                  取消
-                </Button>
-                <Button
-                  className="editorial-press !min-h-8 !px-3"
-                  disabled={!editDraft.trim()}
-                  onClick={() => {
-                    const next = editDraft.trim();
-                    if (!next) return;
-                    setEditing(false);
-                    onEditMessage?.(message, next);
+            {editing ? (
+              <div className="space-y-2">
+                <textarea
+                  aria-label="编辑消息内容"
+                  rows={3}
+                  value={editDraft}
+                  autoFocus
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && editDraft.trim()) {
+                      e.preventDefault();
+                      setEditing(false);
+                      onEditMessage?.(message, editDraft.trim());
+                    } else if (e.key === "Escape") {
+                      setEditing(false);
+                    }
                   }}
-                >
-                  保存并重发
-                </Button>
+                  className="w-full resize-y rounded-control border border-accent bg-ground px-3 py-2 text-sm text-text focus:outline-none"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <Button variant="ghost" className="editorial-press !min-h-8 !px-2.5" onClick={() => setEditing(false)}>
+                    取消
+                  </Button>
+                  <Button
+                    className="editorial-press !min-h-8 !px-3"
+                    disabled={!editDraft.trim()}
+                    onClick={() => {
+                      const next = editDraft.trim();
+                      if (!next) return;
+                      setEditing(false);
+                      onEditMessage?.(message, next);
+                    }}
+                  >
+                    保存并重发
+                  </Button>
+                </div>
               </div>
+            ) : (
+              <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{message.content}</p>
+            )}
+          </div>
+          {!editing && (message.content.trim() || (onEditMessage && !isTempUser && !actionsDisabled) || onRecall) && (
+            <div
+              role="group"
+              aria-label="消息操作"
+              className="mn-touch-visible flex max-w-full flex-wrap items-center justify-end gap-1 opacity-0 group-hover/user:opacity-100 focus-within:opacity-100 motion-safe:transition-opacity"
+            >
+              {message.content.trim() && (
+                <button type="button" aria-label="复制消息" title="复制消息"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(message.content);
+                      toast("已复制消息", "success");
+                    } catch {
+                      toast("复制失败");
+                    }
+                  }}
+                  className="editorial-press inline-flex min-h-8 items-center rounded-control px-2 text-muted hover:bg-ground hover:text-text">
+                  <Copy size={13} aria-hidden="true" />
+                </button>
+              )}
+              {onEditMessage && !isTempUser && !actionsDisabled && (
+                <button
+                  type="button"
+                  aria-label="编辑并重发"
+                  title="编辑并重发"
+                  onClick={() => {
+                    setEditDraft(message.content);
+                    setEditing(true);
+                  }}
+                  className="editorial-press inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-text"
+                >
+                  <Pencil size={11} aria-hidden="true" />
+                  <span>编辑</span>
+                </button>
+              )}
+              {onRecall && (
+                <button
+                  type="button"
+                  aria-label="撤回消息"
+                  title="撤回消息并退回输入框"
+                  onClick={() => onRecall(message.id)}
+                  className="editorial-press inline-flex min-h-8 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-ground hover:text-negative"
+                >
+                  <RotateCcw size={11} aria-hidden="true" />
+                  <span>撤回</span>
+                </button>
+              )}
             </div>
-          ) : (
-            <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{message.content}</p>
           )}
         </div>
         {preview && <ImageLightbox src={preview} onClose={() => setPreview(null)} />}
@@ -171,7 +173,8 @@ export function ChatMessageItem({
         <ThinkingTrace message={message} streaming={streaming} activeStage={activeStage} detail={thoughtDetail} />
         {message.content && (
           <div className={"min-w-0 [&_.markdown:not(.markdown-tutor)]:text-[15px] [&_.markdown:not(.markdown-tutor)]:leading-[1.65]"
-            + (onOpenCitation ? " agent-markdown-split" : "")}
+            + (onOpenCitation ? " agent-markdown-split" : "")
+            + (streaming ? " agent-streaming-answer" : "")}
             onClickCapture={onOpenCitation && citations.length ? (event) => {
               const target = event.target instanceof Element && event.target.closest(".markdown button");
               const match = target && /^\[(\d+)\]$/.exec(target.textContent?.trim() ?? "");
@@ -344,27 +347,29 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   const minimal = detail === "minimal";
   const full = detail === "full";
   const citations = message.citations ?? [];
-  if (!streaming && !stages.length && !message.trace_elapsed_ms) return null;
   const elapsed = message.trace_elapsed_ms;
+  const hasElapsed = typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed >= 0;
+  if (!streaming && !stages.length && !hasElapsed) return null;
   const toolCount = stages.reduce((count, stage) => {
     if (stage.stage !== "agent_tools") return count;
     return count + (stage.tools?.length || stage.detail?.split("、").length || 1);
   }, 0);
-  const summary = `${message.stream_error ? "生成已中断" : "已思考"} · ${toolCount} 项工具`;
+  const summary = `${message.stream_error ? "生成已中断" : hasElapsed ? `用时 ${(elapsed / 1000).toFixed(1)} 秒` : "已思考"} · ${toolCount} 项工具`;
   const liveText = activeStage ? stageText(activeStage) : "正在准备回答…";
-  if (minimal) return (
-    <p role={streaming ? "status" : undefined} className="mb-3 inline-flex max-w-full items-center gap-2 rounded-control bg-surface px-2.5 py-1.5 text-[13px] text-muted">
-      {streaming ? <Spinner /> : <ListChecks size={14} aria-hidden="true" />}
+  const label = (
+    <span role={streaming ? "status" : undefined} data-shimmer={streaming ? liveText : undefined}
+      className="agent-thinking-live min-w-0 truncate tabular-nums">
       {streaming ? liveText : summary}
-      {!streaming && elapsed !== undefined && <span className="tabular-nums">· {(elapsed / 1000).toFixed(1)} 秒</span>}
-    </p>
+    </span>
+  );
+  if (minimal) return (
+    <p className="mb-3 flex max-w-full items-center py-1 text-[13px] text-muted">{label}</p>
   );
   return (
     <div className="agent-trace mb-3 max-w-full">
       <button type="button" aria-controls={stepsId} aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}
-        className="inline-flex max-w-full items-center gap-2 rounded-control bg-surface px-2.5 py-1.5 text-[13px] text-muted hover:bg-active">
-        {streaming ? <Spinner /> : <ListChecks size={14} className="shrink-0 text-accent" aria-hidden="true" />}
-        <span role={streaming ? "status" : undefined} className="truncate tabular-nums">{streaming ? liveText : summary}</span>
+        className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-[13px] text-muted hover:bg-surface">
+        {label}
         <ChevronDown size={14} aria-hidden="true" className="agent-trace-chevron shrink-0" />
       </button>
       <div id={stepsId} className="agent-trace-steps" data-expanded={expanded} aria-hidden={!expanded}>
@@ -373,9 +378,11 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
             {stages.map((stage, index) => {
               const nextAt = stages[index + 1]?.at ?? elapsed;
               const duration = nextAt !== undefined && stage.at !== undefined ? nextAt - stage.at : null;
+              const warning = stage.reason_code === "TIMEOUT" ? "工具超时" : stage.status === "unavailable" ? "工具不可用" : null;
               return (
                 <li key={index} className="break-words">
                   {stageText(stage)}
+                  {warning && <span role="img" aria-label={warning} title={warning} className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle text-warning" />}
                   {stage.page !== undefined && stage.stage !== "fetch" && <span> · 第 {stage.page} 页</span>}
                   {full && stage.tools?.length ? <p className="text-text">{stage.tools.join(" · ")}</p> : null}
                   {full && duration !== null && duration >= 0 && <span className="ml-2 tabular-nums">{(duration / 1000).toFixed(1)} 秒</span>}

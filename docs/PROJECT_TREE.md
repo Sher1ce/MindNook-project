@@ -111,7 +111,7 @@ frontend/src/
   - `tests/frontend_v38_phase23_browser.cjs`（14 项桌面与 390×844 移动端自动化断言）
 
 ### 2. 质量门禁与运维发布脚本（`scripts/`）
-- **研发门禁**：`post_codex_gate.py`（一键串联行数检查 `<= 600`、架构依赖、Ruff、Pytest、TSC、ESLint、Vite Build）、`quality_gate.py`、`check_architecture.py`
+- **研发门禁**：`verify_gate.py`（一键串联行数检查 `<= 600`、架构依赖、Ruff、Pytest、TSC、ESLint、Vite Build）、`quality_gate.py`、`check_architecture.py`
 - **离线评测**：`eval_golden_20.py`
 - **构建与云端发布**：`pack_cloud_release.py` → `deploy_cloud.py` → `update_cloud.sh`、`smoke_live.py`、`backup_sqlite_daily.py`、`backup_cloud.sh`、`build_desktop.py`
 

@@ -1,25 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowDown, Quote, X } from "lucide-react";
 import type { Citation } from "../../api/types";
 import { Button } from "../Button";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { Skeleton } from "../Skeleton";
-import { Spinner } from "../Spinner";
 import { AgentComposer } from "./AgentComposer";
-import { AgentStarterPrompts, AgentWelcomeHero } from "./AgentEmptyWelcome";
+import { AgentStarterPrompts, AgentWelcomeHero, type AgentStarterSuggestions } from "./AgentEmptyWelcome";
 import { AgentRightPane } from "./AgentRightPane";
 import { AgentSourcePane } from "./AgentSourcePane";
 import { AgentWorkspaceHeader } from "./AgentWorkspaceHeader";
 import { ChatMessageItem, useTurnActions } from "./ChatMessageItem";
+import { ChatMessageMinimap } from "./ChatMessageMinimap";
 import { DiagnosisProgressRail } from "./DiagnosisProgressRail";
 import { MicroCheckCard } from "./MicroCheckCard";
 import { SessionActionBar } from "./SessionActionBar";
 import { extractSubagentTasks } from "./SubagentWorkbenchPanel";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
 
-function useMinWidth(query: string): boolean {
-  const [matches, setMatches] = useState(() => (typeof window !== "undefined" ? window.matchMedia(query).matches : true));
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {
     const media = window.matchMedia(query);
     const sync = () => setMatches(media.matches);
@@ -35,7 +35,8 @@ interface AgentWorkspaceProps {
   embedded?: boolean;
   rightSidebar?: ReactNode;
   rightOpen?: boolean;
-  rightSummary?: string;
+  continueLearningHref?: string;
+  starterSuggestions?: AgentStarterSuggestions;
   onToggleRight?: () => void;
 }
 
@@ -43,11 +44,14 @@ export function AgentWorkspace({
   topContent,
   rightSidebar,
   rightOpen = false,
-  rightSummary,
+  continueLearningHref,
+  starterSuggestions,
   onToggleRight,
 }: AgentWorkspaceProps) {
   const chat = useAgentChat();
-  const isWideDesktop = useMinWidth("(min-width: 1280px)");
+  const isWideDesktop = useMediaQuery("(min-width: 1280px)");
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const sessionId = chat.current?.id ?? "";
   const [quotes, setQuotes] = useState<Record<string, string>>({});
   const quotedText = quotes[sessionId] ?? "";
@@ -63,6 +67,7 @@ export function AgentWorkspace({
   const selectedCitation = sourceMessage ? source?.selectedCitation : undefined;
   const sourceTrigger = useRef<HTMLElement | null>(null);
   const sourceClose = useRef<HTMLButtonElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const empty = Boolean(sessionId) && !chat.loading && !chat.messageLoading && !chat.messageError && !displayedMessages.length && !chat.sending;
   const latestUser = [...displayedMessages].reverse().find((message) => message.role === "user");
   const defaultSubjectId = chat.current?.document_ids
@@ -81,6 +86,23 @@ export function AgentWorkspace({
   useEffect(() => {
     if (source?.sessionId === sessionId) sourceClose.current?.focus({ preventScroll: true });
   }, [source, sessionId]);
+
+  const { scrollRef } = chat;
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    const dock = dockRef.current;
+    if (!scroll || !dock) return;
+
+    const syncDockGutter = () => {
+      // Match the scrollbar gutter reserved on both sides of the message column.
+      const gutter = (scroll.offsetWidth - scroll.clientWidth) / 2;
+      dock.style.setProperty("--agent-scroll-gutter", `${gutter}px`);
+    };
+    syncDockGutter();
+    const observer = new ResizeObserver(syncDockGutter);
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, [scrollRef]);
 
   function openSource(messageIndex: number, citation?: Citation) {
     sourceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -142,7 +164,7 @@ export function AgentWorkspace({
         hasRightToggle={Boolean(onToggleRight || hasSubagents)}
         effectiveRightOpen={effectiveRightOpen}
         onToggleRight={handleToggleRight}
-        rightSummary={rightSummary}
+        continueLearningHref={continueLearningHref}
         subagentTasks={subagentTasks}
       />
 
@@ -177,9 +199,10 @@ export function AgentWorkspace({
               }}
               onMouseUp={updateSelectionQuote}
               aria-label="对话消息"
+              tabIndex={-1}
               className="agent-message-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-8"
             >
-              <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 [overflow-wrap:anywhere]">
+              <div ref={chat.scrollContentRef} className="mx-auto w-full min-w-0 max-w-3xl space-y-5 [overflow-wrap:anywhere]">
                 {chat.loading || chat.messageLoading ? (
                   <Skeleton rowClassName="h-20" />
                 ) : chat.messageError ? (
@@ -209,25 +232,45 @@ export function AgentWorkspace({
                 )}
 
                 {chat.sending && !chat.stream && (
-                  <p role="status" className="flex items-center gap-2 text-xs text-muted">
-                    <Spinner /> 思考中…
-                  </p>
+                  <p role="status" data-shimmer="思考中…" className="agent-thinking-live w-fit text-[13px] text-muted">思考中…</p>
                 )}
               </div>
             </div>
 
-            {chat.stream && !chat.following && (
-              <div className="pointer-events-none absolute bottom-4 right-4">
-                <Button variant="secondary" className="pointer-events-auto !min-h-8 !px-3 text-xs shadow-sm" onClick={chat.resumeFollow}>
-                  <ArrowDown size={14} /> 回到底部
-                </Button>
-              </div>
+            {isDesktop && !sourceMessage && !chat.loading && !chat.messageLoading && !chat.messageError && (
+              <ChatMessageMinimap key={sessionId} messages={chat.messages} pendingUser={chat.stream?.user} scrollRef={chat.scrollRef} />
             )}
+            <div className="pointer-events-none absolute inset-x-0 bottom-1 z-[3] flex justify-center">
+              <AnimatePresence initial={false}>
+                {chat.showScrollBottom && !empty && !chat.loading && !chat.messageLoading && !chat.messageError && (
+                  <motion.button
+                    type="button"
+                    onClick={(event) => {
+                      if (event.detail === 0) chat.scrollRef.current?.focus({ preventScroll: true });
+                      chat.resumeFollow();
+                    }}
+                    initial={{ opacity: 0, transform: reducedMotion ? "none" : "translateY(6px)" }}
+                    animate={{ opacity: 1, transform: "none" }}
+                    exit={{ opacity: 0, transform: reducedMotion ? "none" : "translateY(6px)" }}
+                    transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                    className="agent-scroll-bottom pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] text-text shadow-float hover:text-accent"
+                  >
+                    <ArrowDown size={14} aria-hidden="true" />{chat.stream ? "有新内容" : "回到底部"}
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
 
-          <div className="agent-dock relative z-[2] min-w-0 shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
+          <div ref={dockRef} className="agent-dock relative z-[2] min-w-0 shrink-0 px-[calc(0.75rem+var(--agent-scroll-gutter,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-[calc(1.5rem+var(--agent-scroll-gutter,0px))]">
+            {empty && (
+              <AgentStarterPrompts suggestions={starterSuggestions} onPick={(prompt) => {
+                chat.setDraft(prompt);
+                chat.textarea.current?.focus();
+              }} />
+            )}
             {chat.activeWisdom?.micro_check ? (
-              <div className="mx-auto mb-2.5 w-full max-w-4xl">
+              <div className="mx-auto mb-2.5 w-full max-w-3xl">
                 <MicroCheckCard
                   check={chat.activeWisdom.micro_check}
                   diagnosis={chat.activeDiagnosis}
@@ -242,7 +285,7 @@ export function AgentWorkspace({
                 />
               </div>
             ) : chat.activeDiagnosis ? (
-              <div className="mx-auto mb-2.5 w-full max-w-4xl">
+              <div className="mx-auto mb-2.5 w-full max-w-3xl">
                 <DiagnosisProgressRail
                   diagnosis={chat.activeDiagnosis}
                   exiting={chat.exitingDiagnosis}
@@ -284,14 +327,6 @@ export function AgentWorkspace({
             />
           </div>
 
-          {empty && (
-            <AgentStarterPrompts
-              onPick={(prompt) => {
-                chat.setDraft(prompt);
-                chat.textarea.current?.focus();
-              }}
-            />
-          )}
         </div>
 
         <AnimatePresence initial={false}>

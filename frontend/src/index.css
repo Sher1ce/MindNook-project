@@ -231,7 +231,6 @@
   .button-danger { @apply border border-control bg-ground text-text; }
   .button-ghost { @apply text-muted; }
   .nav-link { @apply text-muted; }
-  .nav-link[aria-current="page"] { @apply border-transparent bg-accent font-semibold text-accent-ink; border-radius: 8px; }
   .filter-pill[aria-pressed="true"] { @apply border-transparent bg-active font-medium text-text; }
   .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, var(--ground)); }
   .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, var(--ground)); }
@@ -508,9 +507,22 @@ aside[aria-label="应用侧栏"] { background: var(--canvas); border-color: var(
 :root[data-theme="night"] aside[aria-label="应用侧栏"] { background: var(--sidebar); }
 aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }
-aside[aria-label="应用侧栏"] .nav-link { color: var(--sidebar-muted); }
+aside[aria-label="应用侧栏"] .nav-link:not([aria-current="page"]) { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { background: var(--sidebar-active); color: var(--sidebar-text); }
-aside[aria-label="应用侧栏"] .nav-link[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
+.nav-link[aria-current="page"] { color: var(--nav-active-ink, var(--text)); font-weight: 600; }
+.nav-link[aria-current="page"] > svg { color: var(--nav-active-icon, var(--accent)); }
+.nav-link[aria-current="page"]:not(:has(> .navigation-indicator)),
+.navigation-indicator { background: var(--nav-active-surface, var(--active)); }
+:root[data-theme="cartoon"] .nav-link {
+  --nav-active-surface: var(--accent);
+  --nav-active-ink: var(--accent-ink);
+  --nav-active-icon: var(--accent-ink);
+}
+:root[data-theme="cartoon"] .sidebar-session[data-selected] { background: var(--accent); color: var(--accent-ink); }
+:root[data-theme="cartoon"] .sidebar-session[data-selected] :is(svg, .sidebar-session-time) { color: var(--accent-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-group-content:not([hidden]) { animation: editorial-enter 180ms var(--ease-out) backwards; }
+}
 aside[aria-label="应用侧栏"] :focus-visible { outline-color: var(--sidebar-accent) !important; }
 
 /* 内容区（Markdown/助教）标题保持正文无衬线，避免衬线合成粗体失真 */

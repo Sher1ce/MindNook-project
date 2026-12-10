@@ -1,4 +1,4 @@
-"""Single-command post-Codex gate: cleanup, line check, architecture, ruff, pytest, frontend, optional deploy."""
+"""Single-command quality verification gate: cleanup, line check, architecture, ruff, pytest, frontend, optional deploy."""
 from __future__ import annotations
 
 import argparse
@@ -44,7 +44,7 @@ def _check_lines(files: list[str]) -> tuple[bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compact post-Codex verification gate")
+    parser = argparse.ArgumentParser(description="Compact project verification gate")
     parser.add_argument("--files", nargs="*", default=[])
     parser.add_argument("--tests", nargs="*", default=[])
     parser.add_argument("--frontend", action="store_true")

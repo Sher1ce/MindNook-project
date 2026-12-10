@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Check as CheckIcon, ChevronRight } from "lucide-react";
 import { ApiError, api } from "../../../api/client";
 import type { QuickReviewItem as Item, QuickReviewQuestion as Check } from "../../../api/client";
 import type { ReviewAttempt } from "../../../api/types";
+import { Skeleton } from "../../Skeleton";
 import { LoopAnswerPanel } from "./LoopAnswerPanel";
 import { LoopFeedbackPanel } from "./LoopFeedbackPanel";
 import { LoopFocusDrawer } from "./LoopFocusDrawer";
@@ -29,10 +31,12 @@ function useIsMobileViewport(): boolean {
 
 export function LoopCard() {
   const heading = useId();
+  const detailsId = useId();
   const reduceMotion = useReducedMotion();
   const isMobile = useIsMobileViewport();
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [conflictNotice, setConflictNotice] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -151,27 +155,55 @@ export function LoopCard() {
     </>
   ) : null;
 
+  const hero = items[0];
+  const showSummary = !check || isMobile;
+  const canExpand = Boolean(hero || !error);
+  const showDetails = expanded && canExpand && !check && !loading;
+  const questionCount = items.filter((item) => item.available).length;
+
   return (
-    <section
-      aria-labelledby={heading}
-      className="mx-3 mt-2 shrink-0 rounded-panel border border-line bg-ground px-3.5 py-2.5 sm:mx-6 sm:px-4 sm:py-3"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h2 id={heading} className="text-sm font-semibold text-text">今日 3 分钟复习</h2>
-        <span className="text-[13px] text-muted">每题约 1 分钟 · 独立作答后更新证据</span>
+    <section aria-label="今日复习" className="mx-3 mt-2 shrink-0 sm:mx-6">
+      {showSummary && (loading ? (
+        <Skeleton rows={1} className="!space-y-0" rowClassName="h-8 w-36 !rounded-full" label="正在加载今日复习" />
+      ) : (
+        <div className="flex h-8 min-w-0 items-center gap-1.5 text-[13px]">
+          <button
+            type="button"
+            disabled={!canExpand}
+            aria-expanded={showDetails}
+            aria-controls={detailsId}
+            onClick={() => setExpanded((value) => !value)}
+            className={`editorial-press inline-flex h-8 min-h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-muted enabled:hover:text-text ${hero ? "bg-surface" : ""}`}
+          >
+            <span className="truncate">
+              今日复习 · {questionCount ? `${questionCount} 题` : hero ? `${items.length} 项待巩固` : error ? "加载失败" : "暂无到期"}
+            </span>
+            {!hero && !error && <CheckIcon size={13} className="shrink-0 text-positive" aria-hidden="true" />}
+            {(hero || showDetails) && (
+              <ChevronRight size={13} aria-hidden="true" className={`shrink-0 motion-safe:transition-transform ${showDetails ? "rotate-90" : ""}`} />
+            )}
+          </button>
+          {hero?.available && !expanded && !check && (
+            <button type="button" aria-label="1 分钟快测" disabled={busy} onClick={() => void start(hero)}
+              aria-busy={startingId === hero.id}
+              className="editorial-press inline-flex h-8 min-h-8 min-w-0 items-center gap-1.5 rounded-control px-2 text-accent hover:bg-surface disabled:opacity-60">
+              <span className="truncate text-muted">优先复习</span>
+              <span className="shrink-0 font-medium">1 分钟快测</span>
+            </button>
+          )}
+        </div>
+      ))}
+
+      <div id={detailsId} hidden={!showDetails}>
+        {showDetails && (hero ? (
+          <div className="mt-1 rounded-panel border border-line bg-ground px-3.5 pb-2.5 pt-2">
+            <p className="text-[13px] text-muted">每题约 1 分钟 · 独立作答后更新证据</p>
+            <LoopFocusList items={items} busy={busy} startingId={startingId} onStart={(item) => void start(item)} />
+          </div>
+        ) : !error && (
+          <p className="px-2.5 py-1 text-[13px] text-muted">今天暂无到期题目或薄弱知识点，继续学习后再来看看。</p>
+        ))}
       </div>
-
-      {loading && !check && (
-        <p role="status" className="mt-2 animate-pulse text-sm text-muted">正在整理到期复习与薄弱点…</p>
-      )}
-
-      {!loading && !error && !items.length && !check && (
-        <p className="mt-2 text-sm text-muted">今天暂无到期题目或薄弱知识点，继续学习后再来看看。</p>
-      )}
-
-      {(!check || isMobile) && !loading && items.length > 0 && (
-        <LoopFocusList items={items} busy={busy} startingId={startingId} onStart={(item) => void start(item)} />
-      )}
 
       {!isMobile && (
         <AnimatePresence mode="wait" initial={false}>
@@ -182,7 +214,9 @@ export function LoopCard() {
               animate={{ opacity: 1, y: 0 }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
               transition={{ duration: 0.16, ease: "easeOut" }}
+              className="rounded-panel border border-line bg-ground px-3.5 py-2.5 sm:px-4 sm:py-3"
             >
+              <h2 id={heading} className="text-sm font-semibold text-text">今日 3 分钟复习</h2>
               {activeStageBody}
             </motion.div>
           )}

@@ -1,6 +1,6 @@
 # AGENTS.md · AI-learner 项目协作规范（适用于任何 Coding Agent）
 
-> 本文件是**项目级**规范：任何 Agent（Antigravity / Gemini / Claude / Codex / 本地脚本）在本仓库工作都必须遵守。
+> 本文件是**项目级**规范：任何研发成员或自动化脚本在本仓库工作都必须遵守。
 > 平台无关。历史上 DeepSeek Harness 专用的多智能体流程已归档到 `docs/project-brain/_ARCHIVE_dsh-workflow-agents.md`，仅作参考。
 > 产品与技术细节见 `docs/project-brain/`（入口：`AGENT_HANDOFF.md`）。
 

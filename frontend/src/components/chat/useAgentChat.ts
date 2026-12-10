@@ -44,6 +44,7 @@ function notifySessionsChanged() {
 }
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
+const SCROLL_BOTTOM_THRESHOLD = 240;
 
 function readPreference<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -103,19 +104,43 @@ export function useAgentChat() {
   const [activeDiagnosis, setActiveDiagnosis] = useState<WisdomDiagnosisSummary | null>(null);
   const [topActions, setTopActions] = useState<WorkspaceAction[]>([]);
   const [exitingDiagnosis, setExitingDiagnosis] = useState(false);
-  const [following, setFollowing] = useState(true);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ChatSession | null>(null);
   const followRef = useRef(true);
+  const distanceFromBottom = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollContentRef = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const switching = useRef(0);
   const messageEditLock = useRef(false);
 
+  const measureDistanceFromBottom = useCallback((element: HTMLDivElement) => {
+    const wasFar = distanceFromBottom.current > SCROLL_BOTTOM_THRESHOLD;
+    const distance = Math.max(0, element.scrollHeight - element.scrollTop - element.clientHeight);
+    distanceFromBottom.current = distance;
+    const isFar = distance > SCROLL_BOTTOM_THRESHOLD;
+    if (wasFar !== isFar) setShowScrollBottom(isFar);
+    return distance;
+  }, []);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    const content = scrollContentRef.current;
+    if (!element || !content) return;
+    const observer = new ResizeObserver(() => measureDistanceFromBottom(element));
+    observer.observe(element);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [measureDistanceFromBottom]);
+
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
     const element = scrollRef.current;
-    if (element) element.scrollTo({ top: element.scrollHeight, behavior });
-  }, []);
+    if (element) {
+      element.scrollTo({ top: element.scrollHeight, behavior });
+      measureDistanceFromBottom(element);
+    }
+  }, [measureDistanceFromBottom]);
 
   const usageRequest = useRef(0);
   const updateUsage = useCallback((meta: ResearchMeta) => {
@@ -138,7 +163,7 @@ export function useAgentChat() {
 
   const { sending, stream, activeSessionIds, send, cancelStream, disposeStream } = useAgentChatStream({
     current, scope, answerMode, webMode, responseStyle, draft, busy, messageLoading, messageError,
-    followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef, setFollowing,
+    followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef,
     setActiveWisdom, setActiveDiagnosis, setTopActions,
     scrollToBottom, notifySessionsChanged, updateUsage, refreshUsage, toast,
   });
@@ -200,7 +225,8 @@ export function useAgentChat() {
     setMessageLoading(cached === undefined);
     setMessageError(false);
     followRef.current = true;
-    setFollowing(true);
+    distanceFromBottom.current = 0;
+    setShowScrollBottom(false);
     try {
       const [data, diag] = await Promise.all([
         api.messages(session.id),
@@ -310,7 +336,6 @@ export function useAgentChat() {
 
   useEffect(() => {
     followRef.current = true;
-    setFollowing(true);
     const frame = requestAnimationFrame(() => scrollToBottom());
     return () => cancelAnimationFrame(frame);
   }, [current?.id, scrollToBottom]);
@@ -334,16 +359,11 @@ export function useAgentChat() {
   function handleScroll() {
     const element = scrollRef.current;
     if (!element) return;
-    const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-    if (followRef.current !== nearBottom) {
-      followRef.current = nearBottom;
-      setFollowing(nearBottom);
-    }
+    followRef.current = measureDistanceFromBottom(element) < 80;
   }
 
   function resumeFollow() {
     followRef.current = true;
-    setFollowing(true);
     scrollToBottom();
   }
 
@@ -476,9 +496,9 @@ export function useAgentChat() {
     title, setTitle, draft, setDraft, loading, busy, sending,
     messageLoading, messageError, initError, stream, activeSessionIds, cancelStream, activeWisdom, setActiveWisdom,
     activeDiagnosis, exitingDiagnosis, syncDiagnosisFromCheck, exitDiagnosis, dismissDiagnosis,
-    clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, topActions, dismissActions, following,
+    clearActiveWisdom, dismissMicroCheck, dismissWisdomDegraded, topActions, dismissActions, showScrollBottom,
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
-    scrollRef, textarea,
+    scrollRef, scrollContentRef, textarea,
     initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,
     recallMessage, editMessage,
     documentImported, handleScroll, resumeFollow,

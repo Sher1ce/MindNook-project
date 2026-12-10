@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, Plus, Quote, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, Quote, Sparkles, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Document, ResearchMode, ResponseStyle, ThoughtDetail } from "../../api/types";
 import { imageAccept } from "../../utils/imageFiles";
@@ -49,9 +49,10 @@ const webOptions = [
   { value: "auto", label: "自动联网" }, { value: "material", label: "仅用资料" }, { value: "web", label: "联网补充" },
 ] as const;
 
-function DockPopover({ label, icon, disabled, children }: {
+function DockPopover({ label, icon, active = false, disabled, children }: {
   label: string;
-  icon: ReactNode;
+  icon?: ReactNode;
+  active?: boolean;
   disabled: boolean;
   children: ReactNode;
 }) {
@@ -59,7 +60,27 @@ function DockPopover({ label, icon, disabled, children }: {
   const reduceMotion = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  useLayoutEffect(() => {
+    const anchor = root.current;
+    const popover = panel.current;
+    const composer = anchor?.closest(".agent-composer");
+    if (!open || !anchor || !popover || !composer) return;
+
+    const align = () => {
+      const right = Math.min(composer.getBoundingClientRect().right, document.documentElement.clientWidth);
+      const left = anchor.getBoundingClientRect().left;
+      const width = popover.getBoundingClientRect().width;
+      popover.style.setProperty("--agent-dock-offset", `${Math.min(0, right - left - width)}px`);
+    };
+
+    align();
+    const resize = new ResizeObserver(align);
+    resize.observe(composer);
+    resize.observe(anchor);
+    return () => resize.disconnect();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const clickOutside = (event: PointerEvent) => {
@@ -69,7 +90,7 @@ function DockPopover({ label, icon, disabled, children }: {
     return () => document.removeEventListener("pointerdown", clickOutside);
   }, [open]);
   return (
-    <div ref={root} className="min-w-0" onKeyDown={(event) => {
+    <div ref={root} className="relative min-w-0" onKeyDown={(event) => {
       if (!open) return;
       if (event.key === "Tab") {
         requestAnimationFrame(() => {
@@ -82,12 +103,15 @@ function DockPopover({ label, icon, disabled, children }: {
       }
     }}>
       <button type="button" ref={trigger} aria-expanded={open} aria-controls={open ? panelId : undefined} disabled={disabled}
-        className={attachmentPill + " max-w-full text-muted hover:bg-surface hover:text-text aria-expanded:bg-active"}
+        title={label}
+        className={`${attachmentPill} max-w-full aria-expanded:bg-active ${active
+          ? "agent-context-active bg-active text-accent"
+          : "text-muted hover:bg-surface hover:text-text"}`}
         onClick={() => setOpen((value) => !value)}>
         {icon}<span className="truncate">{label}</span><ChevronDown size={12} aria-hidden="true" className="shrink-0" />
       </button>
       <AnimatePresence>
-      {open && <motion.div id={panelId} className="agent-dock-popover rounded-panel border border-line bg-ground p-3 text-text shadow-float !animate-none"
+      {open && <motion.div ref={panel} id={panelId} className="agent-dock-popover rounded-panel border border-line bg-ground p-3 text-text shadow-float"
         initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: reduceMotion ? 0 : 4, pointerEvents: "none" }} transition={uiSpring}>
         {children}
@@ -170,6 +194,21 @@ export function AgentComposer({
   } = usePastedImages(undefined, sessionId);
 
   const canSend = !disabled && !sending && !hasReading && (draft.trim().length > 0 || hasReadyImages || quotedText.trim().length > 0);
+  const modeLabel = answerMode !== "auto" ? CHAT_MODES.find((option) => option.value === answerMode)?.label : undefined;
+  const responseLabel = responseStyle !== "auto" ? responseOptions.find((option) => option.value === responseStyle)?.label : undefined;
+  const thoughtLabel = thoughtDetail !== "standard" ? thoughtOptions.find((option) => option.value === thoughtDetail)?.label : undefined;
+  const webLabel = webMode !== "auto" ? webOptions.find((option) => option.value === webMode)?.label : undefined;
+  const contextTokens = [
+    ...scope.map((id, index) => ({
+      key: `document-${id}`,
+      label: documents.find((doc) => doc.id === id)?.title || `资料 ${index + 1}`,
+      remove: () => onScopeChange(scope.filter((item) => item !== id)),
+    })),
+    { key: "mode", label: modeLabel, remove: () => onAnswerModeChange("auto") },
+    { key: "response", label: responseLabel, remove: () => onResponseStyleChange("auto") },
+    { key: "thought", label: thoughtLabel, remove: () => onThoughtDetailChange("standard") },
+    { key: "web", label: webLabel, remove: () => onWebModeChange("auto") },
+  ].filter((token) => token.label);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -204,7 +243,7 @@ export function AgentComposer({
   }
 
   return (
-    <div className="editorial-ui relative mx-auto w-full min-w-0 max-w-4xl">
+    <div className="agent-composer editorial-ui relative mx-auto w-full min-w-0 max-w-3xl">
       <div
         onDragOver={(event) => {
           if (disabled) return;
@@ -215,9 +254,8 @@ export function AgentComposer({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
-        className={`editorial-surface min-w-0 rounded-panel border bg-ground focus-within:border-accent focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] ${
-          dragging ? "border-accent ring-2 ring-[color-mix(in_srgb,var(--accent)_20%,transparent)]" : "border-control"
-        }`}
+        data-dragging={dragging}
+        className="agent-composer-shell editorial-surface min-w-0 border border-line bg-ground"
       >
         <input
           ref={fileInputRef}
@@ -231,6 +269,21 @@ export function AgentComposer({
             if (picked.length > 0) addFiles(picked);
           }}
         />
+
+        {contextTokens.length > 0 && (
+          <ul aria-label="已选上下文" className="mx-3 mt-2 flex max-h-24 flex-wrap items-center gap-1 overflow-y-auto p-1 sm:mx-4">
+            {contextTokens.map(({ key, label, remove }) => (
+              <li key={key} className="agent-context-active flex min-w-0 max-w-full items-center gap-1 rounded-full bg-active pl-2 text-[13px] text-accent">
+                <span className="truncate" title={label}>{label}</span>
+                <button type="button" aria-label={`移除${label}`} disabled={disabled}
+                  onClick={() => { remove(); textareaRef.current?.focus({ preventScroll: true }); }}
+                  className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-inherit hover:opacity-75 disabled:opacity-50">
+                  <X size={11} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div className={images.length ? "flex flex-wrap gap-2 px-3 pt-2.5" : "flex flex-wrap gap-2 px-3"}>
           <AnimatePresence initial={false}>
@@ -300,7 +353,7 @@ export function AgentComposer({
           ref={textareaRef}
           aria-label="输入问题"
           rows={1}
-          className="agent-composer-field block max-h-[200px] min-h-[28px] w-full resize-none overflow-y-auto px-3 pb-1.5 pt-2.5 text-base leading-relaxed text-text caret-accent placeholder:text-muted sm:px-4 sm:text-[15px]"
+          className="agent-composer-field peer block max-h-[200px] min-h-[28px] w-full resize-none overflow-y-auto px-3 pb-1.5 pt-2.5 text-base leading-relaxed text-text caret-accent placeholder:text-muted sm:px-4 sm:text-[15px]"
           value={draft}
           placeholder="问一个学习问题，或粘贴图片…"
           onChange={(event) => onDraftChange(event.target.value)}
@@ -313,10 +366,9 @@ export function AgentComposer({
             }
           }}
         />
-        <div className="relative mx-2 flex items-end gap-2 px-0.5 pb-1.5 pt-1 sm:mx-3">
+        <div className="mx-2 flex items-end gap-2 px-0.5 pb-1.5 pt-1 peer-focus:[&_.agent-send-hint]:visible sm:mx-3">
           <div className="grid min-w-0 flex-1 grid-cols-2 items-center gap-1.5 sm:flex sm:flex-wrap">
-            <DockPopover label={scope.length ? `${scope.length} 份资料` : "参考资料"}
-              icon={<Plus size={14} className="shrink-0" />} disabled={disabled}>
+            <DockPopover label={scope.length ? `${scope.length} 份资料` : "参考资料"} active={scope.length > 0} disabled={disabled}>
               <p className="mb-2 text-[13px] text-muted">选择参考资料范围，留空时检索全部资料。</p>
               <ScopeDocumentPicker documents={documents} value={scope} onChange={onScopeChange} disabled={disabled} />
             </DockPopover>
@@ -328,7 +380,7 @@ export function AgentComposer({
               title="添加或粘贴图片（Ctrl+V）"
               className={`${attachmentPill} ${
                 images.length > 0
-                  ? "bg-active text-accent"
+                  ? "agent-context-active bg-active text-accent"
                   : "text-muted hover:bg-surface hover:text-text"
               }`}
             >
@@ -336,8 +388,9 @@ export function AgentComposer({
               <span className="tabular-nums truncate">{images.length > 0 ? `${images.length} 张图片` : "图片"}</span>
             </button>
 
-            <DockPopover label="模式" icon={<Sparkles size={14} className="shrink-0" />} disabled={disabled}>
-              <div className="min-w-[280px] space-y-2.5">
+            <DockPopover label={modeLabel ?? responseLabel ?? thoughtLabel ?? "模式"} active={Boolean(modeLabel || responseLabel || thoughtLabel)}
+              icon={<Sparkles size={14} className="shrink-0" />} disabled={disabled}>
+              <div className="space-y-2.5">
                 <p className="text-[12px] leading-snug text-muted">
                   AI 会根据你的语境自主判断回复形态，思考过程可按需展开
                 </p>
@@ -352,7 +405,7 @@ export function AgentComposer({
                 </div>
               </div>
             </DockPopover>
-            <DockPopover label={webOptions.find((option) => option.value === webMode)?.label ?? "联网"} icon={<Globe size={14} className="shrink-0" />} disabled={disabled}>
+            <DockPopover label={webLabel ?? "自动联网"} active={Boolean(webLabel)} icon={<Globe size={14} className="shrink-0" />} disabled={disabled}>
               <DockChoices title="联网策略" value={webMode} choices={webOptions} onChange={onWebModeChange} />
               <p className={"mt-2 text-[13px] tabular-nums " + (exhausted ? "text-warning" : "text-muted")}>
                 {unlimitedUsage ? "个人密钥 · 不限次" : `今日联网 ${usage.used} / ${usage.limit}`}
@@ -373,6 +426,11 @@ export function AgentComposer({
             </DockPopover>
           </div>
 
+          {draft.trim() && (
+            <span className="agent-send-hint invisible hidden shrink-0 self-center whitespace-nowrap text-[11px] text-muted">
+              Enter 发送 · Shift+Enter 换行
+            </span>
+          )}
           <motion.button
             type="button"
             aria-label={sending ? "停止生成" : hasReading ? "正在读取图片" : "发送"}
@@ -380,7 +438,7 @@ export function AgentComposer({
             onClick={sending ? onCancel : triggerSend}
             whileTap={reduceMotion || (!sending && !canSend) ? undefined : { scale: 0.97 }}
             transition={uiSpring}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-accent text-accent-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="relative grid h-9 min-h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-accent-ink after:absolute after:-inset-1 after:rounded-full after:content-[''] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <AnimatePresence initial={false}>
               <motion.span key={sending ? "stop" : "send"} aria-hidden="true" className="col-start-1 row-start-1"

@@ -91,7 +91,7 @@ Q11 老 chunk 重索引（须在 P0 `--reset` 重算清洗层之后执行）：�
 
 **P1 重复 chunk 修复（2026-11-15）**：`index_document` 默认的 retire 语义保留旧片段行（同 `(document_id, ordinal)` 与新的活动片段并存，供旧引用回溯），导致重索引后全表出现重复（生产 1453 行 / distinct 932）。现 `index_document` 新增 `replace=True`：先删该文档全部旧片段（含历史退休行）与 FTS、留存 `DocumentVersion` 快照，再写新片段，保证 `(document_id, ordinal)` 唯一；`reindex_clean_chunks.py` 的 apply 已改走该模式，重复执行 `unchanged` 且总数不变。新增 `scripts/tools/dedupe_chunks.py` 清理历史遗留（默认 dry-run；按 `(document_id, ordinal)` 保留 `created_at` 最新、同时间 id 较大者，分批事务删除并同步 FTS/退休行，报告前后总数与 distinct 校验，幂等）。生产清理待 Lead 复核 dry-run 后手动 `--apply`。
 
-### AI 只读工具层第一批（Codex 裁决 §4，2026-11-15）
+### AI 只读工具层第一批（架构裁决 §4，2026-11-15）
 
 新增 shared 域 `services/agent/ai_contract.py`、`services/agent/ai_tools.py`、`schemas/ai_assistant.py` 与内部调试路由 `routers/agent/ai.py`（`POST /api/ai/tools/{name}`，前端不调用；响应已改为 ToolResult 信封）。第一批固定 5 个 R 工具：`search_knowledge_points`、`search_chunks`、`get_mistakes`、`get_mastery`、`get_review_due`；写操作与生成草稿不进入本层（§4.8）。
 

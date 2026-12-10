@@ -49,6 +49,7 @@ html { -webkit-tap-highlight-color: transparent; }
 
 @media (prefers-reduced-motion: reduce) {
   .editorial-enter { animation: none; }
+  .agent-scroll-bottom { transform: none !important; }
   .editorial-card-hover,
   .editorial-card-hover::after,
   .editorial-press.editorial-press,
@@ -77,23 +78,73 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 .agent-dock::before {
-  inset-block-start: -12px;
+  inset-block-start: -28px;
+  height: 28px;
   background: linear-gradient(transparent, var(--canvas));
 }
 
 .agent-workbench-empty :is(.agent-dock, .agent-canvas-fade)::before { display: none; }
+.agent-scroll-bottom {
+  background: color-mix(in srgb, var(--ground) 88%, transparent);
+  backdrop-filter: blur(8px);
+}
+:root[data-theme="cartoon"] .agent-scroll-bottom {
+  background: var(--ground);
+  backdrop-filter: none;
+}
+.agent-composer { container-type: inline-size; }
+@media (min-width: 768px) {
+  @container (min-width: 39rem) {
+    .agent-composer .agent-send-hint { display: block; }
+  }
+}
+:root[data-theme="cartoon"] .agent-context-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.agent-composer-shell {
+  border-radius: calc(var(--radius-panel) + 6px);
+  transition-property: none;
+}
+.agent-composer-shell:is(:focus-within, [data-dragging="true"]) {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
 .agent-dock-popover {
   position: absolute;
   z-index: 4;
-  inset: auto auto calc(100% - 2px) 0;
-  width: min(100%, 19rem);
+  inset: auto auto calc(100% + 4px) var(--agent-dock-offset, 0px);
+  width: min(100cqw, 19rem);
   max-height: min(50dvh, 18rem);
   overflow-y: auto;
-  transform-origin: left bottom;
-  animation: agent-popover-in 160ms var(--ease-out) backwards;
+  transition-property: none;
 }
-@keyframes agent-popover-in {
-  from { opacity: 0; transform: translateY(4px) scale(.97); }
+
+.agent-user-bubble { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }
+:root[data-theme="cartoon"] .agent-user-bubble {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-thinking-live[data-shimmer] { position: relative; }
+  .agent-thinking-live[data-shimmer]::after {
+    content: attr(data-shimmer) / "";
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: transparent;
+    background: linear-gradient(105deg, transparent 5%, var(--accent), transparent 95%);
+    background-clip: text;
+    pointer-events: none;
+    animation: agent-thinking-shimmer 1.6s var(--ease-out) infinite alternate;
+  }
+}
+@keyframes agent-thinking-shimmer {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .agent-trace-chevron { transition: transform 160ms var(--ease-out); }
@@ -112,6 +163,30 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 .agent-markdown-split > .editorial-ui { display: none; }
+.agent-streaming-answer > .markdown:not(:has(> p:last-child))::after,
+.agent-streaming-answer > .markdown > p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 0.85em;
+  margin-inline-start: 0.25em;
+  vertical-align: -0.08em;
+  border-radius: var(--radius-control);
+  background-color: var(--accent);
+  opacity: 0.75;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-streaming-answer > .markdown:not(:has(> p:last-child))::after,
+  .agent-streaming-answer > .markdown > p:last-child::after {
+    animation: agent-stream-cursor-fade 1s ease-in-out infinite alternate;
+  }
+}
+@keyframes agent-stream-cursor-fade {
+  from { opacity: 0.2; }
+  to { opacity: 0.75; }
+}
+
 .agent-source-pane {
   z-index: 5;
   width: clamp(17rem, 31vw, 25rem);
@@ -126,10 +201,9 @@ html { -webkit-tap-highlight-color: transparent; }
 @media (width < 768px) {
   .agent-source-pane { position: absolute; inset: 0; width: 100%; border: 0; }
   .agent-split:has(> .agent-source-pane) > .agent-workbench { visibility: hidden; }
-  .agent-message-scroll { scrollbar-gutter: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-dock-popover, .agent-source-pane { animation: none; }
+  .agent-source-pane { animation: none; }
   .agent-trace-chevron, .agent-trace-steps { transition: none; }
 }

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquarePlus } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, MotionConfig } from "motion/react";
+import { LayoutGroup, motion, MotionConfig } from "motion/react";
 import { Outlet, useLocation } from "react-router-dom";
 import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { api } from "../api/client";
@@ -60,7 +60,7 @@ function useSidebarStreamIndicators() {
 
 const SIDEBAR_COLLAPSE_KEY = "ai-learner.sidebar-collapsed.v1";
 
-function NavigationIndicator({ root }: { root: React.RefObject<HTMLDivElement> }) {
+function useActiveNavigationLinks(root: React.RefObject<HTMLDivElement>) {
   const [links, setLinks] = useState<HTMLAnchorElement[]>([]);
   useLayoutEffect(() => {
     const shell = root.current;
@@ -74,13 +74,17 @@ function NavigationIndicator({ root }: { root: React.RefObject<HTMLDivElement> }
     observer.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] });
     return () => observer.disconnect();
   }, [root]);
+  return links;
+}
+
+function NavigationIndicator({ links }: { links: HTMLAnchorElement[] }) {
   return (
     <LayoutGroup id="app-navigation">
       {links.map((link) => {
         const surface = link.closest("#mobile-navigation") ? "mobile" : "desktop";
         return createPortal(
           <motion.span aria-hidden="true" layoutId={surface} transition={uiSpring}
-            className="pointer-events-none absolute inset-0 -z-10 rounded-row bg-accent" />,
+            className="navigation-indicator pointer-events-none absolute inset-0 -z-10 rounded-row bg-active" />,
           link, surface,
         );
       })}
@@ -115,6 +119,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
   }, []);
   const content = useRef<HTMLDivElement>(null);
   const navigation = useRef<HTMLDivElement>(null);
+  const activeNavigationLinks = useActiveNavigationLinks(navigation);
   const [hasHeading, setHasHeading] = useState(false);
   // Loading, empty and error branches may not render a PageHeader. Observe the
   // outlet only so its real h1 replaces the fallback after asynchronous loads.
@@ -160,21 +165,18 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
       <a href="#page-main" className="skip-link">跳到主要内容</a>
       <div ref={navigation} className="contents [&_.nav-link]:relative [&_.nav-link]:isolate">
         <Sidebar health={health} checked={checked} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onSearch={onSearch} />
-        <NavigationIndicator root={navigation} />
+        <NavigationIndicator links={activeNavigationLinks} />
       </div>
       {footers.map((footer) => {
         const mobile = Boolean(footer.closest("#mobile-navigation"));
         const slim = !mobile && sidebarCollapsed;
         return createPortal(
-          <motion.button type="button" title="反馈" aria-label="反馈" onClick={() => setFeedbackOpen(true)}
-            className={"nav-link flex w-full items-center gap-2.5 rounded-row text-[13px] text-muted hover:bg-surface hover:text-text "
-              + (mobile ? "h-11 px-3" : slim ? "h-8 justify-center" : "h-8 px-2.5")}>
-            <MessageSquarePlus size={16} aria-hidden="true" />
-            <AnimatePresence initial={false}>
-              {!slim && <motion.span initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -4 }} transition={uiSpring} className="whitespace-nowrap">反馈</motion.span>}
-            </AnimatePresence>
-          </motion.button>, footer, mobile ? "mobile-feedback" : "desktop-feedback",
+          <button type="button" title="反馈" aria-label="反馈" onClick={() => setFeedbackOpen(true)}
+            className={"nav-link flex items-center gap-1.5 rounded-row text-[13px] text-muted hover:bg-surface hover:text-text "
+              + (mobile ? "h-11 px-2" : slim ? "h-8 w-full justify-center" : "h-8 px-2")}>
+            <MessageSquarePlus size={15} aria-hidden="true" />
+            {!slim && <span className="whitespace-nowrap">反馈</span>}
+          </button>, footer, mobile ? "mobile-feedback" : "desktop-feedback",
         );
       })}
       {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
