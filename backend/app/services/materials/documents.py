@@ -2,6 +2,7 @@ import logging
 import re
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from hashlib import file_digest, sha256
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -26,20 +27,20 @@ STORAGE_ROOT = ROOT_DIR
 logger = logging.getLogger(__name__)
 ANSWER_ROLES = ("answer", "answers", "answer_key", "answer-key", "solution", "solutions")
 _PDF_TYPES = {"pdf", "arxiv"}
-_ANSWER_NAME = re.compile(r"答案|解答|answer[\s_-]*key|solutions?\s*(?:\.|$)", re.I)
-_ANSWER_HEADING = re.compile(
-    r"^\s*(?:#{1,6}\s*)?(?:参考答案|标准答案|答案(?:与解析)?|习题解答|answer[\s_-]*key)"
+ANSWER_NAME = re.compile(r"答案|解答|answer[\s_-]*key|solutions?\s*(?:\.|$)", re.I)
+ANSWER_HEADING = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:(?:参考|标准)?答案(?:与解析)?|习题解答|解答|解析|answer[\s_-]*key|solutions?|rubric)"
     r"\s*(?:[:：]|$)", re.I | re.M,
 )
 
 
-def is_answer_document(document: Document, *, title: str | None = None,
-                       role: str | None = None, tags: list[str] | None = None) -> bool:
-    metadata = " ".join((title if title is not None else document.title,
-                         document.filename or "", " ".join(tags if tags is not None else document.tags or [])))
+def is_answer_document(document: Document, *, title: str | None = None, role: str | None = None,
+                       tags: list[str] | None = None, metadata_only: bool = False) -> bool:
+    metadata = (title if title is not None else document.title, document.filename or "",
+                *(tags if tags is not None else document.tags or []))
     return ((role if role is not None else document.doc_role) in ANSWER_ROLES
-            or bool(_ANSWER_NAME.search(metadata))
-            or bool(_ANSWER_HEADING.search(document.content_clean or "")))
+            or any(isinstance(value, str) and (value in ANSWER_ROLES or ANSWER_NAME.search(value)) for value in metadata)
+            or (not metadata_only and bool(ANSWER_HEADING.search(document.content_clean or ""))))
 
 
 def preserve_answer_role(document: Document) -> None:
@@ -249,8 +250,31 @@ def raw_path(document: Document) -> Path | None:
 
 
 def clear_chunks(session: Session, document_id: str) -> None:
-    session.execute(text("DELETE FROM chunk_fts WHERE document_id=:id"), {"id": document_id})
+    _clear_fts(session, document_id)
     session.execute(delete(Chunk).where(Chunk.document_id == document_id))
+
+
+def _clear_fts(session: Session, document_id: str) -> None:
+    session.execute(text("DELETE FROM chunk_fts WHERE document_id=:id OR "
+                         "chunk_id IN (SELECT id FROM chunks WHERE document_id=:id)"), {"id": document_id})
+
+
+def _chunk_index_state(chunk):
+    return (chunk.ordinal, chunk.text, chunk.heading, chunk.locator, chunk.section_id, chunk.source)
+
+
+def _repair_fts(session: Session, document_id: str, chunks) -> None:
+    from .curation_changes import _fts
+
+    actual = list(session.execute(text(
+        "SELECT chunk_id, text, heading, locator, document_id FROM chunk_fts WHERE document_id=:id OR "
+        "chunk_id IN (SELECT id FROM chunks WHERE document_id=:id)"
+    ), {"id": document_id}))
+    expected = {(chunk.id, chunk.text, chunk.heading, chunk.locator, document_id) for chunk in chunks}
+    if set(actual) != expected or len(actual) != len(expected):
+        _clear_fts(session, document_id)
+        for chunk in chunks:
+            _fts(session, chunk)
 
 
 def raw_pages(session: Session, document: Document, ai_enhance: bool = False) -> list[ParsedPage]:
@@ -278,7 +302,7 @@ def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
     pieces = chunk_pages(clean_pages)
     if not pieces:
         raise ParseError("未提取到有效文字")
-    vectors = embeddings.embed([piece.text for piece in pieces])
+    vectors = embeddings.embed([piece.text for piece in pieces]) or []
     if vectors and len(vectors) != len(pieces):
         raise ParseError("向量数量与文档片段不匹配")
     content_clean = "\n\n".join(page.text for page in clean_pages)
@@ -302,58 +326,35 @@ def index_document(session: Session, document: Document, *, commit: bool = True,
 def _index_document(session: Session, document: Document, *, commit: bool, prepared,
                     replace: bool, ai_enhance: bool) -> Document:
     identifier = document.id
+    owner = document.user_id
     previous_status = document.status
     try:
+        upload_hash = document.upload_hash
         if prepared is None:
             pages = raw_pages(session, document, ai_enhance=ai_enhance)
+            if previous_status == "ready" or not upload_hash:
+                upload = _stored_upload_path(document)
+                if upload is not None:
+                    upload_hash = _hash_file(upload)
         prepared = prepared if prepared is not None else prepare_index(pages)
         pages, pieces, vectors = prepared.pages, prepared.pieces, prepared.vectors
+        if commit and session.get_bind().dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+        document = owned_document(session, owner, identifier, lock=True)
+        previous_status = document.status
+        changed = _replace_live_chunks(session, document, pieces, vectors, replace=replace)
         # 清洗结果与片段同事务落库：老数据 content_clean 为空时，上面的 raw_pages
         # 已回退原始层重新解析，因此升级后首次重索引即可补齐。
         document.content_clean = prepared.content_clean
         document.clean_stats = prepared.clean_stats
-        from . import curation_changes
-        if curation_changes.preserve_curated_reindex(session, document, pieces):
-            if commit:
-                session.commit()
-            else:
-                session.flush()
-            return document
-        if replace:
-            # 硬替换：先删旧片段（含历史退休行）再写，避免 retired+active 同 ordinal 重复。
-            # 版本快照先留存审计；chunks 无其它业务外键，chunk_fts 需手动同步删除。
-            if session.scalar(select(func.count()).select_from(Chunk).where(
-                    Chunk.document_id == document.id)):
-                curation_changes.save_version(session, document, "reindex")
-            session.execute(delete(CurationRetiredChunk).where(
-                CurationRetiredChunk.chunk_id.in_(select(Chunk.id).where(
-                    Chunk.document_id == document.id))))
-            session.execute(delete(Chunk).where(Chunk.document_id == document.id))
-        else:
-            curation_changes.retire_chunks(session, document.id)
-        if replace:
-            session.execute(text("DELETE FROM chunk_fts WHERE document_id=:id"),
-                            {"id": document.id})
-        for index, piece in enumerate(pieces):
-            chunk = Chunk(
-                id=new_id(), user_id=document.user_id, document_id=document.id,
-                ordinal=piece.ordinal, text=piece.text, heading=piece.heading, locator=piece.locator,
-                embedding=vectors[index] if vectors else None,
-                section_id=piece.section_id, source=piece.source,
-            )
-            session.add(chunk)
-            session.execute(text(
-                "INSERT INTO chunk_fts(text, heading, locator, chunk_id, document_id) "
-                "VALUES (:text, :heading, :locator, :chunk_id, :document_id)"
-            ), {"text": chunk.text, "heading": chunk.heading, "locator": chunk.locator,
-                "chunk_id": chunk.id, "document_id": document.id})
+        document.upload_hash = upload_hash
         # 字符数保持原始层口径（不改现有字段语义）；清洗前后对比见 clean_stats。
         document.char_count = prepared.source_chars
         document.warnings = summarize_document_warnings(pages)
         document.status = "ready"
         document.error = None
         document.updated_at = now()
-        if previous_status == "ready":
+        if previous_status == "ready" and changed:
             from .document_profiles import bump_wisdom_revision
             bump_wisdom_revision(session, document.id, user_id=document.user_id)
         if commit:
@@ -369,13 +370,49 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
         if not commit:
             raise
         session.rollback()
-        document = owned(session, Document, identifier)
+        document = owned_document(session, owner, identifier)
         # 替换片段和 FTS 的事务已回滚，保留仍可用的旧索引与状态。
         document.status = previous_status if previous_status == "ready" else "failed"
         document.error = str(exc) if isinstance(exc, ParseError) else "文档索引失败，请检查文件后重试"
         document.updated_at = now()
         session.commit()
     return document
+
+
+def _replace_live_chunks(session: Session, document: Document, pieces, vectors, *, replace: bool) -> bool:
+    from . import curation_changes
+
+    active = list(session.scalars(select(Chunk).where(
+        Chunk.document_id == document.id, Chunk.user_id == document.user_id, active_chunk(),
+    ).order_by(Chunk.ordinal, Chunk.id)))
+    if curation_changes.preserve_curated_reindex(session, document, pieces):
+        _repair_fts(session, document.id, active)
+        return False
+    if not replace and list(map(_chunk_index_state, active)) == list(map(_chunk_index_state, pieces)):
+        for index, chunk in enumerate(active):
+            chunk.embedding = vectors[index] if vectors else None
+        _repair_fts(session, document.id, active)
+        return False
+
+    # Clear stale FTS rows before altering chunks, including rows with an inconsistent document_id.
+    _clear_fts(session, document.id)
+    if replace:
+        if active:
+            curation_changes.save_version(session, document, "reindex")
+        session.execute(delete(CurationRetiredChunk).where(
+            CurationRetiredChunk.chunk_id.in_(select(Chunk.id).where(Chunk.document_id == document.id))))
+        session.execute(delete(Chunk).where(Chunk.document_id == document.id))
+    else:
+        curation_changes.retire_chunks(session, document.id)
+    for index, piece in enumerate(pieces):
+        chunk = Chunk(
+            id=new_id(), user_id=document.user_id, document_id=document.id,
+            ordinal=piece.ordinal, text=piece.text, heading=piece.heading, locator=piece.locator,
+            embedding=vectors[index] if vectors else None, section_id=piece.section_id, source=piece.source,
+        )
+        session.add(chunk)
+        curation_changes._fts(session, chunk)
+    return True
 
 
 def validate_subject(session: Session, subject_id: str | None) -> None:
@@ -479,11 +516,57 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
         return False
 
 
+def _hash_file(path: Path) -> str:
+    with path.open("rb") as handle:
+        return file_digest(handle, "sha256").hexdigest()
+
+
+def _same_upload(document: Document, size: int, digest: str) -> bool:
+    path = _stored_upload_path(document)
+    try:
+        return path is not None and path.stat().st_size == size and _hash_file(path) == digest
+    except OSError:
+        return False
+
+
+def _save_upload(session: Session, document: Document, content: bytes, suffix: str) -> Document:
+    """Reserve a raw upload once per owner, even while its index is being prepared."""
+    check_bytes(len(content))
+    document.upload_hash = sha256(content).hexdigest()
+    with document_write(session):
+        matches = session.scalars(select(Document).where(
+            Document.user_id == document.user_id,
+            or_(Document.upload_hash == document.upload_hash, Document.upload_hash.is_(None)),
+            Document.status.in_(("ready", "processing")), Document.superseded_by.is_(None),
+            Document.file_path.is_not(None),
+        ).order_by(Document.status.desc(), Document.upload_hash.desc(), Document.created_at, Document.id))
+        for match in matches:
+            if not _same_upload(match, len(content), document.upload_hash):
+                continue
+            if ((document.subject_id and match.subject_id != document.subject_id)
+                    or (document.chapter_id and match.chapter_id != document.chapter_id)
+                    or (is_answer_document(document, metadata_only=True)
+                        != is_answer_document(match, metadata_only=True))):
+                raise HTTPException(409, "相同内容已入库，请在原资料中调整学科、章节或答案归属")
+            match.upload_hash = document.upload_hash
+            return match
+        _persist_upload_file(session, document, content, suffix, commit=False)
+    return document
+
+
 def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
-                   *, commit: bool = True, prepared=None, ai_enhance: bool = False) -> Document:
+                   *, commit: bool = True, prepared=None, ai_enhance: bool = False,
+                   deduplicate: bool = False) -> Document:
     slot = heavy_work_slot(PDF_WORK) if prepared is None and document.source_type in _PDF_TYPES else nullcontext()
     with slot:
-        if not _persist_upload_file(session, document, content, suffix, commit=commit):
+        if deduplicate:
+            try:
+                saved = _save_upload(session, document, content, suffix)
+            except OSError as exc:
+                raise HTTPException(500, "文件保存失败，请检查磁盘空间与目录权限") from exc
+            if saved is not document:
+                return saved
+        elif not _persist_upload_file(session, document, content, suffix, commit=commit):
             return document
         return index_document(session, document, commit=commit, prepared=prepared, ai_enhance=ai_enhance)
 
@@ -492,5 +575,7 @@ def save_for_background_index(session: Session, document: Document, content: byt
     """落盘文件并将文档标记为 processing，立即返回供后台串行线程池解析。"""
     document.status = "processing"
     document.error = None
-    _persist_upload_file(session, document, content, suffix, commit=True)
-    return document
+    try:
+        return _save_upload(session, document, content, suffix)
+    except OSError as exc:
+        raise HTTPException(500, "文件保存失败，请检查磁盘空间与目录权限") from exc

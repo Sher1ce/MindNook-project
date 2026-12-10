@@ -6,15 +6,13 @@
 import json
 
 from fastapi import HTTPException
-from pydantic import ValidationError
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...models.curation_models import active_chunk
 from ..platform.auth_context import current_user_id
-from ...llm import LLMError, get_llm
-from ...models import Chunk, Course, CourseLesson, Document, Question, Quiz, QuizAttempt, Subject, now
+from ...llm import get_llm
+from ...models import Chunk, Course, CourseLesson, Question, Quiz, QuizAttempt, Subject, now
 from ...schemas import (
     CourseDetail, CourseGenerateIn, CourseLessonOut, CourseOut, CourseProgress,
     CourseOutline, GeneratedCourseLessons, NextLesson,
@@ -22,7 +20,8 @@ from ...schemas import (
 from ..platform import prompts
 from ..materials.documents import validate_documents, validate_subject
 from . import exam_mode
-from .course_generation import course_generation, time_left
+from .course_evidence import checked_citations, cited_lesson, course_evidence, validate_sources
+from .course_generation import course_generation, course_json_object, request_course_json, time_left
 from .quiz import generate_questions
 from ..materials.retrieval import Hit, retrieve
 
@@ -44,20 +43,6 @@ def _detach_hits(db: Session, hits) -> None:
     # Session 默认 commit 会使 ORM 过期，提示词读取过期片段会重新开启事务。
     for chunk in {hit.chunk for hit in hits}:
         db.expunge(chunk)
-
-
-def _validate_sources(db: Session, document_ids, hits, user_id) -> None:
-    documents = set(db.scalars(select(Document.id).where(
-        Document.id.in_(document_ids), Document.user_id == user_id,
-        Document.status == "ready",
-    )))
-    expected = {(hit.chunk.id, hit.chunk.document_id, hit.chunk.text,
-                 hit.chunk.heading, hit.chunk.locator) for hit in hits}
-    actual = set(db.execute(select(
-        Chunk.id, Chunk.document_id, Chunk.text, Chunk.heading, Chunk.locator,
-    ).where(active_chunk(), Chunk.id.in_([hit.chunk.id for hit in hits]), Chunk.user_id == user_id)))
-    if documents != set(document_ids) or actual != expected:
-        raise HTTPException(409, "课程资料在生成期间发生变化，请重新生成")
 
 
 def _existing_course(db: Session, user_id: str, request_id: str | None) -> Course | None:
@@ -84,35 +69,18 @@ def lesson_minutes(duration_hours: int, count: int) -> int:
     return max(15, round(int(duration_hours) * 60 / max(1, count)))
 
 
-def _json_object(content: str) -> dict:
-    """课程生成统一返回 JSON 对象；拒绝数组或标量，避免把异常当成功。"""
-    data = json.loads(content)
-    if isinstance(data, dict):
-        return data
-    raise ValueError("生成内容不是 JSON 对象")
-
-
-def _generate(llm, prompt: str, payload: dict, hits, model, message: str, validate, *, deadline, retry_format):
-    """一次 JSON 生成 + 一次格式重试；最终失败抛中文 502，绝不写库。"""
+def _generate(prompt: str, payload: dict, sources, model, message: str, validate, *, deadline):
     messages = [
         {"role": "system", "content": prompt},
-        {"role": "user", "content": prompts.generation_message(payload, hits)},
+        {"role": "user", "content": json.dumps({**payload, "sources": sources}, ensure_ascii=False)},
     ]
-    attempts = 2 if retry_format else 1
-    for attempt in range(attempts):
-        try:
-            content = llm.chat_once(messages, json_mode=True, max_tokens=6000, timeout=time_left(deadline))
-        except LLMError:
-            time_left(deadline)
-            raise
-        try:
-            result = model.model_validate(_json_object(content))
-            validate(result)
-            return result
-        except (ValidationError, ValueError, TypeError):
-            if attempt == attempts - 1:
-                raise HTTPException(502, message)
-            messages.extend([{"role": "assistant", "content": content}, prompts.retry_message()])
+
+    def parse(content):
+        result = model.model_validate(course_json_object(content))
+        return validate(result)
+
+    return request_course_json(messages, parse, primary=get_llm, recovery=None,
+                               deadline=deadline, failure=message, max_tokens=6000)
 
 
 def _guard_tool_write(db: Session, deadline: float | None) -> None:
@@ -159,29 +127,27 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         subject_name = db.scalar(select(Subject.name).where(
             Subject.id == body.subject_id, Subject.user_id == user_id,
         ))
-    # 复用检索服务：先按学习目标取相关片段，目标为空或未命中时退回资料前若干片段。
-    hits = retrieve(db, goal, document_ids, k=24)
-    if not hits:
-        hits = retrieve(db, "", document_ids, k=24)
-    if not hits:
-        raise HTTPException(422, "所选资料没有可用正文，请先导入能解析的文档")
+    hits, sources = course_evidence(db, user_id, document_ids, goal or title)
     # 结束只读事务，模型调用期间不持有数据库连接/锁。
     _detach_hits(db, hits)
     db.commit()
 
-    llm = get_llm()
     count = lesson_count_for(body.duration_hours)
-    def validate_outline(value):
-        if len(value.lessons) != count:
-            raise ValueError("大纲课时数与请求不一致")
 
-    outline = _generate(
-        llm, prompts.COURSE_OUTLINE,
+    def validate_outline(value):
+        if len(value.lessons) != count or len({item.title.casefold() for item in value.lessons}) != count:
+            raise ValueError("大纲课时数与请求不一致")
+        return value, [{item["source_id"] for item in checked_citations(lesson.evidence, sources)}
+                       for lesson in value.lessons]
+
+    outline, outline_evidence = _generate(
+        prompts.COURSE_OUTLINE,
         {"goal": goal, "duration_hours": body.duration_hours, "lesson_count": count,
          "subject": subject_name or "", **({"title": title} if title else {})},
-        hits, CourseOutline, "课程大纲生成失败，请重试", validate_outline,
-        deadline=deadline, retry_format=not from_tool,
+        sources, CourseOutline, "课程大纲生成失败或缺少可核对的资料证据，请重试", validate_outline,
+        deadline=deadline,
     )
+
     def validate_content(value):
         items = sorted(value.lessons, key=lambda item: item.order_index)
         if [item.order_index for item in items] != list(range(1, count + 1)):
@@ -189,20 +155,20 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         if any(item.title.strip() != planned.title.strip()
                for item, planned in zip(items, outline.lessons)):
             raise ValueError("课时标题与大纲不一致")
+        evidence = [checked_citations(item.evidence, sources, permitted=permitted)
+                    for item, permitted in zip(items, outline_evidence)]
+        for item, citations in zip(items, evidence):
+            item.content_md = cited_lesson(item.content_md, citations)
+        return items, evidence
 
-    generated = _generate(
-        llm, prompts.COURSE_CONTENT,
+    items, evidence = _generate(
+        prompts.COURSE_CONTENT,
         {"course_title": outline.title, "goal": goal,
-         "lessons": [{"order_index": index, "title": item.title}
-                     for index, item in enumerate(outline.lessons, 1)]},
-        hits, GeneratedCourseLessons, "课时内容生成失败，请重试", validate_content,
-        deadline=deadline, retry_format=not from_tool,
+         "lessons": [{"order_index": index, "title": item.title, "evidence_ids": sorted(allowed)}
+                     for index, (item, allowed) in enumerate(zip(outline.lessons, outline_evidence), 1)]},
+        sources, GeneratedCourseLessons, "课时生成失败或证据与大纲不一致，请重试", validate_content,
+        deadline=deadline,
     )
-    if len(generated.lessons) != len(outline.lessons):
-        raise HTTPException(502, "课时内容与大纲不一致，请重试")
-    items = generated.lessons
-    if sorted(item.order_index for item in items) == list(range(1, len(items) + 1)):
-        items = sorted(items, key=lambda item: item.order_index)
     minutes = lesson_minutes(body.duration_hours, len(outline.lessons))
     title = title or outline.title.strip()
     if not title:
@@ -212,6 +178,7 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         user_id=user_id, title=title, description=outline.description.strip(),
         subject_id=body.subject_id, source_document_ids=document_ids,
         goal=goal or None, total_lessons=len(outline.lessons), status="draft",
+        bootstrap_meta={"lesson_evidence": evidence},
     )
     try:
         time_left(deadline)
@@ -221,21 +188,15 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         if existing is not None:
             db.commit()
             return existing
-        _validate_sources(db, document_ids, hits, user_id)
+        validate_sources(db, document_ids, hits, user_id)
         validate_subject(db, body.subject_id)
         db.add(course)
         db.flush()
-        for index, (planned, item) in enumerate(zip(outline.lessons, items), 1):
-            objectives = [str(value).strip() for value in item.objectives if str(value).strip()]
-            content = item.content_md.strip()
-            lesson_title = item.title.strip() or planned.title.strip()
-            if not objectives or not content or not lesson_title:
-                # 内容不足时回滚整个事务，前面已 flush 的课程也不会留下。
-                raise HTTPException(422, "课时内容不足，请重试")
+        for item in items:
             db.add(CourseLesson(
-                user_id=user_id, course_id=course.id, order_index=index,
-                title=lesson_title, objectives=objectives,
-                content_md=content, status="not_started", quiz_id=None,
+                user_id=user_id, course_id=course.id, order_index=item.order_index,
+                title=item.title, objectives=item.objectives,
+                content_md=item.content_md, status="not_started", quiz_id=None,
                 estimated_minutes=minutes,
             ))
         db.flush()
@@ -551,7 +512,7 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
             raise HTTPException(409, "练习已替换，请读取当前练习确认上次结果")
         if course.stable_version != version:
             raise HTTPException(409, "课程在生成期间发生变化，请重试")
-        _validate_sources(db, document_ids, hits, user_id)
+        validate_sources(db, document_ids, hits, user_id)
         quiz = Quiz(user_id=user_id, title=title,
                     document_ids=document_ids)
         db.add(quiz)

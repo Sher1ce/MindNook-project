@@ -212,7 +212,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 2C2G 容器内，PDF/ArXiv 解析（同步上传、后台入库、重建索引、论文下载解析）和 PDF 弱页检测、页图渲染、补识与课程生成共享一个进程内名额。同步请求满载返回 503 并带 `Retry-After: 2`。同一工作线程内的嵌套 PDF 处理复用名额。
 后台文档已提交为 `processing`，满载时保留文件及状态，由应用的单线程入库执行器定期重试，进程重启时沿用待处理文档恢复流程。
 
-课程生成覆盖整课生成、冷启动、整课及单节讲义重生成和智能体建课工具。课程生成使用最多 120 秒的截止时间，智能体工具沿用更早的调用截止时间。同步超时返回 504，智能体工具沿用可重试信封，执行中的工作在真正结束时释放名额。已持久化的同请求 ID 可直接回放。冷启动和资料挂载的请求、响应模型拆到 `backend/app/schemas/course_bootstrap.py`，归教域。应用入口负责后台重试生命周期与 HTTP 超时映射。
+课程生成覆盖整课生成、冷启动、整课及单节讲义重生成和智能体建课工具。课程生成使用最多 120 秒的截止时间，智能体工具沿用更早的调用截止时间。含资料的整课生成各用一次模型调用校验大纲与讲义，冷启动最多调用两次。同步超时返回 504，智能体工具沿用可重试信封，执行中的工作在真正结束时释放名额。已持久化的同请求 ID 可直接回放。冷启动和资料挂载的请求、响应模型拆到 `backend/app/schemas/course_bootstrap.py`，归教域。应用入口负责后台重试生命周期与 HTTP 超时映射。
 
 ## 完整模块归属
 
@@ -301,7 +301,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/platform/heavy_work.py` | shared | service | 单 worker 重任务准入、满载重试契约与课程超时上限 |
 | `backend/app/services/materials/content_search.py` | 资 | service | 资料正文级搜索：FTS5 优先、无索引/无命中 LIKE 降级并标注 engine |
 | `backend/app/services/teaching/course_bootstrap.py` | 教 | service | 极简冷启动建课（outline_only/exam_reverse/hybrid）、先修知识点拓扑与盲区提示、随学随拍（Just-in-Time Grounding）挂载材料升级为 grounded |
-| `backend/app/services/teaching/course_generation.py` | 教 | service | 课程生成的名额、截止时间和超时回滚 |
+| `backend/app/services/teaching/course_evidence.py` | 教 | service | 提取课程范围内的资料片段，校验原文引用，并在保存前复核来源 |
+| `backend/app/services/teaching/course_generation.py` | 教 | service | 课程生成的名额、截止时间、限时恢复与失败回滚 |
 | `backend/app/services/materials/document_scope.py` | 资 | service | 只读反推资料课程/讲次归属（课程来源/课时标记/标题/章节），无法判定返回空与 reason |
 | `backend/app/services/teaching/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/teaching/lesson_refiner.py` | 教 | service | 单节讲义重写与例题扩写，修复旧课程及知识点的学科归属 |
@@ -323,7 +324,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/materials/document_ingest.py` | 资 | service | 上传归类意图、后台恢复、受所有者限制的归类与课程建议投影 |
 | `backend/app/services/materials/document_organizer.py` | 资 | service | 跨格式相似资料发现与可逆折叠 |
 | `backend/app/services/materials/document_repair.py` | 资 | service | PDF 弱页检测、单页 PNG 渲染与局部 OCR/视觉自愈更新 |
-| `backend/app/services/materials/documents.py` | 资 | service | 文档持久化、原始层/清洗层落库、索引/清理/状态；混有通用 owned 所有权校验 |
+| `backend/app/services/materials/documents.py` | 资 | service | 原件保存与同账号上传去重，清洗结果、活动片段与全文索引同事务更新，通用所有权校验 |
 | `backend/app/services/materials/downloads.py` | 入 | service | 逐跳校验并固定公开网络地址的有界下载 |
 | `backend/app/services/review/due_service.py` | shared | service | SRS/延迟复测/错题复做三类到期事实归一化为统一 DueItem 与只读诊断，不接配额/计划 |
 | `backend/app/services/platform/entry_compat.py` | shared | service | R7 四旧入口只读兼容投影、旧 ReviewOut 序列化与弃用响应头/调用日志，不写事实或完成账 |
@@ -374,7 +375,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/teaching/exam_grading.py` | 教 | service | 封卷后可恢复判分、租约fencing和证据副作用 |
 | `backend/app/services/teaching/exam_guard.py` | 教 | service | 持久考试问答/可视化锁及辅助答案入口守卫 |
 | `backend/app/services/materials/quotes.py` | 资 | service | 北京时间日确定性名言、偏好/收藏和种子导入 |
-| `backend/app/services/agent/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答 |
+| `backend/app/services/agent/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答，记录检索候选与耗时 |
 | `backend/app/services/agent/research_web.py` | 聊 | service | 研究联网额度、公开域优先抓取、限额降级与引用选段 |
 | `backend/app/services/agent/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
 | `backend/app/services/agent/harness_graph.py` | 聊 | service | LangGraph 上下文压缩、有来源的偏好注入、工具生命周期事件、数学验算与画板修复 |
@@ -387,7 +388,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/workspace.py` | 聊 | service | 单根目录沙箱学习工作区文件读写与回收站 |
 | `backend/app/services/agent/llm.py` | 聊 | service | OpenAI 兼容 `tools` / `tool_calls` 请求与流式/非流式解析（按 `tool_call_id` 回填） |
 | `backend/app/services/review/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |
-| `backend/app/services/materials/retrieval.py` | 资 | service | 用户/材料/章节范围的 FTS5+可选向量混合召回 |
+| `backend/app/services/materials/retrieval.py` | 资 | service | 用户、资料和章节范围内的 FTS5 与可选向量召回，记录候选数、返回数和耗时 |
 | `backend/app/services/materials/cloud_rerank.py` | 资 | service | 数学术语扩展、排名融合和可选云端嵌入/重排 |
 | `backend/app/services/review/review_queue.py` | 复 | service | 北京时间配额、学科均衡及到期队列，复用 SRS 日期 |
 | `backend/app/services/materials/search.py` | 资 | service | Unicode 字面匹配、事件 JSON 叶值检索和摘要，被教学查询复用 |
@@ -574,7 +575,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/teaching/adaptive.py` | 知 `backend/app/services/knowledge/mastery_policy.py`<br>shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/teaching/analogies.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/summarize.py`<br>shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/teaching/answer_key.py` | 资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/sections.py` |
-| `backend/app/services/teaching/course_bootstrap.py` | 资 `backend/app/services/materials/documents.py`<br>shared `backend/app/services/platform/auth_context.py` |
+| `backend/app/services/teaching/course_bootstrap.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py` |
+| `backend/app/services/teaching/course_evidence.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py` |
 | `backend/app/services/teaching/courses.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/prompts.py` |
 | `backend/app/services/teaching/lesson_refiner.py` | 教：复用教域建课、课程进度和考试保护服务<br>教 `backend/app/services/teaching/course_generation.py` |
 | `backend/app/services/teaching/daily_plan.py` | 知 `backend/app/services/knowledge/profile.py`<br>复 `backend/app/services/review/srs.py` |

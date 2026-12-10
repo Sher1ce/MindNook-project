@@ -17,9 +17,9 @@ from ..knowledge.knowledge_evidence import add_evidence, recompute_understanding
 from .course_bootstrap import (
     CourseBootstrapIn, _bootstrap_point, _collect_document_text, _general_course_plan, _resolve_auto_subject_id,
 )
-from .course_generation import course_generation, time_left
+from .course_generation import course_generation, course_json_object, time_left
 from .courses import (
-    _guard_tool_write, _json_object, _touch, course_detail, course_lessons, course_status, grounding_notice_for,
+    _guard_tool_write, _touch, course_detail, course_lessons, course_status, grounding_notice_for,
     lesson_for, lesson_minutes, lesson_out, progress,
 )
 from .exam_guard import guard, guard_output
@@ -85,14 +85,7 @@ class _LessonDraft(BaseModel):
 
 def _parse_draft(text: str) -> _LessonDraft:
     text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text, flags=re.IGNORECASE)
-    try:
-        data = _json_object(text)
-    except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}")
-        if start < 0 or end <= start:
-            raise
-        data = _json_object(text[start:end + 1])
-    return _LessonDraft.model_validate(data)
+    return _LessonDraft.model_validate(course_json_object(text, allow_wrapped=True))
 
 
 def _prompt_text(value: str, max_bytes: int) -> str:
@@ -113,7 +106,7 @@ def _judge_micro_check(messages: list[dict[str, str]]) -> _MicroCheckGrade | Non
             continue
         try:
             text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.IGNORECASE)
-            return _MicroCheckGrade.model_validate(_json_object(text))
+            return _MicroCheckGrade.model_validate(course_json_object(text))
         except (ValueError, TypeError) as exc:
             if isinstance(llm, FakeLLM):
                 return None
@@ -284,7 +277,9 @@ def _regenerate_course_content(db, course, deadline) -> CourseDetail:
     db.rollback()  # 生成期间释放数据库事务。
     try:
         plan = _general_course_plan(body, deadline)
-    except (LLMError, ValueError, TypeError) as exc:
+    except HTTPException as exc:
+        if exc.status_code != 502:
+            raise
         time_left(deadline)
         raise HTTPException(502, "课程重新生成失败，请稍后重试") from exc
     time_left(deadline)

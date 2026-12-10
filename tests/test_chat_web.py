@@ -90,6 +90,14 @@ def chat_path(client):
     return f"/api/chat/sessions/{response.json()['id']}/messages"
 
 
+@pytest.fixture(autouse=True)
+def unavailable_public_search(monkeypatch):
+    def offline(*args, **kwargs):
+        raise httpx.ConnectError("Offline public search")
+
+    monkeypatch.setattr(httpx, "get", offline)
+
+
 @pytest.fixture
 def configured_search(monkeypatch):
     monkeypatch.setattr(get_settings(), "tavily_api_key", "test-key")

@@ -95,6 +95,10 @@ def test_generate_course_outline_and_lessons(client, document):
         assert lesson["objectives"] and all(lesson["objectives"])
         assert lesson["content_md"].startswith("# ")
         assert "$" in lesson["content_md"]
+        citations = data["bootstrap_meta"]["lesson_evidence"][index - 1]
+        assert citations[0]["document_id"] == document["id"]
+        assert citations[0]["chunk_id"] and citations[0]["locator"] and citations[0]["quote"]
+        assert f"[L{citations[0]['source_id']}]" in lesson["content_md"]
         assert lesson["estimated_minutes"] == 80  # 8 小时 × 60 / 6 课
         assert lesson["quiz_id"] is None
     listing = client.get("/api/courses").json()
@@ -137,7 +141,7 @@ def test_generate_failure_does_not_persist(client, document, monkeypatch):
     response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
     assert response.status_code == 502
     assert isinstance(response.json()["detail"], str) and response.json()["detail"]
-    assert len(calls) == 2  # 大纲一次格式重试后失败
+    assert len(calls) == 1  # 大纲失败后直接结束，未调用讲义模型
     assert client.get("/api/courses").json() == []
 
 
@@ -167,6 +171,38 @@ def test_generate_mismatched_lesson_count_does_not_persist(client, document, mon
     monkeypatch.setattr(FakeLLM, "chat", short)
     response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
     assert response.status_code == 502
+    assert client.get("/api/courses").json() == []
+
+
+@pytest.mark.parametrize("defect", ["quote", "order", "title", "source", "placeholder"])
+def test_generate_rejects_inconsistent_content_evidence(client, document, monkeypatch, defect):
+    original = FakeLLM.chat
+    stages = []
+
+    def inconsistent(self, messages, **kwargs):
+        stages.append(messages[0]["content"])
+        result = original(self, messages, **kwargs)
+        if "任务：课时内容" not in messages[0]["content"]:
+            return result
+        data = json.loads(result)
+        lesson = data["lessons"][0]
+        if defect == "quote":
+            lesson["evidence"][0]["quote"] = "资料中不存在的引用内容应当导致整轮讲义校验失败。"
+        elif defect == "order":
+            lesson["order_index"] = 2
+        elif defect == "title":
+            lesson["title"] += " 与大纲不同"
+        elif defect == "source":
+            lesson["evidence"][0]["source_id"] = 999
+        else:
+            lesson["content_md"] = "讲义尚未生成。"
+        return json.dumps(data, ensure_ascii=False)
+
+    monkeypatch.setattr(FakeLLM, "chat", inconsistent)
+    response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
+    assert response.status_code == 502 and "重试" in response.json()["detail"]
+    assert len(stages) == 2
+    assert "任务：课程大纲" in stages[0] and "任务：课时内容" in stages[1]
     assert client.get("/api/courses").json() == []
 
 

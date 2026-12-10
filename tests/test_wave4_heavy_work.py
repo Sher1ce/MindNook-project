@@ -114,7 +114,7 @@ def test_course_http_and_agent_worker_share_admission(client, document, monkeypa
         assert 100 < course_generation.time_left(deadline) < 120
         entered.set()
         assert release.wait(10)
-        return original(body, deadline, offline=True)
+        return original(body, deadline)
 
     monkeypatch.setattr(course_bootstrap, "_general_course_plan", block_model)
     args = {"title": "课程任务", "goal": "学会课程核心知识"}
@@ -154,7 +154,7 @@ def test_course_deadline_returns_retryable_timeout_without_writing(client, docum
     payload = {"document_ids": [document["id"]], "request_id": "budgeted"}
     response = client.post("/api/courses/generate", json=payload)
     assert response.status_code == 504 and "重试" in response.json()["detail"]
-    assert requests == [119.75, 119.75]
+    assert requests == [55.0, 55.0]
     assert db_session.scalars(select(Course.id)).all() == []
     assert client.post("/api/courses/generate", json=payload).status_code == 200
 
@@ -167,7 +167,7 @@ def test_agent_timeout_keeps_admission_until_worker_exits(client, db_session, mo
     def slow_plan(body, deadline, **kwargs):
         entered.set()
         assert release.wait(5)
-        return plan(body, deadline, offline=True)
+        return plan(body, deadline)
 
     def observe_worker(*args, **kwargs):
         try:

@@ -14,7 +14,7 @@ from ...schemas.content import DocumentAssistantDraft
 from . import curation_changes
 from .chunking import OVERLAP, chunk_pages
 from .documents import (
-    ANSWER_ROLES, _ANSWER_HEADING, document_write, has_folded_relation, is_answer_document, owned_document,
+    ANSWER_HEADING, ANSWER_ROLES, document_write, has_folded_relation, is_answer_document, owned_document,
 )
 from .parsing import ParsedPage
 
@@ -83,7 +83,7 @@ def assistant_analyze(db: Session, user_id: str, doc_id: str) -> dict:
     frozen = _snapshot(db, document)
     segments = _segments(frozen)
     base_hash = curation_changes.digest(frozen)
-    if is_answer_document(document) or any(_ANSWER_HEADING.search(row["text"]) for row in segments):
+    if is_answer_document(document) or any(ANSWER_HEADING.search(row["text"]) for row in segments):
         return _degraded(base_hash, "答案资料仅支持手动编辑。")
     payload, supplied = _prompt_payload(document, segments)
     if supplied:
@@ -264,9 +264,9 @@ def assistant_apply(db: Session, user_id: str, doc_id: str, body: DocumentAssist
             if not corrected.strip() or not corrected_clean.strip():
                 raise HTTPException(422, "校订后的文档不能为空")
         was_answer = is_answer_document(document) or any(
-            _ANSWER_HEADING.search(row["text"]) for row in _segments(frozen))
+            ANSWER_HEADING.search(row["text"]) for row in _segments(frozen))
         will_be_answer = (was_answer or is_answer_document(document, title=title, role=role)
-                          or bool(corrected and _ANSWER_HEADING.search(corrected)))
+                          or bool(corrected and ANSWER_HEADING.search(corrected)))
         if will_be_answer and role not in ANSWER_ROLES:
             role = document.doc_role if document.doc_role in ANSWER_ROLES else "answer"
         changed = title != document.title or role != document.doc_role or bool(edits)

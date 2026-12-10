@@ -161,12 +161,12 @@ def create_study_course(db: Session, user_id: str, args: CreateStudyCourseArgs, 
     fallback = {}
     if partial_fallback:
         fallback = {
-            "warning": "课程大纲与大部分课时已成功生成，仅个别课时正文偏短，可进入对应课时点击「AI 重写本节」补全（非整课超时或离线模板）",
+            "warning": "课程大纲已生成，仍有课时的讲义待补全。可进入对应课时点击「AI 重写本节」。",
             "degraded_reason": "partial_lesson_fallback", "retryable": True,
         }
     elif degraded:
         fallback = {
-            "warning": "模型生成超时或失败，当前为离线基础骨架，建议稍后重试生成",
+            "warning": "课程内容待补全，请稍后重试生成。",
             "degraded_reason": "llm_generation_fallback", "retryable": True,
         }
     lesson_titles = list(db.scalars(

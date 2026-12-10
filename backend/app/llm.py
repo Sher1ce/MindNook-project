@@ -149,6 +149,14 @@ class LLMClient:
                 stream.close()
 
 
+def _fake_course_evidence(payload, index=0):
+    sources = payload.get("sources", [])
+    if not sources:
+        return []
+    source = sources[index % len(sources)]
+    return [{"source_id": source["source_id"], "quote": " ".join(source["text"].split())[:35]}]
+
+
 class FakeLLM:
     def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
                         max_tokens=8192, timeout=60):
@@ -252,6 +260,16 @@ class FakeLLM:
                              "By taking part in campus activities, students can develop useful skills "
                              "and build lasting friendships.",
             }, ensure_ascii=False)
+        if "按标题与目标规划循序渐进的通用课程" in task:
+            payload = json.loads(messages[1]["content"])
+            title = payload["title"]
+            topics = ("基本对象", "常用记号", "定义和判定", "典型推导", "反例分析", "综合题目", "迁移应用", "独立自检")
+            return json.dumps({"description": f"（测试模式）{title}", "lessons": [
+                {"title": f"{title[:60]} · {topic}", "objectives": [f"说明{topic}"], "key_points": [topic],
+                 "content_md": f"（测试模式）围绕{title[:60]}练习{topic}。任选一个熟悉的例子，列出前提、核对定义并记录结果。最后改动一个前提并重新验证。",
+                 "micro_checks": [f"能否用自己的例子解释{topic}？"]}
+                for topic in topics[:payload["lesson_count"]]
+            ]}, ensure_ascii=False)
         if "任务：极简冷启动建课" in task:
             payload = json.loads(messages[1]["content"])
             mode = str(payload.get("mode") or "outline_only")
@@ -260,6 +278,9 @@ class FakeLLM:
             toc = str(payload.get("toc_text") or "").strip()
             exam_text = str(payload.get("exam_text") or "").strip()
             toc_lines = [line.strip(" -#*\t") for line in toc.splitlines() if line.strip(" -#*\t")]
+            if not toc_lines:
+                toc_lines = [item["text"].splitlines()[0].strip(" #") for item in payload.get("sources", [])]
+                toc_lines = list(dict.fromkeys(toc_lines))
             if not toc_lines:
                 toc_lines = [f"第 {i} 章 {book}核心专题{i}" for i in range(1, 5)]
             lessons = []
@@ -278,6 +299,7 @@ class FakeLLM:
                     ),
                     "exam_weight": weight,
                     "question_types": q_types,
+                    "evidence": _fake_course_evidence(payload, idx - 1),
                     "knowledge_points": [
                         {"name": f"{heading[:16]}核心概念", "summary": f"{heading[:20]}的定义与判据", "importance": 5 if weight == "high" else 3}
                     ],
@@ -304,7 +326,8 @@ class FakeLLM:
             return json.dumps({
                 "title": f"（测试）{goal}课程",
                 "description": "（测试模式）依据所选资料规划课程，覆盖基础概念、方法与练习。",
-                "lessons": [{"title": f"第 {index + 1} 课：资料要点{index + 1}"}
+                "lessons": [{"title": f"第 {index + 1} 课：资料要点{index + 1}",
+                             "evidence": _fake_course_evidence(payload, index)}
                             for index in range(count)],
             }, ensure_ascii=False)
         if "任务：课时内容" in task:
@@ -313,6 +336,7 @@ class FakeLLM:
                 "order_index": index + 1,
                 "title": item["title"],
                 "objectives": [f"理解{item['title']}的核心概念", "能独立完成本课练习"],
+                "evidence": _fake_course_evidence(payload, index),
                 "content_md": (f"# {item['title']}\n\n（测试模式）本课依据资料讲解核心概念与适用条件。\n\n"
                                "## 核心概念\n- 定义与适用条件。\n- 公式 $a^2+b^2=c^2$。\n\n"
                                "## 示例\n1. 读题并整理已知条件。\n2. 代入公式完成计算。\n"),

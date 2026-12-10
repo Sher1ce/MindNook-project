@@ -123,14 +123,14 @@ def test_p1_05_generation_result_lookup_and_original_request_recovery(client, do
 
 
 @pytest.mark.parametrize("defect", ["outline_count", "duplicate", "missing", "gap", "title"])
-def test_p2_01_invalid_model_mapping_retries_without_saving(client, document, monkeypatch, defect):
+def test_p2_01_invalid_model_mapping_fails_without_saving(client, document, monkeypatch, defect):
     original = FakeLLM.chat
     calls = []
     def broken(self, messages, **kwargs):
+        calls.append(messages[0]["content"])
         value = json.loads(original(self, messages, **kwargs))
         if (defect == "outline_count" and "任务：课程大纲" in messages[0]["content"]):
             value["lessons"] = value["lessons"][:4]
-            calls.append(1)
         elif defect != "outline_count" and "任务：课时内容" in messages[0]["content"]:
             if defect == "duplicate":
                 value["lessons"][1]["order_index"] = 1
@@ -140,31 +140,27 @@ def test_p2_01_invalid_model_mapping_retries_without_saving(client, document, mo
                 value["lessons"][-1]["order_index"] = 99
             else:
                 value["lessons"][0]["title"] = "不属于本大纲"
-            calls.append(1)
         return json.dumps(value, ensure_ascii=False)
     monkeypatch.setattr(FakeLLM, "chat", broken)
     response = client.post("/api/courses/generate", json={"document_ids": [document["id"]], "duration_hours": 12})
     assert response.status_code == 502
-    assert len(calls) == 2
+    assert len(calls) == (1 if defect == "outline_count" else 2)
     assert client.get("/api/courses").json() == []
 
 
-def test_p2_01_retry_recovers_valid_mapping_and_sorts(client, document, monkeypatch):
+def test_p2_01_sorts_valid_mapping(client, document, monkeypatch):
     original = FakeLLM.chat
     calls = []
     def corrected(self, messages, **kwargs):
         value = json.loads(original(self, messages, **kwargs))
         if "任务：课时内容" in messages[0]["content"]:
             calls.append(1)
-            if len(calls) == 1:
-                value["lessons"][0]["order_index"] = 99
-            else:
-                value["lessons"].reverse()
+            value["lessons"].reverse()
         return json.dumps(value, ensure_ascii=False)
     monkeypatch.setattr(FakeLLM, "chat", corrected)
     data = generate_course(client, document)
     assert [item["order_index"] for item in data["lessons"]] == list(range(1, 7))
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("fallback", [False, True])

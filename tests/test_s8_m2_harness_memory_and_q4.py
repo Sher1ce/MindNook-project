@@ -6,7 +6,7 @@ from time import monotonic
 
 from sqlalchemy import select
 
-from app.llm import LLMError, LLMNotConfigured
+from app.llm import FakeLLM, LLMError
 from app.models import Course, KnowledgeEvidence, KnowledgePoint, now
 from app.models.memory_models import LearnerMemory, MemoryCreateIn
 from app.services.agent import agent_engine, ai_tools, chat_router_helpers
@@ -206,8 +206,8 @@ def test_normalize_timeout_preserves_normal_tool_limit():
     assert normalize_timeout(180.0, max_timeout=COURSE_CREATE_TOOL_TIMEOUT_SECONDS) == 120.0
 
 
-def test_course_tool_offline_persists_owned_course_and_rejects_outside_scope(
-    client, db_session, document, monkeypatch, caplog,
+def test_course_tool_offline_stays_retryable_without_saving_and_rejects_outside_scope(
+    client, db_session, document, monkeypatch,
 ):
     calls = []
 
@@ -224,30 +224,18 @@ def test_course_tool_offline_persists_owned_course_and_rejects_outside_scope(
     response = client.post("/api/ai/tools/create_study_course", json={"arguments": arguments})
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["status"] == "ok", result
-    course_id = result["data"]["course_id"]
-    assert result["data"]["title"] == "微积分"
-    assert result["data"]["url"] == f"/courses/{course_id}"
-    assert result["data"]["degraded"] is True
-    assert result["data"]["warning"] == "模型生成超时或失败，当前为离线基础骨架，建议稍后重试生成"
+    assert result["reason_code"] == "UNAVAILABLE" and result["retryable"] is True
     assert [mode for mode, _ in calls] == [True, False]
-    assert 100 < calls[0][1] <= 120
-    assert "general_course_generation_fallback error=provider unavailable" in caplog.text
-    course = db_session.get(Course, course_id)
-    assert course.user_id == "local" and course.source_document_ids == []
-    detail = client.get(f"/api/courses/{course_id}").json()
-    assert result["data"]["lesson_titles"] == [lesson["title"] for lesson in detail["lessons"]]
-    assert detail["bootstrap_meta"]["degraded"] is True
-    assert all("微检查" in lesson["content_md"] for lesson in detail["lessons"])
-    bootstrap = client.post("/api/courses/bootstrap", json={**arguments, "document_ids": []})
-    assert bootstrap.status_code == 200 and bootstrap.json()["bootstrap_meta"]["degraded"] is True
+    assert 0 < calls[1][1] <= calls[0][1] <= 120
+    assert db_session.scalars(select(Course.id)).all() == []
+
+    bootstrap = client.post("/api/courses/bootstrap", json=arguments)
+    assert bootstrap.status_code == 502 and "重试" in bootstrap.json()["detail"]
+    assert db_session.scalars(select(Course.id)).all() == []
 
 
 def test_chat_agent_exposes_course_tool_and_uses_persisted_link(db_session, monkeypatch):
-    def offline():
-        raise LLMNotConfigured("offline")
-
-    monkeypatch.setattr(course_bootstrap, "get_fast_llm", offline)
+    monkeypatch.setattr(course_bootstrap, "get_fast_llm", FakeLLM)
     actual_call = ai_tools.call
 
     def call(name, arguments, *, timeout, **kwargs):

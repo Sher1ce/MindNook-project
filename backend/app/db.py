@@ -82,6 +82,16 @@ _REQUIRED_INDEXES = (
 _DOCUMENT_CLEAN_COLUMNS = (("content_clean", "TEXT"), ("clean_stats", "JSON"))
 
 
+def ensure_document_upload_hash(target_engine) -> None:
+    with target_engine.begin() as connection:
+        columns = {col["name"] for col in inspect(connection).get_columns("documents")}
+        if "upload_hash" not in columns:
+            connection.execute(text("ALTER TABLE documents ADD COLUMN upload_hash VARCHAR(64)"))
+        if "user_id" in columns:
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_documents_owner_upload_hash "
+                                    "ON documents (user_id, upload_hash)"))
+
+
 def ensure_document_clean_columns(target_engine) -> None:
     """按 init_db 的幂等风格补齐 documents 清洗层列；离线回填可对数据库副本复用。"""
     if target_engine.dialect.name != "sqlite":
@@ -95,6 +105,7 @@ def ensure_document_clean_columns(target_engine) -> None:
         for column, definition in _DOCUMENT_CLEAN_COLUMNS:
             if column not in present:
                 connection.execute(text(f"ALTER TABLE documents ADD COLUMN {column} {definition}"))
+    ensure_document_upload_hash(target_engine)
 
 
 def ensure_assistant_schema(target_engine) -> None:
@@ -386,6 +397,7 @@ def init_db() -> None:
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
             )
     migrate_b1_schema(engine)
+    ensure_document_upload_hash(engine)
     # 列迁移完成后再补性能索引，避免引用尚未补上的 understanding_status 等列。
     try:
         ensure_performance_indexes()

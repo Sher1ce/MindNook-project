@@ -10,6 +10,7 @@ __all__ = ['Document', 'PaperAnalysis', 'PaperGuide', 'PaperComparison', 'Chunk'
 
 class Document(Identity, Owned, Created, Base):
     __tablename__ = "documents"
+    __table_args__ = (Index("ix_documents_owner_upload_hash", "user_id", "upload_hash"),)
     chapter_id: Mapped[str | None] = mapped_column(ForeignKey("chapters.id", ondelete="SET NULL"), index=True)
     subject_id: Mapped[str | None] = mapped_column(
         ForeignKey("subjects.id", ondelete="SET NULL"), index=True
@@ -23,6 +24,7 @@ class Document(Identity, Owned, Created, Base):
     )
     source_url: Mapped[str | None] = mapped_column(Text)
     file_path: Mapped[str | None] = mapped_column(Text)
+    upload_hash: Mapped[str | None] = mapped_column(String(64))
     tags: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(20), default="processing")
     summary: Mapped[str] = mapped_column(Text, default="")

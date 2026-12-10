@@ -8,6 +8,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from time import perf_counter
 
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
@@ -321,6 +322,10 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
     return messages
 
 
+def _log_search(stage: str, **metrics) -> None:
+    logger.debug("research_%s_search %s", stage, metrics, extra={"research_metrics": {"stage": stage, **metrics}})
+
+
 def run(db: Session, plan: Plan):
     """生成 stage 事件并填充 plan；最后一条 stage 是 generate。"""
     settings = get_settings()
@@ -331,6 +336,7 @@ def run(db: Session, plan: Plan):
     plan.usage_limit, plan.usage_today = usage["usage_limit"], usage["usage_today"]
     recent_ctx = _recent_query_context(db, plan.session_id)
 
+    started = perf_counter()
     w_route = wisdom_router.route_wisdom(
         db,
         current_user_id(),
@@ -341,11 +347,13 @@ def run(db: Session, plan: Plan):
         page_context=plan.page_context,
         allow_answer_reveal=True,
     )
+    local_ms = (perf_counter() - started) * 1000
     if w_route.wisdom_active and w_route.scope_kind == "empty":
         plan.wisdom_route = w_route
         plan.hits = []
         plan.coverage_score = 0.0
         plan.skip_reason = "off" if plan.web_search == "off" else "scope_empty"
+        _log_search("local", route="wisdom", scope="empty", hits=0, elapsed_ms=round(local_ms, 2))
         plan.wisdom_event = {
             "action": w_route.decision.action,
             "reason_code": w_route.decision.reason_code,
@@ -412,8 +420,12 @@ def run(db: Session, plan: Plan):
             "diagnosis": w_route.diagnosis,
         }
     else:
+        started = perf_counter()
         plan.hits = retrieve(db, plan.question, plan.document_ids or None)
+        local_ms += (perf_counter() - started) * 1000
     plan.coverage_score = coverage(plan.question, [hit.chunk.text for hit in plan.hits])
+    _log_search("local", route="wisdom" if w_route.wisdom_active else "direct", hits=len(plan.hits),
+                coverage=round(plan.coverage_score, 4), elapsed_ms=round(local_ms, 2))
     local_ok = bool(plan.hits) and plan.coverage_score >= settings.chat_web_coverage_threshold
     key = config.tavily_api_key
 
@@ -440,7 +452,10 @@ def run(db: Session, plan: Plan):
         else:
             queries = rewrite_queries(plan.question, rewrite_llm)
         plan.search_query = " | ".join(queries)
+        started = perf_counter()
         yield from search_and_fetch(plan, queries, lambda: reserve_usage(db, plan.usage_limit), lambda: usage_today(db))
+        _log_search("web", searches=plan.web_searches, candidates=len(plan.results), pages_read=plan.pages_read,
+                    sources=len(plan.sources), reason=plan.skip_reason, elapsed_ms=round((perf_counter() - started) * 1000, 2))
 
     plan.suggest_ingest = build_suggestions(db, plan)
     plan.messages = build_messages(db, plan)

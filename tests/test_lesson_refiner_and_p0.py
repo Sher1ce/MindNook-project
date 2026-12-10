@@ -261,59 +261,41 @@ def test_concurrent_heal_counts_each_row_once(client, db_session, course_lesson)
     assert sorted((r.json()["healed_courses"], r.json()["healed_points"]) for r in responses) == [(0, 0), (1, 2)]
 
 
-def test_parallel_markdown_generation_retries_and_preserves_order(monkeypatch, caplog):
-    entered = Barrier(2, timeout=5)
-    attempts = {"队列": 0, "栈": 0, "链表": 0}
-    outline = [{"title": title, "objectives": ["讲清操作"], "key_points": [title]} for title in attempts]
+def test_general_syllabus_recovery_fills_missing_content_and_preserves_order(monkeypatch):
+    topics = ["队列", "栈", "链表"]
     modes = []
-    backoffs = []
-    worker_counts = []
-
-    def pool_factory(*, max_workers):
-        worker_counts.append(max_workers)
-        return ThreadPoolExecutor(max_workers=max_workers)
 
     class Model:
-        def chat_once(self, messages, *, json_mode, max_tokens, timeout):
-            if max_tokens == 1600:
-                modes.append(json_mode)
-                if json_mode:
-                    raise LLMError("JSON mode unavailable")
-                return json.dumps({"description": "线性结构", "lessons": outline})
-            assert not json_mode and max_tokens == 1800 and timeout == 35.0
-            title = json.loads(messages[-1]["content"])["lesson"]["title"]
-            attempts[title] += 1
-            if attempts[title] == 1 and title in {"队列", "栈"}:
-                entered.wait()
-            if title == "栈":
-                raise LLMError("provider failure") from RuntimeError("upstream cause")
-            return f"# {title}\n\n" + f"{title}示例：解释元素的存储和取出顺序。" * 4 + "\n\n## 微检查\n- 如何插入？\n- 如何删除？"
+        def chat_once(self, messages, *, json_mode, **kwargs):
+            modes.append(json_mode)
+            lessons = [
+                {"title": title, "objectives": ["讲清操作"], "key_points": [title],
+                 "content_md": "" if title == "栈" and json_mode else f"{title}示例：解释元素的存储和取出顺序。" * 4}
+                for title in topics
+            ]
+            return json.dumps({"description": "线性结构", "lessons": lessons})
 
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
-    monkeypatch.setattr(course_bootstrap, "ThreadPoolExecutor", pool_factory)
-    monkeypatch.setattr(course_bootstrap.time, "sleep", backoffs.append)
     plan = course_bootstrap._general_course_plan(course_bootstrap.CourseBootstrapIn(title="数据结构"), None)
     assert modes == [True, False]
-    assert worker_counts == [2]
-    assert backoffs == [0.8, 1.6]
-    assert attempts == {"队列": 1, "栈": 3, "链表": 1}
-    assert [lesson["title"] for lesson in plan["lessons"]] == list(attempts)
-    assert plan["degraded"] and plan["partial_fallback"]
-    assert "讲义暂未生成" in plan["lessons"][1]["content_md"]
-    assert "讲义暂未生成" not in plan["lessons"][0]["content_md"]
-    assert "cause=RuntimeError('upstream cause')" in caplog.text
+    assert [lesson["title"] for lesson in plan["lessons"]] == topics
+    assert not plan["degraded"] and not plan["partial_fallback"]
+    assert all("解释元素的存储和取出顺序" in lesson["content_md"] for lesson in plan["lessons"])
 
 
 def test_create_study_course_reports_partial_lesson_fallback(client, monkeypatch):
+    modes = []
+
     class Model:
-        def chat_once(self, messages, *, max_tokens, **kwargs):
-            if max_tokens == 1600:
-                return json.dumps({"description": "线性结构", "lessons": [
-                    {"title": "队列", "objectives": ["解释出队"], "content_md": "这是已有完整讲义。" * 8},
-                    {"title": "栈", "objectives": ["解释出栈"]},
-                    {"title": "链表", "objectives": ["解释插入"], "content_md": "这是已有完整讲义。" * 8},
-                ]})
-            raise LLMError("lesson provider unavailable")
+        def chat_once(self, messages, *, json_mode, **kwargs):
+            modes.append(json_mode)
+            if not json_mode:
+                raise LLMError("lesson provider unavailable")
+            return json.dumps({"description": "线性结构", "lessons": [
+                {"title": "队列", "objectives": ["解释出队"], "content_md": "这是已有完整讲义。" * 8},
+                {"title": "栈", "objectives": ["解释出栈"]},
+                {"title": "链表", "objectives": ["解释插入"], "content_md": "这是已有完整讲义。" * 8},
+            ]})
 
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
     response = client.post("/api/ai/tools/create_study_course", json={
@@ -323,11 +305,13 @@ def test_create_study_course_reports_partial_lesson_fallback(client, monkeypatch
     result = response.json()
     assert result["status"] == "ok", result
     data = result["data"]
+    assert modes == [True, False]
     assert data["degraded"] is True and data["partial_fallback"] is True
     assert data["degraded_reason"] == "partial_lesson_fallback"
     assert "AI 重写本节" in data["warning"]
-    assert "非整课超时或离线模板" in data["warning"]
-    assert "离线基础骨架" not in data["warning"]
+    lessons = client.get(f"/api/courses/{data['course_id']}").json()["lessons"]
+    assert "讲义暂未生成" in lessons[1]["content_md"]
+    assert "这是已有完整讲义" in lessons[0]["content_md"]
 
 
 def test_deploy_cloud_dry_run():
@@ -386,7 +370,7 @@ def test_regenerate_whole_course_preserves_failed_plan_and_relinks_points(
     assert result["bootstrap_meta"]["degraded"] is False
     assert result["description"] == "新课程"
     assert result["lessons"][0]["id"] != old_id
-    assert calls == [(True, 1600), (False, 1600), (True, 1600)]
+    assert calls == [(True, 6000), (False, 6000), (True, 6000)]
     db_session.expire_all()
     assert db_session.scalar(select(CourseLesson.id).where(CourseLesson.id == old_id)) is None
     assert db_session.scalar(select(LessonPoint.point_id).where(

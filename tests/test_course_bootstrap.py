@@ -3,9 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from threading import Barrier, BoundedSemaphore
 
+import pytest
 from sqlalchemy import select
 
-from app.llm import LLMNotConfigured
+from app.llm import FakeLLM, LLMNotConfigured
 from app.models import Course, CourseLesson, KnowledgePoint, KnowledgePrerequisite, LessonPoint, Subject
 from app.services.teaching import course_bootstrap
 from app.services.agent import research
@@ -38,15 +39,20 @@ def test_bootstrap_concurrent_requests_replay_one_course(client, db_session, mon
 
 
 def test_bootstrap_deduplicates_normalized_point_names_across_lessons(client, db_session, monkeypatch):
+    def lesson(title, names):
+        return {"title": title, "objectives": [f"解释{title}的定义并应用到一个练习中"],
+                "content_md": f"## {title}\n\n先写出定义及适用条件，逐项核对题目给出的条件。遇到边界情况时，构造反例检验每一项条件的必要性。",
+                "knowledge_points": [{"name": name} for name in names]}
+
     class RepeatedPointsModel:
         def chat_once(self, *args, **kwargs):
             return json.dumps({"lessons": [
-                {"title": "极限", "knowledge_points": [{"name": " 极限 "}, {"name": "极限"}]},
-                {"title": "导数", "knowledge_points": [{"name": "导数"}, {"name": "极限"}, {"name": "高阶导数"}]},
+                lesson("极限", [" 极限 ", "极限"]),
+                lesson("导数", ["导数", "极限", "高阶导数"]),
             ]})
 
     monkeypatch.setattr(course_bootstrap, "get_llm", RepeatedPointsModel)
-    response = client.post("/api/courses/bootstrap", json={"title": "微积分"})
+    response = client.post("/api/courses/bootstrap", json={"title": "微积分", "toc_text": "极限\n导数"})
     assert response.status_code == 200, response.text
     detail = response.json()
     first_lesson, second_lesson = [lesson["id"] for lesson in detail["lessons"]]
@@ -61,6 +67,35 @@ def test_bootstrap_deduplicates_normalized_point_names_across_lessons(client, db
     assert set(db_session.execute(select(KnowledgePrerequisite.point_id, KnowledgePrerequisite.prerequisite_id))) == {
         (points[1]["id"], points[0]["id"]), (points[2]["id"], points[1]["id"]),
     }
+
+
+@pytest.mark.parametrize("recovery_succeeds", [True, False])
+def test_bootstrap_timeout_recovers_or_leaves_request_retryable(client, db_session, monkeypatch, recovery_succeeds):
+    calls = []
+
+    class Model(FakeLLM):
+        def chat_once(self, messages, *, json_mode, timeout, **kwargs):
+            calls.append((json_mode, timeout))
+            if json_mode or not recovery_succeeds:
+                raise TimeoutError("provider timeout")
+            return super().chat_once(messages, json_mode=json_mode, timeout=timeout, **kwargs)
+
+    monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
+    payload = {"title": "微积分", "goal": "用定义判断函数极限", "request_id": "bootstrap-timeout"}
+    response = client.post("/api/courses/bootstrap", json=payload)
+    assert [json_mode for json_mode, _ in calls] == [True, False]
+    assert 0 < calls[1][1] < calls[0][1]
+    if recovery_succeeds:
+        assert response.status_code == 200, response.text
+        course = response.json()
+        assert not course["bootstrap_meta"]["degraded"]
+        assert all("微检查" in lesson["content_md"] for lesson in course["lessons"])
+    else:
+        assert response.status_code == 504 and "重试" in response.json()["detail"]
+        assert list(db_session.scalars(select(Course.id))) == []
+        monkeypatch.setattr(course_bootstrap, "get_fast_llm", FakeLLM)
+        assert client.post("/api/courses/bootstrap", json=payload).status_code == 200
+
 
 def test_bootstrap_outline_only_zero_text_course_and_thin_teaching(client, db_session, monkeypatch):
     """模式 1：outline_only（报书名/ISBN + 目录文本），0 正文即可开课，讲授与答疑显式携带 grounding_mode 与 grounding_notice。"""

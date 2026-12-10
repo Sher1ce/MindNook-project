@@ -132,6 +132,7 @@ class CourseTutorIn(BaseModel):
 
 class CourseOutlineLesson(BaseModel):
     title: Nonempty
+    evidence: list[dict] = Field(min_length=1, max_length=3)
 
 
 class CourseOutline(BaseModel):
@@ -145,6 +146,7 @@ class GeneratedCourseLesson(BaseModel):
     title: Nonempty
     objectives: list[Nonempty] = Field(default_factory=list, min_length=1)
     content_md: Nonempty
+    evidence: list[dict] = Field(min_length=1, max_length=3)
 
 
 class GeneratedCourseLessons(BaseModel):

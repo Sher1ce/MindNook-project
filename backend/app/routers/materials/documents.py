@@ -118,7 +118,7 @@ def _ingest_upload(db: Session, file: UploadFile, filename: str, suffix: str, *,
         if saved.status == "processing":
             document_ingest.enqueue_background_index(saved.id, ai_enhance=ai_enhance is True)
         return saved
-    return service.save_and_index(db, document, content, suffix, ai_enhance=ai_enhance is True)
+    return service.save_and_index(db, document, content, suffix, ai_enhance=ai_enhance is True, deduplicate=True)
 
 
 @router.post("/text", response_model=DocumentOut)
@@ -126,7 +126,8 @@ def ingest_text(body: TextIn, db: Session = Depends(get_db)):
     document = service.new_document(db, title=body.title, source_type="text", tags=body.tags, source_url=body.source_url,
                                     subject_id=body.subject_id, chapter_id=body.chapter_id)
     document.ingest_classification_mode = document_ingest.classification_mode(document, body.auto_classify)
-    return document_ingest.ingestion_out(db, service.save_and_index(db, document, body.text.encode("utf-8"), ".txt"))
+    saved = service.save_and_index(db, document, body.text.encode("utf-8"), ".txt", deduplicate=True)
+    return document_ingest.ingestion_out(db, saved)
 
 
 @router.get("/scopes")
@@ -227,7 +228,7 @@ def download_document(db: Session, url: str, source_type: str, title: str | None
     else:
         content, suffix = response.content, ".pdf"
     document.ingest_classification_mode = document_ingest.classification_mode(document, auto_classify)
-    return document_ingest.ingestion_out(db, service.save_and_index(db, document, content, suffix))
+    return document_ingest.ingestion_out(db, service.save_and_index(db, document, content, suffix, deduplicate=True))
 
 
 @router.post("/ingest-url", response_model=DocumentOut)
