@@ -485,6 +485,7 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
     if cloud:
         relative /= safe_user_slug(document.user_id)
     relative /= f"{document.id}{suffix}"
+    created = False
     try:
         path = STORAGE_ROOT / relative
         if cloud:
@@ -493,11 +494,9 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
             if path.resolve() != expected:
                 raise OSError("无效的上传文件路径")
         path.parent.mkdir(parents=True, exist_ok=True)
-        if cloud:
-            with path.open("xb") as handle:
-                handle.write(content)
-        else:
-            path.write_bytes(content)
+        with path.open("xb" if cloud else "wb") as handle:
+            created = True
+            handle.write(content)
         document.file_path = relative.as_posix()
         session.add(document)
         if commit:
@@ -507,6 +506,11 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
         return True
     except OSError as exc:
         logger.warning("document_save_failed document_id=%s error=%s", document.id, type(exc).__name__)
+        if created:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("partial_upload_cleanup_failed document_id=%s", document.id, exc_info=True)
         if not commit:
             raise
         document.status = "failed"
@@ -529,11 +533,11 @@ def _same_upload(document: Document, size: int, digest: str) -> bool:
         return False
 
 
-def _save_upload(session: Session, document: Document, content: bytes, suffix: str) -> Document:
+def _save_upload(session: Session, document: Document, content: bytes, suffix: str, *, commit: bool = True) -> Document:
     """Reserve a raw upload once per owner, even while its index is being prepared."""
     check_bytes(len(content))
     document.upload_hash = sha256(content).hexdigest()
-    with document_write(session):
+    with (document_write(session) if commit else nullcontext()):
         matches = session.scalars(select(Document).where(
             Document.user_id == document.user_id,
             or_(Document.upload_hash == document.upload_hash, Document.upload_hash.is_(None)),
@@ -571,11 +575,12 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         return index_document(session, document, commit=commit, prepared=prepared, ai_enhance=ai_enhance)
 
 
-def save_for_background_index(session: Session, document: Document, content: bytes, suffix: str) -> Document:
+def save_for_background_index(session: Session, document: Document, content: bytes, suffix: str,
+                              *, commit: bool = True) -> Document:
     """落盘文件并将文档标记为 processing，立即返回供后台串行线程池解析。"""
     document.status = "processing"
     document.error = None
     try:
-        return _save_upload(session, document, content, suffix)
+        return _save_upload(session, document, content, suffix, commit=commit)
     except OSError as exc:
         raise HTTPException(500, "文件保存失败，请检查磁盘空间与目录权限") from exc

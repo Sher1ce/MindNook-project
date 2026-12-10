@@ -9,6 +9,8 @@ from .knowledge import KnowledgePointOut
 
 __all__ = [
     "DocumentOut",
+    "DocumentUploadInspectionOut",
+    "DocumentSplitUploadOut",
     "DocumentDetail",
     "DocumentMergeIn",
     "DocumentMergeOut",
@@ -80,6 +82,24 @@ class DocumentOut(Output):
     char_count: int
     error: str | None
     created_at: Timestamp
+
+
+class DocumentUploadInspectionOut(Output):
+    filename: str
+    size_bytes: int
+    page_count: int | None
+    large_warning: bool
+    needs_split: bool
+    exceeds_single_limit: bool
+    recommended_parts: int
+    estimated_minutes: int
+    warning: str | None
+
+
+class DocumentSplitUploadOut(Output):
+    parts: list[DocumentOut]
+    total_pages: int
+    split_count: int
 
 
 class DocumentDetail(DocumentOut):

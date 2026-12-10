@@ -16,6 +16,7 @@ import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { DocumentAssistantModal } from "../components/library/DocumentAssistantModal";
 import { DuplicateMergeModal } from "../components/library/DuplicateMergeModal";
+import { LargeUploadDialog } from "../components/library/LargeUploadDialog";
 import { AutoOrganizeModal } from "../components/library/AutoOrganizeModal";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
@@ -172,7 +173,7 @@ export function LibraryPage() {
   const {
     busy, uploadState, uploadFailures, upload, operate, repairWeakPages,
     uploadItems, pendingClassification, setResolvedClassifications,
-    received, markManualSelection, dismissUploadItem,
+    received, markManualSelection, dismissUploadItem, largeUploadPrompt,
     selected, setSelected, toggleSelect, selectMany, runBulk, runBulkDelete,
   } = useLibraryActions({
     uploadSubjectId,
@@ -502,6 +503,7 @@ export function LibraryPage() {
       {assisting && <DocumentAssistantModal document={assisting} onClose={() => setAssisting(null)} onApplied={async () => { refresh(); await loadSubjects(); }} />}
       {deduping && <DuplicateMergeModal subjectId={subjectId} documents={documents} onClose={() => setDeduping(false)} onMerged={async () => { refresh(); await loadSubjects(); }} />}
       {autoOrganizing && <AutoOrganizeModal subjectId={subjectId} subjectName={activeSubject?.name} documents={documents} onClose={() => setAutoOrganizing(false)} onApplied={async () => { setAutoOrganizing(false); refresh(); await loadSubjects(); }} />}
+      {largeUploadPrompt && <LargeUploadDialog inspection={largeUploadPrompt.inspection} onChoose={largeUploadPrompt.resolve} />}
     </>
   );
 }

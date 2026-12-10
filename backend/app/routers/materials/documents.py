@@ -21,11 +21,12 @@ from ...schemas import (
     ArxivIn, AutoOrganizeApplyIn, AutoOrganizeApplyOut, AutoOrganizePreviewIn, AutoOrganizePreviewOut,
     DocumentAssistantAnalyzeOut, DocumentAssistantApplyIn, DocumentAssistantApplyOut,
     DocumentDetail, DocumentMergeIn, DocumentMergeOut, DocumentOut, DocumentPatch,
-    DocumentSummaryOut, DuplicateCandidatesOut, OK, SummarizeOut, TextIn, URLIn,
+    DocumentSplitUploadOut, DocumentSummaryOut, DocumentUploadInspectionOut, DuplicateCandidatesOut,
+    OK, SummarizeOut, TextIn, URLIn,
 )
 from ...services.materials import document_assistant, document_ingest, document_organizer, document_repair
 from ...services.materials import documents as service
-from ...services.materials import ocr
+from ...services.materials import ocr, pdf_split
 from ...services.platform import limits
 from ...services.platform.auth_context import current_user_id
 from ...services.platform.heavy_work import PDF_WORK, heavy_work_slot
@@ -85,6 +86,49 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
     if background:
         return service.document_out(db, document)
     return document_ingest.ingestion_out(db, document)
+
+
+def _read_large_upload(file: UploadFile) -> bytes:
+    content = file.file.read(limits.MAX_SPLIT_UPLOAD_BYTES + 1)
+    if len(content) > limits.MAX_SPLIT_UPLOAD_BYTES:
+        raise HTTPException(413, "文件超过 50MB，请先拆分或压缩后上传")
+    return content
+
+
+@router.post("/inspect-upload", response_model=DocumentUploadInspectionOut)
+def inspect_upload(file: UploadFile = File(...)):
+    filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
+    if Path(filename).suffix.lower() != ".pdf":
+        return pdf_split.inspect_upload_size(filename, len(_read_large_upload(file)))
+    try:
+        with heavy_work_slot(PDF_WORK):
+            return pdf_split.inspect_pdf_upload(
+                _read_large_upload(file), filename, limits.MAX_DOCUMENT_BYTES, limits.MAX_PDF_PAGES,
+            )
+    except pdf_split.PdfUploadError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/upload-split", response_model=DocumentSplitUploadOut)
+def upload_split_document(file: UploadFile = File(...), tags: str = Form(""),
+                          subject_id: str | None = Form(None), chapter_id: str | None = Form(None),
+                          auto_classify: bool | None = Form(None), ai_enhance: bool = Form(False),
+                          db: Session = Depends(get_db)):
+    filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
+    if Path(filename).suffix.lower() != ".pdf":
+        raise HTTPException(422, "仅支持 PDF 文件拆卷上传")
+    try:
+        with heavy_work_slot(PDF_WORK):
+            documents, total_pages = document_ingest.save_split_upload(
+                db, _read_large_upload(file), filename, tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
+                subject_id=subject_id, chapter_id=chapter_id, auto_classify=auto_classify,
+            )
+    except pdf_split.PdfUploadError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for document in documents:
+        if document.status == "processing":
+            document_ingest.enqueue_background_index(document.id, ai_enhance=ai_enhance)
+    return {"parts": service.documents_out(db, documents), "total_pages": total_pages, "split_count": len(documents)}
 
 
 def _ingest_upload(db: Session, file: UploadFile, filename: str, suffix: str, *, image: bool, tags: str,

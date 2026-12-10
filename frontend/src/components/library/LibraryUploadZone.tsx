@@ -88,7 +88,7 @@ export function LibraryUploadZone({
         <UploadCloud className="shrink-0 text-muted" size={18} aria-hidden="true" />
         <p className="text-sm font-medium text-text">拖拽文件到这里，或点击上传</p>
       </div>
-      <p className="text-sm text-muted">{documentFileFormats} · 单图 ≤ 10MB</p>
+      <p className="text-sm text-muted">{documentFileFormats} · 单图 ≤ 10MB · 大 PDF 自动预警拆卷</p>
       <input
         ref={inputRef}
         type="file"

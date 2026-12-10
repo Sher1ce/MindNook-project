@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     vision_api_key: str = ""
     vision_base_url: str = ""
     vision_timeout: float = Field(default=30.0, ge=5, le=90)
+    ocr_transcribe_url: str = ""
+    ocr_transcribe_key: str = ""
     tavily_api_key: str = ""
     allow_shared_llm_fallback: bool = True
     chat_web_coverage_threshold: float = Field(default=0.34, ge=0.1, le=0.9)

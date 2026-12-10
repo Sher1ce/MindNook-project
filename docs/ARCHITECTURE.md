@@ -2,71 +2,27 @@
 
 ### 小测验考试模式（2026-11-15，后端；未部署）
 
-教域 `exam_mode` 复用 QuizAttempt：开考即持久草稿，SQLite 写锁后采样 UTC，草稿 revision CAS；同用户部分唯一索引保证最多一场，开考/草稿/交卷沿用幂等请求表。
-`mode/time_limit_seconds/started_at/submitted_mode/timeout_unanswered/draft_json/judging_token/version`
-及状态、冻结题集、判分租约、揭示时间为新增列。`exam_migration` 幂等 ALTER，必要时事务重建
-score/submitted_at 可空性；旧 ID/分数/JSON/时间逐字保留，不推断旧卷活动类型。
-启动迁移失败阻断启动；正式库应先一致备份并在独占窗口部署，本批不操作运行库或 8000。
+教域 `exam_mode` 复用 QuizAttempt：开考即持久草稿，SQLite 写锁后采样 UTC，草稿 revision CAS；同用户部分唯一索引保证最多一场，开考/草稿/交卷沿用幂等请求表。 `mode/time_limit_seconds/started_at/submitted_mode/timeout_unanswered/draft_json/judging_token/version` 及状态、冻结题集、判分租约、揭示时间为新增列。`exam_migration` 幂等 ALTER，必要时事务重建 score/submitted_at 可空性；旧 ID/分数/JSON/时间逐字保留，不推断旧卷活动类型。 启动迁移失败阻断启动；正式库应先一致备份并在独占窗口部署，本批不操作运行库或 8000。
 
-`EXAM_MODE_ENABLED=false` 默认关闭新开考/估时（404），不阻止既有考试恢复/交卷。
-开关开启后新 `/quizzes/generate` 为 summative，准备响应只含元数据；课程/变式入口保持原语义。
-旧 standalone quiz 经显式 start 升为 summative，此后旧 submit 返回409；随堂测/变式禁止 start。
-`routers/teaching/quizzes` 增加 estimate、attempts/start、attempts/current、attempts/{id} GET/PATCH、
-submit、reconcile 与全局 attempts/active。start 输入 mode=normal|strict、可选 time_limit_seconds；
-也支持 timing_choice 三选一。strict 必须给1–86400整数秒；normal 无秒数使用建议，无 deadline。
-建议依据由 `exam_projection` 按实际题型/难度计算，含600秒缓冲及规则版本。
+`EXAM_MODE_ENABLED=false` 默认关闭新开考/估时（404），不阻止既有考试恢复/交卷。 开关开启后新 `/quizzes/generate` 为 summative，准备响应只含元数据；课程/变式入口保持原语义。 旧 standalone quiz 经显式 start 升为 summative，此后旧 submit 返回409；随堂测/变式禁止 start。 `routers/teaching/quizzes` 增加 estimate、attempts/start、attempts/current、attempts/{id} GET/PATCH、 submit、reconcile 与全局 attempts/active。start 输入 mode=normal|strict、可选 time_limit_seconds； 也支持 timing_choice 三选一。strict 必须给1–86400整数秒；normal 无秒数使用建议，无 deadline。 建议依据由 `exam_projection` 按实际题型/难度计算，含600秒缓冲及规则版本。
 
-截止为 `started_at+time_limit_seconds`，`now>=deadline` 后任何 attempt 读写均以已确认草稿封卷，忽略迟到答案；GET 只做轻量封卷，不调用模型。提交前保存/最终答案必须带 draft_revision，冲突409。
-封卷先提交，`exam_grading` 再以可接管租约和 token fencing 判分；失败返回202且保留不可变答案，
-显式 reconcile 重试待判题，不重判已判题。未答/pending 不写证据或错题，正确率分母仅已答已判题。
-每次最多处理5道待判题；主观题开考时仅冻结已有官方/用户参考，没有可靠参考则保持pending，
-不在考试中生成新参考或用学生答案反推评分依据；模型/写入失败可恢复，缺参考须重新准备题卷。
-证据沿用知域 add_evidence+重算，冻结知识点关联；未知独立性留null，辅助标志累计不能撤销。
-knowledge_evidence 回放同样排除进行中、未答及待判考试，不把未答转成暴露/错误证据。
+截止为 `started_at+time_limit_seconds`，`now>=deadline` 后任何 attempt 读写均以已确认草稿封卷，忽略迟到答案；GET 只做轻量封卷，不调用模型。提交前保存/最终答案必须带 draft_revision，冲突409。 封卷先提交，`exam_grading` 再以可接管租约和 token fencing 判分；失败返回202且保留不可变答案， 显式 reconcile 重试待判题，不重判已判题。未答/pending 不写证据或错题，正确率分母仅已答已判题。 每次最多处理5道待判题；主观题开考时仅冻结已有官方/用户参考，没有可靠参考则保持pending， 不在考试中生成新参考或用学生答案反推评分依据；模型/写入失败可恢复，缺参考须重新准备题卷。 证据沿用知域 add_evidence+重算，冻结知识点关联；未知独立性留null，辅助标志累计不能撤销。 knowledge_evidence 回放同样排除进行中、未答及待判考试，不把未答转成暴露/错误证据。
 
-题面/结果使用 `schemas/exam.py` 与 `exam_projection` 白名单，不包含答案、解析、原文引用或内部笔记。
-进行中 GET quiz 不含历史结果；提交结果仍不揭答案；显式 GET answers 或 POST reveal 设置 revealed_at，
-仅该接口提供冻结参考答案/解析，kp_analysis 始终不下发。旧 contract_version=0 结果维持兼容语义。
-get_db 请求守卫 `exam_guard` 从持久活动考试派生锁，阻止问答/可视化及可泄题辅助入口；
-不依赖浏览器开关，软关闭开关也不移除已开考的锁。辅助入口按用户保守拦截；普通随堂作答不建锁。
-问答流逐段输出前用新数据库连接复核；已开始的非流式问答返回前也复核。
-无请求/停机时只逻辑过期，恢复请求时物理封卷。
+题面/结果使用 `schemas/exam.py` 与 `exam_projection` 白名单，不包含答案、解析、原文引用或内部笔记。 进行中 GET quiz 不含历史结果；提交结果仍不揭答案；显式 GET answers 或 POST reveal 设置 revealed_at， 仅该接口提供冻结参考答案/解析，kp_analysis 始终不下发。旧 contract_version=0 结果维持兼容语义。 get_db 请求守卫 `exam_guard` 从持久活动考试派生锁，阻止问答/可视化及可泄题辅助入口； 不依赖浏览器开关，软关闭开关也不移除已开考的锁。辅助入口按用户保守拦截；普通随堂作答不建锁。 问答流逐段输出前用新数据库连接复核；已开始的非流式问答返回前也复核。 无请求/停机时只逻辑过期，恢复请求时物理封卷。
 
-受本批只改 backend/ 的边界约束，运维脚本位于 `backend/scripts/close_expired_attempts.py` 和
-`backend/scripts/migrate_exam_mode.py`，默认 dry-run；前者 --apply 只封卷不判分，后者 --apply 升级、
+受本批只改 backend/ 的边界约束，运维脚本位于 `backend/scripts/close_expired_attempts.py` 和 `backend/scripts/migrate_exam_mode.py`，默认 dry-run；前者 --apply 只封卷不判分，后者 --apply 升级、
 --apply --reset 在无v1事实时安全回滚；有考试事实则拒绝有损回滚，使用一致备份恢复。
-前端接入：根据 server_now/deadline_at 展示计时；保存确认后更新版本；超时/网络恢复调用 reconcile，
-202 表示已交卷待判；分别展示未答/待判/错误、完成度和超时未答数；显式揭示后再展示解析。
+前端接入：根据 server_now/deadline_at 展示计时；保存确认后更新版本；超时/网络恢复调用 reconcile， 202 表示已交卷待判；分别展示未答/待判/错误、完成度和超时未答数；显式揭示后再展示解析。
 
-本批验证（2026-11-15）：`tests/test_exam_mode.py` **41 passed**；`quality_gate.py --fast` **OVERALL PASS**；完整门禁 `QG_PYTEST_WORKERS=4` **3004 passed**
-（291.23s、5条既有Starlette弃用警告），架构覆盖 **137/137、0 errors**，Ruff/tsc/行数均PASS。ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.log`、快速日志
-`backend/exam-quality-fast.log`；首轮日志 `backend/exam-quality-gate-initial.log` 如实保留FAIL：
-2998 passed、1 failed，原因是旧学科迁移测试全局禁用db.inspect误伤助手迁移；故障现限定documents表，原断言保留，另加考试必需迁移故障阻断测试。无生产库迁移、无提交、无8000重启；前端未改。
-本轮写入范围仅backend/、后端测试和本文；STATUS及任务台账由Lead收口时更新，PO最终验收待前端接入。
+本批验证（2026-11-15）：`tests/test_exam_mode.py` **41 passed**；`quality_gate.py --fast` **OVERALL PASS**；完整门禁 `QG_PYTEST_WORKERS=4` **3004 passed** （291.23s、5条既有Starlette弃用警告），架构覆盖 **137/137、0 errors**，Ruff/tsc/行数均PASS。ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.log`、快速日志 `backend/exam-quality-fast.log`；首轮日志 `backend/exam-quality-gate-initial.log` 如实保留FAIL： 2998 passed、1 failed，原因是旧学科迁移测试全局禁用db.inspect误伤助手迁移；故障现限定documents表，原断言保留，另加考试必需迁移故障阻断测试。无生产库迁移、无提交、无8000重启；前端未改。 本轮写入范围仅backend/、后端测试和本文；STATUS及任务台账由Lead收口时更新，PO最终验收待前端接入。
 
 ### Q1 单词目标与两阶段会话（2026-11-15，未部署）
 
-新增复域 `models/word_learning.py`，由 models 门面注册五张新表；沿用 create_all 幂等建表，
-不改 user_words 旧语义。复域 `routers/review/word_plan` 在 main 中先于动态 words 路由注册；
-`word_plan` 拥有配额、日分组快照和每周抽测，`word_sessions` 拥有自评/选择题/结算，
-通过知域 knowledge_evidence API 写独立作答证据，通过复域 wordbook 写 SRS。
-每周随堂测使用独立 word_learning_sessions，不进入通用 Quiz 作答锁，不锁问答/可视化。
-输入校验、用户范围、SQLite 写事务与唯一约束保护开始/作答/结算重试；不调用 LLM。
-接口、工程默认阈值及前端接入边界见 `docs/design/q1-word-plan-design.md`。
+新增复域 `models/word_learning.py`，由 models 门面注册五张新表；沿用 create_all 幂等建表， 不改 user_words 旧语义。复域 `routers/review/word_plan` 在 main 中先于动态 words 路由注册； `word_plan` 拥有配额、日分组快照和每周抽测，`word_sessions` 拥有自评/选择题/结算， 通过知域 knowledge_evidence API 写独立作答证据，通过复域 wordbook 写 SRS。 每周随堂测使用独立 word_learning_sessions，不进入通用 Quiz 作答锁，不锁问答/可视化。 输入校验、用户范围、SQLite 写事务与唯一约束保护开始/作答/结算重试；不调用 LLM。 接口、工程默认阈值及前端接入边界见 `docs/design/q1-word-plan-design.md`。
 
 ### Q9 全局学习助手后端（2026-11-15，未部署）
 
-既有 `routers/agent/ai` 增加 `POST /ai/assistant/ask`、`GET /ai/assistant/hints`、
-`GET/PUT /ai/assistant/settings`；客户端只提交入口、实体引用与问题。
-`schemas/assistant.py`（shared）定义严格输入与输出，`assistant_context`（shared）
-消费知域 Q10 六档聚合、知域 Q11 公开笔记投影/片段、教域只读计划、shared 工具只读 handler。
-`assistant_ask` 调用 `chat_once`（≤2次实际请求）并验证 sources/动作，重新读取版本后才发布。
-工具含发布前复核共享请求级 ToolBudget（≤8次、单回合≤5），上下文含元信息≤8KiB。
-`assistant_hints` 消费证据只读事实、资域清洗统计、shared 到期事实，不调用LLM或后台任务。
-`models/domain_shared.py` 新增 AiHintLedger，扩展 UserSettings.ai_proactive_hints；
-`db.ensure_assistant_schema` 幂等建表/补列，复合主键+条件更新+CHECK 保证每日最多3次。
-助手不写证据、不更改六档、不执行动作、不改变原 quickAsk；存在未结束作答时保守锁定全用户问答。
-细节/前端接入/与完整提醒裁决的本批差异见 `docs/design/q9-assistant-design.md`。
+既有 `routers/agent/ai` 增加 `POST /ai/assistant/ask`、`GET /ai/assistant/hints`、 `GET/PUT /ai/assistant/settings`；客户端只提交入口、实体引用与问题。 `schemas/assistant.py`（shared）定义严格输入与输出，`assistant_context`（shared） 消费知域 Q10 六档聚合、知域 Q11 公开笔记投影/片段、教域只读计划、shared 工具只读 handler。 `assistant_ask` 调用 `chat_once`（≤2次实际请求）并验证 sources/动作，重新读取版本后才发布。 工具含发布前复核共享请求级 ToolBudget（≤8次、单回合≤5），上下文含元信息≤8KiB。 `assistant_hints` 消费证据只读事实、资域清洗统计、shared 到期事实，不调用LLM或后台任务。 `models/domain_shared.py` 新增 AiHintLedger，扩展 UserSettings.ai_proactive_hints； `db.ensure_assistant_schema` 幂等建表/补列，复合主键+条件更新+CHECK 保证每日最多3次。 助手不写证据、不更改六档、不执行动作、不改变原 quickAsk；存在未结束作答时保守锁定全用户问答。 细节/前端接入/与完整提醒裁决的本批差异见 `docs/design/q9-assistant-design.md`。
 
 > MindNook 3.0 的物理包按协作职责组织，清单保留六域与 shared 的逻辑归属。
 > 依据：`docs/PROJECT-CHARTER.md`（教学优先、证据说话、答案隔离）、`docs/STATUS.md`、`docs/audit/plugin-adoption-plan.md`。职责按实际函数、模型读写及调用核实，文件名仅用于定位。
@@ -244,7 +200,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/platform/auth_service.py` | shared | service | 密码、会话签名、来源校验、认证限流与每日额度 |
 | `backend/app/services/platform/auth_admin.py` | shared | service | 账号和邀请管理、数据库和上传概况 |
 | `backend/app/services/platform/user_llm_secrets.py` | shared | service | 用户模型与搜索密钥加密存储及请求配置解析 |
-| `backend/app/routers/materials/documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；兼有入域编排 |
+| `backend/app/routers/materials/documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；`POST /api/documents/inspect-upload` 预检，`POST /api/documents/upload-split` 拆卷后返回 `parts`、`total_pages`、`split_count` 并入队；两入口原件上限 50 MiB |
 | `backend/app/routers/teaching/good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/routers/knowledge/knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算、解释能力判定、先修路径与推荐 |
 | `backend/app/routers/teaching/learning.py` | 教 | router | 讲义/检查点/判分/事件、草稿、人设、学情报告；块题/阅读执行支持计划上下文和动作回执 |
@@ -354,7 +310,8 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/materials/ocr.py` | 入 | service | 本地 OCR 惰性加载、图像预处理、置信度、文字行提取 |
 | `backend/app/services/materials/ocr_calibrate.py` | 入 | service | 可选标点/空格校准，等价性失败整体保留原文 |
 | `backend/app/services/materials/ocr_layout.py` | 入 | service | 仅用框几何重建阅读顺序，不补造文字 |
-| `backend/app/services/materials/ocr_vision.py` | 入 | service | 可选视觉转录；仅显式 vision 发送预处理图片到配置服务，默认关闭。配置 `VISION_MODEL`、`VISION_API_KEY`、`VISION_BASE_URL`、`VISION_TIMEOUT`；无独立密钥时沿用 DeepSeek 密钥，未指定视觉地址时用 `DEEPSEEK_BASE_URL`（独立密钥则使用 SDK 默认地址） |
+| `backend/app/services/materials/ocr_transcription.py` | 入 | service | 图像与 PDF 页面转写入口。AI 加强默认使用 `ocr_vision`。配置 `OCR_TRANSCRIBE_URL` 后改向公网 HTTPS 服务 POST multipart `file`（PNG），可用 `OCR_TRANSCRIBE_KEY` 发 Bearer 认证，读取 JSON `markdown`。固定已校验的公网 IP、禁用重定向，失败降级 RapidOCR |
+| `backend/app/services/materials/ocr_vision.py` | 入 | service | 视觉转录。优先使用 `VISION_MODEL` 及已有独立连接配置。无显式视觉模型时，按模型名识别多模态主模型并复用其密钥和地址。`VISION_TIMEOUT` 约束单次请求，默认 `deepseek-chat` 保持视觉关闭 |
 | `backend/app/services/teaching/orchestrator.py` | 教 | service | 生成-审核-修订受控管线（轮次/超时/token 预算、降级与打回原因） |
 | `backend/app/services/teaching/orchestrator_isolation.py` | 教 | service | 角色信息隔离（审核见答案依据、生成不见锚点、不含学生作答） |
 | `backend/app/services/teaching/orchestrator_runtime.py` | 教 | service | 编排层运行时装配与统计（runs/approved/rejected/degraded） |
@@ -366,6 +323,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/materials/parsing.py` | 入 | service | 文本/HTML/PDF/DOCX/图像解析、符号清理和弱页 OCR |
 | `backend/app/services/materials/pdf_layout.py` | 入 | service | PDF 字符几何重建行顺序，保留不确定符号 |
 | `backend/app/services/materials/pdf_quality.py` | 入 | service | PDF 页质量观测、合并 OCR 与局部弱页恢复 |
+| `backend/app/services/materials/pdf_split.py` | 入 | service | 在 PDF 渲染锁内读取页数和拆卷。默认每卷 50 页，按序列化后的大小继续细分，单卷上限 200 页与 25 MiB，原件上限 600 页 |
 | `backend/app/services/knowledge/profile.py` | 知 | service | 档案/薄弱点/近期错题及教学上下文，旧 mastery 仍参与画像 |
 | `backend/app/services/platform/prompts.py` | shared | service | 多域集中提示模板/上下文，后续按策略拥有者拆分 |
 | `backend/app/services/teaching/quiz.py` | 教 | service | 资料支撑题/卡生成、引文验证、判分和错题入复习队列 |
@@ -482,7 +440,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/routers/materials/chapters.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/classify.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/curation.py` | shared `backend/app/services/platform/auth_context.py` |
-| `backend/app/routers/materials/documents.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/ocr.py`<br>入 `backend/app/services/materials/parsing.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/routers/materials/documents.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/ocr.py`<br>入 `backend/app/services/materials/parsing.py`<br>入 `backend/app/services/materials/pdf_split.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
 | `backend/app/routers/materials/ocr.py` | shared `backend/app/services/platform/limits.py` |
 | `backend/app/routers/materials/packs.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/papers.py` | shared `backend/app/services/platform/auth_context.py` |
@@ -548,16 +506,18 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/materials/classify.py` | shared `backend/app/services/platform/prompts.py` |
 | `backend/app/services/materials/curation_queue.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/materials/document_assistant.py` | 入 `backend/app/services/materials/chunking.py`<br>入 `backend/app/services/materials/parsing.py` |
-| `backend/app/services/materials/document_ingest.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>入 `backend/app/services/materials/classify.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/user_llm_secrets.py`<br>shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/services/materials/document_ingest.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>入 `backend/app/services/materials/classify.py`<br>入 `backend/app/services/materials/pdf_split.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/user_llm_secrets.py`<br>shared `backend/app/services/platform/heavy_work.py` |
 | `backend/app/services/materials/document_profiles.py` | shared `backend/app/services/platform/auth_context.py` |
-| `backend/app/services/materials/document_repair.py` | 入 `backend/app/services/materials/chunking.py`<br>入 `backend/app/services/materials/ocr.py`<br>入 `backend/app/services/materials/ocr_vision.py`<br>入 `backend/app/services/materials/parsing.py`<br>入 `backend/app/services/materials/pdf_layout.py`<br>入 `backend/app/services/materials/pdf_quality.py`<br>入 `backend/app/services/materials/text_clean.py`<br>shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/services/materials/document_repair.py` | 入 `backend/app/services/materials/chunking.py`<br>入 `backend/app/services/materials/ocr.py`<br>入 `backend/app/services/materials/ocr_transcription.py`<br>入 `backend/app/services/materials/ocr_vision.py`<br>入 `backend/app/services/materials/parsing.py`<br>入 `backend/app/services/materials/pdf_layout.py`<br>入 `backend/app/services/materials/pdf_quality.py`<br>入 `backend/app/services/materials/text_clean.py`<br>shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
 | `backend/app/services/materials/documents.py` | 入 `backend/app/services/materials/chunking.py`<br>入 `backend/app/services/materials/parsing.py`<br>入 `backend/app/services/materials/pdf_quality.py`<br>入 `backend/app/services/materials/text_clean.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
 | `backend/app/services/materials/downloads.py` | shared `backend/app/services/platform/limits.py` |
+| `backend/app/services/materials/ocr_transcription.py` | shared `backend/app/config.py`<br>shared `backend/app/llm.py` |
 | `backend/app/services/materials/packs.py` | 资 `backend/app/services/materials/documents.py` |
 | `backend/app/services/materials/paper_compare.py` | 入 `backend/app/services/materials/parsing.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/limits.py` |
 | `backend/app/services/materials/paper_guide.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/materials/papers.py` | 教 `backend/app/routers/teaching/quizzes.py`<br>入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/parsing.py`<br>shared `backend/app/services/platform/auth_context.py`<br>教 `backend/app/services/teaching/quiz.py` |
 | `backend/app/services/materials/parsing.py` | shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/services/materials/pdf_split.py` | shared `backend/app/services/platform/limits.py` |
 | `backend/app/services/materials/retrieval.py` | shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/sections.py` |
 | `backend/app/services/materials/summarize.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>shared `backend/app/services/platform/prompts.py` |
 | `backend/app/services/platform/entry_compat.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/mastery_policy.py`<br>资 `backend/app/services/materials/chapters.py`<br>复 `backend/app/services/review/review_queue.py`<br>复 `backend/app/services/review/srs.py`<br>复 `backend/app/services/review/wordbook.py`<br>教 `backend/app/services/teaching/plan_policy.py` |

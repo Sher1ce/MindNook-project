@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from threading import RLock
 
 from ...config import get_settings
-from . import ocr
+from . import ocr, ocr_transcription
 
 RENDER_LOCK = RLock()
 
@@ -208,8 +208,7 @@ def recover_page(page, lines, quality, ai_enhance: bool = False):
                     if callable(getattr(rendered, 'close', None)):
                         rendered.close()
             if ai_enhance:
-                from .ocr_vision import try_vision_markdown
-                markdown, warning = try_vision_markdown(path)
+                markdown, warning = ocr_transcription.transcribe_page(path, local_fallback=False)
                 if markdown:
                     return [{'text': markdown}], warnings, 'vision_ocr'
                 warnings.append(warning)

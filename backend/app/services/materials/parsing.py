@@ -355,8 +355,8 @@ def parse_file(path: Path, source_type: str, ai_enhance: bool = False) -> list[P
             limits.check_image(path)
             warnings = []
             if ai_enhance:
-                from .ocr_vision import try_vision_markdown
-                markdown, warning = try_vision_markdown(path)
+                from .ocr_transcription import transcribe_page
+                markdown, warning = transcribe_page(path, local_fallback=False)
                 if markdown:
                     return [ParsedPage(markdown, "截图正文", source="vision_ocr")]
                 warnings.append(warning)

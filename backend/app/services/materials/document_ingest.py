@@ -3,8 +3,10 @@
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from contextvars import Context, copy_context
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 from time import monotonic
 
@@ -19,7 +21,7 @@ from ..knowledge.knowledge import link_document
 from ..platform.auth_context import bind_user_context, bound_user_id
 from ..platform.heavy_work import HeavyWorkBusy, RETRY_AFTER_SECONDS
 from ..platform.user_llm_secrets import bind_worker_llm_context
-from . import documents
+from . import documents, pdf_split
 from .classify import candidate_catalog, classification_out, classify
 from .document_scope import scopes_for_documents
 
@@ -39,6 +41,44 @@ def classification_mode(document: Document, requested: bool | None) -> str | Non
     if requested is None and document.source_type in _LOCAL_TYPES:
         return "local"
     return None
+
+
+def save_split_upload(session, content: bytes, filename: str, *, tags: list[str], subject_id: str | None,
+                      chapter_id: str | None, auto_classify: bool | None) -> tuple[list[Document], int]:
+    """Stage all volumes before taking the database write lock, then save them as one batch."""
+    staged = []
+    created = []
+    saved = []
+    total_pages = 0
+    with TemporaryDirectory(prefix="study-pdf-split-") as directory:
+        with closing(pdf_split.split_pdf_bytes(content, filename)) as parts:
+            for part in parts:
+                path = Path(directory) / f"{len(staged) + 1}.pdf"
+                path.write_bytes(part.content)
+                staged.append((part.filename, path))
+                total_pages += part.page_count
+                del part
+        try:
+            with documents.document_write(session):
+                for name, path in staged:
+                    document = documents.new_document(
+                        session, title=Path(name).stem, filename=name, source_type="pdf", tags=tags,
+                        subject_id=subject_id, chapter_id=chapter_id,
+                    )
+                    document.ingest_classification_mode = classification_mode(document, auto_classify)
+                    created.append(document)
+                    saved.append(documents.save_for_background_index(
+                        session, document, path.read_bytes(), ".pdf", commit=False,
+                    ))
+        except Exception:
+            for document in created:
+                if path := documents.raw_path(document):
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        logger.warning("split_upload_cleanup_failed document_id=%s", document.id, exc_info=True)
+            raise
+    return saved, total_pages
 
 
 def _suggestion(session, document, mode, *, worker):

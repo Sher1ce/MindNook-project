@@ -5,6 +5,9 @@ from starlette.responses import JSONResponse
 
 from .services.platform import limits
 
+_STANDARD_UPLOADS = {"/api/documents/upload", "/api/ocr/preview"}
+_LARGE_UPLOADS = {"/api/documents/inspect-upload", "/api/documents/upload-split"}
+
 
 class UploadBudgetMiddleware:
     def __init__(self, app):
@@ -12,10 +15,11 @@ class UploadBudgetMiddleware:
 
     async def __call__(self, scope, receive, send):
         if (scope["type"] != "http" or scope["method"] != "POST"
-                or scope["path"] not in {"/api/documents/upload", "/api/ocr/preview"}):
+                or scope["path"] not in _STANDARD_UPLOADS | _LARGE_UPLOADS):
             await self.app(scope, receive, send)
             return
-        budget = limits.MAX_DOCUMENT_BYTES + 64 * 1024
+        file_budget = limits.MAX_SPLIT_UPLOAD_BYTES if scope["path"] in _LARGE_UPLOADS else limits.MAX_DOCUMENT_BYTES
+        budget = file_budget + 64 * 1024
         headers = dict(scope.get("headers", []))
         declared = headers.get(b"content-length", b"")
         if declared.isdigit() and int(declared) > budget:

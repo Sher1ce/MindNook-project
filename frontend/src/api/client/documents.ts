@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { ApiError, checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject } from "../types";
+import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject, UploadInspectResult, UploadSplitResult } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -88,7 +88,7 @@ export async function withAiEnhancedUploads(files: File[], upload: (files: File[
   }
 }
 
-function uploadDocument(file: File, tags = "", subjectId?: string, options: UploadOptions = {}) {
+function uploadFormData(file: File, tags = "", subjectId?: string, options: UploadOptions = {}) {
   const { chapter_id, auto_classify, background, aiEnhance = enhancedUploads.has(file) } = options;
   const formData = new FormData();
   formData.append("file", file);
@@ -98,7 +98,28 @@ function uploadDocument(file: File, tags = "", subjectId?: string, options: Uplo
   if (chapter_id) formData.append("chapter_id", chapter_id);
   if (subjectId && subjectId !== "none") formData.append("subject_id", subjectId);
   formData.append("ai_enhance", String(Boolean(aiEnhance)));
-  return request<Document>("/documents/upload", { method: "POST", body: formData }).then(checkDocumentImport);
+  return formData;
+}
+
+function uploadDocument(file: File, tags = "", subjectId?: string, options: UploadOptions = {}) {
+  return request<Document>("/documents/upload", {
+    method: "POST",
+    body: uploadFormData(file, tags, subjectId, options),
+  }).then(checkDocumentImport);
+}
+
+function inspectUpload(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request<UploadInspectResult>("/documents/inspect-upload", { method: "POST", body: formData });
+}
+
+async function uploadSplit(file: File, tags = "", subjectId?: string, options: UploadOptions = {}) {
+  const result = await request<UploadSplitResult>("/documents/upload-split", {
+    method: "POST",
+    body: uploadFormData(file, tags, subjectId, options),
+  });
+  return { ...result, parts: result.parts.map(checkDocumentImport) };
 }
 
 export const documentsApi = {
@@ -123,8 +144,10 @@ export const documentsApi = {
   listDocuments,
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
+  inspectUpload,
   upload: uploadDocument,
   uploadDocument,
+  uploadSplit,
   text: (title: string, text: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean; source_url?: string } = {}) => request<Document>("/documents/text", json("POST", { title, text, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
   ingestUrl: (url: string, tags: string[] = [], subjectId?: string, options: { chapter_id?: string; auto_classify?: boolean } = {}) => request<Document>("/documents/ingest-url", json("POST", { url, tags, subject_id: subjectId, ...options })).then(checkDocumentImport),
   ingestArxiv: (pdf_url: string, title?: string, subjectId?: string) => request<Document>("/documents/ingest-arxiv", json("POST", { pdf_url, title, subject_id: subjectId })).then(checkDocumentImport),

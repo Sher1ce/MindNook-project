@@ -14,10 +14,8 @@ router = APIRouter(prefix="/ocr", tags=["识图"])
 
 @router.get("/capabilities")
 def capabilities():
-    settings = get_settings()
-    available = ocr_vision.vision_available(settings)
-    return {"vision_available": available,
-            "vision_model": settings.vision_model.strip() if available else None}
+    config = ocr_vision.effective_vision_config(get_settings())
+    return {"vision_available": config is not None, "vision_model": config.model if config else None}
 
 
 def _fast_preview(path: Path, settings: Settings, original_size: tuple[int, int]) -> dict:

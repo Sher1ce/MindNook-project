@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { Document } from "../../api/types";
+import type { Document, UploadInspectResult } from "../../api/types";
 import { imageFileError, isSupportedImage } from "../../utils/imageFiles";
 import type { useToast } from "../Toast";
+import type { LargeUploadDecision } from "./LargeUploadDialog";
 import { excludeLegacyPpt } from "./LibraryUploadZone";
 
 export interface UploadClassificationItem {
@@ -42,6 +43,11 @@ export function useLibraryActions({
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [uploadItems, setUploadItems] = useState<UploadClassificationItem[]>([]);
   const [resolvedClassifications, setResolvedClassifications] = useState<string[]>([]);
+  const [largeUploadPrompt, setLargeUploadPrompt] = useState<{
+    inspection: UploadInspectResult;
+    resolve: (decision: LargeUploadDecision) => void;
+  } | null>(null);
+  const largePromptResolveRef = useRef<((decision: LargeUploadDecision) => void) | null>(null);
   const loadSeqRef = useRef(loadSeq);
   loadSeqRef.current = loadSeq;
   const mountedRef = useRef(true);
@@ -52,8 +58,24 @@ export function useLibraryActions({
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      largePromptResolveRef.current?.("cancel");
+      largePromptResolveRef.current = null;
+    };
   }, []);
+
+  function confirmLargeUpload(inspection: UploadInspectResult): Promise<LargeUploadDecision> {
+    return new Promise((resolve) => {
+      const done = (decision: LargeUploadDecision) => {
+        largePromptResolveRef.current = null;
+        setLargeUploadPrompt(null);
+        resolve(decision);
+      };
+      largePromptResolveRef.current = done;
+      setLargeUploadPrompt({ inspection, resolve: done });
+    });
+  }
 
   const classifiedDocuments = uploadItems
     .filter((item) => item.phase === "ready")
@@ -230,17 +252,45 @@ export function useLibraryActions({
     let queued = 0;
     try {
       for (let i = 0; i < list.length; i++) {
-        setUploadState({ pct: Math.round((i / list.length) * 100), label: `正在上传第 ${i + 1}/${list.length} 份：${list[i].name}` });
+        const file = list[i];
+        const isPdf = /\.pdf$/i.test(file.name);
+        const options = { auto_classify: true, background: true, ...(chapterId ? { chapter_id: chapterId } : {}) };
+        let decision: LargeUploadDecision = "single";
+        if ((isPdf && file.size >= 512 * 1024) || file.size > 10 * 1024 * 1024) {
+          setUploadState({ pct: Math.round((i / list.length) * 100), label: `正在预检第 ${i + 1}/${list.length} 份：${file.name}` });
+          try {
+            const inspection = await api.inspectUpload(file);
+            if (inspection.large_warning || inspection.needs_split || inspection.exceeds_single_limit) {
+              decision = await confirmLargeUpload(inspection);
+              if (decision === "cancel") continue;
+            }
+          } catch (error) {
+            if (file.size > 25 * 1024 * 1024) {
+              const message = error instanceof Error ? error.message : "文件过大，预检失败。";
+              setUploadFailures((old) => [...old, { file, error: message }]);
+              toast(`${file.name}：${message}`);
+              continue;
+            }
+          }
+        }
+        setUploadState({ pct: Math.round((i / list.length) * 100), label: `正在上传第 ${i + 1}/${list.length} 份：${file.name}` });
         try {
-          const uploaded = await api.upload(list[i], "", uploadSubjectId, {
-            auto_classify: true, background: true, ...(chapterId ? { chapter_id: chapterId } : {}),
-          });
-          received(uploaded);
-          if (uploaded.status === "processing") queued += 1;
+          if (decision === "split") {
+            const split = await api.uploadSplit(file, "", uploadSubjectId, options);
+            for (const part of split.parts) {
+              received(part);
+              if (part.status === "processing") queued += 1;
+            }
+            toast(`已将「${file.name}」按页拆分为 ${split.split_count} 份加入后台解析`, "success");
+          } else {
+            const uploaded = await api.upload(file, "", uploadSubjectId, options);
+            received(uploaded);
+            if (uploaded.status === "processing") queued += 1;
+          }
         } catch (error) {
           const message = error instanceof Error ? error.message : "上传失败，请重试。";
-          setUploadFailures((old) => [...old, { file: list[i], error: message }]);
-          toast(`${list[i].name}：${message}`);
+          setUploadFailures((old) => [...old, { file, error: message }]);
+          toast(`${file.name}：${message}`);
         }
         setUploadState({ pct: Math.round(((i + 1) / list.length) * 100), label: `已提交 ${i + 1}/${list.length} 份` });
       }
@@ -319,7 +369,7 @@ export function useLibraryActions({
   return {
     busy, uploadState, uploadFailures, upload, operate, repairWeakPages,
     uploadItems, classifiedDocuments, pendingClassification, setResolvedClassifications,
-    received, markManualSelection, dismissUploadItem,
+    received, markManualSelection, dismissUploadItem, largeUploadPrompt,
     selected, setSelected, toggleSelect, selectMany, runBulk, runBulkDelete,
   };
 }

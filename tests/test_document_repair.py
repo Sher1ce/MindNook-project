@@ -165,7 +165,9 @@ def test_targeted_repair_updates_fts_vectors_and_warnings(client, db_session, we
 
 def test_failed_vision_degrades_and_single_page_can_recover(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "pdf_ocr_fallback", False)
+    monkeypatch.setattr(get_settings(), "ocr_transcribe_url", "")
     monkeypatch.setattr(get_settings(), "vision_model", "configured")
+    monkeypatch.setattr(get_settings(), "vision_api_key", "offline-test-key")
     url, original = _upload_pdf(client, True)
     assert original["status"] == "failed"
     calls = []

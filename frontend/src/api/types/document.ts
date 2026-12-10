@@ -228,3 +228,21 @@ export interface DocumentDetail extends Document {
     unknown_positions?: { page?: number; line?: number; column?: number; glyph?: string }[];
   } | null;
 }
+
+export interface UploadInspectResult {
+  filename: string;
+  size_bytes: number;
+  page_count: number | null;
+  large_warning: boolean;
+  needs_split: boolean;
+  exceeds_single_limit: boolean;
+  recommended_parts: number;
+  estimated_minutes: number;
+  warning: string | null;
+}
+
+export interface UploadSplitResult {
+  parts: Document[];
+  total_pages: number;
+  split_count: number;
+}

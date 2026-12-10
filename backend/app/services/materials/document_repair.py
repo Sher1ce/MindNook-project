@@ -12,12 +12,13 @@ from tempfile import TemporaryDirectory
 import pdfplumber
 from fastapi import HTTPException
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ...config import get_settings
 from ...models.curation_models import CurationRetiredChunk, active_chunk
 from ...models import Chunk, Document, new_id, now
-from . import curation_changes, documents, ocr, ocr_vision, pdf_quality, text_clean
+from . import curation_changes, document_ingest, documents, ocr, ocr_transcription, ocr_vision, pdf_quality, text_clean
 from ..platform import limits
 from ..platform.heavy_work import PDF_WORK, guard_heavy_work
 from .chunking import OVERLAP, chunk_pages
@@ -253,7 +254,10 @@ def _vision_text(path: Path, number: int) -> str:
         with TemporaryDirectory(prefix="study-pdf-vision-") as directory:
             image_path = Path(directory) / "page.png"
             image_path.write_bytes(render_pdf_page_png(path, number, dpi=200))
-            return clean_text(ocr_vision.extract_vision_markdown(image_path))
+            markdown, warning = ocr_transcription.transcribe_page(image_path, local_fallback=False)
+            if warning:
+                logger.warning("PDF 单页转写失败 page=%s", number)
+            return clean_text(markdown)
     except Exception:
         logger.warning("PDF 单页视觉补识失败 page=%s", number)
         return ""
@@ -365,7 +369,9 @@ def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
     chunk_ids = [chunk.id for chunk in chunks]
     by_page = _group_chunks(chunks)
     settings = get_settings()
-    vision_left = _VISION_BUDGET if use_vision and settings.vision_model.strip() else 0
+    vision_left = _VISION_BUDGET if use_vision and (
+        settings.ocr_transcribe_url.strip() or ocr_vision.vision_available(settings)
+    ) else 0
     recovered_pages = {}
     repaired = set()
     raw_delta = 0
@@ -442,5 +448,11 @@ def repair_pdf_weak_pages(db: Session, user_id: str, document_id: str, *,
             document.updated_at = now()
             bump_wisdom_revision(db, document_id, user_id=user_id)
         document.warnings = warnings
+    if replacements and document.status == "ready" and document.ingest_classification_mode:
+        try:
+            document_ingest.finish_classification(db, document)
+        except SQLAlchemyError:
+            db.rollback()
+            logger.warning("repaired_document_classification_failed document_id=%s", document_id, exc_info=True)
     return {"document_id": document_id, "repaired_pages": sorted(repaired),
             "remaining_weak_pages": remaining, "warnings": warnings, "chunks_updated": len(pieces)}
