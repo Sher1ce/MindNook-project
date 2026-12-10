@@ -160,3 +160,8 @@ Sonnet 5.5 主导设计，Hydrogen 对照 Phase 2 / 3 实现核对。参考 Clau
 ### 4. 整体验收（2026-12-10）
 - `verify_gate.py --frontend` 全项 `[PASS]`（`lines` 全部 `<= 600` 行、`arch` 0 错误、`ruff`、`tsc`、`lint`、`build` 全绿）。
 - 隔离浏览器回归 [frontend_v38_phase23_browser.cjs](file:///D:/Projects/study-agent/tests/frontend_v38_phase23_browser.cjs) **14/14 passed**；五套主题、390px 窄屏与 `prefers-reduced-motion` 定向检查通过，桌面流式场景中位帧间隔 **16.7ms**（约 60fps）。
+
+### 5. 全站二级页去模板化体检与收口（2026-12-10）
+- [EmptyState.tsx](file:///D:/Projects/study-agent/frontend/src/components/EmptyState.tsx)：非 `cartoon` 主题下将 20+ 二级页的大块填充矩形与居中卡通书堆改为克制的虚线分割与极简短横线（`cartoon` 主题保留插画）。
+- [QuickAskFab.tsx](file:///D:/Projects/study-agent/frontend/src/components/quickAsk/QuickAskFab.tsx) 与 [motion.css](file:///D:/Projects/study-agent/frontend/src/styles/motion.css)：右下角「问 AI」按钮改用轻盈毛玻璃胶囊，消除客服弹窗感。
+- [s4.css](file:///D:/Projects/study-agent/frontend/src/styles/s4.css) 与 [PaperAnalysisPage.tsx](file:///D:/Projects/study-agent/frontend/src/pages/PaperAnalysisPage.tsx)：桌面端页头按钮高度从 `48px` 收拢至 `36–38px` 并增加顶栏底部分割线，论文研究分栏改为紧凑分段胶囊。

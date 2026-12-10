@@ -24,10 +24,10 @@ export function QuickAskFab() {
       disabled={locked}
       title={locked ? EXAM_ASK_LOCK_TEXT : "问 AI（Ctrl+J）"}
       onClick={toggle}
-      className="fixed bottom-[calc(var(--mobile-bottom-nav-height,64px)+16px+env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-12 w-12 items-center justify-center gap-2 rounded-full bg-accent px-0 text-accent-ink md:w-auto md:rounded-control shadow-float transition-[transform,opacity] duration-150 ease-out hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 md:bottom-6 md:right-6 md:px-5"
+      className="mn-quick-ask-fab mn-press fixed bottom-[calc(var(--mobile-bottom-nav-height,64px)+16px+env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-11 w-11 items-center justify-center gap-2 rounded-full border border-line bg-[color-mix(in_srgb,var(--ground)_88%,transparent)] px-0 text-text shadow-float backdrop-blur-md transition-[transform,opacity,border-color] duration-150 ease-out hover:border-accent/50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 md:bottom-6 md:right-6 md:h-10 md:w-auto md:px-4"
     >
-      <MessageCircleQuestion size={20} aria-hidden="true" className="shrink-0" />
-      <span className="hidden text-sm font-medium md:inline">{locked ? "已锁定问答" : "问 AI"}</span>
+      <MessageCircleQuestion size={17} aria-hidden="true" className="shrink-0 text-accent" />
+      <span className="hidden text-[13px] font-medium md:inline">{locked ? "已锁定问答" : "问 AI"}</span>
     </button>
   );
 }

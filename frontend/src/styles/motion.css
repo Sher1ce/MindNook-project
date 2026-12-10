@@ -84,6 +84,16 @@
   }
 }
 
+:root[data-theme="cartoon"] .mn-quick-ask-fab {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+:root[data-theme="cartoon"] .mn-quick-ask-fab svg {
+  color: var(--accent-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mn-press:active:not(:disabled),
   .mn-card-lift:hover {

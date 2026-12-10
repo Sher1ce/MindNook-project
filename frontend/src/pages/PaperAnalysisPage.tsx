@@ -103,7 +103,13 @@ function PaperAnalysisResult() {
     <PageHeader title="论文研究" description={paper?.title}
       backTo="/library"
       primaryAction={<Button onClick={() => setImportOpen(true)}>导入论文</Button>}
-      segments={<nav aria-label="论文研究" className="flex flex-wrap items-center gap-3 text-sm"><Link aria-current="page" to="/papers" className="min-h-11 inline-flex items-center font-medium underline underline-offset-4">分析</Link><Link to="/papers/compare" className="min-h-11 inline-flex items-center">对比</Link><Button variant="ghost" onClick={() => setPacksOpen(true)}>知识包</Button></nav>}
+      segments={
+        <nav aria-label="论文研究" className="inline-flex flex-wrap items-center gap-0.5 rounded-control border border-line bg-surface/60 p-0.5 text-[13px]">
+          <Link aria-current="page" to="/papers" className="inline-flex min-h-8 items-center rounded-control bg-ground px-2.5 font-medium text-text shadow-card">分析</Link>
+          <Link to="/papers/compare" className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">对比</Link>
+          <button type="button" onClick={() => setPacksOpen(true)} className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">知识包</button>
+        </nav>
+      }
       overflowActions={<PaperCompareActions paper={paper} />} />
     {importOpen && <ImportModal mode="arxiv" onClose={() => setImportOpen(false)} onImported={async document => { setImportOpen(false); navigate(`/papers?document_id=${encodeURIComponent(document.id)}`); }} />}
     {packsOpen && <KnowledgePacksModal onClose={closePacks} onInstalled={async () => { closePacks(); }} />}

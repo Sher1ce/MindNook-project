@@ -21,16 +21,24 @@ export function EmptyState({
   const cartoon = useCartoonTheme();
   const text = description ?? (isProblem(title) ? undefined : copy.empty);
   return (
-    <div className="rounded-panel border border-line bg-surface px-5 py-12 text-center">
+    <div
+      className={
+        cartoon
+          ? "rounded-panel border border-line bg-surface px-5 py-12 text-center"
+          : "border-y border-dashed border-line/70 px-5 py-11 text-center"
+      }
+    >
       {icon ? (
-        <div className="mb-3 flex justify-center" aria-hidden="true">{icon}</div>
-      ) : (
+        <div className="mb-3 flex justify-center text-muted" aria-hidden="true">{icon}</div>
+      ) : cartoon ? (
         <div className="mb-3 flex justify-center" aria-hidden="true">
-          <BookStackIllustration size={56} className={cartoon ? "cartoon-float" : undefined} />
+          <BookStackIllustration size={56} className="cartoon-float" />
         </div>
+      ) : (
+        <div className="mx-auto mb-3 h-0.5 w-6 rounded-full bg-control" aria-hidden="true" />
       )}
       <h3 className="text-sm font-medium text-text">{title}</h3>
-      {text && <p className="my-2 text-[13px] text-muted">{text}</p>}
+      {text && <p className="mx-auto my-1.5 max-w-md text-[13px] leading-relaxed text-muted">{text}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
