@@ -460,11 +460,11 @@ MindNook/
 │   │   ├── cleanup-browsers.bat
 │   │   ├── cleanup_audit_data.py
 │   │   ├── cleanup_learning_qa.py
-│   │   ├── codex_pipeline.py
+│   │   ├── task_pipeline.py
 │   │   ├── coverage_report.py
 │   │   ├── dedupe_chunks.py
 │   │   ├── e2e_check.py
-│   │   ├── fix_collab_codex_path.py
+│   │   ├── fix_collab_path.py
 │   │   ├── import_cpp_profile.py
 │   │   ├── import_legacy_chat.py
 │   │   ├── import_math_ocr_corrected.py
@@ -517,8 +517,7 @@ MindNook/
 ├── MindNook.spec
 ├── README.md
 ├── requirements-cloud.txt
-├── ruff.toml
-└── start.bat
+└── ruff.toml
 ```
 
 各路由与服务的逻辑域、职责和跨域导入见 [架构清单](docs/ARCHITECTURE.md)。
