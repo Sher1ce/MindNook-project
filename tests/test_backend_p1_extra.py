@@ -1,5 +1,6 @@
 """Regression coverage for backend P1 query, resource limit, and migration findings."""
 import asyncio
+from contextvars import copy_context
 from datetime import timedelta
 import gzip
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -19,7 +20,8 @@ from app.models import (
 from app.request_limits import UploadBudgetMiddleware
 from app.services.materials import downloads, embeddings, ocr, parsing
 from app.services.knowledge import knowledge
-from app.services.platform import limits
+from app.services.platform import limits, user_llm_secrets
+from app.services.platform.auth_context import bind_user_context
 from app.services.materials.retrieval import retrieve
 from test_ocr import PNG
 
@@ -84,6 +86,22 @@ def test_document_filtering_happens_before_limit_with_unicode_casefold(client):
         client.post("/api/documents/text", json={"title": title, "tags": tags, "text": "Study text"})
     result = client.get("/api/documents", params={"q": "strasse", "tag": "wanted", "limit": 1})
     assert result.status_code == 200 and [row["title"] for row in result.json()] == ["Straße"]
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_request_provider_config_is_lazy_and_shared_across_copied_contexts(client, monkeypatch, configured):
+    reads = []
+    override = user_llm_secrets.UserLLMOverride(api_key="test-key") if configured else None
+    monkeypatch.setattr(user_llm_secrets, "build_user_llm_override", lambda db, uid: reads.append(uid) or override)
+    resolver = user_llm_secrets.resolve_effective_llm_config
+    with bind_user_context("local", "admin", llm_override=user_llm_secrets.RequestLLMOverride("local")):
+        copied = copy_context()
+        assert reads == []
+        assert copied.run(resolver).source == ("personal" if configured else "none")
+        assert resolver().source == ("personal" if configured else "none")
+    with bind_user_context("other", "admin", llm_override=user_llm_secrets.RequestLLMOverride("other")):
+        resolver()
+    assert reads == ["local", "other"]
 
 
 def test_knowledge_sort_filter_and_limit_use_status_with_legacy_display(client, db_session):

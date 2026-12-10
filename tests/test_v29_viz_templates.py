@@ -11,21 +11,22 @@ from app.services.agent import ai_tools
 from app.services.platform import prompts
 from app.services.agent.viz_templates import VizTemplateArgs, get_viz_template
 
-CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector", "wave_motion"}
+LEGACY_CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector", "wave_motion"}
+CATEGORIES = LEGACY_CATEGORIES | {"gradient_descent", "sorting_compare", "calculus_tangent_riemann"}
 SKIN_CLASSES = {
     ".card", ".controls", ".param-group", ".slider", ".btn", ".btn-primary", ".badge", ".stage",
     ".num-input", ".seg", ".legend", ".step-note", ".code-pane",
 }
 
 
-@pytest.mark.parametrize("category", sorted(CATEGORIES))
+@pytest.mark.parametrize("category", sorted(LEGACY_CATEGORIES))
 def test_template_is_an_offline_interactive_reference(category):
     output = get_viz_template(None, "local", VizTemplateArgs(category=category))
     data = output.data
     assert not output.empty and not output.truncated
     assert data["category"] == category
     assert set(data["available_categories"]) == CATEGORIES
-    assert "可改写、自创" in data["guidance"]
+    assert "自由画板" in data["guidance"]
     assert set(data["skin_classes"]) == SKIN_CLASSES
     assert all(data["skin_classes"].values())
 

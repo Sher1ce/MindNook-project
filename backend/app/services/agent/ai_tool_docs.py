@@ -432,7 +432,9 @@ class WebSearchArgs(StrictArgs):
 
 def web_search_tool(db: Session, user_id: str, args: WebSearchArgs,
                     *, deadline: float | None = None) -> ToolOutput:
-    timeout = min(12.0, max(2.0, deadline - monotonic() if deadline is not None else 12.0))
+    timeout = min(12.0, deadline - monotonic()) if deadline is not None else 12.0
+    if timeout <= 0:
+        raise ToolError(CODE_TIMEOUT, "联网搜索已超过本轮工具预算")
     try:
         results = websearch.search_for_chat(args.query, max_results=args.max_results, timeout=timeout)
     except websearch.WebSearchError as exc:

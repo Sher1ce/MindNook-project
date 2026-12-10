@@ -10,7 +10,7 @@ from ...models import Card, Chunk, Document, Quiz, Subject
 from ...schemas import HealthOut, LLMConfigIn, LLMConfigOut, StatsOut, UserLLMConfigIn, UserLLMConfigOut
 from ...services.materials import embeddings
 from ...services.teaching import orchestrator
-from ...services.platform.auth_context import bind_user_llm_context, current_user_id, is_admin, require_admin
+from ...services.platform.auth_context import bind_user_llm_context, bound_user_llm_override, current_user_id, is_admin, require_admin
 from ...services.platform.auth_service import COOKIE_NAME, session_account
 from ...services.platform.license_guard import TrialStatus, check_trial_status
 from ...services.platform.user_llm_secrets import (
@@ -113,8 +113,8 @@ def _my_llm_config_out(override: UserLLMOverride | None) -> UserLLMConfigOut:
 
 
 @router.get("/system/my-llm-config", response_model=UserLLMConfigOut)
-def get_my_llm_config(db: Session = Depends(get_db)) -> UserLLMConfigOut:
-    return _my_llm_config_out(build_user_llm_override(db, current_user_id()))
+def get_my_llm_config() -> UserLLMConfigOut:
+    return _my_llm_config_out(bound_user_llm_override())
 
 
 @router.put("/system/my-llm-config", response_model=UserLLMConfigOut)

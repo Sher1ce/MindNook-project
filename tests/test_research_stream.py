@@ -1,5 +1,6 @@
 """研究助理 + 流式输出后端测试：全部离线，mock Tavily 与网页抓取。"""
 import json
+from threading import Event
 
 import pytest
 from pydantic import ValidationError
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from app.config import Settings, get_settings
 from app.llm import LLMError, LLMNotConfigured
 from app.models import WebUsage
-from app.services.agent import research, websearch
+from app.services.agent import llm as chat_llm, research, research_web, websearch
 
 QUESTION = "2026 年诺贝尔物理学奖颁给了谁？"
 REWRITTEN = "2026 诺贝尔物理学奖"
@@ -506,6 +507,67 @@ def test_rewrite_queries_falls_back_and_limits(monkeypatch):
     payload = json.dumps({"queries": ["甲", "甲", "乙", "丙", ""]}, ensure_ascii=False)
     monkeypatch.setattr(research, "get_llm", lambda: RewriteLLM(payload))
     assert research.rewrite_queries(QUESTION) == ["甲", "乙"]
+
+
+def test_rewrite_uses_a_bounded_single_call_on_the_fast_model(monkeypatch):
+    options = []
+
+    class FastModel:
+        def chat_once(self, messages, **kwargs):
+            options.append(kwargs)
+            return '{"queries":["可检索词"]}'
+
+    monkeypatch.setattr(research, "get_fast_llm", FastModel)
+    assert research.rewrite_queries(QUESTION) == ["可检索词"]
+    assert options == [{"temperature": 0.15, "json_mode": True, "timeout": 2.5, "max_tokens": 320}]
+
+
+def test_rewrite_timeout_falls_back_to_question(monkeypatch):
+    release = Event()
+
+    class SlowModel:
+        def chat(self, *_args, **_kwargs):
+            release.wait(5)
+            return '{"queries":["迟到的结果"]}'
+
+    monkeypatch.setattr(chat_llm, "_REWRITE_TIMEOUT", 0.05)
+    try:
+        assert research.rewrite_queries(QUESTION, SlowModel()) == [QUESTION]
+    finally:
+        release.set()
+
+
+def test_two_web_searches_share_a_deadline(monkeypatch):
+    clock = iter([10.0, 17.0])
+    calls, reservations = [], []
+    monkeypatch.setattr(research_web, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(websearch, "search_for_chat", lambda q, _, timeout: calls.append((q, timeout)) or [])
+    plan = research.Plan(session_id=None, question=QUESTION)
+    list(research_web.search_and_fetch(plan, ["first", "second"], lambda: reservations.append(True) or True, lambda: 1))
+    assert calls == [("first", 8.0), ("second", 1.0)] and reservations == [True]
+
+
+def test_literal_keyword_skips_query_rewrite(client, stream_path, web_config, web_search, llm):
+    llm("没有找到相关网页。")
+    events = parse_events(client.post(stream_path, json={"content": "NumPy"}))
+    assert "query_rewrite" not in [data["stage"] for name, data in events if name == "stage"]
+    assert web_search.calls == [{"query": "NumPy", "max_results": 5, "timeout": 8.0}]
+
+
+def test_auto_routes_formal_math_to_verification_without_presearch(
+    client, stream_path, web_config, web_search, monkeypatch,
+):
+    class MathModel(StubLLM):
+        def chat_with_tools(self, messages, *, tools, **kwargs):
+            assert "verify_math" in {tool["function"]["name"] for tool in tools}
+            assert "用 diff 核对导数" in messages[0]["content"] and "用 solve" in messages[0]["content"]
+            return chat_llm.ToolReply(chunks=("极小值为 0。",))
+
+    monkeypatch.setattr(research, "get_llm", lambda: MathModel(""))
+    events = parse_events(client.post(stream_path, json={"content": "求 x^2 的极值"}))
+    assert not web_search.calls
+    assert single(events, "meta")["skip_reason"] == "not_needed"
+    assert deltas(events) == "极小值为 0。"
 
 
 def test_select_paragraphs_prefers_query_terms_and_caps_size():

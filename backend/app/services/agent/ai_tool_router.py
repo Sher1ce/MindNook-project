@@ -9,7 +9,7 @@ _CORE = {
     "get_document_outline", "read_document_section", "navigate_to_page",
 }
 _DOMAINS = (
-    (re.compile(r"高数|高等数学|微积分|线性代数|概率|统计|方程|数列|级数|极限|导数|求导|积分|微分|矩阵|向量|验算|公式|函数"
+    (re.compile(r"高数|高等数学|微积分|线性代数|概率|统计|方程|数列|级数|极限|极值|导数|求导|积分|微分|矩阵|向量|验算|公式|函数"
                 r"|\\(?:frac|lim|int|sum|sqrt|partial)\b|[∫∑√∞∂]|\b(?:math(?:ematics)?|calculus|derivative|integral|algebra)\b"
                 r"|[\w)]\s*\^\s*[\w({]|\d\s*[+*/=−]\s*\d", re.I), {"verify_math", "run_code_sandbox"}),
     (re.compile(r"代码|编程|程序|算法|调试|沙箱|```|\b(?:python|javascript|typescript|sql|docker|code|debug)\b|\bprint\s*\(", re.I),

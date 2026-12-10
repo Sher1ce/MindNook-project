@@ -21,6 +21,7 @@ from app.models import ChatMessage, WebUsage
 from app.services.materials import downloads
 from app.services.platform import prompts
 from app.services.agent import research, websearch
+from app.services.agent.chat_router_helpers import chat_rules
 from test_research_stream import StubLLM, parse_events, single
 
 
@@ -380,7 +381,7 @@ def test_tutor_web_injection_stays_in_low_trust_message(client, paths, monkeypat
     response = client.post(paths[int(streaming)], json=body)
     assert response.status_code == 200
     messages = stub.calls[0]
-    assert messages[0]["content"].startswith(prompts.TUTOR_SYSTEM)
+    assert messages[0]["content"].startswith(chat_rules("auto") + prompts.TUTOR_SYSTEM)
     assert attack not in messages[0]["content"]
     assert prompts.SAFETY_RULES in messages[0]["content"]
     assert prompts.TUTOR_WEB in messages[0]["content"]

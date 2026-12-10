@@ -2,8 +2,15 @@
 
 _GUIDANCE = (
     "若为注意力矩阵（matrix-attention）、协议/状态步进（stepper-flow）或函数曲线（function-plot），优先输出 ```viz-scene JSON。"
-    "自由画板可改写或自创 ```interactive-html，背景必须透明或使用 var(--ground)/var(--surface) 融入当前主题，严禁在浅色背景里硬编码黑底。"
-    "可使用内联 JS 与 window.MindNookViz.setupCanvas(canvas)，禁止外链与网络请求。"
+    '自由画板用 ```interactive-html 片段，从 <section class="card"> 起，用 .controls、.btn、.seg、.badge、.stage、'
+    '.legend、.step-note、.code-pane 复用皮肤。禁止输出整页 <!DOCTYPE html> 或 html/head/body 外壳。'
+    "使用透明背景或 var(--bg)/var(--ground)/var(--surface)，强调色用 var(--accent)/var(--accent-soft)/var(--warn)，禁止硬编码深色背景。"
+    "仅用原生内联 SVG、Canvas、CSS 和 JavaScript，禁止外链与网络请求。"
+    "window.MindNookViz.setupCanvas(canvas, width, height) 返回适配像素比的 ctx、width、height、dpr；"
+    "createPlayer({duration, loop, onFrame(seconds, progress, playing)}) 提供播放、暂停、复位、seek 和调速；"
+    "springTo(value, target, velocity, stiffness, damping, dt) 返回新 value 和 velocity；"
+    "bindDrag(el, hit, onMove, onEnd) 与 bindHover(el, onHover, onLeave) 提供局部坐标 {x,y,w,h}，返回解绑函数；"
+    "Canvas 用 onThemeChange 重绘。提供有教学差异的预设场景，每个控件同步更新图形和步骤说明。"
     "数学和物理图对齐具体方程，标轴、振幅、夹角、辅助线与图例。"
     '连续参数用 .param-group 组合 <input type="range" class="slider"> 和 .num-input，双向实时同步。'
     "播放/暂停用 requestAnimationFrame 连续插值或渐进展开，禁止仅靠 setInterval 跳整数帧。"

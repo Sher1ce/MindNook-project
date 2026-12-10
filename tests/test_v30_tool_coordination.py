@@ -82,7 +82,7 @@ def test_prepare_agent_keeps_visible_labels_and_scope_aligned(db_session, monkey
 @pytest.mark.parametrize("ocr_ok", [False, True])
 def test_large_image_enables_ocr_and_preserves_vision_fallback(db_session, monkeypatch, ocr_ok):
     image_id = "a" * 32
-    staged = [{"image_id": image_id, "data_url": "data:image/png;base64," + "A" * 40_000}]
+    staged = [{"image_id": image_id, "data_url": "data:image/png;base64," + "A" * agent_engine.MAX_CONTEXT_BYTES}]
     content = chat_images.build_multimodal_user_content("图里是什么？", staged)
     monkeypatch.setattr(ai_tools, "call", lambda *a, **kw: success({
         "image_id": image_id, "text": "公式" if ocr_ok else "",
@@ -215,7 +215,13 @@ def test_code_sandbox_stops_tight_loop_before_worker_timeout(client):
     body = call_tool(client, "run_code_sandbox", {"code": "print(7)\nwhile True:\n    pass"})
     assert body["status"] == "ok"
     assert not body["data"]["timed_out"] and not body["data"]["ok"]
-    assert body["data"]["stdout"] == "7\n" and body["data"]["stderr"]
+    assert body["data"]["stdout"] == "7\n" and "5000 步" in body["data"]["stderr"]
+
+
+def test_code_sandbox_guides_unpacking_to_indexed_iteration(client):
+    body = call_tool(client, "run_code_sandbox", {"code": "for i, value in [(0, 1)]:\n    print(value)"})
+    assert not body["data"]["ok"]
+    assert "for i in range(len(items))" in body["data"]["stderr"]
 
 
 def test_interpreter_counts_statements_and_loop_iterations_at_step_boundary():

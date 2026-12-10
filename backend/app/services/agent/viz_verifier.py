@@ -180,7 +180,7 @@ def verify_viz_scene(source: str) -> list[VizIssue]:
     return [VizIssue("scene_schema", *invalid)] if invalid else []
 
 
-_DARK_COLOR = r"#(?:000000|111111|0f172a|111827|000|111)(?![\da-f])|\bblack\b"
+_DARK_COLOR = r"#(?:000000|101010|111111|0f172a|111827|000|111)(?![\da-f])|\bblack\b"
 _DARK_BACKGROUND = re.compile(rf"\bbackground(?:-color)?\s*:\s*[^;{{}}]*?(?:{_DARK_COLOR})", re.I)
 _DARK_MEDIA = re.compile(r"@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$", re.I)
 _DARK_SELECTOR = re.compile(
@@ -188,7 +188,14 @@ _DARK_SELECTOR = re.compile(
     r"['\"]?\s*\]|\.(?:dark|theme-dark|theme-night)(?![\w-])", re.I,
 )
 _CSS_TOKEN = re.compile(r"/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|[{};]")
-_CSS_EXTERNAL = re.compile(r"@import\b|\burl\(\s*['\"]?(?:https?:)?//", re.I)
+_CSS_IMPORT = re.compile(r"@import\b", re.I)
+_CSS_URL = re.compile(r"\burl\(\s*(?:'([^']*)'|\"([^\"]*)\"|([^)]*))\)", re.I)
+_EMBEDDED_IMAGE = re.compile(r"data:image/[a-z0-9.+-]+[;,]", re.I)
+
+
+def _offline_reference(value):
+    value = (value or "").strip()
+    return not value or value.startswith("#") or _EMBEDDED_IMAGE.match(value) is not None
 
 
 def _dark_css(css):
@@ -214,9 +221,9 @@ def _dark_css(css):
 
 
 _BRACKETS = {"(": ")", "[": "]", "{": "}"}
-_JS_LEXEME = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|[A-Za-z_$][\w$]*|=>|[^\s]")
+_JS_LEXEME = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|[A-Za-z_$][\w$]*|=>|&&|\|\||\?\?|[^\s]")
 _REGEX_LITERAL = re.compile(r"/(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\[\\\n])+/[a-z]*")
-_REGEX_PREVIOUS = {"", "=", "(", "[", "{", ":", ",", "!", "?", ";", "return", "=>"}
+_REGEX_PREVIOUS = {"", "=", "(", "[", "{", ":", ",", "!", "?", ";", "return", "=>", "&&", "||", "??", "case", "throw"}
 
 
 def _balanced_script(code):
@@ -287,7 +294,9 @@ class _CanvasHTML(HTMLParser):
 
     def check_css(self, css):
         stripped = re.sub(r"/\*[\s\S]*?\*/", "", css)
-        if _CSS_EXTERNAL.search(stripped):
+        if _CSS_IMPORT.search(stripped) or any(not _offline_reference(next(
+            (group for group in match.groups() if group is not None), "",
+        )) for match in _CSS_URL.finditer(stripped)):
             self.report("external_asset", "移除 CSS 外部资源引用")
         if _dark_css(stripped):
             self.report("dark_background", "使用主题变量或透明背景，硬编码深色背景须限定在深色主题内")
@@ -296,6 +305,10 @@ class _CanvasHTML(HTMLParser):
         attrs = dict(attrs)
         if tag in {"link", "iframe", "object", "embed", "base"} or tag == "script" and "src" in attrs:
             self.report("external_asset", "移除外部资源标签，使用自包含代码")
+        elif any(not _offline_reference(attrs.get(name)) for name in ("src", "href", "xlink:href", "poster")) or any(
+            attrs.get(name) for name in ("srcset", "imagesrcset", "ping")
+        ):
+            self.report("external_asset", "资源只允许引用同一画板的片段或内嵌图片")
         if tag == "script" and (attrs.get("type") or "").strip().lower() not in (
             "", "text/javascript", "application/javascript", "text/ecmascript",
         ):

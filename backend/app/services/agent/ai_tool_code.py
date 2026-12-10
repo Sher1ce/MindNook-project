@@ -14,6 +14,7 @@ _MAX_STEPS = 5000
 _CPU_SECONDS = 1
 _MEMORY_BYTES = 256 * 1024 * 1024
 _STDOUT_BYTES = 4096
+_STDERR_BYTES = 512
 _CLIPPED = b"\x01"
 _VALUE_LIMIT = 16_384
 _INT_BITS = 1024
@@ -38,27 +39,43 @@ _NODES = {
     ast.List, ast.Tuple, ast.Subscript, ast.Slice, ast.BinOp, ast.UnaryOp, ast.BoolOp,
     ast.And, ast.Or, ast.Compare, ast.IfExp, *_BINARY, *_UNARY, *_COMPARE,
 }
+_UNSUPPORTED_SYNTAX = (
+    "仅支持变量、表达式、列表/元组、if、for、while 和白名单函数。"
+    "禁止导入、属性、方法、推导式与自定义函数。"
+)
+_LOOP_TARGET = "循环仅支持单个变量，例如 for i in range(len(items))，再用 items[i] 取值。"
+
+
+class _SandboxInputError(ValueError):
+    """Fixed guidance that is safe to show without echoing input or exceptions."""
+
+
+class _StepLimitError(ValueError):
+    pass
 
 
 def _parse(code: str) -> ast.Module:
     if not code.strip() or len(code) > _CODE_CHARS:
-        raise ValueError
+        raise _SandboxInputError(f"请提供 1 到 {_CODE_CHARS} 字符的 Python 代码。")
     tree = ast.parse(code)
     for index, node in enumerate(ast.walk(tree)):
-        if index >= 500 or type(node) not in _NODES:
-            raise ValueError
+        if index >= 500:
+            raise _SandboxInputError("代码结构过长，请缩短片段或拆成更小的示例。")
+        if type(node) not in _NODES:
+            raise _SandboxInputError(_UNSUPPORTED_SYNTAX)
         if isinstance(node, ast.Name) and (node.id.startswith("_") or node.id in _BLOCKED_NAMES):
-            raise ValueError
+            raise _SandboxInputError("请使用普通变量名，避免内置访问或执行函数。")
         if isinstance(node, ast.Call) and (
             not isinstance(node.func, ast.Name) or node.func.id not in (*_FUNCTIONS, "print")
         ):
-            raise ValueError
+            raise _SandboxInputError("只允许直接调用白名单函数；遍历下标用 range(len(items))。")
         if isinstance(node, ast.Constant) and type(node.value) not in (str, int, float, bool, type(None)):
-            raise ValueError
-        if isinstance(node, (ast.For, ast.AugAssign)) and not isinstance(node.target, ast.Name):
-            raise ValueError
-        if isinstance(node, ast.Assign) and any(not isinstance(target, ast.Name) for target in node.targets):
-            raise ValueError
+            raise _SandboxInputError("字面量须为数字、布尔值、字符串或 None。")
+        if isinstance(node, ast.For) and not isinstance(node.target, ast.Name):
+            raise _SandboxInputError(_LOOP_TARGET)
+        if (isinstance(node, ast.AugAssign) and not isinstance(node.target, ast.Name)
+                or isinstance(node, ast.Assign) and any(not isinstance(target, ast.Name) for target in node.targets)):
+            raise _SandboxInputError("赋值目标须为变量名，不支持解包赋值和修改列表元素。")
     return tree
 
 
@@ -105,7 +122,7 @@ class _Interpreter:
 
     def _step(self):
         if self.steps_left <= 0:
-            raise ValueError("step limit exceeded")
+            raise _StepLimitError("step limit exceeded")
         self.steps_left -= 1
 
     def _print(self, *values):
@@ -183,15 +200,20 @@ class _Interpreter:
                         if self.block(body) is ast.Break:
                             break
                     else:
-                        self.block(otherwise)
+                        if signal := self.block(otherwise):
+                            return signal
                 case ast.For(target=ast.Name(id=name), iter=values, body=body, orelse=otherwise):
-                    for value in self.expression(values):
+                    iterable = self.expression(values)
+                    if not isinstance(iterable, (str, list, tuple, range)):
+                        raise _SandboxInputError("for 只遍历短字符串、列表、元组或 range。")
+                    for value in iterable:
                         self._step()
                         self.variables[name] = value
                         if self.block(body) is ast.Break:
                             break
                     else:
-                        self.block(otherwise)
+                        if signal := self.block(otherwise):
+                            return signal
                 case ast.Break() | ast.Continue():
                     return type(node)
 
@@ -217,14 +239,20 @@ def _worker() -> str | None:
     try:
         code = sys.stdin.buffer.read(4 * _CODE_CHARS + 1).decode("utf-8")
         tree = _parse(code)
+    except _SandboxInputError as exc:
+        return str(exc)
     except (SyntaxError, ValueError, RecursionError):
-        return "代码语法无效或包含未允许的操作。"
+        return "请检查 Python 缩进、括号和语法，只提交代码正文。"
     try:
         if _Interpreter().block(tree.body) is None:
             return None
+    except _SandboxInputError as exc:
+        return str(exc)
+    except _StepLimitError:
+        return f"超过 {_MAX_STEPS} 步。请缩小 range 或输入规模，确保 while 会终止。"
     except (ArithmeticError, KeyError, IndexError, TypeError, ValueError, MemoryError, RecursionError):
-        pass
-    return "代码运行失败或超出演算范围。"
+        return "请检查变量是否赋值、下标和运算类型是否有效，并缩小数值或序列。"
+    return "break 和 continue 须在循环体内使用。"
 
 
 if __name__ == "__main__":
@@ -329,25 +357,29 @@ else:
                          deadline: float | None = None) -> ToolOutput:
         timeout = _TIMEOUT if deadline is None else min(_TIMEOUT, deadline - time.monotonic() - 0.05)
         if timeout <= 0:
-            return _code_output(False, b"", "代码运行超时。".encode(), timed_out=True)
+            return _code_output(False, b"", "代码运行超时，请减少迭代次数。".encode(), timed_out=True)
         command = [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve())]
         try:
             process = subprocess.run(command, input=args.code.encode("utf-8"), capture_output=True,
                                      timeout=timeout, env={}, close_fds=True,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as exc:
-            return _code_output(False, exc.output or b"", (exc.stderr or b"") + "代码运行超时。".encode(),
+            return _code_output(False, exc.output or b"", (exc.stderr or b"") + "代码运行超时，请减少迭代次数。".encode(),
                                 timed_out=True)
         except (OSError, UnicodeError):
             return _code_output(False, b"", "代码无法运行。".encode())
         stderr = process.stderr
-        if process.returncode not in (0, 1) or len(stderr) > 128:
+        if process.returncode not in (0, 1) or len(stderr) > _STDERR_BYTES:
             stderr = "代码进程异常结束。".encode()
         return _code_output(process.returncode == 0, process.stdout, stderr)
 
     TOOL_DEFINITIONS = (
         ("get_topic_snapshot", "读取知识点掌握证据、近期错题统计与先修路径。可按学科、关键词或知识点 ID 筛选。",
          TopicSnapshotArgs, get_topic_snapshot),
-        ("run_code_sandbox", "试算短 Python 教学片段，支持基础表达式、变量、分支、循环和 print。禁止导入与属性访问。",
+        ("run_code_sandbox", f"试算 Python 片段（≤{_CODE_CHARS} 字符、{_MAX_STEPS} 步、{_TIMEOUT} 秒）。"
+         "支持变量、运算、列表/元组、索引/切片、if、for、while、break、continue。"
+         "for 使用单变量遍历短列表、元组、字符串或 range；下标遍历用 for i in range(len(items))。"
+         "用 print 输出；可直接调用 " + "、".join(_FUNCTIONS) + "。"
+         "仅接收位置参数。无 import、属性、方法、推导式、解包、元素赋值、文件或网络。",
          RunCodeSandboxArgs, run_code_sandbox),
     )

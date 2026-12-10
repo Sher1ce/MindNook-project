@@ -32,10 +32,10 @@ def provider(monkeypatch):
     monkeypatch.setattr(get_settings(), "agent_max_steps", 1)
     monkeypatch.setattr(ai_tools, "call", lambda *args, **kwargs: success({"items": [chunk()]}))
 
-    def build(answer):
+    def build(answer, *, direct=False):
         def create(*, tool_choice, **kwargs):
             assert kwargs["stream"]
-            if tool_choice == "none":
+            if tool_choice == "none" or direct:
                 return Stream(answer())
             call = SimpleNamespace(index=0, id="one", function=SimpleNamespace(
                 name="search_chunks", arguments='{"query":"应力集中"}',
@@ -50,7 +50,8 @@ def provider(monkeypatch):
     return build
 
 
-def test_first_delta_arrives_while_provider_waits_for_second_chunk(db_session, provider):
+@pytest.mark.parametrize("direct", [False, True])
+def test_first_delta_arrives_while_provider_waits_for_second_chunk(db_session, provider, direct):
     waiting = Event()
     release = Event()
 
@@ -61,8 +62,9 @@ def test_first_delta_arrives_while_provider_waits_for_second_chunk(db_session, p
         yield frame("次段[1]", reason="stop")
 
     result, _ = exhaust(agent_engine.run_agent(
-        db_session, provider(answer), MESSAGES, user_id="local", stream=True,
+        db_session, provider(answer, direct=direct), MESSAGES, user_id="local", stream=True,
     ))
+    assert bool(result.tool_trace) is not direct
     try:
         assert next(result.chunks) == "首段"
         assert waiting.wait(2)
@@ -72,6 +74,18 @@ def test_first_delta_arrives_while_provider_waits_for_second_chunk(db_session, p
     finally:
         release.set()
         result.chunks.close()
+
+
+def test_first_turn_keeps_a_split_visualization_fence_together(db_session, provider):
+    def answer():
+        yield frame("引言\n`")
+        yield frame("``interactive-html\n<svg/>")
+        yield frame("\n```", reason="stop")
+
+    result, _ = exhaust(agent_engine.run_agent(
+        db_session, provider(answer, direct=True), MESSAGES, user_id="local", stream=True,
+    ))
+    assert list(result.chunks) == ["引言\n", "```interactive-html\n<svg/>\n```"]
 
 
 @pytest.mark.parametrize("partial", [False, True])

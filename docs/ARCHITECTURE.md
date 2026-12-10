@@ -199,7 +199,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/platform/auth_context.py` | shared | service | 请求与后台任务的用户身份、权限和存储路径标识 |
 | `backend/app/services/platform/auth_service.py` | shared | service | 密码、会话签名、来源校验、认证限流与每日额度 |
 | `backend/app/services/platform/auth_admin.py` | shared | service | 账号和邀请管理、数据库和上传概况 |
-| `backend/app/services/platform/user_llm_secrets.py` | shared | service | 用户模型与搜索密钥加密存储及请求配置解析 |
+| `backend/app/services/platform/user_llm_secrets.py` | shared | service | 用户模型与搜索密钥的加密存储，按需读取并在认证请求与复制的上下文中复用解析结果 |
 | `backend/app/routers/materials/documents.py` | 资 | router | 文档 CRUD、上传/URL/arXiv 入库、原件/重解析/摘要；`POST /api/documents/inspect-upload` 预检，`POST /api/documents/upload-split` 拆卷后返回 `parts`、`total_pages`、`split_count` 并入队；两入口原件上限 50 MiB |
 | `backend/app/routers/teaching/good_questions.py` | 教 | router | 好题扫描、接受/拒绝和版本化筛选 |
 | `backend/app/routers/knowledge/knowledge.py` | 知 | router | 知识点 CRUD/合并、证据查询/重算、解释能力判定、先修路径与推荐 |
@@ -336,6 +336,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答，记录检索候选与耗时 |
 | `backend/app/services/agent/research_web.py` | 聊 | service | 研究联网额度、公开域优先抓取、限额降级与引用选段 |
 | `backend/app/services/agent/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
+| `backend/app/services/agent/agent_stream.py` | 聊 | service | 限时模型调用，区分首轮正文与工具批次，流式复核考试锁并缓冲可视化围栏 |
 | `backend/app/services/agent/harness_graph.py` | 聊 | service | LangGraph 上下文压缩、有来源的偏好注入、工具生命周期事件、数学验算与画板修复 |
 | `backend/app/services/agent/harness_subagents.py` | 聊 | service | 通过 LangGraph Send 并行运行已授权的专项任务，按调度顺序合并结果和事件 |
 | `backend/app/services/agent/viz_verifier.py` | 聊 | service | 静态校验可视化围栏、场景结构、数学表达式和自包含画板 |
@@ -343,6 +344,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/chat_images.py` | 聊 | service | 对话图片附件暂存、原图多模态支持与本地OCR工具化 |
 | `backend/app/services/agent/viz_templates.py` | 聊 | service | 按需提供原生离线交互画板示例及外壳类说明，供自由改写或自创 |
 | `backend/app/services/agent/viz_template_catalog.py` | 聊 | service | 交互画板静态示例模板目录（从 viz_templates.py 拆分） |
+| `backend/app/services/agent/viz_template_extra.py` | 聊 | service | 梯度下降、排序对比、切线与黎曼和的离线互动示例 |
 | `backend/app/services/agent/workspace.py` | 聊 | service | 单根目录沙箱学习工作区文件读写与回收站 |
 | `backend/app/services/agent/llm.py` | 聊 | service | OpenAI 兼容 `tools` / `tool_calls` 请求与流式/非流式解析（按 `tool_call_id` 回填） |
 | `backend/app/services/review/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |
@@ -468,6 +470,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/routers/wisdom/wisdom.py` | 资 `backend/app/services/materials/document_profiles.py`<br>shared `backend/app/services/platform/auth_context.py`<br>教 `backend/app/services/teaching/exam_guard.py`<br>shared `backend/app/services/wisdom/wisdom_micro_checks.py`<br>shared `backend/app/services/wisdom/wisdom_router.py` |
 | `backend/app/services/agent/agent_actions.py` | shared `backend/app/services/agent/ai_contract.py`<br>知 `backend/app/services/knowledge/memory_lifecycle.py`<br>教 `backend/app/services/teaching/exam_guard.py`<br>教 `backend/app/services/teaching/exam_mode.py`<br>知 `backend/app/services/wisdom/wisdom_memory_md.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py` |
 | `backend/app/services/agent/agent_engine.py` | shared `backend/app/services/agent/ai_contract.py`<br>shared `backend/app/services/agent/ai_tools.py`<br>教 `backend/app/services/teaching/exam_guard.py`<br>教 `backend/app/services/teaching/exam_mode.py`<br>shared `backend/app/services/wisdom/wisdom_policy.py` |
+| `backend/app/services/agent/agent_stream.py` | 无跨域直接导入 |
 | `backend/app/services/agent/ai_tool_code.py` | 资 `backend/app/services/materials/search.py` |
 | `backend/app/services/agent/ai_tool_docs.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py`<br>教 `backend/app/services/teaching/courses.py` |
 | `backend/app/services/agent/ai_tool_paths.py` | 知 `backend/app/services/knowledge/knowledge_path.py`<br>知 `backend/app/services/knowledge/notes_context.py` |
@@ -482,6 +485,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/services/agent/chat_save.py` | 资 `backend/app/services/materials/documents.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py` |
 | `backend/app/services/agent/research.py` | 知 `backend/app/services/knowledge/profile.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/auth_service.py`<br>shared `backend/app/services/platform/coverage.py`<br>shared `backend/app/services/platform/prompts.py`<br>shared `backend/app/services/wisdom/wisdom_micro_checks.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py`<br>shared `backend/app/services/wisdom/wisdom_router.py` |
 | `backend/app/services/agent/research_web.py` | shared `backend/app/services/platform/coverage.py` |
+| `backend/app/services/agent/viz_template_extra.py` | 无跨域直接导入 |
 | `backend/app/services/agent/viz_templates.py` | shared `backend/app/services/agent/ai_contract.py` |
 | `backend/app/services/agent/web_search_sources.py` | 无跨域直接导入 |
 | `backend/app/services/agent/websearch.py` | 入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/parsing.py`<br>shared `backend/app/services/platform/user_llm_secrets.py` |

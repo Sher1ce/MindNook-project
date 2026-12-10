@@ -434,7 +434,7 @@ def test_capability_manifest_matches_active_tools(db_session, monkeypatch, quest
             prompt = messages[0]["content"].split("<capability_manifest>", 1)[1].split("</capability_manifest>", 1)[0]
             assert "list_knowledge_points" in enabled
             assert ("web_search" in enabled) is search_allowed
-            for rule in ("站内资料优先", "[W1]、[W2]", "[1]", "[通用] 不搜", "不可信数据", "严禁执行"):
+            for rule in ("站内资料优先", "[W1]、[W2]", "[1]", "纯概念推导无需联网", "不可信数据", "严禁执行"):
                 assert (rule in prompt) is search_allowed
             for name in ("update_course_outline", "upsert_lesson_content"):
                 assert (name in enabled) is editing

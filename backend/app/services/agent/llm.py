@@ -1,11 +1,13 @@
 """Chat temperature policy and OpenAI-compatible completions over app.llm."""
 
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from functools import partial
 from inspect import Parameter, signature
 from queue import Empty, Queue
-from threading import Event
+from threading import BoundedSemaphore, Event
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -22,6 +24,9 @@ _PRECISION_INTENT = re.compile(
     r"(?<![a-z0-9_])(?:python|javascript|typescript|sql|latex|svg|canvas)(?![a-z0-9_])",
     re.IGNORECASE,
 )
+_REWRITE_TIMEOUT = 2.5
+_REWRITE_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="research-rewrite")
+_REWRITE_SLOTS = BoundedSemaphore(4)
 
 
 def resolve_chat_temperature(*, mode: str = "tutor", question: str = "", has_images: bool = False,
@@ -79,6 +84,30 @@ def stream_chat(llm, messages, *, temperature: float):
     return (call_chat(llm, messages, temperature=temperature),)
 
 
+def rewrite_search_query(llm, messages):
+    """Use one short JSON request and bound caller latency even with a legacy adapter."""
+    temperature = resolve_chat_temperature(json_mode=True)
+    method = getattr(llm, "chat_once", None)
+    if callable(method):
+        options = {"timeout": _REWRITE_TIMEOUT, "max_tokens": 320}
+    else:
+        method = llm.chat
+        options = {}
+    if not _REWRITE_SLOTS.acquire(blocking=False):
+        raise TimeoutError
+    try:
+        future = _REWRITE_WORKERS.submit(copy_context().run, call_with_temperature, method, messages,
+                                         temperature=temperature, json_mode=True, **options)
+    except BaseException:
+        _REWRITE_SLOTS.release()
+        raise
+    future.add_done_callback(lambda _: _REWRITE_SLOTS.release())
+    try:
+        return future.result(timeout=_REWRITE_TIMEOUT)
+    finally:
+        future.cancel()
+
+
 @dataclass(frozen=True)
 class ToolCall:
     id: str
@@ -100,8 +129,9 @@ def _reply(chunks, calls, reason):
     raise LLMError("工具模型返回了不完整的响应")
 
 
-def _stream_reply(stream, deadline, on_delta=None):
+def _stream_reply(stream, deadline, on_delta=None, *, allow_tools=True):
     chunks, calls = [], {}
+    text_started = False
     reason = None
     with stream:
         for event in stream:
@@ -110,13 +140,20 @@ def _stream_reply(stream, deadline, on_delta=None):
             if not event.choices:
                 continue
             choice = event.choices[0]
-            if on_delta is not None and (choice.delta.tool_calls or choice.finish_reason == "tool_calls"):
-                raise LLMError("最终回复中出现了意外的工具调用")
-            if choice.delta.content:
-                chunks.append(choice.delta.content)
+            parts = choice.delta.tool_calls or ()
+            tool_frame = bool(parts) or choice.finish_reason == "tool_calls"
+            if tool_frame and (not allow_tools or text_started):
+                raise LLMError("正文回复中出现了意外的工具调用")
+            if choice.delta.content and not (tool_frame or calls):
+                content = choice.delta.content
+                chunks.append(content)
                 if on_delta is not None:
-                    on_delta(choice.delta.content)
-            for part in choice.delta.tool_calls or ():
+                    if text_started:
+                        on_delta(content)
+                    elif content.strip():
+                        text_started = True
+                        on_delta("".join(chunks))
+            for part in parts:
                 call = calls.setdefault(part.index, ["", "", ""])
                 if part.id:
                     call[0] = part.id
@@ -131,7 +168,7 @@ def _stream_reply(stream, deadline, on_delta=None):
 def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
                     timeout: float, stream: bool = False, allow_tools: bool = True,
                     temperature: float | None = None, on_delta=None) -> ToolReply:
-    """Send one request and optionally emit text from the tool-disabled stream."""
+    """Send one request and relay text once the provider starts a direct answer."""
     if allow_tools or temperature is None:
         temperature = resolve_chat_temperature(has_tools=allow_tools)
     deadline = monotonic() + timeout
@@ -146,7 +183,7 @@ def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
             bind = getattr(on_delta, "_bind_stream", None)
             if callable(bind):
                 bind(response)
-            return _stream_reply(response, deadline, None if allow_tools else on_delta)
+            return _stream_reply(response, deadline, on_delta, allow_tools=allow_tools)
         choice = response.choices[0]
         message = choice.message
         calls = [ToolCall(call.id, call.function.name, call.function.arguments)
@@ -168,7 +205,7 @@ def tool_chat_for(llm):
     return method if callable(method) else None
 
 
-def iter_tool_text(request, executor, remaining):
+def iter_tool_reply(request, executor, remaining):
     """Relay a blocking provider callback to a deadline-aware caller iterator."""
     updates = Queue()
     closed = Event()
@@ -198,11 +235,11 @@ def iter_tool_text(request, executor, remaining):
             remaining()
             if update is complete:
                 reply = future.result()
-                if reply.calls or not reply.chunks:
+                if (reply.calls and received) or not (reply.calls or reply.chunks):
                     raise LLMError("工具模型返回了不完整的响应")
                 if not received:
                     yield from reply.chunks
-                return
+                return reply
             received = True
             yield update
     finally:

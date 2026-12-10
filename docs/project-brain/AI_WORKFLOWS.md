@@ -16,6 +16,10 @@
 | `FakeLLM` | `TESTING=1` 时按 system prompt 里的「任务：…」标记返回固定 JSON | 118 个 pytest |
 | `get_llm()` | 未配 Key 抛 `LLMNotConfigured`（对外 503） | 全部调用方 |
 
+认证请求通过 `user_llm_secrets.RequestLLMOverride` 延迟读取个人配置。复制到 SSE 等工作线程的请求上下文共享查询结果，也会缓存无个人配置的结果。
+
+聊天 Agent 首轮流水线见 `agent_stream.planning_reply`。纯正文即时通过考试锁与可视化围栏守卫，工具帧收齐后再派发。供应商在开启正文后发出工具帧时，中断流并回滚消息写入。研究助理使用配置的快模型做单次查询改写，未配置快模型时沿用主模型。改写限时 2.5 秒，多次搜索共用 8 秒，改写失败沿用原问题。
+
 ### 0.2 结构化输出的四层校验（全流程通用）
 
 1. **传输层**：`json_mode` 强制 JSON 对象；`EmptyLLM` / 空内容抛 `LLMError`。

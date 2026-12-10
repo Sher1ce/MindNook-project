@@ -8,6 +8,7 @@ from app.routers.agent import chat as router_chat
 from app.config import get_settings
 from app.services.platform import prompts
 from app.services.agent import research, websearch
+from app.services.agent.chat_router_helpers import chat_rules
 
 TUTOR_HEADINGS = (
     "## 考查要点", "## 解题思路", "## 关键点", "## 步骤1",
@@ -26,13 +27,13 @@ TUTOR_ANSWER = r"""## 考查要点
 先求导函数，再代入 $x=1$。
 
 ## 步骤1：确定函数表达式
-我们来看 $f(x)=x^2$，所求为 $f'(1)$。[通用]
+我们来看 $f(x)=x^2$，所求为 $f'(1)$。
 
 ## 步骤2：求导函数
-由幂函数求导公式得 $f'(x)=2x$。[通用]
+由幂函数求导公式得 $f'(x)=2x$。
 
 ## 步骤3：代入求值
-我们把指定点代入导函数。[通用]
+我们把指定点代入导函数。
 $$
 \begin{aligned}
 f'(1)&=2\times 1\\
@@ -41,16 +42,15 @@ f'(1)&=2\times 1\\
 $$
 
 ## 方法总结
-对于幂函数，你可以先求导函数，再代入指定点。[通用]
+对于幂函数，你可以先求导函数，再代入指定点。
 
 ## 答案
 $$
 \boxed{f'(1)=2}
 $$
-[通用]
 
 ## 易错点
-注意，求导时不要漏掉系数 $2$。[通用]
+注意，求导时不要漏掉系数 $2$。
 
 ## 理解检查
 请你求出 $g(x)=x^3$ 的导函数。
@@ -180,7 +180,7 @@ def test_stream_auto_with_documents_uses_material(client, document, stream_path,
     assert single(events, "citations")["citations"][0]["document_id"] == document["id"]
 
     system = stub.calls[0][0]["content"]
-    assert system.startswith(prompts.MATERIAL_SYSTEM)
+    assert system.startswith(chat_rules("auto") + prompts.MATERIAL_SYSTEM)
     assert "\n资料上下文：\n[1] " in system
     for heading in TUTOR_HEADINGS:
         assert heading not in system
@@ -197,14 +197,12 @@ def test_stream_auto_without_documents_uses_tutor(client, stream_path, stream_ll
     assert deltas(events) == TUTOR_ANSWER
 
     system = stub.calls[0][0]["content"]
-    assert system.startswith(prompts.TUTOR_SYSTEM)
+    assert system.startswith(chat_rules("auto") + prompts.TUTOR_SYSTEM)
     assert prompts.TUTOR_NO_CONTEXT in system
-    for heading in TUTOR_HEADINGS:
-        assert heading in system
-        assert heading in TUTOR_ANSWER
+    assert "具体习题求解或证明辅导" in system
     assert "资料中未找到" not in system
     assert "资料中没有" not in system
-    assert "[通用]" in system and "[W1]" in system
+    assert "[通用]" not in system and "[W1]" in system
 
 
 @pytest.mark.parametrize("requested,use_document", [("material", False), ("tutor", True)])
@@ -243,7 +241,7 @@ def test_tutor_mode_still_researches_web(client, document, stream_path, stream_l
     monkeypatch.setattr(research, "rewrite_queries", lambda question, llm=None: ["求导方法"])
 
     answer = TUTOR_ANSWER.replace("3. 代入求出导数值。",
-                                  "网页给出了求导方法[W1]，再代入求值。[通用]")
+                                  "网页给出了求导方法[W1]，再代入求值。")
     stub = stream_llm(answer)
     events = parse_events(client.post(stream_path, json={
         "content": "资料外的求导题", "document_ids": [document["id"]], "mode": "tutor",
@@ -257,10 +255,9 @@ def test_tutor_mode_still_researches_web(client, document, stream_path, stream_l
     assert deltas(events) == answer
 
     system = stub.calls[0][0]["content"]
-    assert system.startswith(prompts.TUTOR_SYSTEM)
+    assert system.startswith(chat_rules("auto") + prompts.TUTOR_SYSTEM)
     assert prompts.TUTOR_WEB in system
-    for heading in TUTOR_HEADINGS:
-        assert heading in system
+    assert "具体习题求解或证明辅导" in system
 
 
 # ---------- 非流式 ----------
@@ -275,7 +272,7 @@ def test_non_stream_auto_with_documents_uses_material(client, document, messages
     assert result["assistant_message"]["content"] == MATERIAL_ANSWER
     assert result["assistant_message"]["citations"][0]["index"] == 1
     system = stub.calls[0][0]["content"]
-    assert system.startswith(prompts.MATERIAL_SYSTEM)
+    assert system.startswith(chat_rules("auto") + prompts.MATERIAL_SYSTEM)
     assert "## 审题" not in system
 
 
@@ -286,9 +283,8 @@ def test_non_stream_auto_without_documents_uses_tutor(client, messages_path, cha
     assert result["mode_used"] == "tutor"
     assert result["assistant_message"]["content"] == TUTOR_ANSWER
     system = stub.calls[0][0]["content"]
-    assert system.startswith(prompts.TUTOR_SYSTEM)
-    for heading in TUTOR_HEADINGS:
-        assert heading in system
+    assert system.startswith(chat_rules("auto") + prompts.TUTOR_SYSTEM)
+    assert "具体习题求解或证明辅导" in system
 
 
 def test_legacy_non_stream_request_without_mode_keeps_material_prompt(
@@ -304,7 +300,7 @@ def test_legacy_non_stream_request_without_mode_keeps_material_prompt(
     assert result["assistant_message"]["citations"][0]["index"] == 1
     system = stub.calls[0][0]["content"]
     # 旧请求（无 mode 字段、带资料）与双模式前的 material 提示词逐字一致。
-    assert system.startswith(prompts.CHAT + "\n资料上下文：\n[1] ")
+    assert system.startswith(chat_rules("auto") + prompts.CHAT + "\n资料上下文：\n[1] ")
 
 
 def test_non_stream_rejects_invalid_mode(client, messages_path):
@@ -324,30 +320,20 @@ def test_material_prompt_never_uses_tutor_structure_or_refusal_conflict():
 
     assert "资料中未找到" not in prompts.TUTOR_SYSTEM
     assert "资料中没有" not in prompts.TUTOR_SYSTEM
-    assert "[通用]" in prompts.TUTOR_SYSTEM
+    assert "[通用]" not in prompts.TUTOR_SYSTEM
     assert "[W1]" in prompts.TUTOR_SYSTEM
-    positions = [prompts.TUTOR_SYSTEM.index(heading) for heading in TUTOR_HEADINGS]
-    assert positions == sorted(positions)
 
 
 # ---------- 权威参考的教学结构与原则 ----------
 
-def test_tutor_prompt_requires_reference_structure():
+def test_tutor_prompt_adapts_structure_to_user_intent():
     system = prompts.TUTOR_SYSTEM
-    ordered = (
-        "## 考查要点", "## 解题思路", "## 关键点", "## 步骤1",
-        "## 步骤2", "## 方法总结", "## 答案", "## 易错点", "## 理解检查",
-    )
-    for heading in ordered:
-        assert heading in system
-    positions = [system.index(heading) for heading in ordered]
-    assert positions == sorted(positions)
-    # 步骤标题格式与连续编号、公式与知识点归类要求都写进提示词。
-    assert "## 步骤N" in system
-    assert "连续" in system
-    assert "知识点归类" in system
-    assert "KaTeX" in system and "$...$" in system and "$$...$$" in system
-    assert "[1][2]" in system and "[通用]" in system and "[W1]" in system
+    assert "核心直觉 → 关键机制 → 具体示例或交互图解" in system
+    assert "明确已知条件 → 关键思路与逐步演算 → 易错提醒" in system
+    assert "闲聊、问候或情绪交流" in system and "不套用教学标题" in system
+    assert "推导步骤须连续" in system
+    assert "LaTeX" in system and "$...$" in system and "$$...$$" in system
+    assert "[1][2]" in system and "[通用]" not in system and "[W1]" in system
     assert "不得编造" in system
     assert "不可信内容" in system
 
@@ -356,38 +342,29 @@ def test_tutor_v2_requires_dialogue_and_adaptive_explanations():
     system = prompts.TUTOR_SYSTEM
     for phrase in ("我们", "你", "鼓励", "注意", "现在问题来了", "我们来看",
                    "一次只检查一个关键点", "不连续抛多个问题", "没看懂", "必须换一种讲法",
-                   "关键推导不跳步", "变量替换", "约分", "移项", "系数变化", "可迁移", "适用条件"):
+                   "推导步骤须连续", "变量替换", "约分", "移项", "系数变化", "适用条件"):
         assert phrase in system
-    check = system.split("## 理解检查\n", 1)[1].split("公式规则", 1)[0]
-    assert "只留一道" in check and "本课" in check and "可执行小任务" in check
-    assert "不要给答案" in check
-    assert "整节只写一个任务句" in check and "多个子问" in check
-    assert "不得先要求完整差商，又另起一句改问分子" in check
+    assert "把唯一的检查题或小任务留在最后" in system
+    assert "提出一个任务，留待学生作答" in system
 
 
-def test_tutor_v2_requires_latex_environments_and_named_reasons():
+def test_tutor_requires_latex_and_checks_the_derivative_definition():
     system = prompts.TUTOR_SYSTEM
-    for command in (r"\begin{aligned}", r"\end{aligned}", r"\begin{cases}",
-                    r"\end{cases}", r"\boxed{}", r"x\to0^-", r"x\to0^+",
-                    r"+\infty", r"-\infty", r"\text{...}"):
+    for command in (r"\begin{aligned}", r"\end{aligned}", "cases", r"\boxed{}", r"\frac{分子}{分母}"):
         assert command in system
     assert not any(ord(char) < 32 and char not in "\n\r\t" for char in system)
-    for reason in ("导数定义", "夹逼定理", "零点定理", "链式法则"):
-        assert reason in system
-    assert "每个重要推导" in system and "引用编号不能替代数学依据" in system
-    assert "步骤1先用独立公式中的 cases 完整重写题设" in system
-    assert "计算题至少展示一组 aligned 推导" in system
+    assert "重要结论可标注依据" in system
+    assert "分段题用 cases 重写题设" in system and "差商代入" in system
     assert "不得编造原文" in system
     assert "不能仅凭去心邻域内分支导函数的极限判定该点导数" in system
-    assert "每条错误示例也须核验" in system
-    assert "具体差商的化简结果留在步骤中展示" in system
+    assert "差商极限存在且有限，足以直接证明可导" in system
 
 
 @pytest.mark.parametrize("phrases", [
     ("一次只讲一个知识点", "只训练一道题", "避免过度拓展", "不把未学内容当默认基础", "不猜测教材章节"),
     ("先给正确答案", "定位错误原因", "对比正误思路", "等学生再次回答后"),
     ("理解", "能模仿", "能独立完成", "借助提示的程度", "独立变式表现", "不能据此认定熟练"),
-    ("连续性定义", "闭区间连续函数有界性定理", "介值定理", "核对其适用条件", r"f'_-(0)", r"f'_+(0)"),
+    ("限定适用条件", "不能仅凭去心邻域", "核实该点连续性", "回到导数定义核验"),
 ], ids=["scope", "mistake-feedback", "mastery-evidence", "theorem-conditions"])
 def test_tutor_reference_teaching_requirements(phrases):
     assert all(phrase in prompts.TUTOR_SYSTEM for phrase in phrases)
@@ -401,7 +378,7 @@ def test_tutor_verifies_uncertain_conditions_before_full_solution():
 
 
 def test_tutor_management_respects_available_capabilities_and_privacy():
-    management = prompts.TUTOR_SYSTEM.split("学习管理（限当前实际能力）：", 1)[1].split("结构短例", 1)[0]
+    management = prompts.TUTOR_SYSTEM.split("学习管理（限当前实际能力）：", 1)[1].split("解题推导参考示例", 1)[0]
     for phrase in ("档案隐私", "不复述内部档案", "针对性变式", "等学生作答后再评估",
                    "现有测验、复习提交更新", "建议收录", "经典方法题", "综合技巧题", "易错陷阱题",
                    "不能声称“已收录”或编造编号", "历史错题复习", "现有复习入口",
@@ -415,7 +392,7 @@ def test_tutor_embeds_one_short_reference_example():
     assert system.count("<tutor_example>") == system.count("</tutor_example>") == 1
     example = system.split("<tutor_example>\n", 1)[1].split("\n</tutor_example>", 1)[0]
     assert len(example) <= 250
-    positions = [example.index(heading) for heading in TUTOR_HEADINGS]
+    positions = [example.index(heading) for heading in ("## 答案", "## 易错点", "## 理解检查")]
     assert positions == sorted(positions)
     assert r"|f(x)|\le|x|^3" in example and r"h^2\sin\frac1h" in example
     assert r"\begin{aligned}" in example and r"\end{aligned}" in example
@@ -437,7 +414,7 @@ def test_tutor_answer_carries_full_structure(client, stream_path, stream_llm):
     assert "\\times" in answer
     assert r"\boxed{" in answer
     system = stub.calls[0][0]["content"]
-    assert system.startswith(prompts.TUTOR_SYSTEM)
+    assert system.startswith(chat_rules("auto") + prompts.TUTOR_SYSTEM)
 
 
 @pytest.mark.parametrize("streaming", [False, True], ids=["messages", "stream"])
@@ -465,7 +442,7 @@ def test_fake_tutor_v2_structure_through_chat_endpoints(client, stream_path, str
     assert "知识点归类" in answer
     assert re.search(r"^1\. .+\n2\. .+\n3\. ", answer, re.MULTILINE)
     assert r"\begin{aligned}" in answer and r"\end{aligned}" in answer
-    assert "我们" in answer and "你" in answer and "[通用]" in answer
+    assert "我们" in answer and "你" in answer and "[通用]" not in answer
     final_answer = answer.split("## 答案\n", 1)[1].split("## 易错点", 1)[0]
     assert "$$\n" in final_answer and r"\boxed{f'(1)=2}" in final_answer
     check = answer.split("## 理解检查\n", 1)[1].strip()

@@ -60,11 +60,13 @@ _EXTRA_CONTEXT_CHARS = 2000
 _TOOL_INTENT = re.compile(
     r"查资料|找资料|搜|检索|联网|出题|重测|错题|工作区|工作台|笔记|跳转|课程|判分|掌握度|复习|验算|查词|画|动画|演示|可视化|交互"
     r"|记住|习惯|偏好|懂了|搞懂|总结|归纳|整理|梳理|复习卡|踩坑|易错"
-    r"|先修|运行代码|跑代码|试算|测试代码|编程|调试|沙箱|论文|文献|词汇|作文"
+    r"|先修|运行代码|跑代码|试算|测试代码|编程|调试|沙箱|论文|文献|词汇|作文|求导|求.{0,8}导数|极值"
     r"|\b(?:run|execute)\b.*\b(?:python|code)\b|\b(?:essay|vocabulary)\b",
     re.I,
 )
 _EXTERNAL_SEARCH_INTENT = re.compile(r"查|搜|检索|联网|最新|版本|官网|新闻|发布|什么时候|202\d|价格|教程|文档|论文|政策|法规")
+_LITERAL_QUERY = re.compile(r"[A-Za-z][A-Za-z0-9_+#.-]{2,39}\Z")
+_FORMAL_MATH_REQUEST = re.compile(r"^(?:请(?:你)?|帮我|请帮我)?\s*(?:求导|(?:求|计算).{0,16}(?:导数|极值|极限|积分))")
 _GREETING_INTENT = re.compile(r"你好|哈喽|嗨|在吗|你是谁|你能做什么|自我介绍|谢谢|辛苦了")
 _FRUSTRATION_INTENT = re.compile(r"学不进去|好烦|崩了|焦虑|听不懂|不想学|太难了|救命|崩溃|学吐了|好笨")
 _LOCAL_ACTION_INTENT = re.compile(
@@ -193,7 +195,8 @@ def _is_non_search_followup(question: str, has_history: bool) -> bool:
     if _EXTERNAL_SEARCH_INTENT.search(q):
         return False
     return bool(
-        (len(q) <= 40 and _GREETING_INTENT.search(q))
+        _FORMAL_MATH_REQUEST.search(q)
+        or (len(q) <= 40 and _GREETING_INTENT.search(q))
         or (len(q) <= 60 and _FRUSTRATION_INTENT.search(q))
         or _LOCAL_ACTION_INTENT.search(q)
         or (has_history and len(q) <= 48 and _CONTINUATION_INTENT.search(q))
@@ -212,10 +215,10 @@ def rewrite_queries(question: str, llm=None, recent_context: str = "") -> list[s
         if llm is None:
             factory = get_fast_llm if get_llm is _original_get_llm else get_llm
             llm = factory()
-        raw = chat_llm.call_with_temperature(llm.chat, [
+        raw = chat_llm.rewrite_search_query(llm, [
             {"role": "system", "content": prompts.RESEARCH_QUERY},
             {"role": "user", "content": json.dumps(query_input, ensure_ascii=False)},
-        ], json_mode=True, temperature=chat_llm.resolve_chat_temperature(json_mode=True))
+        ])
         payload = json.loads(raw)
     except Exception:
         # 改写只是优化项；模型失败、超时或返回非法 JSON 都用原问题继续。
@@ -334,7 +337,6 @@ def run(db: Session, plan: Plan):
     plan.mode = resolve_mode(plan.mode, plan.document_ids)
     usage = web_usage_status(db, config)
     plan.usage_limit, plan.usage_today = usage["usage_limit"], usage["usage_today"]
-    recent_ctx = _recent_query_context(db, plan.session_id)
 
     started = perf_counter()
     w_route = wisdom_router.route_wisdom(
@@ -433,7 +435,10 @@ def run(db: Session, plan: Plan):
         plan.skip_reason = "off"
     elif w_route.wisdom_active and w_route.scope_kind == "empty":
         plan.skip_reason = "scope_empty"
-    elif plan.web_search == "auto" and _is_non_search_followup(plan.question, bool(recent_ctx)):
+    elif plan.web_search == "auto" and (
+        _is_non_search_followup(plan.question, False)
+        or (_is_non_search_followup(plan.question, True) and _recent_query_context(db, plan.session_id))
+    ):
         plan.skip_reason = "not_needed"
     elif local_ok:
         plan.skip_reason = "hit_local"
@@ -442,15 +447,19 @@ def run(db: Session, plan: Plan):
     elif plan.usage_limit is not None and plan.usage_today >= plan.usage_limit:
         plan.skip_reason = "budget_exceeded"
     else:
-        yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
-        rewrite_llm = plan.llm if get_llm is not _original_get_llm else None
-        if recent_ctx:
-            try:
-                queries = rewrite_queries(plan.question, rewrite_llm, recent_context=recent_ctx)
-            except TypeError:
-                queries = rewrite_queries(plan.question, rewrite_llm)
+        if _LITERAL_QUERY.fullmatch(plan.question.strip()):
+            queries = [plan.question.strip()]
         else:
-            queries = rewrite_queries(plan.question, rewrite_llm)
+            yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
+            recent_ctx = _recent_query_context(db, plan.session_id)
+            rewrite_llm = plan.llm if get_llm is not _original_get_llm else None
+            if recent_ctx:
+                try:
+                    queries = rewrite_queries(plan.question, rewrite_llm, recent_context=recent_ctx)
+                except TypeError:
+                    queries = rewrite_queries(plan.question, rewrite_llm)
+            else:
+                queries = rewrite_queries(plan.question, rewrite_llm)
         plan.search_query = " | ".join(queries)
         started = perf_counter()
         yield from search_and_fetch(plan, queries, lambda: reserve_usage(db, plan.usage_limit), lambda: usage_today(db))

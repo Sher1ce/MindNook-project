@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { Download, Maximize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
+import { Download, HelpCircle, Maximize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { api } from "../api/client";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
+import { buildVizPreviewStyle, buildVizSdkScript, readVizThemeState } from "./vizHostRuntime";
 
 export const CanvasPreviewContext = createContext<{
   streaming?: boolean;
@@ -17,58 +18,6 @@ const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-i
 const MIN_FRAME_HEIGHT = 180;
 const MAX_FRAME_HEIGHT = 760;
 const DEFAULT_FRAME_HEIGHT = 260;
-
-const THEME_TOKENS = ["--canvas", "--surface", "--ground", "--text", "--muted", "--accent", "--accent-ink", "--border", "--line"] as const;
-
-function readThemeState(): { css: string; isDark: boolean; tokens: Record<string, string> } {
-  const style = getComputedStyle(document.documentElement);
-  const tokens: Record<string, string> = {};
-  for (const name of THEME_TOKENS) {
-    const val = style.getPropertyValue(name).trim();
-    if (val) tokens[name] = val;
-  }
-  if (!tokens["--line"] && tokens["--border"]) tokens["--line"] = tokens["--border"];
-  const ground = tokens["--ground"] || "#ffffff";
-  const rgb = ground.match(/[a-f\d]{2}/gi)?.map((part) => parseInt(part, 16));
-  const isDark = Boolean(rgb?.length === 3 && rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 < 128);
-  const vars = Object.entries(tokens).map(([k, v]) => `${k}:${v}`).join(";");
-  return { css: `:root{color-scheme:${isDark ? "dark" : "light"}${vars ? ";" + vars : ""}}`, isDark, tokens };
-}
-
-function buildPreviewStyle(themeCss: string): string {
-  return [
-    themeCss,
-    "html,body{margin:0;padding:12px;overflow:hidden;background:transparent!important;color:var(--text,#141413)!important;font:14px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}",
-    "*,*::before,*::after{box-sizing:border-box}",
-    "canvas,svg{max-width:100%;height:auto;vertical-align:middle}",
-    ".mn-card{background:var(--surface,#f5f0e8);border:1px solid var(--line,var(--border,#e6dfd8));border-radius:10px;padding:12px;color:var(--text,#141413)}",
-    ".mn-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--line,var(--border,#e6dfd8));background:var(--ground,#fff);color:var(--text,#141413);font:inherit;font-size:12px;cursor:pointer}",
-    ".mn-btn:hover{border-color:var(--accent,#2f5d50);color:var(--accent,#2f5d50)}",
-    ".mn-btn-primary{background:var(--accent,#2f5d50);color:var(--accent-ink,#fff);border-color:var(--accent,#2f5d50)}",
-    ".mn-slider{accent-color:var(--accent,#2f5d50);cursor:pointer}",
-    'html[data-mn-light="1"] [style*="background:#0"],html[data-mn-light="1"] [style*="background: #0"],html[data-mn-light="1"] [style*="background:#1"],html[data-mn-light="1"] [style*="background: #1"],html[data-mn-light="1"] [style*="background-color:#0"],html[data-mn-light="1"] [style*="background-color: #0"],html[data-mn-light="1"] [style*="background-color:#1"],html[data-mn-light="1"] [style*="background-color: #1"],html[data-mn-light="1"] [style*="background:black"],html[data-mn-light="1"] [style*="background: black"]{background:var(--surface,#f5f0e8)!important;color:var(--text,#141413)!important}',
-    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}",
-  ].join("");
-}
-
-function buildSdkAndObserverScript(canvasId: string, tokens: Record<string, string>, isDark: boolean): string {
-  const serializedId = JSON.stringify(canvasId);
-  const serializedTokens = JSON.stringify(tokens);
-  return `<script>(function(){var id=${serializedId};`
-    + `var t=${serializedTokens};`
-    + `window.MindNookViz={tokens:t,isDark:${isDark ? "true" : "false"},`
-    + `theme:"${isDark ? "dark" : "light"}",getPalette:function(){return t;},reportHeight:measure,onThemeChange:function(){},`
-    + `themeVar:function(n,f){return t[n]||getComputedStyle(document.documentElement).getPropertyValue(n).trim()||f||"";},`
-    + `setupCanvas:function(c,w,h){if(!c)return null;var r=c.getBoundingClientRect();var cw=w||r.width||c.width||600;var ch=h||r.height||c.height||260;var d=Math.min(window.devicePixelRatio||1,2);c.width=Math.round(cw*d);c.height=Math.round(ch*d);if(!c.style.width)c.style.width=cw+"px";if(!c.style.height)c.style.height=ch+"px";var ctx=c.getContext("2d");if(ctx&&ctx.setTransform)ctx.setTransform(d,0,0,d,0,0);return{ctx:ctx,width:cw,height:ch,dpr:d};}};`
-    + `function post(tp,x){try{var m={type:tp,id:id};if(x){for(var k in x)m[k]=x[k];}window.parent.postMessage(m,"*");}catch(e){}}`
-    + `function reportError(e){post("mindnook:canvas-error",{message:String((e&&(e.message||e.reason))||"脚本运行错误").slice(0,240)});}`
-    + `window.addEventListener("error",reportError);`
-    + `window.addEventListener("unhandledrejection",reportError);`
-    + `function measure(){var d=document.documentElement,b=document.body;var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);if(h>0)post("mindnook:canvas-height",{height:h});}`
-    + `function attach(){if(typeof ResizeObserver!=="undefined"&&document.body){new ResizeObserver(measure).observe(document.body);}measure();}`
-    + `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",attach);}else{attach();}`
-    + `window.addEventListener("load",measure);setTimeout(measure,60);})();</script>`;
-}
 
 export function isVisualizationHtml(source: string) {
   return /<(?:canvas|svg|script)\b/i.test(source);
@@ -127,10 +76,10 @@ function parsePreview(source: string, reduce: boolean, canvasId: string): { html
   }
 
   if (!template.content.querySelector("svg, canvas, style, script") || !template.content.querySelector(":not(style, title)")) return null;
-  const theme = readThemeState();
+  const theme = readVizThemeState();
   const html = `<!doctype html><html lang="zh-CN"${theme.isDark ? "" : ' data-mn-light="1"'}><head><meta charset="utf-8">`
-    + '<meta http-equiv="Content-Security-Policy" content="' + CSP + '"><style>' + buildPreviewStyle(theme.css)
-    + "</style>" + buildSdkAndObserverScript(canvasId, theme.tokens, theme.isDark) + "</head><body>" + template.innerHTML + "</body></html>";
+    + '<meta http-equiv="Content-Security-Policy" content="' + CSP + '"><style>' + buildVizPreviewStyle(theme.css)
+    + "</style>" + buildVizSdkScript(canvasId, theme.tokens, theme.isDark) + "</head><body>" + template.innerHTML + "</body></html>";
   return { html, title };
 }
 
@@ -166,7 +115,13 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
     }
     render();
     preference.addEventListener("change", render);
-    const themeObserver = new MutationObserver(render);
+    const syncTheme = () => {
+      const next = readVizThemeState();
+      const payload = { type: "mindnook:theme-change", id: canvasId, tokens: next.tokens, isDark: next.isDark };
+      frame.current?.contentWindow?.postMessage(payload, "*");
+      zoomFrame.current?.contentWindow?.postMessage(payload, "*");
+    };
+    const themeObserver = new MutationObserver(syncTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
     return () => {
       preference.removeEventListener("change", render);
@@ -266,7 +221,16 @@ export function InteractiveCanvasCard({ source, rawScript = false }: { source: s
 
   return (
     <div className="group/canvas relative my-3 overflow-hidden rounded-panel border border-line bg-ground">
-      <div className="pointer-events-none absolute right-2.5 top-2.5 z-10 flex items-center gap-0.5 rounded-full border border-line bg-ground/90 px-1.5 py-0.5 opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-hover/canvas:pointer-events-auto group-hover/canvas:opacity-100 group-focus-within/canvas:pointer-events-auto group-focus-within/canvas:opacity-100">
+      <div className="mb-1 flex flex-wrap items-center justify-end gap-0.5 border-b border-line/70 bg-canvas/80 px-2 py-1 sm:pointer-events-none sm:absolute sm:right-2.5 sm:top-2.5 sm:z-10 sm:mb-0 sm:rounded-full sm:border sm:border-line sm:bg-ground/90 sm:px-1.5 sm:py-0.5 sm:opacity-0 sm:shadow-sm sm:backdrop-blur-sm sm:transition-opacity sm:duration-150 sm:group-hover/canvas:pointer-events-auto sm:group-hover/canvas:opacity-100 sm:group-focus-within/canvas:pointer-events-auto sm:group-focus-within/canvas:opacity-100">
+        {sendFixPrompt && (
+          <button
+            type="button"
+            className={pillBtn}
+            onClick={() => sendFixPrompt(`请结合刚才「${preview.title}」的交互演示，出 1 道概念理解小题检验我是否真正掌握了。`)}
+          >
+            <HelpCircle size={12} aria-hidden="true" />出题检验
+          </button>
+        )}
         <button type="button" className={pillBtn} onClick={() => setRunKey((key) => key + 1)}>
           <RotateCcw size={12} aria-hidden="true" />重播
         </button>

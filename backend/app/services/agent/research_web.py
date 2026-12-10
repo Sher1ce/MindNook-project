@@ -187,9 +187,10 @@ def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
 
 
 def search_and_fetch(plan, queries, reserve, usage_today):
-    """按联网额度检索并读取网页，逐步报告进度。"""
+    """按联网额度逐步检索，多次搜索共用一个超时预算。"""
     search_error = None
     results, seen = [], set()
+    search_deadline = 0.0
     for index, query in enumerate(queries):
         yield {"stage": "web_search", "detail": f"正在联网搜索（{index + 1}/{len(queries)}）…",
                "current": index + 1, "total": len(queries)}
@@ -200,8 +201,13 @@ def search_and_fetch(plan, queries, reserve, usage_today):
                 plan.usage_today = usage_today()
                 break
             plan.usage_today = usage_today()
+            search_deadline = monotonic() + SEARCH_TIMEOUT
+        timeout = SEARCH_TIMEOUT if index == 0 else search_deadline - monotonic()
+        if timeout <= 0:
+            search_error = "timeout"
+            break
         try:
-            batch = websearch.search_for_chat(query, MAX_RESULTS, SEARCH_TIMEOUT)
+            batch = websearch.search_for_chat(query, MAX_RESULTS, timeout)
         except websearch.WebSearchError as exc:
             search_error = "timeout" if exc.timed_out else "error"
             yield {"stage": "web_search", "detail": "联网搜索失败，继续使用本地资料…"}

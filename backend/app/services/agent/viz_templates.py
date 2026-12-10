@@ -5,7 +5,10 @@ from sqlalchemy.orm import Session
 from ...schemas.ai_assistant import StrictArgs
 from .ai_contract import ToolOutput
 
-from .viz_template_catalog import _GUIDANCE, _SKIN_CLASSES, _TEMPLATES
+from .viz_template_catalog import _GUIDANCE, _SKIN_CLASSES, _TEMPLATES as _BASE_TEMPLATES
+from .viz_template_extra import EXTRA_TEMPLATES
+
+_TEMPLATES = {**_BASE_TEMPLATES, **EXTRA_TEMPLATES}
 
 
 class VizTemplateArgs(StrictArgs):

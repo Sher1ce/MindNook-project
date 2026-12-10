@@ -8,6 +8,7 @@ import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 from ...config import Settings, get_settings
 from ...models.auth_models import AuthAccount, AuthUserSecret
 from ...models.base import now
-from .auth_context import bind_user_context, bound_user_llm_override, current_user_id, is_admin
+from .auth_context import bind_user_context, bound_user_llm_override, current_user_id, has_bound_user_llm_override, is_admin
 
 Source = Literal["personal", "shared", "none"]
 _NONCE_SIZE = 16
@@ -188,10 +189,30 @@ def build_user_llm_override(db: Session, user_id: str) -> UserLLMOverride | None
     )
 
 
+class RequestLLMOverride:
+    """Share one lazy credential read across the request and its copied contexts."""
+
+    def __init__(self, user_id: str):
+        self._user_id = user_id
+        self._lock = Lock()
+        self._loaded = False
+        self._override: UserLLMOverride | None = None
+
+    def __call__(self) -> UserLLMOverride | None:
+        from ...db import SessionLocal
+
+        with self._lock:
+            if not self._loaded:
+                with SessionLocal() as db:
+                    self._override = build_user_llm_override(db, self._user_id)
+                self._loaded = True
+            return self._override
+
+
 @contextmanager
 def bind_worker_llm_context(db: Session, user_id: str) -> Iterator[None]:
     """Restore provider credentials for worker entry points that bind only an owner ID."""
-    if current_user_id() != user_id or bound_user_llm_override() is not None:
+    if current_user_id() != user_id or has_bound_user_llm_override():
         yield
         return
     settings = get_settings()
@@ -200,7 +221,7 @@ def bind_worker_llm_context(db: Session, user_id: str) -> Iterator[None]:
     if not settings.auth_enabled or (account is not None and account.is_active):
         override = build_user_llm_override(db, user_id)
     role = account.role if account is not None and account.is_active else "member"
-    with bind_user_context(user_id, role, llm_override=override):
+    with bind_user_context(user_id, role, llm_override=lambda: override):
         yield
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Iterator
+from typing import TYPE_CHECKING, Callable, Iterator
 
 from fastapi import HTTPException
 
@@ -17,7 +17,9 @@ _identity: ContextVar[tuple[str, str, int | None, int | None] | None] = ContextV
     "auth_identity", default=None,
 )
 _USER_SLUG = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_user_llm_override: ContextVar[UserLLMOverride | None] = ContextVar("user_llm_override", default=None)
+_user_llm_override: ContextVar[UserLLMOverride | Callable[[], UserLLMOverride | None] | None] = ContextVar(
+    "user_llm_override", default=None,
+)
 
 
 def bound_user_id() -> str | None:
@@ -26,11 +28,18 @@ def bound_user_id() -> str | None:
 
 
 def bound_user_llm_override() -> UserLLMOverride | None:
-    return _user_llm_override.get()
+    override = _user_llm_override.get()
+    return override() if callable(override) else override
+
+
+def has_bound_user_llm_override() -> bool:
+    return _user_llm_override.get() is not None
 
 
 @contextmanager
-def bind_user_llm_context(override: UserLLMOverride | None) -> Iterator[None]:
+def bind_user_llm_context(
+    override: UserLLMOverride | Callable[[], UserLLMOverride | None] | None,
+) -> Iterator[None]:
     token = _user_llm_override.set(override)
     try:
         yield
@@ -78,7 +87,7 @@ def safe_user_slug(user_id: str) -> str:
 @contextmanager
 def bind_user_context(
     user_id: str, role: str = "member", *, chat_limit: int | None = None,
-    web_limit: int | None = None, llm_override: UserLLMOverride | None = None,
+    web_limit: int | None = None, llm_override: UserLLMOverride | Callable[[], UserLLMOverride | None] | None = None,
 ) -> Iterator[None]:
     token = _identity.set((user_id, role, chat_limit, web_limit))
     try:
