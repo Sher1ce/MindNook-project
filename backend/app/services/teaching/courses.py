@@ -5,6 +5,8 @@
 """
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, text
@@ -148,12 +150,13 @@ def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, all
         return [{k: v for k, v in item.items() if k != "text"} | {"quote": " ".join(item["text"].split())[:120]}
                 for item in picked]
 
-    def validate_content(value):
+    def validate_content(value, offset=0, size=count):
         items = sorted(value.lessons, key=lambda item: item.order_index)
-        if [item.order_index for item in items] != list(range(1, count + 1)):
+        if [item.order_index for item in items] != list(range(1, size + 1)):
             raise ValueError("课时序号必须完整且唯一")
         evidence = []
-        for item, planned, permitted in zip(items, outline.lessons, outline_evidence):
+        for item, planned, permitted in zip(items, outline.lessons[offset:], outline_evidence[offset:]):
+            item.order_index += offset
             item.title = planned.title.strip()
             citations = _safe_lesson_citations(item.evidence, permitted)
             valid_ids = {c["source_id"] for c in citations}
@@ -166,18 +169,27 @@ def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, all
             evidence.append(citations)
         return items, evidence
 
-    content_prompt = prompts.COURSE_CONTENT
-    if allow_draft:
-        content_prompt = content_prompt.replace("600–1100", "300–500")
-    items, evidence = _generate(
-        content_prompt,
-        {"course_title": outline.title, "goal": goal,
-         "lessons": [{"order_index": index, "title": item.title, "evidence_ids": sorted(allowed)}
-                     for index, (item, allowed) in enumerate(zip(outline.lessons, outline_evidence), 1)]},
-        sources, GeneratedCourseLessons, "课时生成失败或证据与大纲不一致，请重试", validate_content,
-        deadline=deadline, primary=get_fast_llm if allow_draft else None,
-        recovery=get_fast_llm if allow_draft else None, max_tokens=8192 if allow_draft else 6000,
-    )
+    def generate_batch(offset, size):
+        planned = zip(outline.lessons[offset:offset + size], outline_evidence[offset:offset + size])
+        lessons = [{"order_index": index, "title": item.title, "evidence_ids": sorted(allowed)}
+                   for index, (item, allowed) in enumerate(planned, 1)]
+        prompt = prompts.COURSE_CONTENT.replace("600–1100", "350–600") if allow_draft else prompts.COURSE_CONTENT
+        return _generate(
+            prompt, {"course_title": outline.title, "goal": goal, "lessons": lessons},
+            sources, GeneratedCourseLessons, "课时生成失败或证据与大纲不一致，请重试",
+            lambda value: validate_content(value, offset, len(lessons)), deadline=deadline,
+            primary=get_fast_llm if allow_draft else None, max_tokens=4600 if allow_draft else 6000,
+        )
+
+    if not allow_draft:
+        items, evidence = generate_batch(0, count)
+        return outline, items, evidence
+    size = (count + 2) // 3
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = [pool.submit(copy_context().run, generate_batch, offset, size) for offset in range(0, count, size)]
+        batches = [job.result() for job in jobs]
+    items = [item for lessons, _ in batches for item in lessons]
+    evidence = [citation for _, citations in batches for citation in citations]
     return outline, items, evidence
 
 

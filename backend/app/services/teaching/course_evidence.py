@@ -94,10 +94,12 @@ def grounded_reading_draft(hits, sources, goal, title, subject_name, count):
     seen = set()
     for source in sources:
         excerpt = " ".join(source["text"].split())
-        if not excerpt or excerpt in seen:
+        if len(excerpt) < 60 or excerpt in seen:
             continue
         seen.add(excerpt)
         by_document.setdefault(source["document_id"], []).append(source)
+    if not by_document:
+        raise HTTPException(422, "已找到资料，但正文片段太短，无法生成可用讲义或阅读稿。")
 
     # Start with one excerpt per document, then add the next excerpt in each.
     chosen = []

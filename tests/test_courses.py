@@ -159,6 +159,20 @@ def test_generate_content_failure_does_not_persist(client, document, monkeypatch
     assert client.get("/api/courses").json() == []
 
 
+def test_generate_opt_in_material_batches_keep_global_lesson_order(client, document):
+    response = client.post("/api/courses/generate", json={
+        "document_ids": [document["id"]],
+        "goal": "掌握应力集中",
+        "duration_hours": 8,
+        "allow_reading_draft": True,
+    })
+    assert response.status_code == 200, response.text
+    course = response.json()
+    assert [lesson["order_index"] for lesson in course["lessons"]] == list(range(1, 7))
+    assert not course["bootstrap_meta"].get("degraded")
+    assert all(citations for citations in course["bootstrap_meta"]["lesson_evidence"])
+
+
 @pytest.mark.parametrize("failed_stage", ["任务：课程大纲", "任务：课时内容"])
 def test_generate_opt_in_reading_draft_uses_selected_material(client, document, monkeypatch, failed_stage):
     unrelated = client.post("/api/documents/text", json={
