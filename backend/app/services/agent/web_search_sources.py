@@ -43,18 +43,32 @@ _ATOM = "{http://www.w3.org/2005/Atom}"
 def _search_tavily(key: str, query: str, limit: int, timeout: float) -> list[dict]:
     response = httpx.post(
         "https://api.tavily.com/search",
-        json={"api_key": key, "query": query, "max_results": limit, "search_depth": "basic"},
+        json={
+            "api_key": key,
+            "query": query,
+            "max_results": limit,
+            "search_depth": "basic",
+            "include_raw_content": True,
+        },
         timeout=timeout,
     )
     response.raise_for_status()
     results = response.json()["results"]
     if not isinstance(results, list):
         raise ValueError("Tavily results must be a list")
-    return [
-        {"title": result["title"], "url": result["url"],
-         "snippet": result.get("content", ""), "score": float(result.get("score", 0))}
-        for result in results[:limit]
-    ]
+    out = []
+    for result in results[:limit]:
+        item = {
+            "title": result["title"],
+            "url": result["url"],
+            "snippet": result.get("content", ""),
+            "score": float(result.get("score", 0)),
+        }
+        raw = result.get("raw_content")
+        if isinstance(raw, str) and raw.strip():
+            item["raw_content"] = raw.strip()[:6000]
+        out.append(item)
+    return out
 
 
 def _unique_by_url(results: list[dict]) -> dict[str, dict]:

@@ -246,10 +246,11 @@ def _request_extract(key: str, urls: list[str], deadline: float) -> dict[str, di
     remaining = _remaining(deadline)
     if remaining < 1.0 + _EXTRACT_MARGIN:
         return {}
+    depth = "advanced" if remaining >= 4.0 else "basic"
     with httpx.Client(follow_redirects=False) as client, client.stream(
         "POST", "https://api.tavily.com/extract",
         headers={"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"},
-        json={"urls": urls, "extract_depth": "basic", "format": "text", "timeout": remaining - _EXTRACT_MARGIN},
+        json={"urls": urls, "extract_depth": depth, "format": "text", "timeout": remaining - _EXTRACT_MARGIN},
         timeout=remaining,
     ) as response:
         response.raise_for_status()

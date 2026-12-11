@@ -150,8 +150,11 @@ def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
     direct_count = sum(_readable_page(page) for _, page in outcomes)
     remaining = min(MAX_PAGES - plan.pages_read - direct_count, MAX_EXTRACT_URLS - len(extract_attempts))
     waf_urls = dict.fromkeys(
-        page.waf_url for _, page in outcomes
-        if isinstance(page, websearch.PageFetchError) and page.waf_url and page.waf_url not in extract_attempts
+        page.waf_url for result, page in outcomes
+        if isinstance(page, websearch.PageFetchError)
+        and page.waf_url
+        and page.waf_url not in extract_attempts
+        and not (isinstance(result.get("raw_content"), str) and len(result["raw_content"].strip()) >= 400)
     )
     extract_urls = list(waf_urls)[:max(0, remaining)]
     extract_attempts.update(extract_urls)
@@ -160,7 +163,11 @@ def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
     for result, page in outcomes:
         fallback_note = None
         if isinstance(page, websearch.PageFetchError):
-            page = extracted.get(page.waf_url)
+            raw_content = result.get("raw_content")
+            if isinstance(raw_content, str) and len(raw_content.strip()) >= 200:
+                page = {"url": result["url"], "title": result["title"], "text": raw_content.strip()}
+            else:
+                page = extracted.get(page.waf_url)
             if page is None:
                 page = {"text": result["snippet"].strip()}
                 fallback_note = websearch.WAF_FALLBACK_NOTE
