@@ -40,11 +40,29 @@ _STYLE_RULES = {
         "本风格的行文与编号规则优先于后文的默认格式。本地资料引用统一用 [L1]、[L2] 等，"
         "L 后的数字沿用本轮提供的资料编号。网页引用仍用 [W1] 等。"
     ),
+    "visual": (
+        "【已开启画图模式】本轮必须优先生成直观的交互画板：先用 2–3 句讲清核心模型，"
+        "随后必须输出一个完整的 ```html ... ``` 交互演示代码围栏（Canvas/SVG + 滑块或按钮交互，"
+        "复用宿主预设的 .card/.controls/.btn/.stage 样式与 MindNookViz 接口，代码精炼 <= 120 行），"
+        "禁止只写纯文字推导而不画图。"
+    ),
 }
 
 
-def chat_rules(response_style: ResponseStyle) -> str:
-    return f"{agent_engine.SESSION_RULES}\n{INTERACTIVE_ANIMATION_RULE}\n{_STYLE_RULES.get(response_style, '')}\n\n"
+_VISUAL_DRAW_INTENT = None  # lazy regex below
+
+
+def has_explicit_draw_request(question: str) -> bool:
+    import re
+
+    return bool(re.search(r"画图|重新画图|画[一个张幅]?图|画出来|可视化|交互演示", question or ""))
+
+
+def chat_rules(response_style: ResponseStyle, question: str = "") -> str:
+    extra = ""
+    if response_style != "visual" and has_explicit_draw_request(question):
+        extra = f"\n{_STYLE_RULES['visual']}"
+    return f"{agent_engine.SESSION_RULES}\n{INTERACTIVE_ANIMATION_RULE}\n{_STYLE_RULES.get(response_style, '')}{extra}\n\n"
 
 
 def recent_history(db: Session, session_id: str | None, user_id: str) -> list[dict]:

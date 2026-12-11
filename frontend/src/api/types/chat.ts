@@ -25,7 +25,7 @@ export type WebSearchMode = "auto" | "off" | "fallback";
 /** 旧版非流式接口仍只接受 off / fallback。 */
 export type LegacyWebSearchMode = "off" | "fallback";
 
-export type ResponseStyle = "auto" | "concise" | "detailed";
+export type ResponseStyle = "auto" | "concise" | "detailed" | "visual";
 export type ThoughtDetail = "minimal" | "standard" | "full";
 
 export type ResearchMode = "auto" | "material" | "tutor";

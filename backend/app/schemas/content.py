@@ -353,7 +353,7 @@ class ChatContext(BaseModel):
         return value
 
 
-ResponseStyle = Literal["auto", "concise", "detailed"]
+ResponseStyle = Literal["auto", "concise", "detailed", "visual"]
 
 
 class MessageIn(BaseModel):

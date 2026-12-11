@@ -310,7 +310,7 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
         plan.hits = _unique_hits(plan.hits)
         sys_content = prompts.chat_system(plan.mode, plan.hits) + prompt_context(db)
 
-    messages = [{"role": "system", "content": chat_rules(plan.response_style) + sys_content}]
+    messages = [{"role": "system", "content": chat_rules(plan.response_style, plan.question) + sys_content}]
     if plan.extra_context:
         messages[0]["content"] += "\n" + _bounded_extra_context(plan.extra_context)
     if plan.sources:

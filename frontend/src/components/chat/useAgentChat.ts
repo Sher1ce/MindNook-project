@@ -91,7 +91,7 @@ export function useAgentChat() {
   }, []);
   const setDraft = (text: string) => { if (current) setSessionDraft(current.id, text); };
   const [responseStyle, setResponseStyle] = useState<ResponseStyle>(() =>
-    readPreference("chat_response_style", ["auto", "concise", "detailed"], "auto"));
+    readPreference("chat_response_style", ["auto", "concise", "detailed", "visual"], "auto"));
   const [thoughtDetail, setThoughtDetail] = useState<ThoughtDetail>(() =>
     readPreference("chat_thought_detail", ["minimal", "standard", "full"], "standard"));
   const [unlimitedUsage, setUnlimitedUsage] = useState(false);

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, Quote, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, PenTool, Quote, Sparkles, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Document, ResearchMode, ResponseStyle, ThoughtDetail } from "../../api/types";
 import { imageAccept } from "../../utils/imageFiles";
@@ -40,7 +40,10 @@ interface AgentComposerProps {
 
 const attachmentPill = "editorial-press inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-control px-2 text-[13px] font-medium disabled:opacity-50";
 const responseOptions = [
-  { value: "auto", label: "智能" }, { value: "concise", label: "简洁数学风" }, { value: "detailed", label: "贴心详解风" },
+  { value: "auto", label: "智能" },
+  { value: "concise", label: "简洁数学风" },
+  { value: "detailed", label: "贴心详解风" },
+  { value: "visual", label: "画图演示" },
 ] as const;
 const thoughtOptions = [
   { value: "minimal", label: "极简" }, { value: "standard", label: "标准" }, { value: "full", label: "完整轨迹" },
@@ -386,6 +389,22 @@ export function AgentComposer({
             >
               <ImagePlus size={14} aria-hidden="true" className="shrink-0" />
               <span className="tabular-nums truncate">{images.length > 0 ? `${images.length} 张图片` : "图片"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              aria-pressed={responseStyle === "visual"}
+              onClick={() => onResponseStyleChange(responseStyle === "visual" ? "auto" : "visual")}
+              title="勾选后本轮自动生成可交互演示画板"
+              className={`${attachmentPill} ${
+                responseStyle === "visual"
+                  ? "agent-context-active bg-active text-accent"
+                  : "text-muted hover:bg-surface hover:text-text"
+              }`}
+            >
+              <PenTool size={14} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">画图</span>
             </button>
 
             <DockPopover label={modeLabel ?? responseLabel ?? thoughtLabel ?? "模式"} active={Boolean(modeLabel || responseLabel || thoughtLabel)}
