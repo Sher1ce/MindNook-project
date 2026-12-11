@@ -22,6 +22,9 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
   const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [newPath, setNewPath] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameTarget, setRenameTarget] = useState("");
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -141,6 +144,34 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
     }
   }
 
+  function toggleSelectPath(path: string) {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  async function handleBatchDelete() {
+    if (selectedPaths.size === 0 || batchDeleting) return;
+    const targets = Array.from(selectedPaths);
+    if (!window.confirm(`确定将选中的 ${targets.length} 个工作区文件移入回收站（.trash）吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      const results = await Promise.allSettled(targets.map((p) => api.workspaceDelete(p)));
+      const okCount = results.filter((r) => r.status === "fulfilled").length;
+      toast(`已将 ${okCount} 个文件移入回收站（.trash）。`, "success");
+      setSelectedPaths(new Set());
+      setSelecting(false);
+      await loadFiles(selected && !targets.includes(selected) ? selected : undefined);
+    } catch (err) {
+      toast(err);
+    } finally {
+      setBatchDeleting(false);
+    }
+  }
+
   function exportMarkdown() {
     if (!selected) return;
     const filename = selected.split("/").pop() || "学习笔记.md";
@@ -182,10 +213,43 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
 
       <div className="grid gap-4 lg:grid-cols-[270px_1fr] print:block">
         <aside className="space-y-3 rounded-card border border-line bg-card p-3.5 print:hidden">
-          <div className="flex items-center gap-1.5 rounded-row bg-ground/70 px-2.5 py-1.5 text-xs text-muted">
-            <FolderLock size={14} className="shrink-0 text-accent" />
-            <span>单根目录沙箱保护中</span>
+          <div className="flex items-center justify-between gap-2 rounded-row bg-ground/70 px-2.5 py-1.5 text-xs text-muted">
+            <div className="flex items-center gap-1.5">
+              <FolderLock size={14} className="shrink-0 text-accent" />
+              <span>单根目录沙箱保护中</span>
+            </div>
+            {files.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelecting((prev) => !prev);
+                  setSelectedPaths(new Set());
+                }}
+                className={`rounded-control px-2 py-0.5 text-[11px] transition-colors ${
+                  selecting ? "bg-active font-medium text-text" : "text-muted hover:bg-surface hover:text-text"
+                }`}
+              >
+                {selecting ? "完成" : "多选"}
+              </button>
+            )}
           </div>
+
+          {selecting && files.length > 0 && (
+            <div className="flex items-center justify-between gap-2 rounded-row border border-line/60 bg-surface/60 px-2.5 py-1.5 text-[11px]">
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setSelectedPaths(new Set(files))} className="text-muted hover:text-text">全选</button>
+                <button type="button" onClick={() => setSelectedPaths(new Set())} className="text-muted hover:text-text">清空</button>
+              </div>
+              <button
+                type="button"
+                disabled={selectedPaths.size === 0 || batchDeleting}
+                onClick={() => void handleBatchDelete()}
+                className="rounded-control bg-negative/10 px-2 py-0.5 font-medium text-negative hover:bg-negative/15 disabled:opacity-40"
+              >
+                {batchDeleting ? "删除中…" : `删除所选 (${selectedPaths.size})`}
+              </button>
+            </div>
+          )}
 
           <div className="flex gap-1.5">
             <input
@@ -216,11 +280,22 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
               >
                 <button
                   type="button"
-                  onClick={() => void openFile(file)}
+                  onClick={() => (selecting ? toggleSelectPath(file) : void openFile(file))}
                   className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-xs"
                   title={file}
                 >
-                  <FileText size={13} className="shrink-0 opacity-75" />
+                  {selecting ? (
+                    <input
+                      type="checkbox"
+                      checked={selectedPaths.has(file)}
+                      onChange={() => toggleSelectPath(file)}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`选择文件 ${file}`}
+                      className="h-3.5 w-3.5 shrink-0 accent-accent"
+                    />
+                  ) : (
+                    <FileText size={13} className="shrink-0 opacity-75" />
+                  )}
                   <span className="truncate">{file}</span>
                 </button>
                 <button

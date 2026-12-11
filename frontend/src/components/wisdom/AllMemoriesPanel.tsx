@@ -58,6 +58,9 @@ export function AllMemoriesPanel({
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<LearnerMemory | null>(null);
   const [deleting, setDeleting] = useState<LearnerMemory | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [formTier, setFormTier] = useState<MemoryTier>("core");
   const [formSubjectId, setFormSubjectId] = useState<string>("");
   const [formTitle, setFormTitle] = useState<string>("");
@@ -240,6 +243,34 @@ export function AllMemoriesPanel({
     await load();
   }
 
+  function toggleSelectMemory(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleBatchDeleteMemories() {
+    if (selectedIds.size === 0 || batchDeleting) return;
+    const targets = Array.from(selectedIds);
+    if (!window.confirm(`确定删除选中的 ${targets.length} 条记忆吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      const results = await Promise.allSettled(targets.map((id) => api.deleteMemory(id)));
+      const okCount = results.filter((r) => r.status === "fulfilled").length;
+      toast(`已删除 ${okCount} 条记忆`, "success");
+      setSelectedIds(new Set());
+      setSelecting(false);
+      await load();
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBatchDeleting(false);
+    }
+  }
+
   const totalCount = Object.values(byTier).reduce((sum, n) => sum + n, 0);
 
   return (
@@ -286,8 +317,38 @@ export function AllMemoriesPanel({
             placeholder="搜索标题或错因…"
             className="h-8 w-44 text-xs sm:w-52"
           />
+          {items.length > 0 && (
+            <Button
+              variant="secondary"
+              className="!h-8 !min-h-8 !px-2.5 text-xs"
+              onClick={() => {
+                setSelecting((prev) => !prev);
+                setSelectedIds(new Set());
+              }}
+            >
+              {selecting ? "完成" : "多选"}
+            </Button>
+          )}
         </div>
       </div>
+
+      {selecting && items.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-row border border-line/60 bg-surface/60 px-3 py-2 text-xs">
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setSelectedIds(new Set(items.map((i) => i.id)))} className="text-muted hover:text-text">全选当前（{items.length}）</button>
+            <button type="button" onClick={() => setSelectedIds(new Set())} className="text-muted hover:text-text">清空</button>
+          </div>
+          <Button
+            variant="secondary"
+            className="!h-7 !min-h-7 !px-2.5 text-xs text-negative"
+            busy={batchDeleting}
+            disabled={selectedIds.size === 0}
+            onClick={() => void handleBatchDeleteMemories()}
+          >
+            删除所选（{selectedIds.size}）
+          </Button>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton rows={3} />
@@ -358,6 +419,15 @@ export function AllMemoriesPanel({
                 <ul className="divide-y divide-line/60">
                   {group.rows.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                      {selecting && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => toggleSelectMemory(item.id)}
+                          aria-label={`选择记忆 ${item.title || item.id}`}
+                          className="mt-1 h-4 w-4 shrink-0 accent-accent"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="rounded bg-surface px-1.5 py-0.5 font-medium text-text">

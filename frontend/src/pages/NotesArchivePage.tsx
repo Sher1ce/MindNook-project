@@ -103,6 +103,7 @@ function GenerateDialog({ courses, notesByLesson, onClose, onDone }: {
 }
 
 export function NotesArchivePage() {
+  const toast = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const tab = searchParams.get("tab") === "workspace" ? "workspace" : "notes";
@@ -119,6 +120,9 @@ export function NotesArchivePage() {
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchDeleting, setBatchDeleting] = useState(false);
 
   useEffect(() => {
     if (tab !== "notes") return;
@@ -202,12 +206,57 @@ export function NotesArchivePage() {
             </button>
           ))}
         </div>
-        {notes.length > 0 && subjects.length > 0 && (
-          <Button variant="secondary" className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setMerging(true)}>
-            合成学科大笔记
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {filtered.length > 0 && (
+            <Button
+              variant="secondary"
+              className="!min-h-9 !py-1.5 text-[13px]"
+              onClick={() => {
+                setSelecting((prev) => !prev);
+                setSelectedIds(new Set());
+              }}
+            >
+              {selecting ? "完成" : "多选"}
+            </Button>
+          )}
+          {notes.length > 0 && subjects.length > 0 && (
+            <Button variant="secondary" className="!min-h-9 !py-1.5 text-[13px]" onClick={() => setMerging(true)}>
+              合成学科大笔记
+            </Button>
+          )}
+        </div>
       </div>
+
+      {selecting && filtered.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-row border border-line bg-surface/60 px-3 py-2 text-xs">
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setSelectedIds(new Set(filtered.map((n) => n.id)))} className="text-muted hover:text-text">全选当前（{filtered.length}）</button>
+            <button type="button" onClick={() => setSelectedIds(new Set())} className="text-muted hover:text-text">清空</button>
+          </div>
+          <Button
+            variant="secondary"
+            className="!min-h-8 !py-1 text-xs text-negative"
+            busy={batchDeleting}
+            disabled={selectedIds.size === 0}
+            onClick={() => {
+              const targets = Array.from(selectedIds);
+              if (!targets.length || !window.confirm(`确定删除选中的 ${targets.length} 份笔记吗？`)) return;
+              setBatchDeleting(true);
+              void Promise.allSettled(targets.map((id) => api.deleteNote(id)))
+                .then((results) => {
+                  const okCount = results.filter((r) => r.status === "fulfilled").length;
+                  toast(`已删除 ${okCount} 份笔记`, "success");
+                  setSelectedIds(new Set());
+                  setSelecting(false);
+                  setRetry((value) => value + 1);
+                })
+                .finally(() => setBatchDeleting(false));
+            }}
+          >
+            删除所选（{selectedIds.size}）
+          </Button>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton rows={4} />
@@ -249,10 +298,24 @@ export function NotesArchivePage() {
                             const meta = noteStatusMeta[note.status];
                             const mistakes = mistakeLinkCount(note);
                             return (
-                              <li key={note.id} className="min-w-0">
+                              <li key={note.id} className="flex min-w-0 items-center gap-2">
+                                {selecting && (
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedIds.has(note.id)}
+                                    onChange={() => setSelectedIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(note.id)) next.delete(note.id);
+                                      else next.add(note.id);
+                                      return next;
+                                    })}
+                                    aria-label={`选择笔记 ${note.title}`}
+                                    className="ml-2 h-4 w-4 shrink-0 accent-accent"
+                                  />
+                                )}
                                 {/* 行：标题 | 状态徽章 | 错题关联数 | 更新时间 */}
                                 <Link to={`/notes/${encodeURIComponent(note.id)}`}
-                                  className="flex min-h-12 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-row px-2 py-1.5 text-[13px] hover:bg-surface">
+                                  className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-row px-2 py-1.5 text-[13px] hover:bg-surface">
                                   <span className="min-w-0 flex-1 break-words text-sm text-text">{note.title}</span>
                                   <Badge tone={meta.tone}>{meta.label}</Badge>
                                   {note.degraded && <Badge tone="warning">骨架笔记</Badge>}
