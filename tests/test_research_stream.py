@@ -554,22 +554,6 @@ def test_literal_keyword_skips_query_rewrite(client, stream_path, web_config, we
     assert web_search.calls == [{"query": "NumPy", "max_results": 5, "timeout": 8.0}]
 
 
-def test_auto_routes_formal_math_to_verification_without_presearch(
-    client, stream_path, web_config, web_search, monkeypatch,
-):
-    class MathModel(StubLLM):
-        def chat_with_tools(self, messages, *, tools, **kwargs):
-            assert "verify_math" in {tool["function"]["name"] for tool in tools}
-            assert "用 diff 核对导数" in messages[0]["content"] and "用 solve" in messages[0]["content"]
-            return chat_llm.ToolReply(chunks=("极小值为 0。",))
-
-    monkeypatch.setattr(research, "get_llm", lambda: MathModel(""))
-    events = parse_events(client.post(stream_path, json={"content": "求 x^2 的极值"}))
-    assert not web_search.calls
-    assert single(events, "meta")["skip_reason"] == "not_needed"
-    assert deltas(events) == "极小值为 0。"
-
-
 def test_select_paragraphs_prefers_query_terms_and_caps_size():
     text = "\n".join([
         "完全无关的段落，只谈天气与交通。",

@@ -10,8 +10,7 @@
 
 题面/结果使用 `schemas/exam.py` 与 `exam_projection` 白名单，不包含答案、解析、原文引用或内部笔记。 进行中 GET quiz 不含历史结果；提交结果仍不揭答案；显式 GET answers 或 POST reveal 设置 revealed_at， 仅该接口提供冻结参考答案/解析，kp_analysis 始终不下发。旧 contract_version=0 结果维持兼容语义。 get_db 请求守卫 `exam_guard` 从持久活动考试派生锁，阻止问答/可视化及可泄题辅助入口； 不依赖浏览器开关，软关闭开关也不移除已开考的锁。辅助入口按用户保守拦截；普通随堂作答不建锁。 问答流逐段输出前用新数据库连接复核；已开始的非流式问答返回前也复核。 无请求/停机时只逻辑过期，恢复请求时物理封卷。
 
-受本批只改 backend/ 的边界约束，运维脚本位于 `backend/scripts/close_expired_attempts.py` 和 `backend/scripts/migrate_exam_mode.py`，默认 dry-run；前者 --apply 只封卷不判分，后者 --apply 升级、
---apply --reset 在无v1事实时安全回滚；有考试事实则拒绝有损回滚，使用一致备份恢复。
+受本批只改 backend/ 的边界约束，运维脚本位于 `backend/scripts/close_expired_attempts.py` 和 `backend/scripts/migrate_exam_mode.py`，默认 dry-run；前者 --apply 只封卷不判分，后者 --apply 升级、--apply --reset 在无v1事实时安全回滚；有考试事实则拒绝有损回滚，使用一致备份恢复。
 前端接入：根据 server_now/deadline_at 展示计时；保存确认后更新版本；超时/网络恢复调用 reconcile， 202 表示已交卷待判；分别展示未答/待判/错误、完成度和超时未答数；显式揭示后再展示解析。
 
 本批验证（2026-11-15）：`tests/test_exam_mode.py` **41 passed**；`quality_gate.py --fast` **OVERALL PASS**；完整门禁 `QG_PYTEST_WORKERS=4` **3004 passed** （291.23s、5条既有Starlette弃用警告），架构覆盖 **137/137、0 errors**，Ruff/tsc/行数均PASS。ESLint 因仓库无配置明确SKIP。最终日志 `backend/exam-quality-gate.log`、快速日志 `backend/exam-quality-fast.log`；首轮日志 `backend/exam-quality-gate-initial.log` 如实保留FAIL： 2998 passed、1 failed，原因是旧学科迁移测试全局禁用db.inspect误伤助手迁移；故障现限定documents表，原断言保留，另加考试必需迁移故障阻断测试。无生产库迁移、无提交、无8000重启；前端未改。 本轮写入范围仅backend/、后端测试和本文；STATUS及任务台账由Lead收口时更新，PO最终验收待前端接入。
@@ -24,24 +23,15 @@
 
 既有 `routers/agent/ai` 增加 `POST /ai/assistant/ask`、`GET /ai/assistant/hints`、 `GET/PUT /ai/assistant/settings`；客户端只提交入口、实体引用与问题。 `schemas/assistant.py`（shared）定义严格输入与输出，`assistant_context`（shared） 消费知域 Q10 六档聚合、知域 Q11 公开笔记投影/片段、教域只读计划、shared 工具只读 handler。 `assistant_ask` 调用 `chat_once`（≤2次实际请求）并验证 sources/动作，重新读取版本后才发布。 工具含发布前复核共享请求级 ToolBudget（≤8次、单回合≤5），上下文含元信息≤8KiB。 `assistant_hints` 消费证据只读事实、资域清洗统计、shared 到期事实，不调用LLM或后台任务。 `models/domain_shared.py` 新增 AiHintLedger，扩展 UserSettings.ai_proactive_hints； `db.ensure_assistant_schema` 幂等建表/补列，复合主键+条件更新+CHECK 保证每日最多3次。 助手不写证据、不更改六档、不执行动作、不改变原 quickAsk；存在未结束作答时保守锁定全用户问答。 细节/前端接入/与完整提醒裁决的本批差异见 `docs/design/q9-assistant-design.md`。
 
-> MindNook 3.0 的物理包按协作职责组织，清单保留六域与 shared 的逻辑归属。
-> 依据：`docs/PROJECT-CHARTER.md`（教学优先、证据说话、答案隔离）、`docs/STATUS.md`、`docs/audit/plugin-adoption-plan.md`。职责按实际函数、模型读写及调用核实，文件名仅用于定位。
+> MindNook 3.0 的物理包按协作职责组织，清单保留六域与 shared 的逻辑归属。依据：`docs/PROJECT-CHARTER.md`（教学优先、证据说话、答案隔离）、`docs/STATUS.md`、`docs/audit/plugin-adoption-plan.md`。职责按实际函数、模型读写及调用核实，文件名仅用于定位。
 
 ### Wave 4 Step 2 上传归类
 
-`POST /api/documents/upload` 的 PDF、Markdown、TXT、DOCX 和 `POST /api/documents/text`
-默认用 `classify` 匹配当前用户的已有学科和章节。唯一明确匹配时自动写入学科，章节作为建议。
-`auto_classify=false` 跳过归类；`true` 允许本地无法确定时用模型。模型仅收到限量净化文本和该用户的候选，
-识别为答案的资料仅走本地；已选章节直接保留。沿用模型置信度 ≥0.75 自动填补空归属的旧规则。
+`POST /api/documents/upload` 的 PDF、Markdown、TXT、DOCX 和 `POST /api/documents/text` 默认用 `classify` 匹配当前用户的已有学科和章节。唯一明确匹配时自动写入学科，章节作为建议。`auto_classify=false` 跳过归类；`true` 允许本地无法确定时用模型。模型仅收到限量净化文本和该用户的候选，识别为答案的资料仅走本地；已选章节直接保留。沿用模型置信度 ≥0.75 自动填补空归属的旧规则。
 
-同步导入和 `GET /api/documents/{id}` 通过 `classification` 返回学科与章节建议。其 `course_recommendation`
-由 `document_scope` 实时匹配同用户同学科的课程与课时，包含 `course_id`、`course_title`、`lesson_id`、
-`lesson_title`、`confidence`、`reason` 和 `document_id`。课程同分或无命中时返回 null。课程关联只作推荐。
-显式修改学科或章节会撤销仍在进行的归类及旧建议。
+同步导入和 `GET /api/documents/{id}` 通过 `classification` 返回学科与章节建议。其 `course_recommendation` 由 `document_scope` 实时匹配同用户同学科的课程与课时，包含 `course_id`、`course_title`、`lesson_id`、`lesson_title`、`confidence`、`reason` 和 `document_id`。课程同分或无命中时返回 null。课程关联只作推荐。显式修改学科或章节会撤销仍在进行的归类及旧建议。
 
-`documents.ingest_classification_mode` 持久化待处理意图，`ingest_classification` 保存最小结果。
-客户端在索引或归类未完成时看到 `processing`，完成后可轮询详情取得结果。启动恢复同时处理尚未解析和已解析待归类的资料，
-后者复用现有索引。两列幂等新增，旧资料无归类任务；后台只在模型确有调用时恢复资料所有者的调用上下文。
+`documents.ingest_classification_mode` 持久化待处理意图，`ingest_classification` 保存最小结果。客户端在索引或归类未完成时看到 `processing`，完成后可轮询详情取得结果。启动恢复同时处理尚未解析和已解析待归类的资料，后者复用现有索引。两列幂等新增，旧资料无归类任务；后台只在模型确有调用时恢复资料所有者的调用上下文。
 
 ## 范围与计数
 
@@ -50,8 +40,8 @@
 | 口径 | 数量 | 说明 |
 |---|---|---|
 | Router 叶子模块与注册对象 | 44 个文件，45 / 45 个对象 | `routers/teaching/quizzes.py` 同时定义测验和变式题路由对象 |
-| Service 叶子模块 | 162 | 161 个业务或平台服务，1 个离线迁移 |
-| 完整映射 | 222 | 两棵目录中的所有 Python 模块，含 16 个包标记 |
+| Service 叶子模块 | 177 | 176 个业务或平台服务，1 个离线迁移 |
+| 完整映射 | 237 | 两棵目录中的所有 Python 模块，含 16 个包标记 |
 
 ORM 声明集中于 `models/`，请求与响应契约集中于 `schemas/`。机器清单覆盖路由和服务，模型归属见下表。离线入口 `services/review/mistake_migration.py` 保留显式 CLI。
 
@@ -343,6 +333,8 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/research_web.py` | 聊 | service | 研究联网额度、公开域优先抓取、限额降级与引用选段 |
 | `backend/app/services/agent/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
 | `backend/app/services/agent/agent_stream.py` | 聊 | service | 限时模型调用，区分首轮正文与工具批次，流式复核考试锁并缓冲可视化围栏 |
+| `backend/app/services/agent/math_problem.py` | shared | service | 从原始题面绑定单题运算、变量和适用范围，供聊天及讲义共享 |
+| `backend/app/services/agent/verify_first.py` | 聊 | service | 私有验算计划、两秒增量预算、服务端精确结论及结构化收据 |
 | `backend/app/services/agent/harness_graph.py` | 聊 | service | LangGraph 上下文压缩、有来源的偏好注入、工具生命周期事件、数学验算与画板修复 |
 | `backend/app/services/agent/harness_subagents.py` | 聊 | service | 通过 LangGraph Send 并行运行已授权的专项任务，按调度顺序合并结果和事件 |
 | `backend/app/services/agent/viz_verifier.py` | 聊 | service | 静态校验可视化围栏、场景结构、数学表达式和自包含画板 |
@@ -351,6 +343,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/viz_templates.py` | 聊 | service | 按需提供原生离线交互画板示例及外壳类说明，供自由改写或自创 |
 | `backend/app/services/agent/viz_template_catalog.py` | 聊 | service | 交互画板静态示例模板目录（从 viz_templates.py 拆分） |
 | `backend/app/services/agent/viz_template_extra.py` | 聊 | service | 梯度下降、排序对比、切线与黎曼和的离线互动示例 |
+| `backend/app/services/agent/viz_template_labs.py` | 聊 | service | 概率分布与力学电路矢量跨学科交互实验台模板 |
 | `backend/app/services/agent/workspace.py` | 聊 | service | 单根目录沙箱学习工作区文件读写与回收站 |
 | `backend/app/services/agent/llm.py` | 聊 | service | OpenAI 兼容 `tools` / `tool_calls` 请求与流式/非流式解析（按 `tool_call_id` 回填） |
 | `backend/app/services/review/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |
@@ -366,6 +359,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/teaching/teaching.py` | 教 | service | 讲解/题/checkpoint、难度/类比/教法、换讲法缓存与隔离降级 |
 | `backend/app/services/teaching/teaching_prompts.py` | 教 | service | 拆分自 teaching 的主讲人设、风格策略、讲义与测验系统提示词模板 |
 | `backend/app/services/teaching/teaching_parsing.py` | 教 | service | 拆分自 teaching 的结构化 JSON/Markdown 解析、清洗与校验归一化逻辑 |
+| `backend/app/services/teaching/teaching_math_check.py` | 教 | service | 按题目内容指纹复用固定数学题钥的符号校验结果 |
 | `backend/app/services/teaching/learning_helpers.py` | 教 | service | 拆分自 routers/teaching/learning 的学情记录、教学事件响应组装与权限辅助函数 |
 | `backend/app/services/review/study_checkin.py` | 复 | service | S4 按账号隔离聚合学习事件、对话与测验作答的打卡连续性及海报统计 |
 | `backend/app/services/teaching/teaching_visualization.py` | 教 | service | F2 审核绑定、附件过滤、公开讲解快照投影与摘要 |
@@ -396,7 +390,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/wisdom/wisdom_router_helpers.py` | shared | service | WisdomRouter 范围交集、图传播加权与简报装配辅助函数（从 wisdom_router.py 拆分） |
 | `backend/app/services/wisdom/wisdom_graph_algo.py` | 知 | service | S1-B 纯算法引擎：shared_weakness 方向性对照估计、1-hop 有界图传播、5 态诊断转移、教法后测排序与非传递完全连接聚类 |
 | `backend/app/services/wisdom/wisdom_links.py` | 知 | service | S1-B 跨专题有向关联边（prerequisite/exam_combo/shared_weakness）重算、90 天样本统计与图边查询 |
-| `backend/app/services/wisdom/wisdom_diagnosis.py` | 知 | service | S1-B 5 态多轮诊断状态机持久化服务：version CAS 乐观锁、跨重启恢复、防提示推进与反证重开 |
+| `backend/app/services/wisdom/wisdom_diagnosis.py` | 知 | service | 5 态诊断机，按题卡、版本、题族及有效期绑定推进和续题，支持已绑定反证重开 |
 | `backend/app/services/wisdom/wisdom_clustering.py` | 知 | service | S1-B 近似子技能完全连接聚类批处理与基于 snapshot_json 的完整可逆撤销回放 |
 | backend/app/routers/__init__.py | shared | package | HTTP API 路由包，按业务分组 |
 | backend/app/routers/agent/__init__.py | 聊 | package | 对话、工具调用与助手上下文 |

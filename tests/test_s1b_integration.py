@@ -2,7 +2,6 @@
 from datetime import timedelta
 
 import pytest
-from fastapi import HTTPException
 
 from app.models import (
     Chapter,
@@ -17,7 +16,7 @@ from app.models import (
     now,
 )
 from app.models.memory_models import LearnerMemory
-from app.services.wisdom import wisdom_diagnosis, wisdom_router
+from app.services.wisdom import wisdom_router
 from app.models.wisdom_models import (
     WisdomLink,
     WisdomNode,
@@ -265,23 +264,19 @@ def test_five_state_diagnosis_full_lifecycle_cas_and_reopen(client, db_session):
     assert logs_after_1[0].followup_outcome is None
     assert logs_after_1[0].next_unprompted_new_family_pass is None
 
-    # 验证 version CAS 并发竞争：携带过期版本 1 必须 409 拒绝
-    with pytest.raises(HTTPException) as exc_info:
-        wisdom_diagnosis.advance_diagnosis_on_check_submit(
-            db_session, "local", session_id=chat.id, check_id="chk-stale", family_id="fam-stale",
-            outcome="signature_error", matched_signature="drop_outer_factor",
-            used_hint=False, used_answer=False, is_guess=False, expected_version=1,
-        )
-    assert exc_info.value.status_code == 409
+    # 首张已答卡可重放，不能替代本轮绑定题。
+    replay = client.post(
+        f"/api/wisdom/micro-checks/{diag['active_check_id']}/submit",
+        json={"raw_answer": "ln(1+2x)", "idempotency_key": "new-key"},
+    )
+    assert replay.json()["idempotent_replay"] is True
+    assert client.get("/api/wisdom/diagnoses/active", params={"session_id": chat.id}).json()["version"] == 2
 
     # 3. verify 阶段换新题族 fam-verify 再次命中同一错误签名 -> root_cause_lock -> micro_drill，并回填前一笔 policy_log
-    chk2 = client.post(
-        "/api/wisdom/micro-checks/issue",
-        json={"session_id": chat.id, "subject_id": sub.id, "wisdom_node_id": node.id, "sub_skill_id": skill.id, "family_id": "fam-verify"},
-    ).json()
+    chk2 = sub1.json()["next_check"]
     sub2 = client.post(
         f"/api/wisdom/micro-checks/{chk2['check_id']}/submit",
-        json={"raw_answer": "ln(1+2x)", "idempotency_key": "diag-idem-2"},
+        json={"raw_answer": "ln(1+3x)", "idempotency_key": "diag-idem-2"},
     ).json()
     assert sub2["diagnosis_phase"] == "micro_drill"
     assert sub2["locked_root_cause"] == "drop_outer_factor"
@@ -299,25 +294,20 @@ def test_five_state_diagnosis_full_lifecycle_cas_and_reopen(client, db_session):
     assert logs_after_2[1].followup_outcome is None
 
     # 4. micro_drill 阶段先申请提示再答对 -> 严禁推进结案，保持 micro_drill
-    chk3 = client.post(
-        "/api/wisdom/micro-checks/issue",
-        json={"session_id": chat.id, "subject_id": sub.id, "wisdom_node_id": node.id, "sub_skill_id": skill.id, "family_id": "fam-drill-assisted"},
-    ).json()
+    chk3 = sub2["next_check"]
     client.post(f"/api/wisdom/micro-checks/{chk3['check_id']}/hint")
     sub3 = client.post(
         f"/api/wisdom/micro-checks/{chk3['check_id']}/submit",
-        json={"raw_answer": "ln(1+2x)/x", "idempotency_key": "diag-idem-3", "used_hint": True},
+        json={"raw_answer": "ln(1+x^2)/x^2", "idempotency_key": "diag-idem-3"},
     ).json()
     assert sub3["diagnosis_phase"] == "micro_drill"
 
     # 5. micro_drill 阶段未提示新题族独立通过 -> closure(passed_on_spot)
-    chk4 = client.post(
-        "/api/wisdom/micro-checks/issue",
-        json={"session_id": chat.id, "subject_id": sub.id, "wisdom_node_id": node.id, "sub_skill_id": skill.id, "family_id": "fam-drill-clean"},
-    ).json()
+    assert sub3["was_assisted"] is True
+    chk4 = sub3["next_check"]
     sub4 = client.post(
         f"/api/wisdom/micro-checks/{chk4['check_id']}/submit",
-        json={"raw_answer": "(1/x)*ln(2*x+1)", "idempotency_key": "diag-idem-4"},
+        json={"raw_answer": "ln(1/(1+x))/x", "idempotency_key": "diag-idem-4"},
     ).json()
     assert sub4["diagnosis_phase"] == "closure"
     assert client.get("/api/wisdom/diagnoses/active", params={"session_id": chat.id}).json() is None

@@ -54,6 +54,25 @@ export interface SuggestIngest {
   subject_name?: string | null;
 }
 
+export interface MathVerificationReceipt {
+  input: string;
+  operation: "diff" | "equals" | "solve" | "simplify";
+  engine: "SymPy";
+  exact_result: string | boolean;
+  variable: string;
+}
+
+export interface ChatToolTrace {
+  tool: string;
+  status: string;
+  duration_ms: number;
+  truncated?: boolean;
+  reason_code?: string | null;
+  verification_status?: "verified" | "unknown" | "timeout" | "skipped" | null;
+  verify_first?: boolean;
+  receipt?: MathVerificationReceipt | null;
+}
+
 export interface ResearchMeta {
   web_search_used?: boolean;
   web_searches?: number;
@@ -63,6 +82,7 @@ export interface ResearchMeta {
   usage_today?: number;
   usage_limit?: number;
   suggest_ingest?: SuggestIngest[];
+  tool_trace?: ChatToolTrace[];
   /** 后端实际生效的回答模式；旧后端可能不返回。 */
   mode_used?: ResearchMode;
 }
@@ -149,6 +169,7 @@ export interface ChatMessage {
   web_citations?: WebCitation[];
   agent_actions_json?: { message_id: string; items: WorkspaceAction[] } | null;
   agent_drills_json?: InChatDrill[] | null;
+  tool_trace?: ChatToolTrace[];
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
   /** 研究过程与额度由流式事件补充，历史消息可能没有这些字段。 */

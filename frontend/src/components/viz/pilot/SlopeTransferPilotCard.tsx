@@ -259,10 +259,16 @@ export function SlopeTransferPilotCard({ courseId }: { courseId: string }) {
             {(step === "manipulate" || step === "transfer" || step === "result") && (
               <div className="space-y-3">
                 {predictionChoice && (
-                  <p className="rounded-row border border-line bg-surface/65 px-3 py-2 text-[13px] text-muted">
-                    你的初始预测：<strong className="font-medium text-text">{predictionChoice}</strong>
-                    {boardObservation ? ` · 画板当前观察：${boardObservation}` : ""}
-                  </p>
+                  <div className="rounded-row border border-line bg-surface/65 px-3 py-2 text-[13px] text-muted">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span>你的初始预测：<strong className="font-medium text-text">{predictionChoice}</strong></span>
+                      {boardObservation ? (
+                        <span>· 画板实测：<strong className="font-medium text-text">{step === "transfer" ? "作答阶段已隐藏具体数值，请先独立验算" : boardObservation}</strong></span>
+                      ) : (
+                        <span>· 拖动画板切点后，这里会对照显示实测结果</span>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {trustedBoardSpec ? (

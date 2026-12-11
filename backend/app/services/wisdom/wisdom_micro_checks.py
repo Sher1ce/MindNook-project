@@ -16,7 +16,7 @@ from ...models.wisdom_models import (
     WisdomNodeSkill, WisdomPolicyLog, WisdomSubskill,
 )
 from ...schemas.wisdom_schemas import WisdomMicroCheckPublicOut, to_public_micro_check
-from ..teaching import exam_guard
+from ..teaching import exam_guard, exam_mode
 from ..knowledge.knowledge_evidence import record_chat_micro_evidence
 from .wisdom_grader import grade_micro_check
 from .wisdom_observations import record_observation
@@ -51,6 +51,12 @@ def _owned_check(db: Session, user_id: str, check_id: str) -> WisdomMicroCheck:
     return row
 
 
+def lock_check_write(db: Session):
+    stamp = exam_mode.lock(db)
+    exam_guard.guard_active(db)
+    return stamp
+
+
 def issue_micro_check(
     db: Session,
     user_id: str | None,
@@ -63,11 +69,20 @@ def issue_micro_check(
     prompt_hint: str | None = None,
     family_id: str | None = None,
     allow_none: bool = False,
+    reuse_diagnosis: bool = False,
+    diagnosis_contract: dict | None = None,
 ) -> WisdomMicroCheckPublicOut | None:
     """严格核验 subject/node/subskill/kp 归属绑定，冻结稳定 family_id 与判分契约；无合格模板时返回 None 或 422。"""
-    exam_guard.guard(db)
+    if diagnosis_contract is None:
+        exam_guard.guard(db)
     uid = user_id or current_user_id()
     chat_session = _ensure_session(db, uid, session_id)
+    if reuse_diagnosis:
+        from .wisdom_diagnosis import get_active_diagnosis
+
+        active = get_active_diagnosis(db, uid, chat_session.id)
+        if active is not None:
+            return active.active_check
 
     skill: WisdomSubskill | None = None
     node: WisdomNode | None = None
@@ -129,7 +144,9 @@ def issue_micro_check(
     if resolved_kp_id is None and resolved_subject_id:
         resolved_kp_id = db.scalar(select(KnowledgePoint.id).where(KnowledgePoint.user_id == uid, KnowledgePoint.subject_id == resolved_subject_id).order_by(KnowledgePoint.importance.desc()).limit(1))
 
-    raw_contract = dict((skill.grading_contract_json if skill else None) or {})
+    raw_contract = dict(diagnosis_contract or (skill.grading_contract_json if skill else None) or {})
+    raw_contract.pop("_diagnosis", None)
+    raw_contract.pop("diagnosis_variants", None)
     if not has_verifiable_contract(raw_contract):
         if allow_none:
             return None
@@ -171,6 +188,10 @@ def issue_micro_check(
     )
     db.add(row)
     db.flush()
+    if diagnosis_contract is None and row.direct_subskill_id:
+        from .wisdom_diagnosis import bind_counterexample
+
+        bind_counterexample(db, row, template_family=f"tpl:{skill.id}:{tpl_key}"[:120])
     return to_public_micro_check(row)
 
 
@@ -200,6 +221,7 @@ def _replay_result(db: Session, uid: str, row: WisdomMicroCheck) -> dict[str, An
         "feedback": "已返回该微检验的首次有效判分结果（幂等防重，不重复计分）。",
         "subskill_status": st, "next_action": _next_action_for(row.outcome or "abstain", st, row.status == "assisted"),
         "idempotent_replay": True, "evidence_id": ev_row.id if ev_row else None,
+        "was_assisted": row.status == "assisted",
     }
 
 
@@ -213,7 +235,7 @@ def submit_micro_check(
     used_hint: bool = False,
     self_reported_guess: bool = False,
 ) -> dict[str, Any]:
-    """条件原子 UPDATE 抢占提交（status IN ('issued','assisted') AND outcome IS NULL AND expires_at > now）。"""
+    """Grade against the frozen contract before taking the write reservation."""
     exam_guard.guard(db)
     uid = user_id or current_user_id()
     row = _owned_check(db, uid, check_id)
@@ -221,56 +243,45 @@ def submit_micro_check(
     if not clean_idem:
         raise HTTPException(422, "idempotency_key 不可为空")
 
-    if row.status == "skipped":
-        raise HTTPException(409, "该微检验已跳过，无法继续提交")
     if row.status in ("submitted", "assisted") and row.outcome is not None:
         return _replay_result(db, uid, row)
 
-    stamp = now()
-    if row.status == "expired" or (row.expires_at and stamp > row.expires_at):
-        db.execute(update(WisdomMicroCheck).where(WisdomMicroCheck.check_id == row.check_id, WisdomMicroCheck.user_id == uid, WisdomMicroCheck.outcome.is_(None)).values(status="expired", outcome="abstain"))
-        db.flush()
+    grade_res = None
+    if row.outcome is None and row.expires_at > now():
+        grade_res = grade_micro_check(row.private_grading_contract_json, raw_answer)
+
+    stamp = lock_check_write(db)
+    row = _owned_check(db, uid, check_id)
+    if row.status == "skipped":
+        raise HTTPException(409, "该微检验已跳过，无法继续提交")
+    if row.status == "expired" or (row.outcome is None and row.expires_at <= stamp):
+        row.status, row.outcome = "expired", "abstain"
         return {
             "check_id": row.check_id, "status": "expired", "outcome": "abstain",
             "matched_signature": None, "reason_code": "check_expired",
             "feedback": "该微检验已过有效期，已安全弃判。", "subskill_status": "unobserved",
             "next_action": "DIRECT_EXPLAIN", "idempotent_replay": False, "evidence_id": None,
+            "was_assisted": False,
         }
+    if row.outcome is not None:
+        return _replay_result(db, uid, row)
 
+    from .wisdom_diagnosis import advance_diagnosis_on_check_submit, diagnosis_for_check
+
+    diagnosis = diagnosis_for_check(db, row, stamp)
     was_assisted = (row.status == "assisted") or bool(used_hint)
-    grade_res = grade_micro_check(row.private_grading_contract_json, raw_answer)
-    frozen_payload = json.dumps(
+    if grade_res is None:
+        raise HTTPException(409, "该微检验状态已变化，请刷新后重试")
+    row.answer_payload = json.dumps(
         {"raw_answer": (raw_answer or "")[:800], "used_hint": was_assisted, "self_reported_guess": bool(self_reported_guess)},
         ensure_ascii=False,
     )
     final_status = "assisted" if was_assisted else "submitted"
-
-    claim = db.execute(
-        update(WisdomMicroCheck)
-        .where(
-            WisdomMicroCheck.check_id == row.check_id,
-            WisdomMicroCheck.user_id == uid,
-            WisdomMicroCheck.status.in_(("issued", "assisted")),
-            WisdomMicroCheck.outcome.is_(None),
-            WisdomMicroCheck.expires_at > stamp,
-        )
-        .values(
-            status=final_status,
-            answer_payload=frozen_payload,
-            outcome=grade_res.outcome,
-            matched_signature=grade_res.matched_signature,
-            idempotency_key=clean_idem,
-            submitted_at=stamp,
-        )
-    )
-    if claim.rowcount != 1:
-        db.expire(row)
-        row = _owned_check(db, uid, check_id)
-        if row.status == "skipped":
-            raise HTTPException(409, "该微检验已跳过，无法继续提交")
-        return _replay_result(db, uid, row)
-
-    db.expire(row)
+    row.status = final_status
+    row.outcome = grade_res.outcome
+    row.matched_signature = grade_res.matched_signature
+    row.idempotency_key = clean_idem
+    row.submitted_at = stamp
     evidence_id: str | None = None
     if row.knowledge_point_id and grade_res.outcome != "abstain":
         is_correct = grade_res.outcome == "pass"
@@ -317,19 +328,12 @@ def submit_micro_check(
     ))
     db.flush()
 
-    from .wisdom_diagnosis import advance_diagnosis_on_check_submit
-
     diag_out = advance_diagnosis_on_check_submit(
         db,
-        uid,
-        session_id=row.session_id,
-        check_id=row.check_id,
-        family_id=row.family_id,
-        outcome=grade_res.outcome,
-        matched_signature=grade_res.matched_signature,
-        used_hint=was_assisted,
-        used_answer=False,
+        diagnosis,
+        row,
         is_guess=bool(self_reported_guess),
+        stamp=stamp,
     )
 
     if row.direct_subskill_id:
@@ -344,8 +348,10 @@ def submit_micro_check(
         "matched_signature": grade_res.matched_signature, "reason_code": grade_res.reason_code,
         "feedback": grade_res.detail_safe, "subskill_status": subskill_status,
         "next_action": next_action, "idempotent_replay": False, "evidence_id": evidence_id,
+        "was_assisted": was_assisted,
         "diagnosis_phase": diag_out.phase if diag_out is not None else None,
         "locked_root_cause": diag_out.locked_root_cause if diag_out is not None else None,
+        "next_check": diag_out.active_check if diag_out is not None else None,
     }
 
 
@@ -353,24 +359,18 @@ def request_micro_check_hint(db: Session, user_id: str | None, check_id: str) ->
     """条件更新将待答微检验标为 assisted 并返回 1 条防泄题脚手架提示。"""
     exam_guard.guard(db)
     uid = user_id or current_user_id()
+    stamp = lock_check_write(db)
     row = _owned_check(db, uid, check_id)
-    if row.status in ("submitted", "skipped", "expired") or row.outcome is not None:
+    if row.status not in ("issued", "assisted") or row.outcome is not None or row.expires_at <= stamp:
         raise HTTPException(409, "该微检验已结束，无法申请提示")
-    stamp = now()
-    db.execute(
-        update(WisdomMicroCheck)
-        .where(
-            WisdomMicroCheck.check_id == row.check_id,
-            WisdomMicroCheck.user_id == uid,
-            WisdomMicroCheck.status == "issued",
-            WisdomMicroCheck.outcome.is_(None),
-            WisdomMicroCheck.expires_at > stamp,
-        )
-        .values(status="assisted")
-    )
+    from .wisdom_diagnosis import diagnosis_for_check
+
+    diagnosis_for_check(db, row, stamp)
+    if row.status == "issued":
+        row.status = "assisted"
+        db.add(WisdomPolicyLog(user_id=uid, session_id=row.session_id, sub_skill_id=row.direct_subskill_id, action="SCAFFOLD_HINT", difficulty="medium", family_id=row.family_id, assisted=True))
     contract = row.private_grading_contract_json or {}
     hint = str(contract.get("hint") or "请先检查当前步骤的核心恒等变形条件，关注指数、符号与系数是否完整保留。")
-    db.add(WisdomPolicyLog(user_id=uid, session_id=row.session_id, sub_skill_id=row.direct_subskill_id, action="SCAFFOLD_HINT", difficulty="medium", family_id=row.family_id, assisted=True))
     db.flush()
     return {"check_id": row.check_id, "hint": hint, "assisted": True}
 
@@ -379,11 +379,11 @@ def skip_micro_check(db: Session, user_id: str | None, check_id: str) -> dict[st
     """条件原子更新将待答微检验标为终态 skipped 并切换主动作至 DIRECT_EXPLAIN。"""
     exam_guard.guard(db)
     uid = user_id or current_user_id()
+    stamp = lock_check_write(db)
     row = _owned_check(db, uid, check_id)
-    if row.status == "submitted":
-        raise HTTPException(409, "该微检验已提交，无法跳过")
-    stamp = now()
-    db.execute(
+    if row.status == "skipped":
+        return {"check_id": row.check_id, "status": "skipped", "next_action": "DIRECT_EXPLAIN"}
+    claim = db.execute(
         update(WisdomMicroCheck)
         .where(
             WisdomMicroCheck.check_id == row.check_id,
@@ -394,6 +394,8 @@ def skip_micro_check(db: Session, user_id: str | None, check_id: str) -> dict[st
         )
         .values(status="skipped", outcome="abstain")
     )
+    if claim.rowcount != 1:
+        raise HTTPException(409, "该微检验已结束，无法跳过")
     from ...models.wisdom_models import WisdomDiagnosis
 
     active_diag = db.scalar(

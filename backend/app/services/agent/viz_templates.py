@@ -7,8 +7,9 @@ from .ai_contract import ToolOutput
 
 from .viz_template_catalog import _GUIDANCE, _SKIN_CLASSES, _TEMPLATES as _BASE_TEMPLATES
 from .viz_template_extra import EXTRA_TEMPLATES
+from .viz_template_labs import LAB_TEMPLATES
 
-_TEMPLATES = {**_BASE_TEMPLATES, **EXTRA_TEMPLATES}
+_TEMPLATES = {**_BASE_TEMPLATES, **EXTRA_TEMPLATES, **LAB_TEMPLATES}
 
 
 class VizTemplateArgs(StrictArgs):

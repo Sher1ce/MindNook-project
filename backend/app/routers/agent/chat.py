@@ -198,6 +198,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                 knowledge_point_id=w_route.target_point_id,
                 prompt_hint=body.content,
                 allow_none=True,
+                reuse_diagnosis=True,
             )
             if mc_public is not None:
                 q_hash = hashlib.sha256(body.content.encode("utf-8")).hexdigest()[:16]
@@ -277,8 +278,9 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         web_search_local_coverage=round(local_coverage, 4),
     )
     assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
-                            citations=citations, web_citations=web_citations, **web_status)
-    _update_early_title(db, session, body.content, content, llm)
+                            citations=citations, web_citations=web_citations,
+                            tool_trace=list(agent.tool_trace) if agent else [], **web_status)
+    _update_early_title(db, session, body.content, content, None if agent and agent.verify_first else llm)
     research.guard_chat_persist(db)
     db.add_all([user, assistant])
     db.flush()

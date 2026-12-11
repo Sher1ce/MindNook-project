@@ -1,7 +1,7 @@
 """知域：S1-B 5 态多轮诊断状态机服务（version CAS 乐观锁、跨重启恢复与反证重开）。"""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -30,7 +30,8 @@ from .wisdom_graph_algo import (
     advance_diagnosis_state,
     reopen_diagnosis_snapshot,
 )
-from .wisdom_spine import rebuild_subject_spine
+from .wisdom_micro_checks import issue_micro_check, lock_check_write
+from .wisdom_spine import diagnosis_seed_variants, has_verifiable_contract, rebuild_subject_spine
 
 __all__ = [
     "DIAGNOSIS_TTL_MINUTES",
@@ -42,6 +43,82 @@ __all__ = [
 ]
 
 DIAGNOSIS_TTL_MINUTES = 120
+
+
+def _binding(diag: WisdomDiagnosis, check: WisdomMicroCheck) -> dict:
+    return {"id": diag.id, "version": diag.version, "check_id": check.check_id, "family_id": check.family_id,
+            "expires_at": check.expires_at.isoformat()}
+
+
+def _bind(diag: WisdomDiagnosis, check: WisdomMicroCheck) -> None:
+    if diag.expires_at:
+        check.expires_at = min(check.expires_at, diag.expires_at)
+    check.private_grading_contract_json = {**check.private_grading_contract_json,
+                                           "_diagnosis": _binding(diag, check)}
+
+
+def bind_counterexample(db: Session, check: WisdomMicroCheck, *, template_family: str) -> None:
+    """Only a card issued for the latest completed, matching diagnosis may reopen it."""
+    latest = db.scalar(select(WisdomDiagnosis).where(
+        WisdomDiagnosis.user_id == check.user_id, WisdomDiagnosis.session_id == check.session_id,
+    ).order_by(WisdomDiagnosis.updated_at.desc(), WisdomDiagnosis.version.desc()).limit(1))
+    if (latest and latest.phase == "closure" and latest.sub_skill_id == check.direct_subskill_id
+            and latest.closure_status in ("passed_on_spot", "delayed_retest_scheduled", "open_hypothesis")
+            and latest.expires_at and latest.expires_at > check.created_at):
+        check.family_id = template_family
+        _bind(latest, check)
+
+
+def diagnosis_for_check(db: Session, check: WisdomMicroCheck, stamp: datetime) -> WisdomDiagnosis | None:
+    marker = check.private_grading_contract_json.get("_diagnosis")
+    if marker is None:
+        # Existing databases have a single active pointer and no private marker.
+        diag = db.scalar(select(WisdomDiagnosis).where(WisdomDiagnosis.active_check_id == check.check_id))
+        if diag is None:
+            return None
+    else:
+        diag = db.get(WisdomDiagnosis, marker["id"])
+        if diag is None or marker != _binding(diag, check):
+            raise HTTPException(409, "该诊断题已失效，请刷新后重试")
+    if (diag.user_id != check.user_id or diag.session_id != check.session_id
+            or diag.sub_skill_id != check.direct_subskill_id
+            or (diag.expires_at and diag.expires_at <= stamp) or check.expires_at <= stamp):
+        raise HTTPException(409, "该诊断题已失效，请刷新后重试")
+    if diag.phase != "closure" and diag.active_check_id == check.check_id:
+        return diag
+    if diag.phase == "closure" and marker is not None and not db.scalar(
+        select(WisdomDiagnosis.id).where(
+            WisdomDiagnosis.user_id == check.user_id, WisdomDiagnosis.session_id == check.session_id,
+            WisdomDiagnosis.id != diag.id, WisdomDiagnosis.started_at >= diag.updated_at,
+        ).limit(1)
+    ):
+        return diag
+    raise HTTPException(409, "该诊断题已失效，请刷新后重试")
+
+
+def _issue_next(db: Session, diag: WisdomDiagnosis) -> str | None:
+    if diag.phase == "closure" or diag.sub_skill_id is None:
+        return None
+    skill = db.get(WisdomSubskill, diag.sub_skill_id)
+    base = (skill.grading_contract_json if skill else None) or {}
+    used = {item.get("family_id") for item in diag.evidence_trail_json if isinstance(item, dict)}
+    variants = base.get("diagnosis_variants")
+    for contract in (base, *(variants if isinstance(variants, list) else diagnosis_seed_variants(base))):
+        if not has_verifiable_contract(contract):
+            continue
+        key = contract.get("template_key") or contract.get("family_id") or contract.get("kind") or contract.get("type")
+        family = f"tpl:{skill.id}:{key}"[:120]
+        if family in used:
+            continue
+        public = issue_micro_check(
+            db, diag.user_id, session_id=diag.session_id, subject_id=diag.subject_id,
+            wisdom_node_id=diag.node_id, sub_skill_id=diag.sub_skill_id, family_id=family,
+            diagnosis_contract=contract,
+        )
+        check = db.get(WisdomMicroCheck, public.check_id)
+        _bind(diag, check)
+        return check.check_id
+    return None
 
 
 def to_diagnosis_summary(diag: WisdomDiagnosis | WisdomDiagnosisOut | None) -> dict[str, Any] | None:
@@ -146,7 +223,9 @@ def _hydrate_diagnosis_out(db: Session, uid: str, row: WisdomDiagnosis) -> Wisdo
         if (
             chk is not None
             and chk.user_id == uid
+            and chk.session_id == row.session_id
             and chk.status in ("issued", "assisted")
+            and chk.outcome is None
             and (chk.expires_at is None or chk.expires_at > now())
         ):
             public_check = to_public_micro_check(chk)
@@ -202,10 +281,18 @@ def start_or_resume_diagnosis(
     """开启或恢复当前会话的 5 态诊断状态机，并尝试签发首道微检验。"""
     exam_guard.guard(db)
     uid = user_id or current_user_id()
+    lock_check_write(db)
     _owned_session(db, uid, body.session_id)
 
     active = get_active_diagnosis(db, uid, body.session_id)
     if active is not None:
+        if active.active_check is None:
+            row = db.get(WisdomDiagnosis, active.id)
+            if row.active_check_id:
+                row.active_check_id = None
+                row.version += 1
+            row.active_check_id = _issue_next(db, row)
+            return _hydrate_diagnosis_out(db, uid, row)
         return active
 
     subject = db.get(Subject, body.subject_id) if body.subject_id else None
@@ -251,7 +338,7 @@ def start_or_resume_diagnosis(
             .where(WisdomNodeSkill.sub_skill_id == skill.id)
             .limit(1)
         )
-    if node is None and resolved_subject_id:
+    if node is None and resolved_subject_id and skill is None:
         node = db.scalar(
             select(WisdomNode)
             .where(WisdomNode.user_id == uid, WisdomNode.subject_id == resolved_subject_id, WisdomNode.status == "active")
@@ -273,23 +360,6 @@ def start_or_resume_diagnosis(
                 .where(WisdomNodeSkill.node_id == node.id)
                 .limit(1)
             )
-
-    active_check_id: str | None = None
-    if skill is not None:
-        from .wisdom_micro_checks import issue_micro_check
-
-        mc = issue_micro_check(
-            db,
-            uid,
-            session_id=body.session_id,
-            subject_id=resolved_subject_id,
-            wisdom_node_id=node.id if node else None,
-            sub_skill_id=skill.id,
-            prompt_hint=body.question or None,
-            allow_none=True,
-        )
-        if mc is not None:
-            active_check_id = mc.check_id
 
     prior_closed = (
         db.scalar(
@@ -325,7 +395,6 @@ def start_or_resume_diagnosis(
         version=1,
         probe_count=0,
         drill_count=0,
-        active_check_id=active_check_id,
         locked_root_cause=None,
         closure_status=None,
         hypotheses_json=_initial_hypotheses(skill),
@@ -336,104 +405,52 @@ def start_or_resume_diagnosis(
     )
     db.add(row)
     db.flush()
+    row.active_check_id = _issue_next(db, row)
     return _hydrate_diagnosis_out(db, uid, row)
 
 
 def advance_diagnosis_on_check_submit(
     db: Session,
-    user_id: str | None,
+    row: WisdomDiagnosis | None,
+    check: WisdomMicroCheck,
     *,
-    session_id: str,
-    check_id: str,
-    family_id: str,
-    outcome: str,
-    matched_signature: str | None,
-    used_hint: bool,
-    used_answer: bool,
     is_guess: bool,
-    expected_version: int | None = None,
+    stamp: datetime,
 ) -> WisdomDiagnosisOut | None:
-    """微检验提交后通过 version CAS 原子推进 5 态诊断机（含独立反证安全重开）。"""
-    uid = user_id or current_user_id()
-    row = db.scalar(
-        select(WisdomDiagnosis).where(
-            WisdomDiagnosis.user_id == uid,
-            WisdomDiagnosis.session_id == session_id,
-            WisdomDiagnosis.phase != "closure",
-        )
-    )
+    """Advance the bound diagnosis and issue its next card in the submission transaction."""
+    if row is None:
+        return None
     event = DiagnosisEvent(
         kind="attempt",
-        outcome=outcome if outcome in ("pass", "signature_error", "other_wrong", "abstain") else "abstain",  # type: ignore[arg-type]
-        matched_signature=matched_signature,
-        family_id=family_id or "",
-        used_hint=bool(used_hint),
-        used_answer=bool(used_answer),
-        is_guess=bool(is_guess),
-        check_id=check_id,
+        outcome=check.outcome,  # type: ignore[arg-type]
+        matched_signature=check.matched_signature,
+        family_id=check.family_id,
+        used_hint=check.status == "assisted",
+        is_guess=is_guess,
+        check_id=check.check_id,
     )
-
-    reopening = False
-    if row is None:
-        if used_hint or used_answer or is_guess or outcome not in ("signature_error", "other_wrong"):
-            return None
-        closed = db.scalar(
-            select(WisdomDiagnosis)
-            .where(
-                WisdomDiagnosis.user_id == uid,
-                WisdomDiagnosis.session_id == session_id,
-                WisdomDiagnosis.phase == "closure",
-            )
-            .order_by(WisdomDiagnosis.updated_at.desc())
-            .limit(1)
-        )
-        if closed is None:
-            return None
-        row = closed
-        reopening = True
-
-    if expected_version is not None and int(row.version) != int(expected_version):
-        raise HTTPException(409, "诊断状态版本已变化（并发冲突），请刷新后重试")
-
     snap = _row_to_snapshot(row)
-    if reopening:
-        new_hyps = (matched_signature, "other") if matched_signature else ()
+    if row.phase == "closure":
+        new_hyps = (check.matched_signature, "other") if check.matched_signature else ()
         trans = reopen_diagnosis_snapshot(snap, event, new_hypotheses=new_hyps)
         if trans.snapshot.phase == "closure":
             return None
+        row.expires_at = stamp + timedelta(minutes=DIAGNOSIS_TTL_MINUTES)
     else:
         trans = advance_diagnosis_state(snap, event)
 
     next_snap = trans.snapshot
-    stamp = now()
-    next_expires = stamp + timedelta(minutes=DIAGNOSIS_TTL_MINUTES) if reopening else row.expires_at
-    claim = db.execute(
-        update(WisdomDiagnosis)
-        .where(
-            WisdomDiagnosis.id == row.id,
-            WisdomDiagnosis.user_id == uid,
-            WisdomDiagnosis.version == row.version,
-        )
-        .values(
-            phase=next_snap.phase,
-            version=next_snap.version,
-            probe_count=next_snap.probe_count,
-            drill_count=next_snap.drill_count,
-            active_check_id=None,
-            locked_root_cause=next_snap.locked_root_cause,
-            closure_status=next_snap.closure_status,
-            hypotheses_json=_serialize_hypotheses(next_snap.hypotheses, next_snap.locked_root_cause),
-            evidence_trail_json=list(next_snap.evidence_trail),
-            expires_at=next_expires,
-            updated_at=stamp,
-        )
-    )
-    if claim.rowcount != 1:
-        raise HTTPException(409, "诊断状态已由并发请求更新，请刷新后重试")
-
-    db.expire(row)
-    reloaded = db.get(WisdomDiagnosis, row.id)
-    return _hydrate_diagnosis_out(db, uid, reloaded)
+    row.phase = next_snap.phase
+    row.version = next_snap.version
+    row.probe_count = next_snap.probe_count
+    row.drill_count = next_snap.drill_count
+    row.locked_root_cause = next_snap.locked_root_cause
+    row.closure_status = next_snap.closure_status
+    row.hypotheses_json = _serialize_hypotheses(next_snap.hypotheses, next_snap.locked_root_cause)
+    row.evidence_trail_json = list(next_snap.evidence_trail)
+    row.updated_at = stamp
+    row.active_check_id = _issue_next(db, row)
+    return _hydrate_diagnosis_out(db, check.user_id, row)
 
 
 def exit_diagnosis(
@@ -444,6 +461,7 @@ def exit_diagnosis(
     """用户显式退出诊断：通过 version CAS 原子置为 closure(skipped) 并切换 DIRECT_EXPLAIN。"""
     exam_guard.guard(db)
     uid = user_id or current_user_id()
+    stamp = lock_check_write(db)
     row = _owned_diagnosis(db, uid, diagnosis_id)
     if row.phase == "closure":
         return WisdomDiagnosisExitOut(
@@ -458,7 +476,6 @@ def exit_diagnosis(
 
     snap = _row_to_snapshot(row)
     trans = advance_diagnosis_state(snap, DiagnosisEvent(kind="exit"))
-    stamp = now()
     claim = db.execute(
         update(WisdomDiagnosis)
         .where(

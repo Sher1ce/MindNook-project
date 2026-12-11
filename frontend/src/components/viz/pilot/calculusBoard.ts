@@ -204,9 +204,13 @@ export function buildTrustedCalculusBoardHtml(spec: TrustedCalculusBoardSpec): s
       ctx.fillText(String(gx), px(gx), Math.min(height - 8, Math.max(pad + 12, py(0) + 14)));
     }
 
-    const signLabel = Math.abs(slope) < 0.05 ? '斜率为 0（水平切线）' : slope > 0 ? '正斜率（切线向右上）' : '负斜率（切线向右下）';
+    const signLabel = currentPhase === 'transfer'
+      ? '迁移验算 · 读数已隐藏'
+      : Math.abs(slope) < 0.05 ? '斜率为 0（水平切线）' : slope > 0 ? '正斜率（切线向右上）' : '负斜率（切线向右下）';
     signBadge.textContent = signLabel;
-    note.textContent = \`当前阶段：\${currentPhase === 'transfer' ? '迁移验算对照' : '自由操纵观察'} · x₀ = \${x0.toFixed(2)} · f(x₀) = \${y0.toFixed(2)} · f′(x₀) = \${slope.toFixed(2)}\`;
+    note.textContent = currentPhase === 'transfer'
+      ? \`迁移验算中（x₀ = \${x0.toFixed(2)}）：实时斜率读数已隐藏，请先独立计算并提交后再复盘。\`
+      : \`当前阶段：\${currentPhase === 'review' ? '提交后动画复盘' : '自由操纵观察'} · x₀ = \${x0.toFixed(2)} · f(x₀) = \${y0.toFixed(2)} · f′(x₀) = \${slope.toFixed(2)}\`;
   }
 
   function update(nextX, emitEvent) {

@@ -423,10 +423,14 @@ def call(name: str, arguments: Any, *, user_id: str,
         effective_timeout = normalize_timeout(timeout)
     if course_job and not _COURSE_DISPATCH_SLOT.acquire(blocking=False):
         return _failure(name, started, as_of, CODE_UNAVAILABLE, args_hash, user_id, budget)
+    deadline = time.monotonic() + effective_timeout
+    # Math has its own nonwaiting admission and cancellable subprocess deadline.
+    # It can report a busy slot even when the shared tool executor is saturated.
+    future = None
     try:
-        future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
-                                  time.monotonic() + effective_timeout, bound_user_llm_override(),
-                                  current_user_role())
+        if name != "verify_math":
+            future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
+                                      deadline, bound_user_llm_override(), current_user_role())
     except BaseException:
         if course_job:
             _COURSE_DISPATCH_SLOT.release()
@@ -435,9 +439,12 @@ def call(name: str, arguments: Any, *, user_id: str,
         # A response timeout may leave the synchronous worker running.
         future.add_done_callback(lambda _: _COURSE_DISPATCH_SLOT.release())
     try:
-        output = future.result(timeout=effective_timeout)
+        output = (future.result(timeout=effective_timeout) if future is not None else
+                  _execute(tool, args, user_id, session_factory, chunk_scope, deadline,
+                           bound_user_llm_override(), current_user_role()))
     except FuturesTimeout:
-        future.cancel()
+        if future is not None:
+            future.cancel()
         return _failure(name, started, as_of, CODE_TIMEOUT, args_hash, user_id, budget)
     except ToolError as exc:
         return _failure(name, started, as_of, exc.code, args_hash, user_id, budget)

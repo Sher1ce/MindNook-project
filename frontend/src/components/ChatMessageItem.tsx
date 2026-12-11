@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Copy, FileText, Globe, Pencil, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api/client";
-import type { ChatMessage, Citation, Document, ResearchStage, ThoughtDetail } from "../api/types";
+import type { ChatMessage, ChatToolTrace, Citation, Document, ResearchStage, ThoughtDetail } from "../api/types";
 import { Button } from "./Button";
 import { IngestSuggestions } from "./IngestSuggestions";
 import { MarkdownAnswer } from "./MarkdownAnswer";
@@ -334,6 +334,31 @@ function ReplyActions({ message }: { message: ChatMessage }) {
   );
 }
 
+const OPERATION_LABELS: Record<string, string> = {
+  diff: "求导",
+  equals: "等式核对",
+  solve: "求解",
+  simplify: "化简",
+};
+
+function summarizeVerificationSeal(traces: ChatToolTrace[]): { label: string; className: string } | null {
+  const mathTrace = [...traces].reverse().find((item) => item.tool === "verify_math" || item.verification_status != null);
+  if (mathTrace) {
+    if (mathTrace.verification_status === "verified") {
+      return { label: "✓ 符号已验算", className: "text-accent" };
+    }
+    return { label: "○ 验算未闭环", className: "text-warning" };
+  }
+  const sandboxTrace = [...traces].reverse().find((item) => item.tool === "run_code_sandbox");
+  if (sandboxTrace) {
+    if (sandboxTrace.status === "ok") {
+      return { label: "✓ 沙盒已试跑", className: "text-accent" };
+    }
+    return { label: "○ 试跑未闭环", className: "text-warning" };
+  }
+  return null;
+}
+
 function ThinkingTrace({ message, streaming, activeStage, detail }: {
   message: ChatMessage;
   streaming: boolean;
@@ -344,22 +369,27 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   const stepsId = useId();
   useLayoutEffect(() => setExpanded(streaming), [streaming]);
   const stages = message.stages ?? [];
+  const traces = message.tool_trace ?? [];
   const minimal = detail === "minimal";
   const full = detail === "full";
   const citations = message.citations ?? [];
   const elapsed = message.trace_elapsed_ms;
   const hasElapsed = typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed >= 0;
-  if (!streaming && !stages.length && !hasElapsed) return null;
-  const toolCount = stages.reduce((count, stage) => {
+  if (!streaming && !stages.length && !hasElapsed && !traces.length) return null;
+  const stageToolCount = stages.reduce((count, stage) => {
     if (stage.stage !== "agent_tools") return count;
     return count + (stage.tools?.length || stage.detail?.split("、").length || 1);
   }, 0);
-  const summary = `${message.stream_error ? "生成已中断" : hasElapsed ? `用时 ${(elapsed / 1000).toFixed(1)} 秒` : "已思考"} · ${toolCount} 项工具`;
+  const toolCount = Math.max(stageToolCount, traces.length);
+  const seal = !streaming ? summarizeVerificationSeal(traces) : null;
+  const receipts = traces.filter((item) => item.receipt != null);
+  const summaryText = `${message.stream_error ? "生成已中断" : hasElapsed ? `用时 ${(elapsed / 1000).toFixed(1)} 秒` : "已思考"} · ${toolCount} 项工具`;
   const liveText = activeStage ? stageText(activeStage) : "正在准备回答…";
   const label = (
     <span role={streaming ? "status" : undefined} data-shimmer={streaming ? liveText : undefined}
-      className="agent-thinking-live min-w-0 truncate tabular-nums">
-      {streaming ? liveText : summary}
+      className="agent-thinking-live inline-flex min-w-0 items-center gap-1.5 truncate tabular-nums">
+      <span className="truncate">{streaming ? liveText : summaryText}</span>
+      {seal && <span className={`shrink-0 font-medium ${seal.className}`}>· {seal.label}</span>}
     </span>
   );
   if (minimal) return (
@@ -390,6 +420,21 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
               );
             })}
           </ol>
+        )}
+        {receipts.length > 0 && (
+          <ul className="mt-2 space-y-1.5 border-l border-line pl-3 text-[12px] text-muted">
+            {receipts.map((item, idx) => {
+              const r = item.receipt!;
+              const opLabel = OPERATION_LABELS[r.operation] ?? r.operation;
+              return (
+                <li key={idx} className="space-y-0.5 font-mono">
+                  <div className="truncate text-text">输入：{r.input}{r.variable ? `（变量 ${r.variable}）` : ""}</div>
+                  <div>操作：{r.engine} · {opLabel}</div>
+                  <div className="truncate text-accent">精确结果：{String(r.exact_result)}</div>
+                </li>
+              );
+            })}
+          </ul>
         )}
         {citations.length > 0 && (
           <ul className="mt-2 space-y-2 border-l border-line pl-3 text-[13px] text-muted">

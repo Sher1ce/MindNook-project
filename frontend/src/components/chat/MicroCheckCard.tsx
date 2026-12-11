@@ -53,6 +53,7 @@ export function MicroCheckCard({
   const [answer, setAnswer] = useState("");
   const [selfReportedGuess, setSelfReportedGuess] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const [hintLevel, setHintLevel] = useState(0);
   const [result, setResult] = useState<WisdomMicroCheckSubmitResponse | null>(null);
   const [skipResult, setSkipResult] = useState<WisdomMicroCheckSkipResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -64,6 +65,7 @@ export function MicroCheckCard({
     setAnswer("");
     setSelfReportedGuess(false);
     setHint(null);
+    setHintLevel(0);
     setResult(null);
     setSkipResult(check.status === "skipped" ? { check_id: check.check_id, status: "skipped", next_action: "DIRECT_EXPLAIN" } : null);
     idemKeyRef.current = makeIdempotencyKey(check.check_id);
@@ -94,11 +96,16 @@ export function MicroCheckCard({
   }
 
   async function handleHint() {
-    if (locked || hint) return;
+    if (locked || hintLevel >= 2) return;
+    if (hintLevel === 1) {
+      setHintLevel(2);
+      return;
+    }
     setHintLoading(true);
     try {
       const res = await api.hintMicroCheck(check.check_id);
       setHint(res.hint);
+      setHintLevel(1);
     } catch (error) {
       toast(error);
     } finally {
@@ -160,9 +167,17 @@ export function MicroCheckCard({
       </div>
 
       {hint && (
-        <div className="mn-reveal mt-3 rounded-row border border-line/70 bg-ground px-3 py-2 text-xs leading-relaxed text-muted">
-          <span className="mr-1.5 font-medium text-text">提示：</span>
-          <span>{hint}</span>
+        <div className="mn-reveal mt-3 space-y-1.5 rounded-row border border-line/70 bg-ground px-3 py-2 text-xs leading-relaxed text-muted">
+          <div>
+            <span className="mr-1.5 font-medium text-text">提示 1（方向锚点）：</span>
+            <span>{hint}</span>
+          </div>
+          {hintLevel >= 2 && (
+            <div className="border-t border-line/50 pt-1.5">
+              <span className="mr-1.5 font-medium text-text">提示 2（半成品骨架）：</span>
+              <span>先列出已知条件与待求目标的关系式，代入关键边界点（如 x=0 或导数符号变化点）再作判断。</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -221,14 +236,21 @@ export function MicroCheckCard({
                 <Send size={12} aria-hidden="true" />
                 提交检验
               </Button>
-              <Button variant="secondary" className="!h-8 !min-h-8 !px-3 text-xs" busy={hintLoading} disabled={Boolean(hint) || submitting || skipLoading} onClick={() => void handleHint()}>
+              <Button variant="secondary" className="!h-8 !min-h-8 !px-3 text-xs" busy={hintLoading} disabled={hintLevel >= 2 || submitting || skipLoading} onClick={() => void handleHint()}>
                 <Lightbulb size={12} aria-hidden="true" />
-                {hint ? "已获取提示" : "给个提示"}
+                {hintLevel === 0 ? "提示（1/3）" : hintLevel === 1 ? "再给骨架（2/3）" : "已到第 2 级"}
               </Button>
-              <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" busy={skipLoading} disabled={submitting} onClick={() => void handleSkip()}>
-                <SkipForward size={12} aria-hidden="true" />
-                跳过直讲
-              </Button>
+              {hintLevel >= 2 && onContinueExplain ? (
+                <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs text-accent" busy={skipLoading} disabled={submitting} onClick={() => void handleSkip().then(() => onContinueExplain())}>
+                  <SkipForward size={12} aria-hidden="true" />
+                  先看解法再测一题
+                </Button>
+              ) : (
+                <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" busy={skipLoading} disabled={submitting} onClick={() => void handleSkip()}>
+                  <SkipForward size={12} aria-hidden="true" />
+                  跳过直讲
+                </Button>
+              )}
             </div>
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted hover:text-text">
               <input type="checkbox" checked={selfReportedGuess} disabled={submitting || skipLoading} onChange={(e) => setSelfReportedGuess(e.target.checked)} className="accent-accent" />

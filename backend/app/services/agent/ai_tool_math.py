@@ -113,7 +113,8 @@ def _calculate(sp, args: dict):
     elif operation == "limit":
         result = sp.limit(expr, variable, values["point"], dir=args["direction"])
     elif operation == "solve":
-        result = sp.solveset(expr if rhs is None else expr - rhs, variable, domain=sp.S.Complexes)
+        domain = sp.S.Reals if args.get("real_domain") else sp.S.Complexes
+        result = sp.solveset(expr if rhs is None else expr - rhs, variable, domain=domain)
     elif operation == "equals":
         # .equals tests symbolic identity, not equality at randomly chosen points.
         if expr.has(sp.zoo, sp.nan) or rhs.has(sp.zoo, sp.nan):
@@ -122,10 +123,19 @@ def _calculate(sp, args: dict):
         return {"result": equal} if equal is not None else _UNKNOWN
     else:
         return _UNKNOWN
-    if result.has(sp.Integral, sp.Limit, sp.Derivative, sp.ConditionSet, sp.nan):
+    if result.has(sp.Integral, sp.Limit, sp.Derivative, sp.ConditionSet, sp.nan, sp.zoo):
         return _UNKNOWN
     rendered = str(result)
-    return {"result": rendered} if len(rendered) <= 2000 else _UNKNOWN
+    if len(rendered) > 2000:
+        return _UNKNOWN
+    reply = {"result": rendered}
+    if args.get("candidates"):
+        candidates = [_build(sp, _parse(item)) for item in args["candidates"]]
+        reply["matches_candidates"] = [
+            result == sp.FiniteSet(candidate) if operation == "solve" else result.equals(candidate)
+            for candidate in candidates
+        ]
+    return reply
 
 
 def _linux_lockdown() -> None:
@@ -311,9 +321,12 @@ def _worker() -> None:
 if __name__ == "__main__":
     _worker()
 else:
+    from typing import Annotated
+
     from pydantic import Field, model_validator
 
     from ...schemas.ai_assistant import StrictArgs
+    from ..platform.heavy_work import HeavyWorkBusy, MATH_WORK, heavy_work_slot
     from .ai_contract import CODE_INVALID_ARGS, ToolError, ToolOutput
 
     class VerifyMathArgs(StrictArgs):
@@ -327,6 +340,10 @@ else:
         upper: str | None = Field(None, min_length=1, max_length=_EXPRESSION_SIZE)
         direction: Literal["+", "-", "+-"] = "+-"
         order: int = Field(1, ge=1, le=6)
+        real_domain: bool = False
+        candidates: list[Annotated[str, Field(min_length=1, max_length=_EXPRESSION_SIZE)]] = Field(
+            default_factory=list, max_length=6, description="可选参考答案，工具复算后逐项判断是否相符",
+        )
 
         @model_validator(mode="after")
         def _validate_operands(self):
@@ -346,15 +363,28 @@ else:
             if self.lower is not None or self.upper is not None:
                 if operation != "integrate" or self.lower is None or self.upper is None:
                     raise ValueError("定积分须同时提供 lower 和 upper")
+            if self.real_domain and operation != "solve":
+                raise ValueError("仅 solve 支持实数解集")
+            if self.candidates and operation == "equals":
+                raise ValueError("equals 直接返回等式真值")
+            for candidate in self.candidates:
+                _parse(candidate)
             return self
 
     def verify_math(_db, _user_id: str, args: VerifyMathArgs,
                     *, deadline: float | None = None) -> ToolOutput:
+        try:
+            with heavy_work_slot(MATH_WORK, reentrant=False):
+                return ToolOutput(_verification_result(args, deadline))
+        except HeavyWorkBusy:
+            return ToolOutput({**_UNKNOWN, "verification_status": "skipped"})
+
+    def _verification_result(args: VerifyMathArgs, deadline: float | None) -> dict:
         timeout = _WORKER_TIMEOUT
         if deadline is not None:
             timeout = min(timeout, deadline - time.monotonic() - 0.08)
         if timeout <= 0:
-            return ToolOutput(_UNKNOWN)
+            return {**_UNKNOWN, "verification_status": "timeout"}
         env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}
         command = [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()),
                    sysconfig.get_path("purelib")]
@@ -365,13 +395,18 @@ else:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             reply = json.loads(process.stdout)
+        except subprocess.TimeoutExpired:
+            return {**_UNKNOWN, "verification_status": "timeout"}
         except (OSError, subprocess.SubprocessError, ValueError):
-            return ToolOutput(_UNKNOWN)
+            return {**_UNKNOWN, "verification_status": "unknown"}
         if not isinstance(reply, dict):
-            return ToolOutput(_UNKNOWN)
+            return {**_UNKNOWN, "verification_status": "unknown"}
         if reply.get("error") == "invalid_expression":
             raise ToolError(CODE_INVALID_ARGS, "数学表达式语法未获允许")
-        return ToolOutput(reply if set(reply) == {"result"} else _UNKNOWN)
+        result = reply.get("result", "unknown")
+        if result == "unknown" or type(result) not in (str, bool):
+            return {**_UNKNOWN, "verification_status": "unknown"}
+        return {**reply, "verification_status": "verified"}
 
     TOOL_DEFINITION = ("verify_math", "对有界数学表达式验算，支持化简、求导、积分、极限、求解和等式比对",
                        VerifyMathArgs, verify_math)

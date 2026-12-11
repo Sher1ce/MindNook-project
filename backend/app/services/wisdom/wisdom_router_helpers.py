@@ -196,34 +196,62 @@ def build_learner_context(
     db, active_memories, top_nodes, action, resolved_subject_id, *,
     is_assessment_locked, safe_only, clock, urgent_active,
 ):
+    from ...models import LearnerProfile
+    from ..platform.auth_context import current_user_id
+
     learner_summary: list[dict[str, Any]] = [
         {"subskill_id": skill.id, "label": skill.title[:80], "status": sk_status, "target_action": action, "priority_queue": "repair" if sk_status in ("blind_spot", "fragile") else "exploration"}
         for _, _, skill, sk_status, _ in top_nodes if skill is not None
     ]
     learner_preferences = []
     recent_memories = active_memories.order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id)
+    uid = current_user_id()
     if not is_assessment_locked:
         learner_preferences = [
             {"title": memory.title[:60], "summary": memory.summary[:120]}
-            for memory in db.scalars(recent_memories.where(LearnerMemory.tier == "core").limit(4))
+            for memory in db.scalars(recent_memories.where(LearnerMemory.tier == "core").limit(3))
         ]
+        profile = db.get(LearnerProfile, uid)
+        if profile is not None:
+            learner_preferences.append({
+                "title": "学习档案",
+                "summary": f"目标：{profile.goal}；基础：{profile.level[:40]}；偏好：{profile.preference}；每日{profile.daily_minutes}分钟",
+            })
+        course_titles = [
+            title[:40] for title in db.scalars(
+                select(Course.title).where(Course.user_id == uid).order_by(Course.updated_at.desc(), Course.id.desc()).limit(4)
+            ) if title
+        ]
+        if course_titles and len(learner_preferences) < 5:
+            learner_preferences.append({"title": "在学课程", "summary": "、".join(course_titles)})
     if not safe_only:
         learning_memories = recent_memories.where(
             LearnerMemory.tier != "core",
-            LearnerMemory.memory_kind.in_(("legacy", "wisdom_chapter", "failure_mode")),
         )
         if resolved_subject_id:
             learning_memories = learning_memories.where(
                 LearnerMemory.subject_id.is_(None) | (LearnerMemory.subject_id == resolved_subject_id)
             )
         stamp = clock()
-        for memory in db.scalars(learning_memories.limit(min(4, max(0, 6 - len(learner_summary))))):
-            urgent = urgent_active(memory, stamp)
+        repair_count = 0
+        explore_count = 0
+        for memory in db.scalars(learning_memories.limit(8)):
+            urgent = urgent_active(memory, stamp) or bool(memory.error_tag) or memory.memory_kind == "failure_mode"
+            if urgent and repair_count >= 2:
+                continue
+            if not urgent and explore_count >= 2:
+                continue
+            if urgent:
+                repair_count += 1
+            else:
+                explore_count += 1
             learner_summary.append({
                 "subskill_id": memory.sub_skill_id or memory.id, "label": memory.title[:60], "note": memory.summary[:120],
                 "status": "fragile" if urgent else "unobserved",
                 "target_action": action, "priority_queue": "repair" if urgent else "exploration",
             })
+            if len(learner_summary) >= 6:
+                break
     return learner_summary, learner_preferences
 
 

@@ -34,6 +34,7 @@ from ..platform.auth_service import daily_usage, effective_web_limit, reserve_da
 from ..platform.coverage import coverage
 from ..platform.user_llm_secrets import EffectiveLLMConfig, resolve_effective_llm_config
 from .chat_context import prepend_context
+from .math_problem import needs_math_verification
 from .research_web import (
     MAX_SEARCHES as MAX_SEARCHES,
     MAX_RESULTS as MAX_RESULTS,
@@ -392,6 +393,7 @@ def run(db: Session, plan: Plan):
                 knowledge_point_id=w_route.target_point_id,
                 prompt_hint=plan.question,
                 allow_none=True,
+                reuse_diagnosis=True,
             )
             if mc_public is not None:
                 q_hash = hashlib.sha256(plan.question.encode("utf-8")).hexdigest()[:16]
@@ -436,7 +438,7 @@ def run(db: Session, plan: Plan):
     elif w_route.wisdom_active and w_route.scope_kind == "empty":
         plan.skip_reason = "scope_empty"
     elif plan.web_search == "auto" and (
-        _is_non_search_followup(plan.question, False)
+        needs_math_verification(plan.question) or _is_non_search_followup(plan.question, False)
         or (_is_non_search_followup(plan.question, True) and _recent_query_context(db, plan.session_id))
     ):
         plan.skip_reason = "not_needed"
@@ -447,7 +449,7 @@ def run(db: Session, plan: Plan):
     elif plan.usage_limit is not None and plan.usage_today >= plan.usage_limit:
         plan.skip_reason = "budget_exceeded"
     else:
-        if _LITERAL_QUERY.fullmatch(plan.question.strip()):
+        if _LITERAL_QUERY.fullmatch(plan.question.strip()) or needs_math_verification(plan.question):
             queries = [plan.question.strip()]
         else:
             yield {"stage": "query_rewrite", "detail": "正在改写检索词…"}
@@ -482,6 +484,7 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         decision, subject_id = route.decision, route.subject_id
     if ((stream or direct_short_questions) and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
             and 0 < len(plan.question.strip()) <= 40 and not _TOOL_INTENT.search(plan.question)
+            and not needs_math_verification(plan.question)
             and not requests_library_save(plan.question)
             and not inherits_tool_intent(plan.messages, plan.question)
             and (route is None or not route.wisdom_active or route.scope_kind == "unrestricted")

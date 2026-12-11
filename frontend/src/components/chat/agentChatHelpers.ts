@@ -57,6 +57,7 @@ export function metaToMessage(meta: ResearchMeta): Partial<ChatMessage> {
     ...(meta.usage_today !== undefined ? { usage_today: meta.usage_today } : {}),
     ...(meta.usage_limit !== undefined ? { usage_limit: meta.usage_limit } : {}),
     ...(meta.suggest_ingest !== undefined ? { suggest_ingest: meta.suggest_ingest } : {}),
+    ...(meta.tool_trace !== undefined ? { tool_trace: meta.tool_trace } : {}),
     ...(meta.mode_used !== undefined ? { mode_used: meta.mode_used } : {}),
   };
 }

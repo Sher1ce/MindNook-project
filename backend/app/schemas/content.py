@@ -406,6 +406,25 @@ class WebSearchStatus(Output):
     ] | None = "off"
 
 
+class MathVerificationReceipt(Output):
+    input: str
+    operation: Literal["diff", "equals", "solve", "simplify"]
+    engine: Literal["SymPy"]
+    exact_result: str | bool
+    variable: str
+
+
+class ChatToolTrace(Output):
+    tool: str
+    status: str
+    duration_ms: float
+    truncated: bool = False
+    reason_code: str | None = None
+    verification_status: Literal["verified", "unknown", "timeout", "skipped"] | None = None
+    verify_first: bool = False
+    receipt: MathVerificationReceipt | None = None
+
+
 class MessageOut(WebSearchStatus):
     saved_targets: list[Literal["note", "knowledge_point"]] = Field(default_factory=list)
     id: str
@@ -417,6 +436,7 @@ class MessageOut(WebSearchStatus):
     web_citations: list[WebCitation] = Field(default_factory=list)
     agent_actions_json: dict | None = None
     agent_drills_json: list | None = None
+    tool_trace: list[ChatToolTrace] = Field(default_factory=list)
     created_at: Timestamp
 
     @field_validator("images", mode="before")

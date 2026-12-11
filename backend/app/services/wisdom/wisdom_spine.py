@@ -99,6 +99,36 @@ def _default_seed_contract(title: str, text_blob: str) -> tuple[str, str, str, l
     )
 
 
+def diagnosis_seed_variants(contract: dict) -> list[dict]:
+    """Predefined alternate expressions for the two built-in diagnosis contracts."""
+    key = contract.get("template_key")
+    target = contract.get("target") or contract.get("expected_expr")
+    if (key, target) == ("1_inf_exp_log", "ln(1+2*x)/x"):
+        signature = "drop_outer_factor"
+        variants = [
+            ("scaled_exponent", "(1+3x)^(2/x)", "2*ln(1+3*x)/x", "ln(1+3*x)"),
+            ("quadratic_base", "(1+x^2)^(1/x^2)", "ln(1+x^2)/x^2", "ln(1+x^2)"),
+            ("reciprocal_base", "(1/(1+x))^(1/x)", "ln(1/(1+x))/x", "ln(1/(1+x))"),
+            ("ratio_base", "((1+x)/(1+2x))^(1/x)", "ln((1+x)/(1+2*x))/x", "ln((1+x)/(1+2*x))"),
+        ]
+        prompt = "对于极限 lim_{{x->0}} {}，写出对数恒等变形后的指数部分。"
+    elif (key, target) == ("power_deriv_step", "2*x"):
+        signature = "forgot_power_coeff"
+        variants = [
+            ("power_sum", "x^3 + x", "3*x^2+1", "x^2+1"),
+            ("shifted_power", "(x+1)^4", "4*(x+1)^3", "(x+1)^3"),
+            ("quadratic_composition", "(x^2+1)^3", "6*x*(x^2+1)^2", "2*x*(x^2+1)^2"),
+            ("power_product", "x^2*(x+1)", "2*x*(x+1)+x^2", "x*(x+1)+x^2"),
+        ]
+        prompt = "写出函数 {} 对 x 的一阶导数。"
+    else:
+        return []
+    return [{
+        **contract, "template_key": f"{key}:{family}", "target": answer, "expected_expr": answer,
+        "public_prompt": prompt.format(expression), "error_signatures": [{"code": signature, "expr": error}],
+    } for family, expression, answer, error in variants]
+
+
 def rebuild_subject_spine(db: Session, user_id: str | None, subject_id: str) -> dict[str, Any]:
     """构建或刷新学科一级线性主干（反向先修拓扑序 + 成环回退 + 冷启动种子子技能与资料锚点）。"""
     uid = user_id or current_user_id()

@@ -289,10 +289,13 @@ def stream_events(
             yield emit("citations", {"citations": citations, "web_citations": web_citations})
             plan.usage_today = research.usage_today(stream_db)
             metadata = research.meta(plan)
+            tool_trace = list(plan.agent.tool_trace) if plan.agent else []
+            metadata["tool_trace"] = tool_trace
             guard_output(stream_db)
             yield emit("meta", metadata)
             session = owned(stream_db, ChatSession, session_id)
-            update_title(stream_db, session, question, content, plan.llm)
+            update_title(stream_db, session, question, content,
+                         None if plan.agent and plan.agent.verify_first else plan.llm)
             research.guard_chat_persist(stream_db)
             if plan.images and plan.wisdom_route and plan.wisdom_route.scope_kind == "empty":
                 plan.staged_images = chat_images.stage_chat_images(plan.images, user_id=user_id)
@@ -306,6 +309,7 @@ def stream_events(
             assistant = ChatMessage(
                 session_id=session_id, role="assistant", content=content,
                 citations=citations, web_citations=web_citations,
+                tool_trace=tool_trace,
                 web_search_used=bool(plan.sources), web_search_query=plan.search_query,
                 web_search_local_coverage=round(plan.coverage_score, 4),
                 # SSE meta 提供细分原因，消息历史使用既有响应枚举。

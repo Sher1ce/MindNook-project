@@ -34,6 +34,7 @@ class ChatMessage(Identity, Owned, Created, Base):
     web_search_skipped_reason: Mapped[str | None] = mapped_column(String(30).evaluates_none(), default="off", server_default="off")
     agent_actions_json: Mapped[dict | None] = mapped_column(JSON)
     agent_drills_json: Mapped[list | None] = mapped_column(JSON)
+    tool_trace: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
     page_context_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 

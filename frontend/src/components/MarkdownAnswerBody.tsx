@@ -178,7 +178,7 @@ export const mermaidComponents: Components = {
       return <VizSceneCard source={raw} />;
     }
     if (["interactive-html", "viz-html"].includes(language)
-        || ((language === "html" || classList.includes("html")) && isVisualizationHtml(raw))) {
+        || ((["html", "svg", "xml"].includes(language) || classList.includes("html") || classList.includes("svg")) && isVisualizationHtml(raw))) {
       return <InteractiveCanvasCard source={raw} />;
     }
     if (["", "js", "javascript"].includes(language) && isVisualizationScript(raw)) {
@@ -350,11 +350,100 @@ function convertLatexBrackets(content: string): string {
 }
 
 /**
+ * 模型有时直接在正文里输出裸 `<svg ...>...</svg>`（未加代码围栏），ReactMarkdown 会将其转义成纯文本。
+ * 这里跳过已有代码围栏与行内反引号，将完整的裸 `<svg>` 提升为 ```interactive-html 块交由沙盒卡片渲染。
+ */
+export function promoteInlineSvgBlocks(content: string): string {
+  if (!/<svg\b/i.test(content)) return content;
+  let out = "";
+  let i = 0;
+  const n = content.length;
+  let lineStart = true;
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  while (i < n) {
+    if (lineStart) {
+      let k = i;
+      while (k < n && (content[k] === " " || content[k] === "\t")) k++;
+      const ch = content[k];
+      if ((ch === "`" || ch === "~") && content.slice(k, k + 3) === ch.repeat(3)) {
+        let len = 3;
+        while (k + len < n && content[k + len] === ch) len++;
+        if (!fenceChar) {
+          fenceChar = ch;
+          fenceLen = len;
+        } else if (ch === fenceChar && len >= fenceLen) {
+          fenceChar = "";
+          fenceLen = 0;
+        }
+        const nl = content.indexOf("\n", i);
+        const end = nl === -1 ? n : nl + 1;
+        out += content.slice(i, end);
+        lineStart = nl !== -1;
+        i = end;
+        continue;
+      }
+    }
+
+    if (fenceChar) {
+      const nl = content.indexOf("\n", i);
+      const end = nl === -1 ? n : nl + 1;
+      out += content.slice(i, end);
+      lineStart = nl !== -1;
+      i = end;
+      continue;
+    }
+
+    if (content[i] === "`") {
+      let ticks = 1;
+      while (i + ticks < n && content[i + ticks] === "`") ticks++;
+      const close = content.indexOf("`".repeat(ticks), i + ticks);
+      if (close !== -1) {
+        const segment = content.slice(i, close + ticks);
+        out += segment;
+        lineStart = segment.endsWith("\n");
+        i = close + ticks;
+        continue;
+      }
+    }
+
+    if (content[i] === "<" && /^<svg(?=[\s>/])/i.test(content.slice(i, i + 5))) {
+      const rest = content.slice(i);
+      const closeMatch = /<\/svg\s*>/i.exec(rest);
+      const openTagEnd = rest.indexOf(">");
+      let endOffset = -1;
+      if (openTagEnd !== -1 && rest[openTagEnd - 1] === "/") {
+        endOffset = openTagEnd + 1;
+      } else if (closeMatch) {
+        endOffset = closeMatch.index + closeMatch[0].length;
+      }
+      if (endOffset !== -1) {
+        const svgBlock = rest.slice(0, endOffset).trim();
+        const prefix = out.length === 0 || out.endsWith("\n\n") ? "" : out.endsWith("\n") ? "\n" : "\n\n";
+        const after = content.slice(i + endOffset);
+        const suffix = !after || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+        out += `${prefix}\`\`\`interactive-html\n${svgBlock}\n\`\`\`${suffix}`;
+        lineStart = suffix.length > 0 || out.endsWith("\n");
+        i += endOffset;
+        continue;
+      }
+    }
+
+    const ch = content[i];
+    out += ch;
+    lineStart = ch === "\n";
+    i++;
+  }
+  return out;
+}
+
+/**
  * remark-math 只把独占一行的 $$ 作为块公式分隔符；模型常输出单行 `$$x$$` 或首尾带内容的 `$$\begin{aligned}...\end{aligned}$$`。
  * 这里统一把块公式的 `$$` 拆到独立行（跳过代码围栏），保证 KaTeX display 模式稳定渲染。
  */
 export function normalizeDisplayMath(content: string): string {
-  const prepared = convertLatexBrackets(content);
+  const prepared = convertLatexBrackets(promoteInlineSvgBlocks(content));
   let fence: string | null = null;
   let inDisplayMath = false;
   return prepared.split(/\r?\n/).map((line) => {

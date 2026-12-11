@@ -165,15 +165,19 @@ def route_wisdom(
     node_count = int(db.scalar(select(func.count(WisdomNode.id)).where(WisdomNode.user_id == uid, WisdomNode.status == "active")) or 0)
     active_memories = select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.status == "active")
     memory_count = db.scalar(select(func.count()).select_from(active_memories.subquery())) or 0
+    active_diag = get_active_diagnosis(db, uid, session_id) if session_id else None
     active_check = (
+        db.get(WisdomMicroCheck, active_diag.active_check_id) if active_diag and active_diag.active_check else
+        None if active_diag else
         db.scalar(
             select(WisdomMicroCheck)
-            .where(WisdomMicroCheck.user_id == uid, WisdomMicroCheck.session_id == session_id, WisdomMicroCheck.status.in_(("issued", "assisted")))
+            .where(WisdomMicroCheck.user_id == uid, WisdomMicroCheck.session_id == session_id,
+                   WisdomMicroCheck.status.in_(("issued", "assisted")), WisdomMicroCheck.outcome.is_(None),
+                   WisdomMicroCheck.expires_at > now())
             .order_by(WisdomMicroCheck.created_at.desc()).limit(1)
         )
         if session_id else None
     )
-    active_diag = get_active_diagnosis(db, uid, session_id) if session_id else None
     diagnosis_round = (
         int(db.scalar(select(func.count(WisdomMicroCheck.check_id)).where(WisdomMicroCheck.user_id == uid, WisdomMicroCheck.session_id == session_id)) or 0)
         if session_id else 0
@@ -288,11 +292,30 @@ def route_wisdom(
     reveal_ok = bool(allow_answer_reveal) and not is_assessment_locked
     safe_only = is_assessment_locked or has_check or active_diag is not None or student_intent == "ask_hint" or not reveal_ok
     has_probe = bool(scope_kind != "empty" and target_skill is not None and has_verifiable_contract(target_skill.grading_contract_json))
+    recent_failure_tags = {
+        str(tag) for tag in db.scalars(
+            active_memories.where(
+                LearnerMemory.error_tag.is_not(None),
+                (LearnerMemory.subject_id.is_(None) | (LearnerMemory.subject_id == resolved_subject_id)) if resolved_subject_id else True,
+            ).order_by(LearnerMemory.updated_at.desc()).limit(4)
+        ) if tag
+    }
+    confused_pair_identified = any(
+        k in tag for tag in recent_failure_tags
+        for k in ("slope_value_vs_function", "slope_sign", "函数值与斜率", "斜率符号")
+    )
+    needs_post_help_verify = bool(
+        active_diag is not None and getattr(active_diag, "used_hint", False)
+    )
+    has_contrast_materials = bool(matched_document_ids)
     decision = select_pedagogical_action(
         exam_locked=is_assessment_locked, reveal_allowed=not safe_only,
         student_intent=student_intent, diagnostic_trigger="normal" if scope_kind == "empty" else trigger.decision,
         diagnosis_round=diagnosis_round, diagnosis_active=(has_check or active_diag is not None),
         has_valid_probe=has_probe, has_pending_micro_submission=False,
+        needs_post_help_verify=needs_post_help_verify,
+        confused_pair_identified=confused_pair_identified,
+        has_contrast_materials=has_contrast_materials,
         has_exam_scope_or_deadline=bool(requested_stage and scope_kind != "empty"),
         subskill_status=target_sk_status,  # type: ignore[arg-type]
         degraded=degraded,

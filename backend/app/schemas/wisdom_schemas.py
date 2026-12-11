@@ -297,6 +297,8 @@ class WisdomMicroCheckResultOut(StrictOutput):
     idempotent_replay: bool = False
     evidence_id: str | None = None
     diagnosis_phase: DiagnosisPhase | None = None
+    was_assisted: bool = False
+    next_check: WisdomMicroCheckPublicOut | None = None
     locked_root_cause: str | None = None
 
 

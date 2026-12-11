@@ -36,6 +36,8 @@ from .llm import (
     ToolCall, latest_assistant_preview, resolve_chat_temperature,
     supports_delta_streaming, tool_chat_for,
 )
+from .math_problem import needs_math_verification
+from .verify_first import math_status, run_verify_first
 from ..knowledge import memory_bank, memory_self_manage
 from ..wisdom.wisdom_policy import PolicyDecision
 
@@ -116,6 +118,7 @@ class AgentResult:
     actions: tuple[dict, ...] = ()
     tool_trace: tuple[dict, ...] = ()
     web_sources: tuple[dict, ...] = ()
+    verify_first: bool = False
 
 
 @dataclass(frozen=True)
@@ -289,20 +292,36 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             on_stage(event)
         return event
 
+    def guard_output():
+        exam_guard.guard_output(db)
+
+    if not messages:
+        return AgentResult()
+    restricted = restrict_reveal(decision)
+    current_text = messages[-1]["content"]
+    learner_text = question if question is not None else (current_text if isinstance(current_text, str) else "")
+    verify_first = needs_math_verification(learner_text)
     chat = tool_chat_for(llm)
-    if chat is None:
+    if chat is None and not verify_first:
         return AgentResult()
     exam_guard.guard_output(db)
     settings = get_settings()
     deadline = time.monotonic() + settings.agent_deadline_seconds
+    if verify_first:
+        spec = ai_tools.TOOLS["verify_math"]
+        tool = {"type": "function", "function": {"name": spec.name, "description": spec.description,
+                                                 "parameters": spec.args_model.model_json_schema()}}
+        chunks, trace = yield from run_verify_first(
+            chat, _base_messages(messages, decision, harness_config, allowed={spec.name}), [tool], learner_text,
+            deadline=deadline, user_id=user_id, stage=stage, guard_output=guard_output, restricted=restricted,
+        )
+        guard_output()
+        return AgentResult(chunks, tool_trace=tuple(_FrozenTrace(item) for item in trace), verify_first=True)
     planning_deadline = deadline - min(5, settings.agent_deadline_seconds / 4)
     cap = settings.agent_max_tool_calls
     budget = ToolBudget(session_limit=cap, turn_limit=cap)
     factory = sessionmaker(bind=db.get_bind())
     scope = ai_tools.ChunkScope(tuple(document_ids) if document_ids is not None else None, subject_id)
-    restricted = restrict_reveal(decision)
-    current_text = messages[-1]["content"]
-    learner_text = question if question is not None else (current_text if isinstance(current_text, str) else "")
     labels = _SAFE_TOOLS
     if not restricted:
         subject_name = db.scalar(select(Subject.name).where(
@@ -404,9 +423,6 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                            _visible_citations(transcript, initial_count), degraded_reason,
                            tuple(emitted_drills), tuple(emitted_actions), metadata, web_sources)
 
-    def guard_output():
-        exam_guard.guard_output(db)
-
     can_stream = stream and not need_ocr and not restricted and supports_delta_streaming(chat)
     course_time_reserved = False
     for step in range(1, settings.agent_max_steps + 1):
@@ -476,6 +492,8 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         for request, result, duration in zip(requests, results, durations, strict=True):
             trace.append(dict(tool=request.call.name, status=result["status"], duration_ms=duration,
                               truncated=bool(result.get("truncated")), reason_code=result.get("reason_code")))
+            if request.call.name == "verify_math":
+                trace[-1]["verification_status"] = math_status(result)
             if request.call.name == "search_chunks" and result.get("status") == STATUS_OK:
                 next_index = _bind_citations(result, indices, next_index)
             elif request.call.name == "pull_mistake_drill" and result.get("status") == STATUS_OK:

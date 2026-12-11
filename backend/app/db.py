@@ -346,6 +346,7 @@ def init_db() -> None:
         ("chat_messages", "web_search_skipped_reason", "VARCHAR(30) DEFAULT 'off'"),
         ("chat_messages", "agent_actions_json", "JSON"),
         ("chat_messages", "agent_drills_json", "JSON"),
+        ("chat_messages", "tool_trace", "JSON NOT NULL DEFAULT '[]'"),
         ("chat_messages", "page_context_json", "JSON"),
         ("chat_messages", "images_json", "JSON"),
         ("courses", "request_id", "VARCHAR(200)"),

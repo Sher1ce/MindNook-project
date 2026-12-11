@@ -31,6 +31,7 @@ from ..platform.coverage import (
 )
 from .orchestrator_runtime import bounded_call
 from .quiz import Grade, grade_question
+from .teaching_math_check import MATH_CHECK_SECONDS, verify_question
 
 # 保留已有的导入路径。
 from .teaching_parsing import (
@@ -336,6 +337,18 @@ def self_check_questions(block, lecture: str, questions: list[dict], *, deadline
         meta["self_check"] = result
         question["meta"] = meta
         checked.append(question)
+    math_deadline = time.monotonic() + MATH_CHECK_SECONDS * MAX_QUESTIONS
+    if deadline is not None:
+        math_deadline = min(math_deadline, deadline)
+    for index, question in enumerate(checked):
+        if is_open_question(question) or (verification := verify_question(question, deadline=math_deadline)) is None:
+            continue
+        meta = {**(question.get("meta") or {}), "math_verification": verification}
+        if verification["status"] == "verified":
+            checked[index] = {**question, "meta": meta, "reason": "参考答案经符号复算确认。", "pitfall": ""}
+        else:
+            meta["self_check"] = {**meta["self_check"], "fallback_used": True, "open_answer": True}
+            checked[index] = {**_insurance_question(block, lecture, question), "meta": meta}
     return checked
 
 

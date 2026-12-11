@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 PDF_WORK = "PDF 处理"
 COURSE_WORK = "课程生成"
+MATH_WORK = "数学验算"
 COURSE_TIMEOUT_SECONDS = 120.0
 RETRY_AFTER_SECONDS = 2
 
@@ -22,10 +23,12 @@ class HeavyWorkBusy(HTTPException):
 
 
 @contextmanager
-def heavy_work_slot(operation: str):
+def heavy_work_slot(operation: str, *, reentrant: bool = True):
     # Synchronous helpers called by the admitted job share its slot. A different
     # worker thread always needs its own admission, even with copied ContextVars.
     if getattr(_owner, "active", False):
+        if not reentrant:
+            raise HeavyWorkBusy(operation)
         yield
         return
     if not _slots.acquire(blocking=False):

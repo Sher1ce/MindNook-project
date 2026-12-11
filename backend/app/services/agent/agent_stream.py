@@ -79,6 +79,11 @@ def planning_reply(answer, check_viz, guard_output, consolidate):
     return None, stream
 
 
+def buffered_math_model(chat, messages, tools, deadline, *, allow_tools):
+    """Collect a complete plan or presentation choice without emitting provider text."""
+    return ask_model(chat, messages, tools, deadline, False, allow_tools=allow_tools, temperature=0.0)
+
+
 def final_chunks(answer, check_viz, guard_output, consolidate, *, fallback):
     """Guard a tool-disabled stream and fall back if it fails before visible output."""
     def final_text():
