@@ -44,6 +44,7 @@ def _sse(event: str, data: dict) -> str:
 
 class CourseGenerateRequest(CourseGenerateIn):
     title: str | None = Field(default=None, max_length=200)
+    allow_reading_draft: bool = False
 
 
 @router.post("/{course_id}/slope-transfer/start", response_model=SlopeTransferOut)
@@ -58,7 +59,8 @@ def submit_slope_transfer(course_id: str, body: SlopeTransferAttempt, db: Sessio
 
 @router.post("/generate", response_model=CourseDetail)
 def generate_course(body: CourseGenerateRequest, db: Session = Depends(get_db)):
-    return courses.course_detail(db, courses.generate_course(db, body, title=body.title))
+    course = courses.generate_course(db, body, title=body.title, allow_reading_draft=body.allow_reading_draft)
+    return courses.course_detail(db, course)
 
 
 @router.post("/bootstrap", response_model=CourseBootstrapOut)

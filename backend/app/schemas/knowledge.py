@@ -1,6 +1,6 @@
 """知识域 schema：知识点、六档状态、证据与知识点详情。"""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -10,6 +10,7 @@ __all__ = [
     "KnowledgePointIn",
     "UnderstandingStatus",
     "KnowledgePointPatch",
+    "KnowledgePointDeleteIn",
     "KnowledgePrerequisiteIn",
     "KnowledgePrerequisiteOut",
     "KnowledgePathPoint",
@@ -19,6 +20,7 @@ __all__ = [
     "KnowledgeRecomputeIn",
     "KnowledgeEvidenceOut",
     "KnowledgePointOut",
+    "ManagedKnowledgePoint",
     "KnowledgeDocument",
     "KnowledgeQuestion",
     "KnowledgePointDetail",
@@ -42,6 +44,10 @@ class KnowledgePointPatch(BaseModel):
     importance: int | None = Field(default=None, ge=1, le=5)
     subject_id: str | None = None
     understanding_status: UnderstandingStatus | None = None
+
+
+class KnowledgePointDeleteIn(BaseModel):
+    ids: list[Annotated[str, Field(min_length=1, max_length=36)]] = Field(min_length=1, max_length=500)
 
 
 class KnowledgePrerequisiteIn(BaseModel):
@@ -111,6 +117,11 @@ class KnowledgeEvidenceOut(Output):
     created_at: Timestamp
 
 
+class KnowledgePointMember(Output):
+    id: str
+    name: str
+
+
 class KnowledgePointOut(Output):
     id: str
     name: str
@@ -135,6 +146,10 @@ class KnowledgePointOut(Output):
     created_at: Timestamp
 
 
+class ManagedKnowledgePoint(KnowledgePointOut):
+    grouped_records: list[KnowledgePointMember] = Field(default_factory=list)
+
+
 class KnowledgeDocument(Output):
     id: str
     title: str
@@ -147,6 +162,6 @@ class KnowledgeQuestion(Output):
     wrong_count: int
 
 
-class KnowledgePointDetail(KnowledgePointOut):
+class KnowledgePointDetail(ManagedKnowledgePoint):
     documents: list[KnowledgeDocument]
     questions: list[KnowledgeQuestion]

@@ -17,7 +17,7 @@ const SEGMENT_COLORS: Record<string, string> = {
  * 数字用 tabular-nums 右对齐；0 总数时给「还没有知识点」而不是 NaN。
  */
 export function MasteryStackedRows({
-  rows, expanded, onToggle, emptyHint, expandedContent,
+  rows, expanded, onToggle, emptyHint, expandedContent, rowAction,
 }: {
   rows: MasterySubjectRow[];
   expanded: string[];
@@ -25,6 +25,7 @@ export function MasteryStackedRows({
   emptyHint?: (row: MasterySubjectRow) => string;
   /** 展开后渲染的内容（点阵）；不传则只有折叠箭头。 */
   expandedContent?: (row: MasterySubjectRow) => ReactNode;
+  rowAction?: (row: MasterySubjectRow) => ReactNode;
 }) {
   return (
     <ul className="min-w-0 space-y-1">
@@ -35,12 +36,13 @@ export function MasteryStackedRows({
         const widths = stackWidths(buckets, row.total);
         return (
           <li key={key} className="min-w-0 rounded-row border border-line bg-ground">
+            <div className="flex flex-wrap items-center">
             <button
               type="button"
               aria-expanded={open}
               aria-label={`${open ? "收起" : "展开"}「${row.subject_name}」的掌握分布`}
               onClick={() => onToggle(key)}
-              className="flex min-h-[52px] w-full min-w-0 items-center gap-2 px-3 py-2 text-left hover:bg-surface"
+              className="flex min-h-[52px] min-w-0 flex-1 basis-48 items-center gap-2 px-3 py-2 text-left hover:bg-surface"
             >
               <ChevronRight size={14} aria-hidden="true"
                 className={clsx("shrink-0 text-muted transition-transform duration-150", open && "rotate-90")} />
@@ -69,6 +71,8 @@ export function MasteryStackedRows({
                 {row.total === 0 && emptyHint && <span className="mt-1 block text-[13px] text-muted">{emptyHint(row)}</span>}
               </span>
             </button>
+            {rowAction?.(row)}
+            </div>
             {open && expandedContent && (
               <div className="min-w-0 border-t border-line px-3 pb-3 pt-2">{expandedContent(row)}</div>
             )}

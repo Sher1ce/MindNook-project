@@ -36,12 +36,13 @@ export const knowledgeApi = {
   getLearningPath: (pointId: string, includeMastered = false, maxDepth = 10) =>
     request<KnowledgeLearningPath>(`/knowledge-points/${id(pointId)}/learning-path?include_mastered=${includeMastered}&max_depth=${maxDepth}`),
   getMasteryMap: (subjectId?: string) => request<MasteryMap>(`/mastery/map${subjectId ? `?${new URLSearchParams({ subject_id: subjectId })}` : ""}`),
-  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus; limit?: number } = {}) => {
+  listKnowledgePoints: (params: { q?: string; subject_id?: string; sort?: KnowledgeSort; status?: MasteryStatus; limit?: number; offset?: number } = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, String(value)); });
     return request<KnowledgePoint[]>(`/knowledge-points?${query}`);
   },
   getKnowledgePoint: (key: string) => request<KpDetail>(`/knowledge-points/${id(key)}`),
+  deleteKnowledgePoints: (ids: string[]) => request<{ ok: boolean }>("/knowledge-points/batch-delete", json("POST", { ids })),
   knowledgeEvidence: (key: string) => request<KnowledgeEvidence[]>(`/knowledge-points/${id(key)}/evidence`),
   explainKnowledgePoint: (key: string, body: ExplainAnchors) => request<ExplainResult>(`/knowledge-points/${id(key)}/explain`, json("POST", body)),
   getDocumentSummary: (key: string) => request<DocumentSummary>(`/documents/${id(key)}/summary`),

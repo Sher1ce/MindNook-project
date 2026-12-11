@@ -139,7 +139,7 @@ export function CourseDetailPage() {
         <ConfirmActionDialog
           title={actionLabel}
           description={action === "delete"
-            ? `确定删除《${course.title}》及其课时？此操作无法撤销。`
+            ? `确定删除《${course.title}》及其课时？此操作无法撤销。知识点、资料和题目会保留。`
             : `重新生成《${course.title}》会替换全部课时并重置课程进度。确定继续吗？`}
           confirmLabel={actionLabel}
           onConfirm={confirmCourseAction}

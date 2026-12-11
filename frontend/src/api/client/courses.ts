@@ -60,7 +60,9 @@ export async function regenerateCourse(courseId: string): Promise<Course> {
 
 /** 大纲与课时内容由 LLM 生成，可能耗时 1–2 分钟；调用方可传 signal 取消等待。 */
 export async function generateCourse(input: CourseGenerateInput, signal?: AbortSignal): Promise<Course> {
-  const course = normalizeCourse(await request<unknown>("/courses/generate", { ...json("POST", input), signal }));
+  const course = normalizeCourse(await request<unknown>("/courses/generate", {
+    ...json("POST", { ...input, allow_reading_draft: input.document_ids.length > 0 }), signal,
+  }));
   if (!course) throw new ApiError("课程生成失败：服务未返回课程信息，请稍后重试。", 200);
   return course;
 }

@@ -46,6 +46,40 @@ def make_point(db_session, name, *, subject=None, status="没接触过", wrong=0
     return row
 
 
+def test_grouped_points_are_counted_once_and_explicit_deletion_refreshes_views(client, db_session):
+    subject = make_subject(db_session, "计算机网络")
+    point = make_point(db_session, "传输层协议", subject=subject)
+    alias = make_point(db_session, "传输层协议！", subject=subject)
+    foreign = make_point(db_session, "传输层协议", user_id="another")
+    add_evidence(db_session, alias)
+    link_course(db_session, subject, alias)
+    ids = [point.id, alias.id]
+    listing = client.get("/api/knowledge-points", params={"subject_id": subject.id})
+    assert listing.status_code == 200
+    assert [item["id"] for item in listing.json()] == [point.id]
+    detail = client.get(f"/api/knowledge-points/{alias.id}").json()
+    assert detail["id"] == point.id
+    assert {member["id"] for member in detail["grouped_records"]} == set(ids)
+    assert overview(client)["summary"]["total"] == 1
+    assert overview(client)["summary"]["changed_recently"] == 1
+
+    rejected = client.post("/api/knowledge-points/batch-delete", json={"ids": [point.id, foreign.id]})
+    assert rejected.status_code == 404
+    assert overview(client)["summary"]["total"] == 1
+
+    deleted = client.post("/api/knowledge-points/batch-delete", json={"ids": ids})
+    assert deleted.status_code == 200, deleted.text
+    for identifier in ids:
+        assert client.get(f"/api/knowledge-points/{identifier}").status_code == 404
+    assert client.get("/api/knowledge-points", params={"subject_id": subject.id}).json() == []
+    assert overview(client)["summary"]["total"] == weak(client)["pending_learn_count"] == 0
+    db_session.expire_all()
+    assert db_session.query(Course).count() == 1
+    assert db_session.query(CourseLesson).count() == 1
+    assert db_session.query(KnowledgeEvidence).count() == 0
+    assert db_session.get(KnowledgePoint, foreign.id) is not None
+
+
 def add_evidence(db_session, point, *, correct=True, independent=False,
                  created_at=None, source="quiz", user_id=None):
     row = KnowledgeEvidence(user_id=user_id or point.user_id,
@@ -142,7 +176,7 @@ def test_weak_requires_evidence_and_excludes_untouched(client, db_session):
     independent = make_point(db_session, "独立点", subject=subject, status="能独立做")
     independent_wrong = make_point(db_session, "独立错题点", subject=subject,
                                    status="能独立做", wrong=1)
-    no_evidence = make_point(db_session, "无证据点", subject=subject, status="见过", wrong=3)
+    make_point(db_session, "无证据点", subject=subject, status="见过", wrong=3)
     untouched = make_point(db_session, "未接触点", subject=subject, status="没接触过")
     add_evidence(db_session, seen_wrong, correct=False,
                  created_at=now() - timedelta(days=1))
@@ -180,8 +214,8 @@ def test_weak_requires_evidence_and_excludes_untouched(client, db_session):
 
 def test_weak_sorting_recency_and_per_subject_limit(client, db_session):
     subject = make_subject(db_session)
-    seed = [("最近高错", 2, 1), ("旧高错", 5, 60), ("最高错", 4, 3),
-            ("中低错", 1, 10), ("无错", 0, 20)]
+    seed = [("二重积分", 2, 1), ("泰勒级数", 5, 60), ("拉格朗日乘数法", 4, 3),
+            ("偏导数", 1, 10), ("极限定义", 0, 20)]
     for index, (name, wrong, days) in enumerate(seed):
         point = make_point(db_session, name, subject=subject, status="见过", wrong=wrong)
         add_evidence(db_session, point, correct=False,
@@ -191,9 +225,9 @@ def test_weak_sorting_recency_and_per_subject_limit(client, db_session):
     body = weak(client, per_subject=3)
     group = body["groups"][0]
     assert group["total_weak"] == 5
-    assert [item["name"] for item in group["items"]] == ["最高错", "最近高错", "旧高错"]
+    assert [item["name"] for item in group["items"]] == ["拉格朗日乘数法", "二重积分", "泰勒级数"]
     limited = weak(client, per_subject=1)["groups"][0]["items"]
-    assert [item["name"] for item in limited] == ["最高错"]
+    assert [item["name"] for item in limited] == ["拉格朗日乘数法"]
     assert len(weak(client, per_subject=5)["groups"][0]["items"]) == 5
     assert client.get("/api/mastery/weak", params={"per_subject": 0}).status_code == 422
     assert client.get("/api/mastery/weak", params={"per_subject": 11}).status_code == 422
@@ -234,6 +268,6 @@ def test_weak_empty_data(client):
 
 def test_no_evidence_points_not_weak_even_with_legacy_wrong_count(client, db_session):
     subject = make_subject(db_session)
-    point = make_point(db_session, "旧计数点", subject=subject, status="能跟做", wrong=9)
+    make_point(db_session, "旧计数点", subject=subject, status="能跟做", wrong=9)
     assert weak(client)["groups"] == []
     assert overview(client)["subjects"][0]["mastered"] == 0

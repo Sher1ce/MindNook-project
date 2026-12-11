@@ -196,11 +196,12 @@ Document 对象新增字段 `raw_available`（bool，是否有原始文件可取
 
 | 方法 | 路径 | 请求 | 返回 |
 |---|---|---|---|
-| GET | `/knowledge-points?subject_id=&q=&sort=` | `sort`: `mastery`(低到高)/`importance`/`recent` | `[KnowledgePoint]` |
+| GET | `/knowledge-points?subject_id=&q=&sort=&limit=&offset=` | `subject_id=none` 表示未归属。分页在分组与排序后执行。 | `[KnowledgePoint]` |
 | GET | `/knowledge-points/{id}` | - | KnowledgePoint + `"documents":[{id,title}]` + `"questions":[{id,stem,type,wrong_count}]` |
 | POST | `/knowledge-points` | `{"name","summary"?,"detail"?,"importance"?,"subject_id"?}` | KnowledgePoint |
 | PATCH | `/knowledge-points/{id}` | 同 POST，字段可选 | KnowledgePoint |
 | DELETE | `/knowledge-points/{id}` | - | `{"ok":true}` |
+| POST | `/knowledge-points/batch-delete` | `{"ids":[...]}`，最多 500 个实际记录 ID。列表和详情的 `grouped_records` 非空时提供其全部 ID 和名称，供用户确认。 | 全部 ID 均属于当前用户才执行，否则整批返回 404。 |
 
 同 user 同 subject 下名称重复时合并（更新 summary/detail/importance，不新建）。
 

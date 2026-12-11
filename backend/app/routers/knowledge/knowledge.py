@@ -26,19 +26,21 @@ import json
 from ...services.materials.documents import owned, validate_subject
 from ...services.knowledge.mastery_policy import level_index
 from ...services.knowledge.knowledge import (
-    grouped_points_out, merge_points, normalized_name, point_detail, point_groups,
+    delete_points, grouped_points_out, merge_points, normalized_name, point_detail, point_groups,
     point_out, similar_names, upsert_points,
 )
+from ...schemas.knowledge import KnowledgePointDeleteIn, ManagedKnowledgePoint
 
 router = APIRouter(prefix="/knowledge-points", tags=["知识点"])
 
 
-@router.get("", response_model=list[KnowledgePointOut])
+@router.get("", response_model=list[ManagedKnowledgePoint])
 def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | None = None,
                 sort: Literal["mastery", "importance", "recent"] = "mastery",
                 understanding_status: UnderstandingStatus | None = None,
                 status: UnderstandingStatus | None = None,
                 limit: int = Query(100, ge=1, le=500),
+                offset: int = Query(0, ge=0),
                 db: Session = Depends(get_db)):
     query = select(KnowledgePoint).where(KnowledgePoint.user_id == current_user_id())
     if subject_id is not None:
@@ -77,7 +79,14 @@ def list_points(subject_id: str | None = None, q: str = "", chapter_id: str | No
     rows.sort(key=lambda point: level_index(point) if sort == "mastery" else
               getattr(point, {"recent": "last_activity_at"}.get(sort, sort)),
               reverse=sort != "mastery")
-    return rows[:limit]
+    return rows[offset:offset + limit]
+
+
+@router.post("/batch-delete", response_model=OK)
+def batch_delete_points(body: KnowledgePointDeleteIn, db: Session = Depends(get_db)):
+    delete_points(db, current_user_id(), body.ids)
+    db.commit()
+    return OK()
 
 
 @router.post("/recompute")

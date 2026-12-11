@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..platform.auth_context import current_user_id
-from ...llm import get_llm
+from ...llm import get_fast_llm, get_llm
 from ...models import Chunk, Course, CourseLesson, Question, Quiz, QuizAttempt, Subject, now
 from ...schemas import (
     CourseDetail, CourseGenerateIn, CourseLessonOut, CourseOut, CourseProgress,
@@ -21,8 +21,8 @@ from ...schemas import (
 from ..platform import prompts
 from ..materials.documents import validate_documents, validate_subject
 from . import exam_mode
-from .course_evidence import checked_citations, cited_lesson, course_evidence, validate_sources
-from .course_generation import course_generation, course_json_object, request_course_json, time_left
+from .course_evidence import checked_citations, cited_lesson, course_evidence, grounded_reading_draft, validate_sources
+from .course_generation import CourseGenerationTimeout, course_generation, course_json_object, request_course_json, time_left
 from .quiz import generate_questions
 from ..materials.retrieval import Hit, retrieve
 
@@ -70,18 +70,19 @@ def lesson_minutes(duration_hours: int, count: int) -> int:
     return max(15, round(int(duration_hours) * 60 / max(1, count)))
 
 
-def _generate(prompt: str, payload: dict, sources, model, message: str, validate, *, deadline):
+def _generate(prompt: str, payload: dict, sources, model, message: str, validate, *, deadline,
+              primary=None, recovery=None, max_tokens=6000):
     messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": json.dumps({**payload, "sources": sources}, ensure_ascii=False)},
     ]
 
     def parse(content):
-        result = model.model_validate(course_json_object(content))
+        result = model.model_validate(course_json_object(content, allow_wrapped=recovery is not None))
         return validate(result)
 
-    return request_course_json(messages, parse, primary=get_llm, recovery=None,
-                               deadline=deadline, failure=message, max_tokens=6000)
+    return request_course_json(messages, parse, primary=primary or get_llm, recovery=recovery,
+                               deadline=deadline, failure=message, max_tokens=max_tokens)
 
 
 def _guard_tool_write(db: Session, deadline: float | None) -> None:
@@ -93,7 +94,7 @@ def _guard_tool_write(db: Session, deadline: float | None) -> None:
 
 
 def generate_course(db: Session, body: CourseGenerateIn, *, title: str | None = None,
-                    deadline: float | None = None) -> Course:
+                    deadline: float | None = None, allow_reading_draft: bool = False) -> Course:
     """资料 + 目标 → 课程与全部课时；失败不落库。"""
     user_id = current_user_id()
     existing = _existing_course(db, user_id, body.request_id)
@@ -115,24 +116,11 @@ def generate_course(db: Session, body: CourseGenerateIn, *, title: str | None = 
 
     with course_generation(db, deadline) as expires:
         return _generate_grounded_course(db, body, user_id, document_ids, goal, title,
-                                         deadline=expires, from_tool=deadline is not None)
+                                         deadline=expires, from_tool=deadline is not None,
+                                         allow_draft=allow_reading_draft or deadline is not None)
 
 
-def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
-                             document_ids: list[str], goal: str, title: str, *,
-                             deadline: float, from_tool: bool) -> Course:
-    validate_documents(db, document_ids)
-    validate_subject(db, body.subject_id)
-    subject_name = None
-    if body.subject_id:
-        subject_name = db.scalar(select(Subject.name).where(
-            Subject.id == body.subject_id, Subject.user_id == user_id,
-        ))
-    hits, sources = course_evidence(db, user_id, document_ids, goal or title)
-    # 结束只读事务，模型调用期间不持有数据库连接/锁。
-    _detach_hits(db, hits)
-    db.commit()
-
+def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, allow_draft):
     count = lesson_count_for(body.duration_hours)
 
     def validate_outline(value):
@@ -178,24 +166,56 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
             evidence.append(citations)
         return items, evidence
 
+    content_prompt = prompts.COURSE_CONTENT
+    if allow_draft:
+        content_prompt = content_prompt.replace("600–1100", "300–500")
     items, evidence = _generate(
-        prompts.COURSE_CONTENT,
+        content_prompt,
         {"course_title": outline.title, "goal": goal,
          "lessons": [{"order_index": index, "title": item.title, "evidence_ids": sorted(allowed)}
                      for index, (item, allowed) in enumerate(zip(outline.lessons, outline_evidence), 1)]},
         sources, GeneratedCourseLessons, "课时生成失败或证据与大纲不一致，请重试", validate_content,
-        deadline=deadline,
+        deadline=deadline, primary=get_fast_llm if allow_draft else None,
+        recovery=get_fast_llm if allow_draft else None, max_tokens=8192 if allow_draft else 6000,
     )
-    minutes = lesson_minutes(body.duration_hours, len(outline.lessons))
+    return outline, items, evidence
+
+
+def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
+                             document_ids: list[str], goal: str, title: str, *,
+                             deadline: float, from_tool: bool, allow_draft: bool) -> Course:
+    validate_documents(db, document_ids)
+    validate_subject(db, body.subject_id)
+    subject_name = db.scalar(select(Subject.name).where(
+        Subject.id == body.subject_id, Subject.user_id == user_id,
+    )) if body.subject_id else None
+    hits, sources = course_evidence(db, user_id, document_ids, goal or title)
+    _detach_hits(db, hits)
+    db.commit()
+
+    draft = False
+    try:
+        outline, items, evidence = _grounded_lessons(
+            body, goal, title, subject_name, sources,
+            deadline=deadline - (5 if allow_draft else 0), allow_draft=allow_draft,
+        )
+    except (HTTPException, CourseGenerationTimeout) as exc:
+        if not allow_draft or (isinstance(exc, HTTPException) and exc.status_code not in {502, 503}):
+            raise
+        outline, items, evidence = grounded_reading_draft(
+            hits, sources, goal, title, subject_name, lesson_count_for(body.duration_hours),
+        )
+        draft = True
+    minutes = lesson_minutes(body.duration_hours, len(items))
     title = title or outline.title.strip()
     if not title:
         raise HTTPException(422, "课程内容不足，请重试")
     course = Course(
         request_id=body.request_id,
-        user_id=user_id, title=title, description=outline.description.strip(),
+        user_id=user_id, title=title[:200], description=outline.description.strip(),
         subject_id=body.subject_id, source_document_ids=document_ids,
-        goal=goal or None, total_lessons=len(outline.lessons), status="draft",
-        bootstrap_meta={"lesson_evidence": evidence},
+        goal=goal or None, total_lessons=len(items), status="draft",
+        bootstrap_meta={"lesson_evidence": evidence, **({"degraded": True, "partial_fallback": True} if draft else {})},
     )
     try:
         time_left(deadline)

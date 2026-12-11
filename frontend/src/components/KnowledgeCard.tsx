@@ -6,7 +6,7 @@ import { CalibrationMark, MasteryBadge, masteryPercent } from "./MasteryStatusBa
 export function KnowledgeCard({ point, onOpen }: { point: KnowledgePoint; onOpen: () => void }) {
   const { ask } = useQuickAsk();
   const summary = Array.from(point.summary.trim());
-  const percent = masteryPercent(point.mastery);
+  const percent = point.evidence_count === 0 ? null : masteryPercent(point.mastery);
   const hasEvidenceCount = typeof point.evidence_count === "number" && Number.isFinite(point.evidence_count);
   return <article className="knowledge-card b-card min-w-0 p-4">
     <div className="flex items-start justify-between gap-3">

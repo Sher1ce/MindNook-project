@@ -205,6 +205,8 @@ export interface KnowledgePoint {
   wrong_count: number;
   review_count: number;
   document_ids: string[];
+  chapter_ids?: string[];
+  grouped_records?: { id: string; name: string }[];
   last_activity_at: string | null;
   created_at: string;
 }

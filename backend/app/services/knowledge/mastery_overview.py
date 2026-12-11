@@ -30,6 +30,7 @@ from ...models import (
     now,
 )
 from ..agent.ai_contract import SAFE_ERRORS, safe_error_code
+from .knowledge import grouped_progress
 from .knowledge_evidence import STATUSES
 from .mastery_policy import status_of
 
@@ -162,7 +163,7 @@ def mastery_overview(db: Session, user_id: str) -> dict:
     unassigned = _new_group(None, _UNASSIGNED_NAME)
     has_unassigned = False
     evidence = _evidence_stats(db, user_id)
-    for point in _points(db, user_id):
+    for point, point_ids in grouped_progress(db, _points(db, user_id)):
         group = groups.get(point.subject_id) or unassigned
         has_unassigned = has_unassigned or group is unassigned
         stage = status_of(point)
@@ -170,7 +171,7 @@ def mastery_overview(db: Session, user_id: str) -> dict:
         group["total"] += 1
         if stage in MASTERED_STAGES:
             group["mastered"] += 1
-        if evidence.get(point.id, {}).get("recent"):
+        if any(evidence.get(point_id, {}).get("recent") for point_id in point_ids):
             group["changed_recently"] += 1
     ordered = list(groups.values()) + ([unassigned] if has_unassigned else [])
     for group in ordered:
@@ -203,23 +204,23 @@ def weak_by_subject(db: Session, user_id: str, per_subject: int = 3,
     reference = now()
     candidates: dict[str | None, list[tuple]] = defaultdict(list)
     pending = 0
-    for point in _points(db, user_id):
+    for point, point_ids in grouped_progress(db, _points(db, user_id)):
         stage = status_of(point)
         if stage == STATUSES[0]:
             pending += 1
-        stats = evidence.get(point.id)
-        if not stats or not stats["count"]:
+        stats = [evidence[point_id] for point_id in point_ids if point_id in evidence]
+        if not stats:
             continue  # 无证据不入弱项
-        wrong_count = max(int(point.wrong_count or 0), stats["wrong"])
+        wrong_count = max(int(point.wrong_count or 0), sum(item["wrong"] for item in stats))
         if not _is_weak(stage, wrong_count):
             continue
-        last_at = stats["last_at"] or point.last_activity_at
+        last_at = max((item["last_at"] for item in stats if item["last_at"]), default=point.last_activity_at)
         recency = _recency_weight(last_at, reference)
         key = point.subject_id if point.subject_id in subject_names else None
         candidates[key].append((-(wrong_count * recency), -(last_at.timestamp()
                                                            if last_at else 0.0),
-                                point.id, point, stage, wrong_count, last_at))
-    weak_ids = [item[3].id for rows in candidates.values() for item in rows]
+                                point.id, point, stage, wrong_count, last_at, point_ids))
+    weak_ids = [point_id for rows in candidates.values() for item in rows for point_id in item[7]]
     courses = _course_titles(db, user_id, weak_ids)
     for key, rows in candidates.items():
         rows.sort(key=lambda item: item[:3])
@@ -231,19 +232,19 @@ def weak_by_subject(db: Session, user_id: str, per_subject: int = 3,
             groups[key] = group
         group["total_weak"] = len(rows)
         group_tags: list[str] = []
-        for _, _, _, point, stage, wrong_count, last_at in rows[:per_subject]:
+        for _, _, _, point, stage, wrong_count, last_at, point_ids in rows[:per_subject]:
             item = {
                 "point_id": point.id,
                 "name": point.name,
                 "subject": name,
-                "course": courses.get(point.id),
+                "course": next((courses[point_id] for point_id in point_ids if point_id in courses), None),
                 "stage": stage,
                 "wrong_count": wrong_count,
-                "error_cause_summary": _cause_summary(causes.get(point.id)),
+                "error_cause_summary": _cause_summary([cause for point_id in point_ids for cause in causes[point_id]]),
                 "last_at": _iso(last_at),
             }
             if include_error_tags:
-                point_tags = tags_by_point.get(point.id) or []
+                point_tags = [tag for point_id in point_ids for tag in tags_by_point[point_id]]
                 item["error_tags"] = _error_tag_stats(point_tags)
                 group_tags.extend(point_tags)
             group["items"].append(item)

@@ -314,8 +314,10 @@ def test_knowledge_crud_filters_and_name_merge(client):
     assert lower["summary"] == merged["summary"] and lower["importance"] == 5
     other = post(client, "/knowledge-points", {"name": "极限", "importance": 1})
     assert other["id"] != kp["id"]
-    assert client.get("/api/knowledge-points", params={"subject_id": subject["id"], "q": "极限"}).json() == [merged]
-    assert client.get("/api/knowledge-points?subject_id=none").json() == [other]
+    assert client.get("/api/knowledge-points", params={"subject_id": subject["id"], "q": "极限"}).json() == [
+        {**merged, "grouped_records": []},
+    ]
+    assert client.get("/api/knowledge-points?subject_id=none").json() == [{**other, "grouped_records": []}]
     assert client.get("/api/knowledge-points?q=不存在").json() == []
     assert client.get("/api/knowledge-points?sort=importance").json()[0]["id"] == kp["id"]
     changed = client.patch(f"/api/knowledge-points/{kp['id']}", json={"name": "导数", "summary": "短概述",
@@ -531,9 +533,12 @@ def test_knowledge_migration_failure_only_warns(client, monkeypatch, caplog):
     from sqlalchemy.engine import Connection
 
     original = Connection.execute
+    failed_once = False
 
     def fail_summary(self, statement, *args, **kwargs):
-        if str(statement) == "PRAGMA table_info(documents)":
+        nonlocal failed_once
+        if str(statement) == "PRAGMA table_info(documents)" and not failed_once:
+            failed_once = True
             raise OperationalError(str(statement), {}, sqlite3.OperationalError("模拟迁移失败"))
         return original(self, statement, *args, **kwargs)
 

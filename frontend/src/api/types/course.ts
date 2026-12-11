@@ -78,6 +78,7 @@ export interface CourseGenerateInput {
   subject_id?: string | null;
   goal?: string | null;
   duration_hours?: number;
+  allow_reading_draft?: boolean;
 }
 
 /** 课时练习：兼容返回 Quiz 本体、{quiz_id} 或 {quiz, questions} 三种形态。 */

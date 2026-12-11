@@ -2,12 +2,15 @@
 
 import json
 import re
+from html import escape
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
 from ...models import Chunk, Document
 from ...models.curation_models import active_chunk
+from ...schemas.teaching import GeneratedCourseLesson
 from ..materials.documents import is_answer_document
 from ..materials.retrieval import retrieve
 
@@ -77,6 +80,59 @@ def cited_lesson(content: str, citations: list[dict]) -> str:
     labels = "\n".join(f'> [L{item["source_id"]}] {" ".join(item["document_title"].split())} · '
                        f'{" ".join(item["locator"].split())}' for item in citations)
     return f"{content}\n\n{labels}"
+
+
+def _plain_markdown(value: str) -> str:
+    """Render imported text as text, including brackets, math and raw HTML."""
+    return re.sub(r"([\\`*_{}\[\]#!|$~])", r"\\\1", escape(value, quote=False))
+
+
+def grounded_reading_draft(hits, sources, goal, title, subject_name, count):
+    """Build an explicitly incomplete study plan from unique, scoped excerpts."""
+    chunks = {hit.chunk.id: hit.chunk for hit in hits}
+    by_document: dict[str, list[dict]] = {}
+    seen = set()
+    for source in sources:
+        excerpt = " ".join(source["text"].split())
+        if not excerpt or excerpt in seen:
+            continue
+        seen.add(excerpt)
+        by_document.setdefault(source["document_id"], []).append(source)
+
+    # Start with one excerpt per document, then add the next excerpt in each.
+    chosen = []
+    for index in range(max((len(group) for group in by_document.values()), default=0)):
+        chosen.extend(group[index] for group in by_document.values() if index < len(group))
+        if len(chosen) >= count:
+            break
+    chosen = sorted(chosen[:count], key=lambda source: (
+        list(by_document).index(source["document_id"]), chunks[source["chunk_id"]].ordinal,
+    ))
+
+    course_title = title or subject_name or goal[:160] or sources[0]["document_title"]
+    description = "已按所选资料整理阅读草稿，完整讲义待生成。每节都附有原文摘录和位置。"
+    items, evidence = [], []
+    for index, source in enumerate(chosen, 1):
+        chunk = chunks[source["chunk_id"]]
+        heading = " ".join((chunk.heading or source["document_title"]).split())[:100]
+        lesson_title = f"资料研读 {index}｜{heading}"
+        quote = " ".join(source["text"].split())
+        citations = checked_citations(
+            [{"source_id": source["source_id"], "quote": quote[:120]}], sources,
+        )
+        objectives = ["用自己的话复述原文中的一个观点", "回到资料核对该观点的依据"]
+        body = (
+            f"# {_plain_markdown(lesson_title)}\n\n"
+            "资料阅读草稿，完整讲义待补全。\n\n"
+            f"## 原文摘录\n> {_plain_markdown(quote)}\n\n"
+            "## 阅读任务\n"
+            "读完后，用一句话复述这段资料在讨论什么。回到原文，找到支持你判断的句子，"
+            "再记下一个需要继续查证的问题。"
+        )
+        items.append(GeneratedCourseLesson(order_index=index, title=lesson_title,
+            objectives=objectives, content_md=cited_lesson(body, citations), evidence=citations))
+        evidence.append(citations)
+    return SimpleNamespace(title=course_title, description=description, lessons=items), items, evidence
 
 
 def validate_sources(db, document_ids, hits, user_id) -> None:

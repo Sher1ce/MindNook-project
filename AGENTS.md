@@ -98,6 +98,7 @@ scripts/{quality_gate,check_architecture}.py       ← 门禁
 | 产品定位/架构/数据/AI 流程 | `docs/project-brain/`（新增认知先更新它） |
 | 设计规范与决策 | `docs/design/`（决策要写"背景/候选/取舍"） |
 | 每批开发 | `docs/AI-learner-Beta1.x-开发日志.md` |
+| 开发、测试或演示中发现缺陷 | `docs/project-brain/KNOWN_ISSUES.md` 的近期缺陷流水，按日期追加并回填验收状态 |
 | 会话中断/收工 | `docs/checkpoints/YYYY-MM-DD-HHMM-*.md`（含恢复步骤） |
 | 验收证据 | `docs/audit/*.json` + 截图 |
 | 行数豁免 | `docs/QUALITY-EXEMPTIONS.md`（必须写复查期限与拆分计划） |

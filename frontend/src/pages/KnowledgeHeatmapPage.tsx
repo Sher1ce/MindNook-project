@@ -73,7 +73,8 @@ export function KnowledgeHeatmapPage() {
 
   return (
     <>
-      <PageHeader title="知识地图" />
+      <PageHeader title="知识地图" secondaryActions={<Link to="/knowledge"
+        className="inline-flex min-h-11 items-center text-sm font-medium text-accent">管理知识点</Link>} />
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t border-line py-3 text-sm text-negative">
           <p className="min-w-0 flex-1 break-words">{error}</p>
@@ -159,7 +160,12 @@ export function KnowledgeHeatmapPage() {
                       rows={rows}
                       expanded={expanded}
                       onToggle={toggle}
-                      emptyHint={() => "这门学科还没有知识点，导入资料后会自动生成。"}
+                      emptyHint={() => "这门学科还没有知识点。"}
+                      rowAction={row => row.subject_id && !row.total
+                        ? <Link to={`/subjects/${encodeURIComponent(row.subject_id)}`} className="inline-flex min-h-11 items-center px-3 text-sm text-accent">学科设置</Link>
+                        : <Link to={`/knowledge?subject=${encodeURIComponent(row.subject_id ?? "none")}`}
+                          aria-label={`管理${row.subject_name}知识点`}
+                          className="inline-flex min-h-11 items-center px-3 text-sm text-accent">管理知识点</Link>}
                       expandedContent={(row) => <MasteryDots points={subjectPoints.get(row.subject_id ?? "none") ?? []} />}
                     />
                   </section>

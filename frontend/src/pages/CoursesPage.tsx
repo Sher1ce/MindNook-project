@@ -148,7 +148,7 @@ export function CoursesPage() {
       {courseToDelete && (
         <ConfirmActionDialog
           title="删除课程"
-          description={`确定删除《${courseToDelete.title}》及其课时？此操作无法撤销。`}
+          description={`确定删除《${courseToDelete.title}》及其课时？此操作无法撤销。知识点、资料和题目会保留。`}
           confirmLabel="删除课程"
           onConfirm={() => deleteCourse(courseToDelete)}
           onClose={() => setCourseToDelete(null)}

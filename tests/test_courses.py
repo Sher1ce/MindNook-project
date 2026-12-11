@@ -13,7 +13,7 @@ from app import db
 from app.routers.teaching import courses as router_courses
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
-from app.models import Course, CourseLesson
+from app.models import Chunk, Course, CourseLesson
 from app.schemas import CourseTutorIn
 from app.services.teaching import courses
 from app.services.agent import research
@@ -159,6 +159,51 @@ def test_generate_content_failure_does_not_persist(client, document, monkeypatch
     assert client.get("/api/courses").json() == []
 
 
+@pytest.mark.parametrize("failed_stage", ["任务：课程大纲", "任务：课时内容"])
+def test_generate_opt_in_reading_draft_uses_selected_material(client, document, monkeypatch, failed_stage):
+    unrelated = client.post("/api/documents/text", json={
+        "title": "与本课无关的资料", "text": "这份材料没有被选中。" * 50,
+    })
+    assert unrelated.status_code == 200, unrelated.text
+    original = FakeLLM.chat
+
+    def broken(self, messages, **kwargs):
+        if failed_stage in messages[0]["content"]:
+            raise LLMError("模拟模型服务失败")
+        return original(self, messages, **kwargs)
+
+    monkeypatch.setattr(FakeLLM, "chat", broken)
+    payload = {
+        "document_ids": [document["id"]],
+        "goal": "掌握应力集中",
+        "request_id": "reading-draft",
+        "allow_reading_draft": True,
+    }
+    response = client.post("/api/courses/generate", json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["source_document_ids"] == [document["id"]]
+    assert data["status"] == "draft"
+    assert data["total_lessons"] == len(data["lessons"]) > 0
+    assert data["bootstrap_meta"]["degraded"] is True
+    assert data["bootstrap_meta"]["partial_fallback"] is True
+    assert "草稿" in data["description"]
+    with db.SessionLocal() as session:
+        for lesson, citations in zip(data["lessons"], data["bootstrap_meta"]["lesson_evidence"], strict=True):
+            assert citations
+            assert "草稿" in lesson["content_md"]
+            for citation in citations:
+                assert citation["document_id"] == document["id"]
+                chunk = session.get(Chunk, citation["chunk_id"])
+                assert chunk.document_id == document["id"]
+                assert citation["locator"] == chunk.locator
+                assert citation["quote"] in " ".join(chunk.text.split())
+                assert f"[L{citation['source_id']}]" in lesson["content_md"]
+    replay = client.post("/api/courses/generate", json=payload)
+    assert replay.status_code == 200 and replay.json()["id"] == data["id"]
+    assert len(client.get("/api/courses").json()) == 1
+
+
 def test_generate_mismatched_lesson_count_does_not_persist(client, document, monkeypatch):
     original = FakeLLM.chat
 
@@ -174,8 +219,8 @@ def test_generate_mismatched_lesson_count_does_not_persist(client, document, mon
     assert client.get("/api/courses").json() == []
 
 
-@pytest.mark.parametrize("defect", ["quote", "order", "title", "source", "placeholder"])
-def test_generate_rejects_inconsistent_content_evidence(client, document, monkeypatch, defect):
+@pytest.mark.parametrize("defect", ["order", "placeholder"])
+def test_generate_rejects_unusable_lesson_content(client, document, monkeypatch, defect):
     original = FakeLLM.chat
     stages = []
 
@@ -186,14 +231,8 @@ def test_generate_rejects_inconsistent_content_evidence(client, document, monkey
             return result
         data = json.loads(result)
         lesson = data["lessons"][0]
-        if defect == "quote":
-            lesson["evidence"][0]["quote"] = "资料中不存在的引用内容应当导致整轮讲义校验失败。"
-        elif defect == "order":
+        if defect == "order":
             lesson["order_index"] = 2
-        elif defect == "title":
-            lesson["title"] += " 与大纲不同"
-        elif defect == "source":
-            lesson["evidence"][0]["source_id"] = 999
         else:
             lesson["content_md"] = "讲义尚未生成。"
         return json.dumps(data, ensure_ascii=False)
@@ -204,6 +243,39 @@ def test_generate_rejects_inconsistent_content_evidence(client, document, monkey
     assert len(stages) == 2
     assert "任务：课程大纲" in stages[0] and "任务：课时内容" in stages[1]
     assert client.get("/api/courses").json() == []
+
+
+@pytest.mark.parametrize("defect", ["quote", "title", "source"])
+def test_generate_repairs_lesson_metadata_from_verified_sources(client, document, monkeypatch, defect):
+    original = FakeLLM.chat
+    invalid_quote = "资料中不存在的引用内容。"
+    invalid_title = " 与大纲不同"
+    plan_titles = []
+
+    def inconsistent(self, messages, **kwargs):
+        data = json.loads(original(self, messages, **kwargs))
+        if "任务：课程大纲" in messages[0]["content"]:
+            plan_titles.extend(item["title"] for item in data["lessons"])
+        if "任务：课时内容" in messages[0]["content"]:
+            lesson = data["lessons"][0]
+            if defect == "quote":
+                lesson["evidence"][0]["quote"] = invalid_quote
+            elif defect == "title":
+                lesson["title"] += invalid_title
+            else:
+                lesson["evidence"][0]["source_id"] = 999
+        return json.dumps(data, ensure_ascii=False)
+
+    monkeypatch.setattr(FakeLLM, "chat", inconsistent)
+    data = generate_course(client, document)
+    assert [lesson["title"] for lesson in data["lessons"]] == plan_titles
+    with db.SessionLocal() as session:
+        for citation in data["bootstrap_meta"]["lesson_evidence"][0]:
+            assert citation["document_id"] == document["id"]
+            assert citation["source_id"] != 999
+            assert citation["quote"] != invalid_quote
+            chunk = session.get(Chunk, citation["chunk_id"])
+            assert citation["quote"] in " ".join(chunk.text.split())
 
 
 def test_patch_course_and_lesson(client, document):

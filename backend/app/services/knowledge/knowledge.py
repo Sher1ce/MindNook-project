@@ -14,6 +14,7 @@ from ...models import (
     Question, ReviewItem, Subject, now,
 )
 from ...schemas import KnowledgePointDetail, KnowledgePointOut, KnowledgePointRef
+from ...schemas.knowledge import KnowledgePointMember, ManagedKnowledgePoint
 from ..platform.concurrency import atomic_update
 from .knowledge_prerequisites import rehang_prerequisites
 
@@ -252,7 +253,8 @@ def grouped_points_out(db, groups):
         group_rows = [row for row in evidence if row.knowledge_point_id in {kp.id for kp in group}]
         explained_at = max((kp.explained_at for kp in group if kp.explained_at), default=None)
         calculated = calculate_understanding(group_rows, explained_at) if len(group) > 1 else None
-        result.append(serialized[view.id].model_copy(update={
+        result.append(ManagedKnowledgePoint(**{
+            **serialized[view.id].model_dump(),
             **{field: getattr(view, field) for field in (
                 "summary", "detail", "importance", "wrong_count", "review_count", "review_correct", "last_activity_at",
             )},
@@ -263,8 +265,28 @@ def grouped_points_out(db, groups):
             "explained_at": explained_at,
             "document_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].document_ids}),
             "chapter_ids": sorted({identifier for kp in group for identifier in serialized[kp.id].chapter_ids}),
+            "grouped_records": [KnowledgePointMember(id=kp.id, name=kp.name) for kp in group] if len(group) > 1 else [],
         }))
     return result
+
+
+def grouped_progress(db, points):
+    """Expose one progress record per visible point, including all grouped IDs."""
+    groups = point_groups(points)
+    combined = iter(grouped_points_out(db, [group for group in groups if len(group) > 1]))
+    for group in groups:
+        yield (group[0] if len(group) == 1 else next(combined)), [point.id for point in group]
+
+
+def delete_points(db, user_id: str, point_ids: list[str]) -> None:
+    identifiers = set(point_ids)
+    points = db.scalars(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == user_id, KnowledgePoint.id.in_(identifiers),
+    )).all()
+    if len(points) != len(identifiers):
+        raise HTTPException(404, "部分知识点已不存在，请刷新列表后重试。")
+    for point in points:
+        db.delete(point)
 
 
 def point_detail(db, kp) -> KnowledgePointDetail:
