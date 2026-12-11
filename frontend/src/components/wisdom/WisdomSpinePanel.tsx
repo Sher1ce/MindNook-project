@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { FileText, Link2 } from "lucide-react";
 import type { DocumentProfileView, WisdomNodeView } from "../../api/types";
@@ -26,6 +27,15 @@ export function WisdomSpinePanel({
   rebuilding,
   onRebuild,
 }: WisdomSpinePanelProps) {
+  const [onlyMeaningful, setOnlyMeaningful] = useState(false);
+  const visibleNodes = onlyMeaningful
+    ? nodes.filter(
+        (node) =>
+          node.memories.length > 0 ||
+          node.exam_anchor_count > 0 ||
+          node.subskills.some((s) => s.status !== "unobserved"),
+      )
+    : nodes;
   const annotatedProfiles = documentProfiles.filter(
     (item) => (item.user_note && item.user_note.trim()) || (item.role && item.role !== "unknown") || (item.stage && item.stage !== "unknown"),
   );
@@ -35,29 +45,56 @@ export function WisdomSpinePanel({
       aria-label="学科章节脉络"
       className="flex w-full shrink-0 flex-col rounded-panel border border-line/60 bg-canvas/60 lg:w-72"
     >
-      <div className="flex items-center justify-between border-b border-line/60 px-4 py-3">
-        <span className="text-xs font-medium text-muted">章节脉络</span>
-        <span className="num text-xs text-muted">{nodes.length}</span>
+      <div className="flex items-center justify-between gap-2 border-b border-line/60 px-4 py-3">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-medium text-muted">章节脉络</span>
+          <span className="num text-xs text-muted">{visibleNodes.length}/{nodes.length}</span>
+        </div>
+        {nodes.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOnlyMeaningful((prev) => !prev)}
+            className={`rounded-control px-2 py-0.5 text-[11px] transition-colors ${
+              onlyMeaningful
+                ? "bg-active font-medium text-text"
+                : "text-muted hover:bg-ground hover:text-text"
+            }`}
+          >
+            {onlyMeaningful ? "全部节点" : "只看有记录"}
+          </button>
+        )}
       </div>
 
       <div className="max-h-[420px] flex-1 overflow-y-auto overscroll-contain px-2.5 py-2.5 lg:max-h-none">
-        {nodes.length === 0 ? (
+        {visibleNodes.length === 0 ? (
           <div className="px-2 py-6 text-center">
-            <p className="text-xs text-muted">当前学科尚未生成章节脉络</p>
-            {canRebuild && (
+            <p className="text-xs text-muted">
+              {onlyMeaningful && nodes.length > 0 ? "当前学科暂无有作答或薄弱记录的节点" : "当前学科尚未生成章节脉络"}
+            </p>
+            {onlyMeaningful && nodes.length > 0 ? (
               <Button
                 variant="secondary"
                 className="mt-3 !h-8 !min-h-8 !px-3 text-xs"
-                busy={rebuilding}
-                onClick={onRebuild}
+                onClick={() => setOnlyMeaningful(false)}
               >
-                同步脉络
+                显示全部 {nodes.length} 个节点
               </Button>
+            ) : (
+              canRebuild && (
+                <Button
+                  variant="secondary"
+                  className="mt-3 !h-8 !min-h-8 !px-3 text-xs"
+                  busy={rebuilding}
+                  onClick={onRebuild}
+                >
+                  同步脉络
+                </Button>
+              )
             )}
           </div>
         ) : (
           <ol className="relative space-y-0.5 before:pointer-events-none before:absolute before:bottom-4 before:left-[17px] before:top-4 before:w-px before:bg-line/80">
-            {nodes.map((node, index) => {
+            {visibleNodes.map((node, index) => {
               const active = node.id === selectedNodeId;
               const urgent = hasUrgentMemory(node);
               const orderLabel = String(node.spine_order > 0 ? node.spine_order : index + 1).padStart(2, "0");

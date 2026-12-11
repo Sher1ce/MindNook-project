@@ -39,6 +39,10 @@ export const wisdomApi = {
   },
   rebuildWisdomSpine: (subjectId: string) =>
     request<WisdomRebuildSpineResponse>(`/wisdom/subjects/${id(subjectId)}/rebuild-spine`, json("POST")),
+  pruneEmptyWisdomNodes: (subjectId: string) =>
+    request<{ deleted_count: number; remaining_count: number }>(`/wisdom/subjects/${id(subjectId)}/prune-empty`, json("POST")),
+  deleteWisdomNode: (nodeId: string) =>
+    request<{ deleted: boolean; node_id: string }>(`/wisdom/nodes/${id(nodeId)}`, json("DELETE")),
   getDocumentProfile: (documentId: string) =>
     request<DocumentProfileView>(`/wisdom/documents/${id(documentId)}/profile`),
   updateDocumentProfile: (documentId: string, body: DocumentProfileUpdateInput) =>

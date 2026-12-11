@@ -32,7 +32,10 @@ from .wisdom_scoring import (
 )
 from .wisdom_subskills_logic import normalize_skill_text
 
-__all__ = ["rebuild_subject_spine", "get_wisdom_overview", "collect_subskill_evidences", "has_verifiable_contract"]
+__all__ = [
+    "rebuild_subject_spine", "get_wisdom_overview", "collect_subskill_evidences",
+    "has_verifiable_contract", "delete_wisdom_node", "prune_empty_wisdom_nodes",
+]
 
 
 def _owned_subject(db: Session, subject_id: str, user_id: str) -> Subject:
@@ -394,3 +397,40 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
         "subject_id": resolved_subject_id, "subjects": subjects_out, "nodes": nodes_out,
         "document_profiles": doc_profiles, "urgent_count": urgent_count, "links": links_out,
     }
+
+
+def _delete_node_rows(db: Session, user_id: str, node_ids: list[str]) -> int:
+    if not node_ids:
+        return 0
+    from sqlalchemy import delete, update
+    from ...models.wisdom_models import WisdomLink
+
+    db.execute(update(LearnerMemory).where(LearnerMemory.user_id == user_id, LearnerMemory.wisdom_node_id.in_(node_ids)).values(wisdom_node_id=None))
+    db.execute(delete(WisdomLink).where(WisdomLink.user_id == user_id, (WisdomLink.from_node_id.in_(node_ids)) | (WisdomLink.to_node_id.in_(node_ids))))
+    db.execute(delete(WisdomNodeChapter).where(WisdomNodeChapter.node_id.in_(node_ids)))
+    db.execute(delete(WisdomNodePoint).where(WisdomNodePoint.node_id.in_(node_ids)))
+    db.execute(delete(WisdomNodeSkill).where(WisdomNodeSkill.node_id.in_(node_ids)))
+    res = db.execute(delete(WisdomNode).where(WisdomNode.user_id == user_id, WisdomNode.id.in_(node_ids)))
+    return int(res.rowcount or 0)
+
+
+def delete_wisdom_node(db: Session, user_id: str, node_id: str) -> dict[str, Any]:
+    node = db.get(WisdomNode, node_id)
+    if node is None or node.user_id != user_id:
+        raise HTTPException(404, "未找到指定脉络节点")
+    deleted = _delete_node_rows(db, user_id, [node_id])
+    return {"deleted": deleted > 0, "node_id": node_id}
+
+
+def prune_empty_wisdom_nodes(db: Session, user_id: str, subject_id: str) -> dict[str, Any]:
+    _owned_subject(db, subject_id, user_id)
+    overview = get_wisdom_overview(db, user_id, subject_id=subject_id)
+    empty_ids = [
+        item["id"] for item in overview["nodes"]
+        if not item["memories"]
+        and not item["anchors"]
+        and all(sk.get("status", "unobserved") == "unobserved" for sk in item["subskills"])
+    ]
+    deleted_count = _delete_node_rows(db, user_id, empty_ids)
+    remaining_count = max(0, len(overview["nodes"]) - deleted_count)
+    return {"deleted_count": deleted_count, "remaining_count": remaining_count}

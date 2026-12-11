@@ -2,9 +2,11 @@
 
 from app.models import Course, LearnerProfile, Subject
 from app.models.memory_models import LearnerMemory
+from app.models.wisdom_models import WisdomNode, WisdomNodeSkill, WisdomSubskill
 from app.services.agent.viz_templates import VizTemplateArgs, get_viz_template
 from app.services.knowledge.profile import prompt_context
 from app.services.wisdom.wisdom_router_helpers import build_learner_context
+from app.services.wisdom.wisdom_spine import delete_wisdom_node, prune_empty_wisdom_nodes
 
 
 def test_prompt_context_bounded_and_allows_natural_summary(db_session):
@@ -86,3 +88,41 @@ def test_p2_cross_subject_lab_templates_registered(db_session):
         assert out["category"] == cat
         assert "<canvas" in out["reference_html"]
         assert "window.MindNookViz" in out["reference_html"]
+
+
+def test_wisdom_prune_empty_and_delete_node(db_session):
+    uid = "local"
+    subj = Subject(id="subj-prune", user_id=uid, name="测试学科")
+    db_session.add(subj)
+    n_empty = WisdomNode(id="wn-empty", user_id=uid, subject_id=subj.id, node_key="k1", title="空占位节点", spine_order=1, status="active")
+    n_kept = WisdomNode(id="wn-kept", user_id=uid, subject_id=subj.id, node_key="k2", title="有记忆节点", spine_order=2, status="active")
+    sk = WisdomSubskill(id="sk-1", user_id=uid, subject_id=subj.id, operation="identify", canonical_key="s1", title="测试子技能")
+    db_session.add_all([n_empty, n_kept, sk])
+    db_session.flush()
+    db_session.add(WisdomNodeSkill(node_id=n_empty.id, sub_skill_id=sk.id))
+    db_session.add(
+        LearnerMemory(
+            id="mem-kept",
+            user_id=uid,
+            tier="event",
+            memory_kind="failure_mode",
+            event_kind="practice",
+            subject_id=subj.id,
+            wisdom_node_id=n_kept.id,
+            title="真实错因",
+            summary="保留该节点",
+            status="active",
+        )
+    )
+    db_session.commit()
+
+    res = prune_empty_wisdom_nodes(db_session, uid, subj.id)
+    assert res["deleted_count"] == 1
+    assert res["remaining_count"] == 1
+    assert db_session.get(WisdomNode, n_empty.id) is None
+    assert db_session.get(WisdomNode, n_kept.id) is not None
+
+    del_res = delete_wisdom_node(db_session, uid, n_kept.id)
+    assert del_res["deleted"] is True
+    assert db_session.get(WisdomNode, n_kept.id) is None
+

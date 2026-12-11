@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Link2, RefreshCw } from "lucide-react";
+import { Eraser, Link2, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type {
   Subject,
@@ -31,6 +31,9 @@ export function MemoriesPage() {
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
   const [recomputingLinks, setRecomputingLinks] = useState(false);
+  const [pruningEmpty, setPruningEmpty] = useState(false);
+  const [deletingSubject, setDeletingSubject] = useState(false);
+  const [deletingNode, setDeletingNode] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const [createMemoryNonce, setCreateMemoryNonce] = useState(0);
@@ -155,6 +158,51 @@ export function MemoriesPage() {
     }
   }
 
+  async function handlePruneEmpty() {
+    if (!effectiveSubjectId) return;
+    setPruningEmpty(true);
+    try {
+      const res = await api.pruneEmptyWisdomNodes(effectiveSubjectId);
+      toast(res.deleted_count > 0 ? `已清理 ${res.deleted_count} 个空占位节点` : "当前学科没有可清理的空占位节点", "success");
+      await loadOverview(effectiveSubjectId);
+    } catch (error) {
+      toast(error);
+    } finally {
+      setPruningEmpty(false);
+    }
+  }
+
+  async function handleDeleteNode(nodeId: string) {
+    setDeletingNode(true);
+    try {
+      await api.deleteWisdomNode(nodeId);
+      toast("已删除该脉络节点", "success");
+      await loadOverview(effectiveSubjectId);
+    } catch (error) {
+      toast(error);
+    } finally {
+      setDeletingNode(false);
+    }
+  }
+
+  async function handleDeleteSubject() {
+    if (!effectiveSubjectId) return;
+    const currentName = subjectOptions.find((s) => s.id === effectiveSubjectId)?.name ?? "该学科";
+    if (!window.confirm(`确定从智慧库和学科列表删除「${currentName}」吗？（不会删除已上传的原始资料文件）`)) return;
+    setDeletingSubject(true);
+    try {
+      await api.deleteSubject(effectiveSubjectId);
+      toast(`已移除「${currentName}」`, "success");
+      handleSubjectChange("");
+      await loadSubjects();
+      await loadOverview(undefined);
+    } catch (error) {
+      toast(error);
+    } finally {
+      setDeletingSubject(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* 顶栏克制单行：标题 + 轻量分段切换 + 学科切换器 + 右侧次按钮 */}
@@ -223,8 +271,18 @@ export function MemoriesPage() {
               <Button
                 variant="secondary"
                 className="!h-8 !min-h-8 !px-3 text-xs"
+                busy={pruningEmpty}
+                disabled={!effectiveSubjectId || rebuilding || deletingSubject}
+                onClick={() => void handlePruneEmpty()}
+              >
+                <Eraser size={12} aria-hidden="true" />
+                清理空节点
+              </Button>
+              <Button
+                variant="secondary"
+                className="!h-8 !min-h-8 !px-3 text-xs"
                 busy={recomputingLinks}
-                disabled={!effectiveSubjectId || rebuilding}
+                disabled={!effectiveSubjectId || rebuilding || deletingSubject}
                 onClick={() => void handleRecomputeLinks()}
               >
                 <Link2 size={12} aria-hidden="true" />
@@ -234,11 +292,21 @@ export function MemoriesPage() {
                 variant="secondary"
                 className="!h-8 !min-h-8 !px-3 text-xs"
                 busy={rebuilding}
-                disabled={!effectiveSubjectId || recomputingLinks}
+                disabled={!effectiveSubjectId || recomputingLinks || deletingSubject}
                 onClick={() => void handleRebuildSpine()}
               >
                 <RefreshCw size={12} aria-hidden="true" />
                 同步脉络
+              </Button>
+              <Button
+                variant="ghost"
+                className="!h-8 !min-h-8 !px-2.5 text-xs text-muted hover:text-negative"
+                busy={deletingSubject}
+                disabled={!effectiveSubjectId || rebuilding}
+                onClick={() => void handleDeleteSubject()}
+              >
+                <Trash2 size={12} aria-hidden="true" />
+                删除学科
               </Button>
             </>
           ) : (
@@ -297,6 +365,8 @@ export function MemoriesPage() {
               nodes={nodes}
               links={links}
               onSelectNode={(id) => setSelectedNodeId(id)}
+              onDeleteNode={(id) => void handleDeleteNode(id)}
+              deletingNode={deletingNode}
             />
           </div>
         )

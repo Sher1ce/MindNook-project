@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Trash2 } from "lucide-react";
 import type {
   WisdomLinkOut,
   WisdomNodeView,
@@ -13,6 +13,8 @@ interface WisdomNodeDetailProps {
   nodes: WisdomNodeView[];
   links: WisdomLinkOut[];
   onSelectNode: (nodeId: string) => void;
+  onDeleteNode?: (nodeId: string) => void;
+  deletingNode?: boolean;
 }
 
 const COMPACT_MD = "[&_.markdown]:text-inherit [&_.markdown]:leading-relaxed [&_.markdown_p]:my-0 [&_.markdown_ul]:my-1 [&_.markdown_ol]:my-1";
@@ -23,6 +25,8 @@ export function WisdomNodeDetail({
   nodes,
   links,
   onSelectNode,
+  onDeleteNode,
+  deletingNode = false,
 }: WisdomNodeDetailProps) {
   if (!node) {
     return (
@@ -52,6 +56,17 @@ export function WisdomNodeDetail({
           </div>
           <h2 className="mt-1 break-words text-lg font-medium tracking-tight text-text">{node.title}</h2>
         </div>
+        {onDeleteNode && (
+          <button
+            type="button"
+            disabled={deletingNode}
+            onClick={() => onDeleteNode(node.id)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-control border border-line/70 px-2.5 text-xs text-muted transition-colors hover:border-negative/50 hover:text-negative disabled:opacity-50"
+          >
+            <Trash2 size={12} aria-hidden="true" />
+            删除节点
+          </button>
+        )}
       </header>
 
       {/* 区块 1：AI 知识脉络与真题锚点 */}

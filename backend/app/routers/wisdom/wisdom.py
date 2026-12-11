@@ -91,6 +91,30 @@ def rebuild_spine(
     return result
 
 
+@router.post("/subjects/{subject_id}/prune-empty")
+def prune_empty_nodes(
+    subject_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    exam_guard.guard(db)
+    uid = current_user_id()
+    result = wisdom_spine.prune_empty_wisdom_nodes(db, uid, subject_id)
+    db.commit()
+    return result
+
+
+@router.delete("/nodes/{node_id}")
+def delete_node(
+    node_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    exam_guard.guard(db)
+    uid = current_user_id()
+    result = wisdom_spine.delete_wisdom_node(db, uid, node_id)
+    db.commit()
+    return result
+
+
 @router.get("/documents/{document_id}/profile", response_model=DocumentProfileOut)
 def get_doc_profile(
     document_id: str,
