@@ -14,6 +14,8 @@ interface WisdomSpinePanelProps {
   canRebuild: boolean;
   rebuilding: boolean;
   onRebuild: () => void;
+  onBatchDeleteNodes?: (nodeIds: string[]) => Promise<void> | void;
+  batchDeleting?: boolean;
 }
 
 /** 智慧库左栏（极简浅边框列）：线性章节脉络节点 + 已标注用途资料精简列表。 */
@@ -26,8 +28,12 @@ export function WisdomSpinePanel({
   canRebuild,
   rebuilding,
   onRebuild,
+  onBatchDeleteNodes,
+  batchDeleting = false,
 }: WisdomSpinePanelProps) {
   const [onlyMeaningful, setOnlyMeaningful] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const visibleNodes = onlyMeaningful
     ? nodes.filter(
         (node) =>
@@ -40,6 +46,22 @@ export function WisdomSpinePanel({
     (item) => (item.user_note && item.user_note.trim()) || (item.role && item.role !== "unknown") || (item.stage && item.stage !== "unknown"),
   );
 
+  function toggleCheck(nodeId: string) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  }
+
+  async function handleConfirmBatchDelete() {
+    if (!onBatchDeleteNodes || checkedIds.size === 0 || batchDeleting) return;
+    await onBatchDeleteNodes(Array.from(checkedIds));
+    setCheckedIds(new Set());
+    setSelecting(false);
+  }
+
   return (
     <aside
       aria-label="学科章节脉络"
@@ -51,19 +73,64 @@ export function WisdomSpinePanel({
           <span className="num text-xs text-muted">{visibleNodes.length}/{nodes.length}</span>
         </div>
         {nodes.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setOnlyMeaningful((prev) => !prev)}
-            className={`rounded-control px-2 py-0.5 text-[11px] transition-colors ${
-              onlyMeaningful
-                ? "bg-active font-medium text-text"
-                : "text-muted hover:bg-ground hover:text-text"
-            }`}
-          >
-            {onlyMeaningful ? "全部节点" : "只看有记录"}
-          </button>
+          <div className="flex items-center gap-1">
+            {onBatchDeleteNodes && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelecting((prev) => !prev);
+                  setCheckedIds(new Set());
+                }}
+                className={`rounded-control px-2 py-0.5 text-[11px] transition-colors ${
+                  selecting ? "bg-active font-medium text-text" : "text-muted hover:bg-ground hover:text-text"
+                }`}
+              >
+                {selecting ? "完成" : "多选"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setOnlyMeaningful((prev) => !prev)}
+              className={`rounded-control px-2 py-0.5 text-[11px] transition-colors ${
+                onlyMeaningful
+                  ? "bg-active font-medium text-text"
+                  : "text-muted hover:bg-ground hover:text-text"
+              }`}
+            >
+              {onlyMeaningful ? "全部节点" : "只看有记录"}
+            </button>
+          </div>
         )}
       </div>
+
+      {selecting && visibleNodes.length > 0 && (
+        <div className="flex items-center justify-between gap-2 border-b border-line/50 bg-surface/60 px-3 py-2 text-[11px]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCheckedIds(new Set(visibleNodes.map((n) => n.id)))}
+              className="text-muted hover:text-text"
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              onClick={() => setCheckedIds(new Set())}
+              className="text-muted hover:text-text"
+            >
+              清空
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={checkedIds.size === 0 || batchDeleting}
+            onClick={() => void handleConfirmBatchDelete()}
+            className="rounded-control bg-negative/10 px-2 py-0.5 font-medium text-negative hover:bg-negative/15 disabled:opacity-40"
+          >
+            {batchDeleting ? "删除中…" : `删除所选 (${checkedIds.size})`}
+          </button>
+        </div>
+      )}
 
       <div className="max-h-[420px] flex-1 overflow-y-auto overscroll-contain px-2.5 py-2.5 lg:max-h-none">
         {visibleNodes.length === 0 ? (
@@ -103,19 +170,30 @@ export function WisdomSpinePanel({
                   <button
                     type="button"
                     aria-current={active ? "true" : undefined}
-                    onClick={() => onSelectNode(node.id)}
+                    onClick={() => (selecting ? toggleCheck(node.id) : onSelectNode(node.id))}
                     className={`group flex w-full items-center gap-2.5 rounded-row border px-2.5 py-2 text-left transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                       active
                         ? "border-line/80 bg-ground text-text shadow-xs"
                         : "border-transparent text-muted hover:bg-ground/60 hover:text-text"
                     }`}
                   >
-                    <span
-                      className={`relative z-10 h-2 w-2 shrink-0 rounded-full ring-2 ring-canvas transition-transform duration-200 ${getNodeDotClass(node)} ${
-                        active ? "scale-110 ring-ground" : ""
-                      }`}
-                      aria-hidden="true"
-                    />
+                    {selecting ? (
+                      <input
+                        type="checkbox"
+                        checked={checkedIds.has(node.id)}
+                        onChange={() => toggleCheck(node.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`选择节点 ${node.title}`}
+                        className="relative z-10 h-3.5 w-3.5 shrink-0 accent-accent"
+                      />
+                    ) : (
+                      <span
+                        className={`relative z-10 h-2 w-2 shrink-0 rounded-full ring-2 ring-canvas transition-transform duration-200 ${getNodeDotClass(node)} ${
+                          active ? "scale-110 ring-ground" : ""
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span className="num shrink-0 text-[11px] text-muted/80">{orderLabel}</span>
                     <span className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-medium text-text" : ""}`}>
                       {node.title}

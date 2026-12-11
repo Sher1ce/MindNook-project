@@ -43,6 +43,8 @@ export const wisdomApi = {
     request<{ deleted_count: number; remaining_count: number }>(`/wisdom/subjects/${id(subjectId)}/prune-empty`, json("POST")),
   deleteWisdomNode: (nodeId: string) =>
     request<{ deleted: boolean; node_id: string }>(`/wisdom/nodes/${id(nodeId)}`, json("DELETE")),
+  batchDeleteWisdomNodes: (nodeIds: string[]) =>
+    request<{ deleted_count: number }>("/wisdom/nodes/batch-delete", json("POST", { node_ids: nodeIds })),
   getDocumentProfile: (documentId: string) =>
     request<DocumentProfileView>(`/wisdom/documents/${id(documentId)}/profile`),
   updateDocumentProfile: (documentId: string, body: DocumentProfileUpdateInput) =>

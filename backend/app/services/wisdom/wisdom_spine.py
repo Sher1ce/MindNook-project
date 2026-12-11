@@ -34,7 +34,7 @@ from .wisdom_subskills_logic import normalize_skill_text
 
 __all__ = [
     "rebuild_subject_spine", "get_wisdom_overview", "collect_subskill_evidences",
-    "has_verifiable_contract", "delete_wisdom_node", "prune_empty_wisdom_nodes",
+    "has_verifiable_contract", "delete_wisdom_node", "batch_delete_wisdom_nodes", "prune_empty_wisdom_nodes",
 ]
 
 
@@ -420,6 +420,15 @@ def delete_wisdom_node(db: Session, user_id: str, node_id: str) -> dict[str, Any
         raise HTTPException(404, "未找到指定脉络节点")
     deleted = _delete_node_rows(db, user_id, [node_id])
     return {"deleted": deleted > 0, "node_id": node_id}
+
+
+def batch_delete_wisdom_nodes(db: Session, user_id: str, node_ids: list[str]) -> dict[str, Any]:
+    unique_ids = list(dict.fromkeys(nid for nid in node_ids if nid))
+    if not unique_ids:
+        return {"deleted_count": 0}
+    owned_ids = list(db.scalars(select(WisdomNode.id).where(WisdomNode.user_id == user_id, WisdomNode.id.in_(unique_ids))))
+    deleted_count = _delete_node_rows(db, user_id, owned_ids)
+    return {"deleted_count": deleted_count}
 
 
 def prune_empty_wisdom_nodes(db: Session, user_id: str, subject_id: str) -> dict[str, Any]:

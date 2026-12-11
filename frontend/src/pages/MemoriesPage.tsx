@@ -34,6 +34,7 @@ export function MemoriesPage() {
   const [pruningEmpty, setPruningEmpty] = useState(false);
   const [deletingSubject, setDeletingSubject] = useState(false);
   const [deletingNode, setDeletingNode] = useState(false);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const [createMemoryNonce, setCreateMemoryNonce] = useState(0);
@@ -182,6 +183,20 @@ export function MemoriesPage() {
       toast(error);
     } finally {
       setDeletingNode(false);
+    }
+  }
+
+  async function handleBatchDeleteNodes(nodeIds: string[]) {
+    if (!nodeIds.length) return;
+    setBatchDeleting(true);
+    try {
+      const res = await api.batchDeleteWisdomNodes(nodeIds);
+      toast(`已删除 ${res.deleted_count} 个脉络节点`, "success");
+      await loadOverview(effectiveSubjectId);
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBatchDeleting(false);
     }
   }
 
@@ -359,6 +374,8 @@ export function MemoriesPage() {
               canRebuild={Boolean(effectiveSubjectId)}
               rebuilding={rebuilding}
               onRebuild={() => void handleRebuildSpine()}
+              onBatchDeleteNodes={handleBatchDeleteNodes}
+              batchDeleting={batchDeleting}
             />
             <WisdomNodeDetail
               node={selectedNode}

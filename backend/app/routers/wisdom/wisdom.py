@@ -67,6 +67,10 @@ class RoutePreviewBody(StrictModel):
     explicit_stuck: bool = False
 
 
+class BatchDeleteNodesBody(StrictModel):
+    node_ids: list[str] = Field(min_length=1, max_length=200)
+
+
 @router.get("/overview")
 def get_overview(
     subject_id: str | None = None,
@@ -111,6 +115,18 @@ def delete_node(
     exam_guard.guard(db)
     uid = current_user_id()
     result = wisdom_spine.delete_wisdom_node(db, uid, node_id)
+    db.commit()
+    return result
+
+
+@router.post("/nodes/batch-delete")
+def batch_delete_nodes(
+    body: BatchDeleteNodesBody,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    exam_guard.guard(db)
+    uid = current_user_id()
+    result = wisdom_spine.batch_delete_wisdom_nodes(db, uid, body.node_ids)
     db.commit()
     return result
 
