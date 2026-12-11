@@ -412,3 +412,8 @@ def test_non_stream_legacy_history_and_error_atomicity(client, paths, document, 
     monkeypatch.setattr(stub, "chat", fail)
     assert client.post(paths[0], json={"content": "题目"}).status_code == 502
     assert len(client.get(paths[0]).json()) == 4
+
+
+@pytest.mark.parametrize("text", ["画图", "画个图", "画一下", "做个可视化"])
+def test_visualization_followup_skips_auto_web_search(text):
+    assert research._is_non_search_followup(text, has_history=True) is True

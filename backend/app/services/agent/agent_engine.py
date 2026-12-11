@@ -54,6 +54,7 @@ SESSION_RULES = (
     "这两个工具成功后总结结果即可，直达链接由系统附上。"
     "本轮允许使用 verify_math 时，对可形式化的求导、极值或等式验算先调用工具：用 diff 核对导数，"
     "用 solve 求导数为零的候选点；再自行检查定义域、端点与极值条件。工具未能验证时如实说明，严守本轮防泄题限制。"
+    "生成交互 HTML 演示时保持代码精炼（复用宿主已注入的 .card/.controls/.btn/.stage 样式与 MindNookViz 接口），避免冗余样式导致输出超长截断。"
 )
 _SUMMARY_RESERVE_BYTES = 320
 _NO_REVEAL_ACTIONS = {"DIAGNOSE_STEP", "SCAFFOLD_HINT", "MICRO_VERIFY", "CONTRAST_DRILL"}
