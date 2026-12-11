@@ -423,7 +423,11 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                            _visible_citations(transcript, initial_count), degraded_reason,
                            tuple(emitted_drills), tuple(emitted_actions), metadata, web_sources)
 
-    can_stream = stream and not need_ocr and not restricted and supports_delta_streaming(chat)
+    has_action_tools = bool(allowed & {
+        "create_study_course", "save_text_to_library", "update_course_outline",
+        "upsert_lesson_content", "workspace_write", "save_note_or_card_draft",
+    })
+    can_stream = stream and not need_ocr and not restricted and not has_action_tools and supports_delta_streaming(chat)
     course_time_reserved = False
     for step in range(1, settings.agent_max_steps + 1):
         yield stage("agent_plan", "正在理解请求…" if step == 1 else "正在处理工具结果…",

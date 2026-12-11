@@ -132,7 +132,7 @@ function PaperCompareResult() {
   return <>
     <PageHeader title="论文对比" description={comparison?.title} backTo="/papers"
       secondaryActions={<PaperCompareActions />}
-      segments={<nav aria-label="论文研究" className="flex flex-wrap gap-3 text-sm"><Link to="/papers" className="inline-flex min-h-11 items-center">分析</Link><Link to="/papers/compare" aria-current="page" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">对比</Link><Link to="/papers?packs=1" className="inline-flex min-h-11 items-center">知识包</Link></nav>} />
+      segments={<nav aria-label="论文研究" className="inline-flex flex-wrap items-center gap-0.5 rounded-control bg-surface p-0.5 text-[13px]"><Link to="/papers" className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">分析</Link><Link to="/papers/compare" aria-current="page" className="inline-flex min-h-8 items-center rounded-control bg-ground px-2.5 font-medium text-text">对比</Link><Link to="/papers?packs=1" className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">知识包</Link></nav>} />
     {loading ? <section aria-busy="true" className="space-y-4">
       <h2 className="text-lg font-medium">{comparisonId ? "正在读取对比结果" : "正在生成对比与综述"}</h2>
       <p role="status" className="text-sm text-muted">{comparisonId ? "正在加载已保存的对比快照。" : "正在逐篇核对核心维度并整理证据，通常需要一至两分钟。"}</p>

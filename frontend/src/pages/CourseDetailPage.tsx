@@ -124,16 +124,14 @@ export function CourseDetailPage() {
       <PageHeader
         title={course.title}
         description={`${course.subject_name ?? "未分学科"} · 共 ${total} 课时`}
-        secondaryActions={<>
+        backTo="/courses"
+        overflowActions={<>
           <Button variant="secondary" onClick={() => setConfirmation({ courseId, action: "regenerate" })}>
             重新生成课程
           </Button>
           <Button variant="secondary" className="hover:text-negative" onClick={() => setConfirmation({ courseId, action: "delete" })}>
             删除课程
           </Button>
-          <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
-            全部课程
-          </Link>
         </>}
       />
 
@@ -175,15 +173,18 @@ export function CourseDetailPage() {
               {completed} / {total} 课时已完成{remaining > 0 ? ` · 还剩 ${remaining} 课时` : ""}
             </p>
             {course.goal && (
-              <p className="mt-4 flex max-w-2xl items-start gap-2 rounded-row bg-surface px-3 py-2 text-sm leading-6 text-muted">
+              <p className="mt-4 flex max-w-2xl items-start gap-2 border-l-2 border-line pl-3 text-sm leading-6 text-muted">
                 <Target size={14} className="mt-1 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 break-words"><span className="text-text">学习目标：</span>{course.goal}</span>
               </p>
             )}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
             {next
-              ? <Button onClick={() => navigate(lessonHref(next.id), { viewTransition: canUseViewTransition() })}>继续学习<ArrowRight size={16} aria-hidden="true" /></Button>
+              ? <>
+                <Button onClick={() => navigate(lessonHref(next.id), { viewTransition: canUseViewTransition() })}>{completed > 0 ? "继续学习" : "开始学习"}<ArrowRight size={16} aria-hidden="true" /></Button>
+                <span className="max-w-56 truncate text-[13px] text-muted" title={next.title}>下一节：{next.title}</span>
+              </>
               : total > 0 && completed >= total
                 ? <span className="badge-positive inline-flex items-center rounded-control px-3 py-2 text-[13px]">全部课时已完成</span>
                 : null}
@@ -230,11 +231,14 @@ export function CourseDetailPage() {
         ) : (
           <EmptyState
             title="课程还没有课时"
-            description="生成时可能没有返回课时内容，可以返回课程列表重新生成。"
+            description="生成时没有返回课时内容，重新生成一次通常就能补全。"
             action={(
-              <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
-                返回课程列表
-              </Link>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button onClick={() => setConfirmation({ courseId, action: "regenerate" })}>重新生成课程</Button>
+                <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
+                  返回课程列表
+                </Link>
+              </div>
             )}
           />
         )}

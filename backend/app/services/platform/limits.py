@@ -6,13 +6,13 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
-MAX_SPLIT_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 60 * 1024 * 1024
+MAX_SPLIT_UPLOAD_BYTES = 100 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_PDF_PAGES = 200
 MAX_DOCX_ENTRIES = 2048
-MAX_DOCX_EXPANDED_BYTES = 64 * 1024 * 1024
-MAX_DOCX_MEMBER_BYTES = 16 * 1024 * 1024
+MAX_DOCX_EXPANDED_BYTES = 128 * 1024 * 1024
+MAX_DOCX_MEMBER_BYTES = 32 * 1024 * 1024
 MAX_DOCX_COMPRESSION_RATIO = 200
 
 
@@ -22,7 +22,7 @@ class ResourceLimitError(ValueError):
 
 def check_bytes(size):
     if size > MAX_DOCUMENT_BYTES:
-        raise ResourceLimitError("文件超过 25MB，请缩小后重试")
+        raise ResourceLimitError("文件超过 60MB，请缩小后重试")
 
 
 def check_image(source):

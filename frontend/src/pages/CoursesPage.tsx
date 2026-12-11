@@ -88,16 +88,13 @@ export function CoursesPage() {
     <>
       <PageHeader
         title="课程"
-        primaryAction={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setBootstrapOpen(true)}>极简建课（目录/真题）</Button>
-            <Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>
-          </div>
-        }
+        description={!loading && !error && total > 0 ? `共 ${total} 门课程，按课时逐节推进` : undefined}
+        secondaryActions={<Button variant="secondary" onClick={() => setBootstrapOpen(true)}>按目录 / 真题建课</Button>}
+        primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
 
-      {pending && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">有一项课程生成结果尚未确认，可恢复原请求。</p>
+      {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 border-l-2 border-warning pl-3">
+        <p className="text-sm text-muted">上一次生成的结果还没确认，可以沿用原请求恢复，不会重复创建。</p>
         <Button variant="secondary" onClick={() => setWizard(true)}>恢复生成</Button>
       </div>}
 
@@ -129,8 +126,13 @@ export function CoursesPage() {
       ) : !courses.length ? (
         <EmptyState
           title="还没有课程"
-          description="选几份资料，生成一条按课时推进的学习路径。"
-          action={<Button onClick={() => setWizard(true)}>生成第一门课程</Button>}
+          description="有资料就勾选资料生成，没有也行——写下想学的主题，AI 会排出一条按课时推进的学习路径。"
+          action={(
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => setWizard(true)}>生成第一门课程</Button>
+              <Button variant="ghost" onClick={() => setBootstrapOpen(true)}>已有教材目录或真题？</Button>
+            </div>
+          )}
         />
       ) : (
         <div className="stagger-list grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

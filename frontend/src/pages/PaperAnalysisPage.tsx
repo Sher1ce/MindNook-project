@@ -11,6 +11,7 @@ import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { paperNote, paperSections, paperSourceLink } from "../utils/papers";
 import { PaperCompareActions } from "../components/PaperComparePicker";
 import { PaperGuide } from "../components/paper/PaperGuide";
+import { PaperSourceForm } from "../components/paper/PaperSourceForm";
 import { EmptyState } from "../components/EmptyState";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 
@@ -104,7 +105,7 @@ function PaperAnalysisResult() {
       backTo="/library"
       primaryAction={<Button onClick={() => setImportOpen(true)}>导入论文</Button>}
       segments={
-        <nav aria-label="论文研究" className="inline-flex flex-wrap items-center gap-0.5 rounded-control border border-line bg-surface/60 p-0.5 text-[13px]">
+        <nav aria-label="论文研究" className="inline-flex flex-wrap items-center gap-0.5 rounded-control bg-surface p-0.5 text-[13px]">
           <Link aria-current="page" to="/papers" className="inline-flex min-h-8 items-center rounded-control bg-ground px-2.5 font-medium text-text shadow-card">分析</Link>
           <Link to="/papers/compare" className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">对比</Link>
           <button type="button" onClick={() => setPacksOpen(true)} className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">知识包</button>
@@ -113,13 +114,15 @@ function PaperAnalysisResult() {
       overflowActions={<PaperCompareActions paper={paper} />} />
     {importOpen && <ImportModal mode="arxiv" onClose={() => setImportOpen(false)} onImported={async document => { setImportOpen(false); navigate(`/papers?document_id=${encodeURIComponent(document.id)}`); }} />}
     {packsOpen && <KnowledgePacksModal onClose={closePacks} onInstalled={async () => { closePacks(); }} />}
-    {!analysisId && !documentId && !sourceUrl ? <EmptyState
-      title="选择一篇论文开始分析"
-      description="从资料库选择 PDF 或网页资料，生成论文解读。"
-      action={<Link to="/library" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">去资料库选择论文</Link>}
-    /> : loading ? <div role="status" aria-live="polite"><p className="mb-4">正在解析论文并整理精读内容，可能需要约一分钟…</p><Skeleton rows={4} /></div>
-      : error ? <div role="alert" className="space-y-4"><p className="text-negative">{error}</p>
-        {(analysisId || documentId || sourceUrl) && <Button onClick={() => setRetry(n => n + 1)}>重试分析</Button>}</div>
+    {!analysisId && !documentId && !sourceUrl ? <PaperSourceForm
+      onAnalyze={url => navigate(`/papers?url=${encodeURIComponent(url)}`)}
+      onImport={() => setImportOpen(true)}
+    /> : loading ? <div role="status" aria-live="polite"><p className="mb-4 text-sm text-muted">正在解析论文并整理精读内容，通常需要约一分钟，可以先离开去做别的，回来再看。</p><Skeleton rows={4} /></div>
+      : error ? <EmptyState title="论文分析失败" description={error}
+        action={<div className="flex flex-wrap items-center justify-center gap-2">
+          <Button onClick={() => setRetry(n => n + 1)}>重试分析</Button>
+          <Link to="/papers" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">换一篇论文</Link>
+        </div>} />
       : paper && <div className="space-y-8">
         <div className="space-y-3">
           {source && <a href={source} target="_blank" rel="noreferrer" className="break-all text-sm underline underline-offset-4">查看原文</a>}

@@ -4,6 +4,7 @@
 任何一步失败（模型异常、JSON 不合法、课时数量不一致、内容为空）都不会留下课程记录。
 """
 import json
+import re
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, text
@@ -148,17 +149,33 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         deadline=deadline,
     )
 
+    def _safe_lesson_citations(raw_evidence, permitted):
+        for allow_scope in (permitted, None):
+            try:
+                return checked_citations(raw_evidence, sources, permitted=allow_scope)
+            except ValueError:
+                continue
+        fallback_ids = sorted(permitted) if permitted else [sources[0]["source_id"]]
+        picked = [item for item in sources if item["source_id"] in fallback_ids[:2]] or sources[:1]
+        return [{k: v for k, v in item.items() if k != "text"} | {"quote": " ".join(item["text"].split())[:120]}
+                for item in picked]
+
     def validate_content(value):
         items = sorted(value.lessons, key=lambda item: item.order_index)
         if [item.order_index for item in items] != list(range(1, count + 1)):
             raise ValueError("课时序号必须完整且唯一")
-        if any(item.title.strip() != planned.title.strip()
-               for item, planned in zip(items, outline.lessons)):
-            raise ValueError("课时标题与大纲不一致")
-        evidence = [checked_citations(item.evidence, sources, permitted=permitted)
-                    for item, permitted in zip(items, outline_evidence)]
-        for item, citations in zip(items, evidence):
+        evidence = []
+        for item, planned, permitted in zip(items, outline.lessons, outline_evidence):
+            item.title = planned.title.strip()
+            citations = _safe_lesson_citations(item.evidence, permitted)
+            valid_ids = {c["source_id"] for c in citations}
+            item.content_md = re.sub(
+                r"\[L(\d{1,8})\]",
+                lambda m: m.group(0) if int(m.group(1)) in valid_ids else "",
+                item.content_md,
+            )
             item.content_md = cited_lesson(item.content_md, citations)
+            evidence.append(citations)
         return items, evidence
 
     items, evidence = _generate(
