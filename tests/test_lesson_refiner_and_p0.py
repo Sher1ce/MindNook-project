@@ -370,7 +370,7 @@ def test_regenerate_whole_course_preserves_failed_plan_and_relinks_points(
     assert result["bootstrap_meta"]["degraded"] is False
     assert result["description"] == "新课程"
     assert result["lessons"][0]["id"] != old_id
-    assert calls == [(True, 6000), (False, 6000), (True, 6000)]
+    assert calls == [(True, 8192), (False, 8192), (True, 8192)]
     db_session.expire_all()
     assert db_session.scalar(select(CourseLesson.id).where(CourseLesson.id == old_id)) is None
     assert db_session.scalar(select(LessonPoint.point_id).where(
