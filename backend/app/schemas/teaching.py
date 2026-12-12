@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .common import Nonempty, Output, Timestamp
 from .content import Citation, SubjectOut, WebCitation
+from .course_planning import CourseOutline, CourseOutlineLesson
 from .quiz import QuizOut
 from .visualization import VizTeachExtensionV1
 
@@ -88,6 +89,7 @@ class CourseGenerateIn(BaseModel):
     document_ids: list[str] = Field(default_factory=list)
     subject_id: str | None = None
     goal: str | None = Field(default=None, max_length=500)
+    learner_level: str | None = Field(default=None, max_length=300)
     duration_hours: int = Field(default=8, ge=1, le=40)
 
 
@@ -130,23 +132,12 @@ class CourseTutorIn(BaseModel):
     stream: bool = True
 
 
-class CourseOutlineLesson(BaseModel):
-    title: Nonempty
-    evidence: list[dict] = Field(min_length=1, max_length=3)
-
-
-class CourseOutline(BaseModel):
-    title: Nonempty
-    description: str = ""
-    lessons: list[CourseOutlineLesson] = Field(min_length=4, max_length=8)
-
-
 class GeneratedCourseLesson(BaseModel):
     order_index: int = Field(ge=1)
     title: Nonempty
     objectives: list[Nonempty] = Field(default_factory=list, min_length=1)
     content_md: Nonempty
-    evidence: list[dict] = Field(min_length=1, max_length=3)
+    evidence: list[dict] = Field(default_factory=list, max_length=3)
 
 
 class GeneratedCourseLessons(BaseModel):

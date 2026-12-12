@@ -1,17 +1,18 @@
 import { MessageCircleQuestion } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { matchPath, useLocation } from "react-router-dom";
 import { useQuickAsk } from "./QuickAskContext";
 import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../exam/ExamMode";
 
 /**
  * 全局「问 AI」悬浮按钮。
- * 首页、对话页本身即为 Agent 主工作区，设置页右侧含成员操作栏，均不再重复显示悬浮按钮。
+ * 首页、对话页、设置页和自带专用答疑的课时页隐藏悬浮按钮。
  */
 export function QuickAskFab() {
   const { pathname } = useLocation();
   const { open, toggle } = useQuickAsk();
   const { locked } = useExamMode();
-  if (pathname === "/" || pathname.startsWith("/chat") || pathname.startsWith("/settings")) return null;
+  if (pathname === "/" || pathname.startsWith("/chat") || pathname.startsWith("/settings")
+      || matchPath("/courses/:courseId/lessons/:lessonId", pathname)) return null;
   return (
     <button
       type="button"

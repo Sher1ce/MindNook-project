@@ -188,7 +188,11 @@ function Navigation({
             onClick={() => { onNavigate?.(); onSearch(); }}>
             <Search size={16} className="shrink-0" aria-hidden="true" />
             <span className={labelClass}>全局搜索</span>
-            {!slim && !mobile && <kbd className="ml-auto text-xs opacity-75">⌃K</kbd>}
+            {!slim && !mobile && (
+              <kbd className="ml-auto rounded border border-line bg-ground px-1.5 py-0.5 font-sans text-[11px] leading-none text-muted">
+                Ctrl K
+              </kbd>
+            )}
           </button>
           <NavLink to="/" end title="首页" aria-label="首页" className={linkClass} onClick={onNavigate}>
             <Home size={16} className="shrink-0" aria-hidden="true" />

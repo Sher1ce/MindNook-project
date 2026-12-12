@@ -20,6 +20,7 @@ __all__ = [
     "AnswerCorrectionIn",
     "AnswerReference",
     "GradeResult",
+    "LessonGuidance",
     "SubmitOut",
     "QuizAttemptOut",
     "VariantOut",
@@ -173,6 +174,11 @@ class GradeResult(AnswerReference):
         return value
 
 
+class LessonGuidance(Output):
+    action: Literal["review_concept", "worked_example", "transfer_practice", "continue"]
+    question_id: str
+
+
 class SubmitOut(Output):
     quiz_id: str
     score: float
@@ -184,6 +190,7 @@ class SubmitOut(Output):
     pending_count: int = 0
     attempt_ref: QuizActionRef | None = None
     attempt_refs: list[QuizActionRef] = Field(default_factory=list)
+    lesson_guidance: LessonGuidance | None = None
 
 
 class QuizAttemptOut(Output):
@@ -196,6 +203,7 @@ class QuizAttemptOut(Output):
     answers: dict[str, str]
     results: list[GradeResult]
     snapshot_available: bool
+    lesson_guidance: LessonGuidance | None = None
 
 
 class VariantOut(Output):

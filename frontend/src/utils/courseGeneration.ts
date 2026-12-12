@@ -6,7 +6,8 @@ export interface PendingCourseGeneration { input: CourseGenerateInput; startedAt
 export function pendingCourseGeneration(): PendingCourseGeneration | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as PendingCourseGeneration | null;
-    return value?.input.request_id && Array.isArray(value.input.document_ids) && value.input.document_ids.length
+    return value?.input.request_id && Array.isArray(value.input.document_ids)
+      && (value.input.document_ids.length > 0 || Boolean(value.input.title?.trim() || value.input.goal?.trim()))
       ? value : null;
   } catch { return null; }
 }

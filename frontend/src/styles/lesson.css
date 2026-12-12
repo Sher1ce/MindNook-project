@@ -1,4 +1,29 @@
 /* Lesson typography, night-friendly code blocks & pure-CSS scroll progress. */
+.markdown-code-block {
+  --syntax-comment: #625953;
+  --syntax-keyword: #6d28d9;
+  --syntax-string: #20682d;
+  --syntax-number: #92400e;
+  --syntax-operator: #075985;
+  --syntax-function: #1d4ed8;
+}
+
+:root[data-theme="night"] .markdown-code-block {
+  --syntax-comment: #a8b1bf;
+  --syntax-keyword: #c4b5fd;
+  --syntax-string: #86efac;
+  --syntax-number: #fdba74;
+  --syntax-operator: #7dd3fc;
+  --syntax-function: #93c5fd;
+}
+
+.syntax-comment { color: var(--syntax-comment); font-style: italic; }
+.syntax-keyword { color: var(--syntax-keyword); }
+.syntax-string { color: var(--syntax-string); }
+.syntax-number { color: var(--syntax-number); }
+.syntax-operator { color: var(--syntax-operator); }
+.syntax-function { color: var(--syntax-function); }
+
 :root[data-theme="night"] .markdown pre {
   background: color-mix(in srgb, var(--surface) 88%, #000000);
   color: var(--text);

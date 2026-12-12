@@ -1,7 +1,10 @@
-import { BookOpen, Trash2 } from "lucide-react";
+import { ArrowRight, BookOpen, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Course } from "../api/types";
-import { courseLessonCount, coursePercent, formatCourseDate } from "../utils/courses";
+import {
+  courseActionLabel, courseCompletedCount, courseGroundingLabel, courseLessonCount,
+  courseNextLessonTitle, coursePercent, formatCourseDate,
+} from "../utils/courses";
 import { subjectStyle } from "../utils/colors";
 import { Card } from "./Card";
 import { CourseStatusBadge } from "./CourseStatusBadge";
@@ -9,13 +12,21 @@ import { ProgressBar } from "./ProgressBar";
 
 export function CourseCard({ course, onDelete }: { course: Course; onDelete?: (course: Course) => void }) {
   const total = courseLessonCount(course);
+  const completed = courseCompletedCount(course);
   const percent = coursePercent(course);
   const updated = formatCourseDate(course.updated_at ?? course.created_at);
   const summary = course.goal ?? course.description;
+  const nextTitle = courseNextLessonTitle(course);
+  const groundingLabel = courseGroundingLabel(course);
+  const actionLabel = courseActionLabel(course);
+  const sourceLabel = course.source_document_ids.length > 0
+    ? `${course.source_document_ids.length} 份资料`
+    : groundingLabel ?? "主题路径";
+
   const link = (
     <Link
       to={`/courses/${course.id}`}
-      className="block h-full min-w-0 rounded-panel"
+      className="group block h-full min-w-0 rounded-panel"
       aria-label={`打开课程：${course.title}`}
     >
       <Card interactive className="flex h-full flex-col gap-3">
@@ -26,20 +37,47 @@ export function CourseCard({ course, onDelete }: { course: Course; onDelete?: (c
           </span>
           <CourseStatusBadge status={course.status} />
         </div>
-        <h2 className="line-clamp-2 break-words text-base font-medium leading-6 text-text">{course.title}</h2>
+
+        <h2 className="line-clamp-2 break-words text-[17px] font-semibold leading-snug tracking-[-0.01em] text-text">
+          {course.title}
+        </h2>
+
         {summary && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{summary}</p>}
+
         <div className="mt-auto pt-2">
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <span className="text-[13px] text-muted">总进度</span>
-            <span className="num text-sm text-text">{percent}%</span>
-          </div>
-          <ProgressBar value={percent} label={`${course.title} 的学习进度`} />
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <BookOpen size={14} aria-hidden="true" />
-              <span className="num">{total}</span> 课时
+          <div className="mb-2 flex items-baseline justify-between gap-3 text-[13px]">
+            <span className="num text-muted">
+              {total > 0 ? `已学 ${completed} / ${total} 课时` : "待规划课时"}
+              {sourceLabel ? ` · ${sourceLabel}` : ""}
             </span>
-            {updated ? <span className="num">更新于 {updated}</span> : <span>查看课程</span>}
+            <span className="num shrink-0 text-sm font-medium text-text">{percent}%</span>
+          </div>
+          <ProgressBar
+            value={percent}
+            tone={course.status === "completed" ? "positive" : "accent"}
+            label={`${course.title} 的学习进度`}
+          />
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-rule pt-3 text-[13px]">
+            <span className="min-w-0 flex-1 truncate text-muted" title={nextTitle ?? updated ?? undefined}>
+              {nextTitle ? (
+                <>
+                  <BookOpen size={13} className="mr-1.5 inline-block -translate-y-px text-muted" aria-hidden="true" />
+                  下一节：{nextTitle}
+                </>
+              ) : updated ? (
+                <span className="num">更新于 {updated}</span>
+              ) : (
+                "按课时逐节推进"
+              )}
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-accent">
+              {actionLabel}
+              <ArrowRight
+                size={14}
+                aria-hidden="true"
+                className="transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none"
+              />
+            </span>
           </div>
         </div>
       </Card>
@@ -53,7 +91,7 @@ export function CourseCard({ course, onDelete }: { course: Course; onDelete?: (c
         type="button"
         aria-label="删除课程"
         title="删除课程"
-        className="absolute right-5 top-5 inline-flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-negative"
+        className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-control text-muted transition-colors duration-150 hover:bg-surface hover:text-negative motion-reduce:transition-none"
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

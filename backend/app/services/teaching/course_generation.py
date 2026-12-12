@@ -1,7 +1,6 @@
 """Admission, deadlines and bounded model recovery for course generation."""
 
 import json
-import re
 from contextlib import contextmanager
 from time import monotonic
 
@@ -15,16 +14,6 @@ from ..platform.heavy_work import COURSE_TIMEOUT_SECONDS, COURSE_WORK, heavy_wor
 
 class CourseGenerationTimeout(TimeoutError):
     pass
-
-
-def validate_tutorial_lesson(content: str) -> None:
-    sections = re.split(r"(?m)^##[ \t]+([^\n]+)\n", content)
-    required = {"核心概念": 28, "完整示例": 48, "易错点": 18, "独立练习": 20}
-    found = {name.strip(): body for name, body in zip(sections[1::2], sections[2::2])}
-    for name, minimum in required.items():
-        body = re.sub(r"\[L\d+\]", "", found.get(name, ""))
-        if sum(character.isalnum() for character in body) < minimum:
-            raise ValueError(f"讲义小节内容不足：{name}")
 
 
 def time_left(deadline: float) -> float:
@@ -62,8 +51,9 @@ def request_course_json(messages, parse, *, primary, recovery, deadline, failure
             if json_mode and recovery is not None and deadline is not None:
                 remaining -= min(recovery_timeout, remaining / 3)
             if not json_mode:
+                constraint = f"上次未满足的要求：{error}。" if type(error) is ValueError else ""
                 attempt_messages = [*messages, {"role": "user", "content":
-                    "请用简洁的正文完成请求，保留要求的全部课时、字段及可核对的证据。只返回 JSON 对象。"}]
+                    f"{constraint}请用简洁的正文完成请求，保留要求的全部字段及可核对的证据。只返回 JSON 对象。"}]
             raw = model_factory().chat_once(attempt_messages, json_mode=json_mode,
                                             max_tokens=max_tokens, timeout=min(remaining, cap))
             result = parse(raw)

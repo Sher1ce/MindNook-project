@@ -13,7 +13,8 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from ..platform.auth_context import current_user_id
-from ...models import Course, KnowledgeEvidence, KnowledgePoint, now
+from ...models import Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, now
+from ...schemas import LessonGuidance
 from ..knowledge.mastery_policy import is_weak, level_index, status_of
 
 DIFFICULTIES = ("easy", "medium", "hard")
@@ -31,6 +32,39 @@ _ALIASES = {
     "medium": "medium", "中等": "medium", "普通": "medium",
     "hard": "hard", "困难": "hard", "进阶": "hard",
 }
+
+
+def lesson_for_practice(db, quiz) -> CourseLesson | None:
+    return db.scalar(select(CourseLesson).join(Course).where(
+        CourseLesson.quiz_id == quiz.id, CourseLesson.user_id == quiz.user_id,
+        Course.user_id == quiz.user_id,
+    ).limit(1))
+
+
+def lesson_guidance(db, quiz, results) -> LessonGuidance | None:
+    """Derive a next step from an owned lesson's graded response without writing evidence."""
+    if not results or quiz.activity_kind == "summative":
+        return None
+    graded = [item for item in results if item.get("grading_status", "graded") == "graded"
+              and str(item.get("your_answer") or "").strip() and item.get("question_id")
+              and isinstance(item.get("correct"), bool)]
+    if not graded:
+        return None
+    lesson = lesson_for_practice(db, quiz)
+    if lesson is None:
+        return None
+    wrong = [item for item in graded if not item["correct"]]
+    if wrong:
+        action = "review_concept" if len(wrong) > 1 and len(wrong) * 2 >= len(graded) else "worked_example"
+        return LessonGuidance(action=action, question_id=wrong[0]["question_id"])
+    if len(graded) != len(results):
+        return None
+    assisted = next((item for item in graded if item.get("used_hint") or item.get("used_answer")
+                     or item.get("confidence_level") in {"guessed", "eliminated"}), None)
+    if assisted is not None:
+        return LessonGuidance(action="worked_example", question_id=assisted["question_id"])
+    action = "continue" if lesson.status == "completed" else "transfer_practice"
+    return LessonGuidance(action=action, question_id=graded[0]["question_id"])
 
 DIFFICULTY_RULES = {
     "easy": (

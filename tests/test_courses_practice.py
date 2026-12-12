@@ -11,14 +11,14 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app import db
 from app.llm import FakeLLM, LLMError
-from app.models import Chunk, Course, CourseLesson, Document, Quiz, QuizAttempt, now
+from app.models import Chunk, Course, CourseLesson, Document, KnowledgeEvidence, Quiz, QuizAttempt, now
 from app.schemas import CourseGenerateIn
 from app.services.teaching import courses
 from test_courses import generate_course
 
 
-def test_start_complete_and_progress(client, document):
-    data = generate_course(client, document)
+def test_start_complete_and_progress(client, course_document):
+    data = generate_course(client, course_document)
     course_id = data["id"]
     lessons = data["lessons"]
 
@@ -94,7 +94,14 @@ def test_exercise_generates_quiz_and_supports_grading(client, document):
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["score"] == 100
     assert submitted.json()["correct_count"] == submitted.json()["total"] == len(quiz["questions"])
+    guidance = {"action": "transfer_practice", "question_id": quiz["questions"][0]["id"]}
+    assert submitted.json()["lesson_guidance"] == guidance
+    assert client.get(f"/api/quizzes/{quiz['id']}").json()["last_attempt"]["lesson_guidance"] == guidance
+    assert client.get(f"/api/courses/{course_id}/progress").json()["completed"] == 0
     assert client.get("/api/review/items").json() == []
+    transfer = client.post(f"/api/quizzes/{quiz['id']}/questions/{guidance['question_id']}/variant")
+    assert transfer.status_code == 200, transfer.text
+    assert "answer" not in transfer.json()["question"]
 
     again = client.post(f"/api/courses/{course_id}/lessons/{lesson['id']}/exercise")
     assert again.status_code == 200
@@ -103,7 +110,66 @@ def test_exercise_generates_quiz_and_supports_grading(client, document):
                               json={"regenerate": True, "expected_quiz_id": quiz["id"]})
     assert regenerated.status_code == 200
     assert regenerated.json()["quiz_id"] != quiz["id"]
-    assert client.get(f"/api/quizzes/{quiz['id']}").status_code == 200
+    old_quiz = client.get(f"/api/quizzes/{quiz['id']}")
+    assert old_quiz.status_code == 200
+    assert old_quiz.json()["last_attempt"]["lesson_guidance"] is None
+
+
+def test_lesson_guidance_distinguishes_errors_and_assisted_success(client, document):
+    data = generate_course(client, document)
+    course_id, lesson_id = data["id"], data["lessons"][0]["id"]
+    quiz = client.post(f"/api/courses/{course_id}/lessons/{lesson_id}/exercise").json()["quiz"]
+    questions = quiz["questions"]
+    correct = [{"question_id": question["id"], "answer": "A" if question["type"] == "single_choice" else "true"}
+               for question in questions]
+    incorrect = [{**answer, "answer": "B" if question["type"] == "single_choice" else "false"}
+                 for question, answer in zip(questions, correct)]
+    url = f"/api/quizzes/{quiz['id']}/submit"
+    review = client.post(url, json={"answers": incorrect}).json()
+    assert review["lesson_guidance"] == {"action": "review_concept", "question_id": questions[0]["id"]}
+    example = client.post(url, json={"answers": [incorrect[0], *correct[1:]]}).json()
+    assert example["lesson_guidance"] == {"action": "worked_example", "question_id": questions[0]["id"]}
+    assisted = client.post(url, json={"answers": [*correct[:-1], {**correct[-1], "used_hint": True}]}).json()
+    assert assisted["lesson_guidance"] == {"action": "worked_example", "question_id": questions[-1]["id"]}
+    assert client.get(f"/api/courses/{course_id}/progress").json()["completed"] == 0
+
+
+def test_topic_course_practice_uses_its_lecture_without_creating_a_document(client):
+    generated = client.post("/api/courses/generate", json={
+        "title": "Python 入门", "goal": "用条件和循环整理文件", "duration_hours": 4,
+    })
+    assert generated.status_code == 200, generated.text
+    course = generated.json()
+    lesson = course["lessons"][0]
+    exercise = client.post(f"/api/courses/{course['id']}/lessons/{lesson['id']}/exercise")
+    assert exercise.status_code == 200, exercise.text
+    quiz = exercise.json()["quiz"]
+    assert all(item["source_document_id"] is None for item in quiz["questions"])
+    answers = [{"question_id": item["id"], "answer": "A" if item["type"] == "single_choice" else "true"}
+               for item in quiz["questions"]]
+    submit = client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": answers})
+    assert submit.status_code == 200, submit.text
+    guidance = submit.json()["lesson_guidance"]
+    assert guidance["action"] == "transfer_practice"
+    variant = client.post(f"/api/quizzes/{quiz['id']}/questions/{guidance['question_id']}/variant")
+    assert variant.status_code == 200, variant.text
+    assert variant.json()["question"]["source_document_id"] is None
+    variant_data = variant.json()
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+            KnowledgeEvidence.question_id == variant_data["question"]["id"],
+        )) == 0
+    answer = "A" if variant_data["question"]["type"] == "single_choice" else "true"
+    graded = client.post(f"/api/quizzes/{variant_data['quiz_id']}/submit", json={
+        "source": "variant", "answers": [{"question_id": variant_data["question"]["id"], "answer": answer}],
+    })
+    assert graded.status_code == 200, graded.text
+    assert graded.json()["results"][0]["correct"] is True
+    with db.SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Document)) == 0
+        assert session.scalar(select(func.count()).select_from(KnowledgeEvidence).where(
+            KnowledgeEvidence.question_id == variant_data["question"]["id"], KnowledgeEvidence.source == "variant",
+        )) >= 1
 
 
 def test_delete_course_cascades_lessons_and_keeps_quiz(client, document):
@@ -345,8 +411,8 @@ def test_stale_course_write_rolls_back_lesson(client, document):
 
 
 @pytest.mark.parametrize("same_lesson", [False, True])
-def test_concurrent_complete_conflict_can_be_retried(client, document, monkeypatch, same_lesson):
-    data = generate_course(client, document)
+def test_concurrent_complete_conflict_can_be_retried(client, course_document, monkeypatch, same_lesson):
+    data = generate_course(client, course_document)
     paths = [f"/api/courses/{data['id']}/lessons/{data['lessons'][index]['id']}/complete"
              for index in (0, 0 if same_lesson else 1)]
     original = courses.course_lessons

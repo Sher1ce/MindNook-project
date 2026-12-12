@@ -9,7 +9,7 @@ from threading import Barrier
 import pytest
 from sqlalchemy import select
 
-from app.llm import LLMError
+from app.llm import FakeLLM, LLMError
 from app.models import Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, LessonPoint, Subject
 from app.services.agent import agent_engine, ai_tools, research
 from app.services.agent.llm import ToolReply
@@ -279,7 +279,7 @@ def test_general_syllabus_recovery_fills_missing_content_and_preserves_order(mon
     plan = course_bootstrap._general_course_plan(course_bootstrap.CourseBootstrapIn(title="数据结构"), None)
     assert modes == [True, False]
     assert [lesson["title"] for lesson in plan["lessons"]] == topics
-    assert not plan["degraded"] and not plan["partial_fallback"]
+    assert plan["degraded"] and plan["partial_fallback"]
     assert all("解释元素的存储和取出顺序" in lesson["content_md"] for lesson in plan["lessons"])
 
 
@@ -348,16 +348,18 @@ def test_regenerate_whole_course_preserves_failed_plan_and_relinks_points(
     calls = []
     fail = True
 
-    class Model:
+    class Model(FakeLLM):
         def chat_once(self, messages, *, json_mode, max_tokens, **kwargs):
             calls.append((json_mode, max_tokens))
             if fail:
                 raise LLMError("offline")
-            assert json.loads(messages[-1]["content"])["lesson_count"] == 4
-            return json.dumps({"description": "新课程", "lessons": [
-                {"title": title, "objectives": ["认识基本结构"], "content_md": "这是已有完整讲义。" * 8}
-                for title in ("二叉树", "图", "哈希表")
-            ]})
+            if "任务：课程大纲" in messages[0]["content"]:
+                assert json.loads(messages[1]["content"])["lesson_count"] == 4
+                return json.dumps({"title": "数据结构", "description": "新课程", "lessons": [
+                    {"title": title, "objectives": [f"解释{focus}的关键条件"], "assessment_focus": focus}
+                    for title, focus in (("二叉树", "二叉树"), ("图", "图遍历"), ("哈希表", "哈希表"))
+                ]})
+            return super().chat_once(messages, json_mode=json_mode, max_tokens=max_tokens, **kwargs)
 
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
     failed = client.post(url)
@@ -370,7 +372,7 @@ def test_regenerate_whole_course_preserves_failed_plan_and_relinks_points(
     assert result["bootstrap_meta"]["degraded"] is False
     assert result["description"] == "新课程"
     assert result["lessons"][0]["id"] != old_id
-    assert calls == [(True, 8192), (False, 8192), (True, 8192)]
+    assert calls == [(True, 8192), (False, 8192), (True, 8192), (True, 4600), (True, 4600)]
     db_session.expire_all()
     assert db_session.scalar(select(CourseLesson.id).where(CourseLesson.id == old_id)) is None
     assert db_session.scalar(select(LessonPoint.point_id).where(

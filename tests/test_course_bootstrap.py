@@ -75,9 +75,10 @@ def test_bootstrap_timeout_recovers_or_leaves_request_retryable(client, db_sessi
 
     class Model(FakeLLM):
         def chat_once(self, messages, *, json_mode, timeout, **kwargs):
-            calls.append((json_mode, timeout))
-            if json_mode or not recovery_succeeds:
-                raise TimeoutError("provider timeout")
+            if "任务：课程大纲" in messages[0]["content"]:
+                calls.append((json_mode, timeout))
+                if json_mode or not recovery_succeeds:
+                    raise TimeoutError("provider timeout")
             return super().chat_once(messages, json_mode=json_mode, timeout=timeout, **kwargs)
 
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
@@ -89,7 +90,7 @@ def test_bootstrap_timeout_recovers_or_leaves_request_retryable(client, db_sessi
         assert response.status_code == 200, response.text
         course = response.json()
         assert not course["bootstrap_meta"]["degraded"]
-        assert all("微检查" in lesson["content_md"] for lesson in course["lessons"])
+        assert all("独立练习" in lesson["content_md"] for lesson in course["lessons"])
     else:
         assert response.status_code == 504 and "重试" in response.json()["detail"]
         assert list(db_session.scalars(select(Course.id))) == []

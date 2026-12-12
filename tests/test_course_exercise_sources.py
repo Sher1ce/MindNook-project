@@ -10,6 +10,7 @@ from app import db
 from app.llm import FakeLLM
 from app.models import Chunk, Quiz
 from app.services.teaching import courses
+from test_courses import document as document
 from test_courses import generate_course
 
 

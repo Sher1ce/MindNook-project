@@ -366,8 +366,22 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   detail: ThoughtDetail;
 }) {
   const [expanded, setExpanded] = useState(streaming);
+  const [liveSec, setLiveSec] = useState(0);
+  const startRef = useRef<number>(Date.now());
   const stepsId = useId();
   useLayoutEffect(() => setExpanded(streaming), [streaming]);
+  useEffect(() => {
+    if (!streaming) {
+      setLiveSec(0);
+      return;
+    }
+    startRef.current = Date.now();
+    setLiveSec(0);
+    const timer = window.setInterval(() => {
+      setLiveSec(Math.floor((Date.now() - startRef.current) / 1000));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [streaming]);
   const stages = message.stages ?? [];
   const traces = message.tool_trace ?? [];
   const minimal = detail === "minimal";
@@ -388,7 +402,13 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   const label = (
     <span role={streaming ? "status" : undefined} data-shimmer={streaming ? liveText : undefined}
       className="agent-thinking-live inline-flex min-w-0 items-center gap-1.5 truncate tabular-nums">
+      {streaming && (
+        <span className="claude-pulse-dots shrink-0" aria-hidden="true">
+          <span /><span /><span />
+        </span>
+      )}
       <span className="truncate">{streaming ? liveText : summaryText}</span>
+      {streaming && liveSec > 0 && <span className="shrink-0 text-xs text-muted">{liveSec}秒</span>}
       {seal && <span className={`shrink-0 font-medium ${seal.className}`}>· {seal.label}</span>}
     </span>
   );
@@ -398,23 +418,23 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   return (
     <div className="agent-trace mb-3 max-w-full">
       <button type="button" aria-controls={stepsId} aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}
-        className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-[13px] text-muted hover:bg-surface">
+        className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-[13px] text-muted transition-colors hover:bg-surface">
         {label}
         <ChevronDown size={14} aria-hidden="true" className="agent-trace-chevron shrink-0" />
       </button>
       <div id={stepsId} className="agent-trace-steps" data-expanded={expanded} aria-hidden={!expanded}>
         {stages.length > 0 && (
-          <ol className="mt-2 space-y-2 border-l border-line pl-3 text-[13px] text-muted">
+          <ol className="claude-trace-rail mt-2 space-y-2 text-[13px] text-muted">
             {stages.map((stage, index) => {
               const nextAt = stages[index + 1]?.at ?? elapsed;
               const duration = nextAt !== undefined && stage.at !== undefined ? nextAt - stage.at : null;
               const warning = stage.reason_code === "TIMEOUT" ? "工具超时" : stage.status === "unavailable" ? "工具不可用" : null;
               return (
-                <li key={index} className="break-words">
+                <li key={index} className="claude-trace-step break-words">
                   {stageText(stage)}
                   {warning && <span role="img" aria-label={warning} title={warning} className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle text-warning" />}
                   {stage.page !== undefined && stage.stage !== "fetch" && <span> · 第 {stage.page} 页</span>}
-                  {full && stage.tools?.length ? <p className="text-text">{stage.tools.join(" · ")}</p> : null}
+                  {full && stage.tools?.length ? <p className="font-mono text-xs text-text">{stage.tools.join(" · ")}</p> : null}
                   {full && duration !== null && duration >= 0 && <span className="ml-2 tabular-nums">{(duration / 1000).toFixed(1)} 秒</span>}
                 </li>
               );

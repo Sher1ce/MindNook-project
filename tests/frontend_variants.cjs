@@ -16,6 +16,8 @@ async function bundle(contents, mockApi = true) {
       if (mockApi) build.onLoad({ filter: /api[/\\]client\.ts$/ }, () => ({ loader: 'js', contents: `
         export const api = global.__variantApi;
         export const documentRawUrl = id => '/documents/' + id;
+        export const downloadBlob = () => {};
+        export const onExamAnswersRevealed = () => () => {};
         export class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
         export class ExamApiError extends ApiError { constructor(status, code, message, body = {}) { super(status, message); this.code = code; this.body = body; } }
         export const newIdempotencyKey = () => 'test-key';

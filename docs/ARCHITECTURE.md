@@ -158,9 +158,11 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 2C2G 容器内，PDF/ArXiv 解析（同步上传、后台入库、重建索引、论文下载解析）和 PDF 弱页检测、页图渲染、补识与课程生成共享一个进程内名额。同步请求满载返回 503 并带 `Retry-After: 2`。同一工作线程内的嵌套 PDF 处理复用名额。
 后台文档已提交为 `processing`，满载时保留文件及状态，由应用的单线程入库执行器定期重试，进程重启时沿用待处理文档恢复流程。
 
-课程生成覆盖整课生成、冷启动、整课及单节讲义重生成和智能体建课工具。课程生成使用最多 120 秒的截止时间，智能体工具沿用更早的调用截止时间。含资料的整课生成各用一次模型调用校验大纲与讲义，冷启动最多调用两次。同步超时返回 504，智能体工具沿用可重试信封，执行中的工作在真正结束时释放名额。已持久化的同请求 ID 可直接回放。冷启动和资料挂载的请求、响应模型拆到 `backend/app/schemas/course_bootstrap.py`，归教域。应用入口负责后台重试生命周期与 HTTP 超时映射。
+课程生成覆盖整课生成、冷启动、整课及单节讲义重生成和智能体建课工具，截止时间最多 120 秒。智能体工具沿用更早的调用截止时间。普通建课先规划目标与大纲，再分批生成讲义。有资料路径按证据覆盖限制课时，按目标从已选资料补取同节上下文。通用路径使用学时和学习基础规划。两条路径执行同一教学质量校验，各模型请求可补试一次。专用目录与真题冷启动仍保留考纲及考频契约。同步超时返回 504，智能体工具沿用可重试信封，执行中的工作在真正结束时释放名额。已持久化的同请求 ID 可直接回放。冷启动和资料挂载的请求、响应模型位于 `backend/app/schemas/course_bootstrap.py`，归教域。
 
 ## 完整模块归属
+
+`backend/app/schemas/course_planning.py` 定义教域共用的模型大纲契约，依赖共享基础类型 `backend/app/schemas/common.py`。`schemas/teaching.py` 保留既有导入路径。
 
 v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执。复习历史、排期、既有证据入口与轮次回执同事务提交，R7 完成账继续校验原作答引用。微积分迁移使用教域白名单契约 `backend/app/schemas/slope_transfer.py`，复用课程题库、判分、考试锁及 `IdempotentRequest` 存服务端题面绑定与回执。公开字段见 [v3.8 Phase 2/3 API 契约](checkpoints/v3.8-phase23-api.md)。
 
@@ -226,7 +228,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/teaching/plan_policy.py` | 教 | service | R7 三类到期事实接入、全日分钟/SRS 配额、slot/cycle 合并、生词与模式策略；关闭开关保留旧合并 |
 | `backend/app/services/teaching/plan_completion.py` | 教 | service | R7 已提交动作回执核验、canonical 义务防重、完成账与 v1/v2 兼容读取；只写 DailyTaskCompletion，不写完成事件 |
 | `backend/app/services/teaching/plan_execution.py` | 教 | service | R7 签名令牌、执行来源/slot/cycle 验证、事务配额与写锁；不取代复域状态机 |
-| `backend/app/services/teaching/adaptive.py` | 教 | service | 六档/七天证据决定难度/题量/提示，兼容旧状态词 |
+| `backend/app/services/teaching/adaptive.py` | 教 | service | 六档/七天证据决定难度、题量和提示；按已判分的课时练习推导下一步 |
 | `backend/app/services/agent/ai_contract.py` | shared | service | ToolResult 信封/失败 reason_code/SafeErrorEnum/预算与体积契约，不读写业务表 |
 | `backend/app/services/agent/ai_tools.py` | shared | service | AI 工具注册与执行入口，统一参数校验、权限投影、超时、预算、16KiB 截断与审计 |
 | `backend/app/services/agent/ai_tools_helpers.py` | shared | service | AI 只读工具格式化、预算截断与参数解析辅助函数（从 ai_tools.py 拆分） |
@@ -253,8 +255,10 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/platform/heavy_work.py` | shared | service | 单 worker 重任务准入、满载重试契约与课程超时上限 |
 | `backend/app/services/materials/content_search.py` | 资 | service | 资料正文级搜索：FTS5 优先、无索引/无命中 LIKE 降级并标注 engine |
 | `backend/app/services/teaching/course_bootstrap.py` | 教 | service | 极简冷启动建课（outline_only/exam_reverse/hybrid）、先修知识点拓扑与盲区提示、随学随拍（Just-in-Time Grounding）挂载材料升级为 grounded |
-| `backend/app/services/teaching/course_evidence.py` | 教 | service | 提取课程范围内的资料片段，校验原文引用，并在保存前复核来源 |
+| `backend/app/services/teaching/course_evidence.py` | 教 | service | 区分资料用途、合并教学主题、按课检索与补取同节片段，保存前复核原文 |
 | `backend/app/services/teaching/course_generation.py` | 教 | service | 课程生成的名额、截止时间、限时恢复与失败回滚 |
+| `backend/app/services/teaching/course_planning.py` | 教 | service | 资料建课与通用建课的大纲契约、分批生成和草稿回退 |
+| `backend/app/services/teaching/course_quality.py` | 教 | service | 校验可观察目标、出处与论断对应、可复核示例和未揭示答案的独立练习 |
 | `backend/app/services/materials/document_scope.py` | 资 | service | 只读反推资料课程/讲次归属（课程来源/课时标记/标题/章节），无法判定返回空与 reason |
 | `backend/app/services/teaching/courses.py` | 教 | service | 大纲/讲义生成、课时状态/进度/练习，生成成功后统一写事务 |
 | `backend/app/services/teaching/lesson_refiner.py` | 教 | service | 单节讲义重写与例题扩写，修复旧课程及知识点的学科归属 |
@@ -542,7 +546,9 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/teaching/answer_key.py` | 资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/sections.py` |
 | `backend/app/services/teaching/course_bootstrap.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/teaching/course_evidence.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py` |
-| `backend/app/services/teaching/courses.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/prompts.py` |
+| `backend/app/services/teaching/course_planning.py` | shared `backend/app/services/platform/prompts.py`<br>教 `backend/app/services/teaching/course_evidence.py`<br>教 `backend/app/services/teaching/course_generation.py`<br>教 `backend/app/services/teaching/course_quality.py` |
+| `backend/app/services/teaching/course_quality.py` | 教 `backend/app/services/teaching/course_evidence.py` |
+| `backend/app/services/teaching/courses.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>教 `backend/app/services/teaching/course_planning.py` |
 | `backend/app/services/teaching/lesson_refiner.py` | 教：复用教域建课、课程进度和考试保护服务<br>教 `backend/app/services/teaching/course_generation.py` |
 | `backend/app/services/teaching/daily_plan.py` | 知 `backend/app/services/knowledge/profile.py`<br>复 `backend/app/services/review/srs.py` |
 | `backend/app/services/teaching/daily_plan_tasks.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/knowledge_prerequisites.py`<br>知 `backend/app/services/knowledge/mastery_policy.py`<br>复 `backend/app/services/review/mistake_states.py`<br>复 `backend/app/services/review/review_queue.py` |

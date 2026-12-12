@@ -126,31 +126,36 @@ def test_memory_write_merges_and_formal_resolution_stops_decay(db_session):
 
 
 def test_zero_material_generation_public_route_uses_structured_model(client, monkeypatch):
-    def chat_once(messages, **kwargs):
-        payload = json.loads(messages[1]["content"])
-        assert payload == {"title": "函数复合", "goal": "掌握链式法则", "lesson_count": 4}
-        return json.dumps({"description": "函数复合与求导", "lessons": [
-            {"title": title, "objectives": ["解释关键条件"],
-             "content_md": "从内函数开始识别复合结构。例如 sin(x²) 的外函数是 sin，内函数是 x²。求导时要乘以内函数的导数。",
-             "micro_checks": ["指出 sin(x²) 的内函数。"]}
-            for title in ("函数复合", "链式法则", "多层复合", "反例")
-        ]})
+    titles = ("函数复合", "链式法则", "多层复合", "反例")
+    stages = []
 
-    class Model:
-        def chat_once(self, *args, **kwargs):
-            return chat_once(*args, **kwargs)
+    class Model(FakeLLM):
+        def chat_once(self, messages, **kwargs):
+            payload = json.loads(messages[1]["content"])
+            if "任务：课程大纲" in messages[0]["content"]:
+                assert payload == {"title": "函数复合", "goal": "掌握链式法则", "lesson_count": 4,
+                                   "duration_hours": 4, "learner_level": "会计算简单导数", "sources": []}
+                stages.append("outline")
+                return json.dumps({"title": "函数复合", "description": "函数复合与求导", "lessons": [
+                    {"title": title, "objectives": [f"解释{title}的关键条件"], "assessment_focus": title}
+                    for title in titles
+                ]})
+            stages.append("lesson")
+            assert all(not lesson["sources"] for lesson in payload["lessons"])
+            return super().chat_once(messages, **kwargs)
 
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
     response = client.post("/api/courses/generate", json={
         "title": "函数复合", "goal": "掌握链式法则", "document_ids": [], "duration_hours": 4,
-        "request_id": "q4-function-composition",
+        "request_id": "q4-function-composition", "learner_level": "会计算简单导数",
     })
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["title"] == "函数复合" and payload["source_document_ids"] == []
     assert not payload["bootstrap_meta"]["degraded"]
-    assert [lesson["title"] for lesson in payload["lessons"]] == ["函数复合", "链式法则", "多层复合", "反例"]
-    assert all("微检查" in lesson["content_md"] and "[通用]" in lesson["content_md"] for lesson in payload["lessons"])
+    assert [lesson["title"] for lesson in payload["lessons"]] == list(titles)
+    assert stages == ["outline", "lesson", "lesson"]
+    assert all("独立练习" in lesson["content_md"] and "[通用]" in lesson["content_md"] for lesson in payload["lessons"])
     assert client.get(f"/api/courses/{payload['id']}").json()["id"] == payload["id"]
 
 
@@ -176,7 +181,7 @@ def test_general_course_accepts_fenced_json_with_five_distinct_lessons(monkeypat
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
     body = course_bootstrap.CourseBootstrapIn(title="Go 基础语法", duration_hours=8)
     plan = course_bootstrap._general_course_plan(body, None)
-    assert plan["degraded"] is False
+    assert plan["degraded"] is True
     assert [lesson["title"] for lesson in plan["lessons"]] == titles
     assert all("x := 1" in lesson["content_md"] for lesson in plan["lessons"])
 
@@ -194,7 +199,7 @@ def test_general_course_retries_without_json_mode(monkeypatch):
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
     body = course_bootstrap.CourseBootstrapIn(title="Go 基础语法")
     plan = course_bootstrap._general_course_plan(body, monotonic() + 60)
-    assert plan["degraded"] is False
+    assert plan["degraded"] is True
     assert [mode for mode, _ in calls] == [True, False]
     assert 10 < calls[1][1] <= calls[0][1] <= 60
 

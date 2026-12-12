@@ -22,6 +22,7 @@ class CourseBootstrapIn(BaseModel):
     exam_text: str | None = Field(default=None, max_length=20000)
     document_ids: list[str] = Field(default_factory=list, max_length=20)
     goal: str | None = Field(default=None, max_length=500)
+    learner_level: str | None = Field(default=None, max_length=300)
     duration_hours: int = Field(default=8, ge=1, le=40)
 
 

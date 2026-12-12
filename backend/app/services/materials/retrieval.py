@@ -87,32 +87,17 @@ def retrieve_many(session: Session, queries: list[str], document_ids: list[str] 
     if not k:
         return _no_hits(queries, started, "zero_limit")
     user_id = user_id or current_user_id()
-    scope = [active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id,
-             Document.status == "ready", Document.superseded_by.is_(None)]
-    if not include_answer_keys:
-        tags = func.json_each(Document.tags).table_valued("value")
-        scope.extend([
-            func.coalesce(Document.doc_role, "").not_in(ANSWER_ROLES),
-            ~or_(Document.title.in_(ANSWER_ROLES), Document.title.regexp_match(_ANSWER_TITLE_PATTERN)),
-            ~or_(func.coalesce(Document.filename, "").in_(ANSWER_ROLES),
-                 func.coalesce(Document.filename, "").regexp_match(_ANSWER_TITLE_PATTERN)),
-            ~select(1).select_from(tags).where(
-                tags.c.value.in_(ANSWER_ROLES) | cast(tags.c.value, String).regexp_match(_ANSWER_TITLE_PATTERN),
-            ).exists(),
-            ~func.coalesce(Chunk.heading, "").regexp_match(_ANSWER_BLOCK_PATTERN),
-            ~Chunk.text.regexp_match(_ANSWER_BLOCK_PATTERN),
-        ])
+    base = _scoped_chunks(user_id, include_answer_keys=include_answer_keys)
     if document_ids:
-        scope.append(Document.id.in_(document_ids))
+        base = base.where(Document.id.in_(document_ids))
     if subject_id is not None:
-        scope.append(Document.subject_id == subject_id)
+        base = base.where(Document.subject_id == subject_id)
     if section_filter is not None:
         section_filter = normalize_section(section_filter)
         if section_filter is None:
             return _no_hits(queries, started, "invalid_section")
-        scope.append(Chunk.section_id == section_filter)
+        base = base.where(Chunk.section_id == section_filter)
 
-    base = select(Chunk, Document.title).join(Document).where(*scope)
     recent_ids = []
     if any(not query.strip() for query in queries):
         recent_ids = list(session.scalars(base.with_only_columns(Chunk.id).order_by(
@@ -196,6 +181,66 @@ def retrieve_many(session: Session, queries: list[str], document_ids: list[str] 
             }
             _log_retrieval(metrics)
     return [list(hits_by_query.get(query, ())) for query in queries]
+
+
+def _scoped_chunks(user_id: str, *, include_answer_keys: bool = False):
+    base = select(Chunk, Document.title).join(Document).where(
+        active_chunk(), Chunk.user_id == user_id, Document.user_id == user_id,
+        Document.status == "ready", Document.superseded_by.is_(None),
+    )
+    if include_answer_keys:
+        return base
+    tags = func.json_each(Document.tags).table_valued("value")
+    return base.where(
+        func.coalesce(Document.doc_role, "").not_in(ANSWER_ROLES),
+        ~or_(Document.title.in_(ANSWER_ROLES), Document.title.regexp_match(_ANSWER_TITLE_PATTERN)),
+        ~or_(func.coalesce(Document.filename, "").in_(ANSWER_ROLES),
+             func.coalesce(Document.filename, "").regexp_match(_ANSWER_TITLE_PATTERN)),
+        ~select(1).select_from(tags).where(
+            tags.c.value.in_(ANSWER_ROLES) | cast(tags.c.value, String).regexp_match(_ANSWER_TITLE_PATTERN),
+        ).exists(),
+        ~func.coalesce(Chunk.heading, "").regexp_match(_ANSWER_BLOCK_PATTERN),
+        ~Chunk.text.regexp_match(_ANSWER_BLOCK_PATTERN),
+    )
+
+
+def scoped_course_chunks(session: Session, user_id: str, document_ids: list[str]) -> list[Hit]:
+    """Read a bounded, balanced sample in document order for syllabus coverage."""
+    limit = max(3, min(72, 360 // max(1, len(document_ids))))
+    base = _scoped_chunks(user_id).order_by(Chunk.ordinal, Chunk.id).limit(limit)
+    return [Hit(chunk, title) for doc_id in document_ids
+            for chunk, title in session.execute(base.where(Document.id == doc_id))
+            if chunk.locator and _is_safe_chunk(chunk, title)]
+
+
+def adjacent_course_chunks(session: Session, user_id: str, centers: list[Hit]) -> dict[str, list[Hit]]:
+    """Resolve immediate section neighbors to independent, attributable excerpts."""
+    keys = {(hit.chunk.document_id, hit.chunk.ordinal + offset) for hit in centers for offset in (-1, 1)}
+    if not keys:
+        return {}
+    rows = _scoped_chunks(user_id).where(tuple_(Chunk.document_id, Chunk.ordinal).in_(keys)).order_by(Chunk.id)
+    neighbors = {}
+    for chunk, title in session.execute(rows):
+        if chunk.locator and _is_safe_chunk(chunk, title):
+            neighbors.setdefault((chunk.document_id, chunk.ordinal), Hit(chunk, title))
+    result = {}
+    for hit in centers:
+        center = hit.chunk
+        result[center.id] = []
+        for offset in (-1, 1):
+            neighbor = neighbors.get((center.document_id, center.ordinal + offset))
+            if neighbor is None:
+                continue
+            chunk = neighbor.chunk
+            if center.section_id or chunk.section_id:
+                same_section = center.section_id == chunk.section_id and not (
+                    center.heading and chunk.heading and center.heading != chunk.heading
+                )
+            else:
+                same_section = bool(center.heading and center.heading == chunk.heading)
+            if same_section:
+                result[center.id].append(neighbor)
+    return result
 
 
 def _log_retrieval(metrics: dict) -> None:

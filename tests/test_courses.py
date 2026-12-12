@@ -15,9 +15,9 @@ from app.config import get_settings
 from app.llm import FakeLLM, LLMError
 from app.models import Chunk, Course, CourseLesson
 from app.schemas import CourseTutorIn
-from app.services.teaching import courses
 from app.services.agent import research
-from app.services.platform import heavy_work
+from app.services.platform import heavy_work, prompts
+from app.services.teaching import courses
 
 TUTOR_ANSWER = """## 考查要点
 本题主要考查本课核心公式的适用条件，需要掌握公式成立的前提。
@@ -43,6 +43,11 @@ TUTOR_ANSWER = """## 考查要点
 ## 易错点
 忽略适用条件。
 """
+
+
+@pytest.fixture
+def document(course_document):
+    return course_document
 
 
 def generate_course(client, document, **overrides):
@@ -141,7 +146,7 @@ def test_generate_failure_does_not_persist(client, document, monkeypatch):
     response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
     assert response.status_code == 502
     assert isinstance(response.json()["detail"], str) and response.json()["detail"]
-    assert len(calls) == 1  # 大纲失败后直接结束，未调用讲义模型
+    assert len(calls) == 2  # 大纲补试一次，未调用讲义模型
     assert client.get("/api/courses").json() == []
 
 
@@ -253,7 +258,7 @@ def test_generate_mismatched_lesson_count_does_not_persist(client, document, mon
     def short(self, messages, **kwargs):
         data = json.loads(original(self, messages, **kwargs))
         if "任务：课时内容" in messages[0]["content"]:
-            data["lessons"] = data["lessons"][:2]
+            data["lessons"] = data["lessons"][:1]
         return json.dumps(data, ensure_ascii=False)
 
     monkeypatch.setattr(FakeLLM, "chat", short)
@@ -283,22 +288,19 @@ def test_generate_rejects_unusable_lesson_content(client, document, monkeypatch,
     monkeypatch.setattr(FakeLLM, "chat", inconsistent)
     response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
     assert response.status_code == 502 and "重试" in response.json()["detail"]
-    assert len(stages) == 2
-    assert "任务：课程大纲" in stages[0] and "任务：课时内容" in stages[1]
+    assert len(stages) == 7
+    assert "任务：课程大纲" in stages[0] and all("任务：课时内容" in stage for stage in stages[1:])
     assert client.get("/api/courses").json() == []
 
 
 @pytest.mark.parametrize("defect", ["quote", "title", "source"])
-def test_generate_repairs_lesson_metadata_from_verified_sources(client, document, monkeypatch, defect):
+def test_generate_rejects_inconsistent_lesson_metadata(client, document, monkeypatch, defect):
     original = FakeLLM.chat
     invalid_quote = "资料中不存在的引用内容。"
     invalid_title = " 与大纲不同"
-    plan_titles = []
 
     def inconsistent(self, messages, **kwargs):
         data = json.loads(original(self, messages, **kwargs))
-        if "任务：课程大纲" in messages[0]["content"]:
-            plan_titles.extend(item["title"] for item in data["lessons"])
         if "任务：课时内容" in messages[0]["content"]:
             lesson = data["lessons"][0]
             if defect == "quote":
@@ -310,15 +312,9 @@ def test_generate_repairs_lesson_metadata_from_verified_sources(client, document
         return json.dumps(data, ensure_ascii=False)
 
     monkeypatch.setattr(FakeLLM, "chat", inconsistent)
-    data = generate_course(client, document)
-    assert [lesson["title"] for lesson in data["lessons"]] == plan_titles
-    with db.SessionLocal() as session:
-        for citation in data["bootstrap_meta"]["lesson_evidence"][0]:
-            assert citation["document_id"] == document["id"]
-            assert citation["source_id"] != 999
-            assert citation["quote"] != invalid_quote
-            chunk = session.get(Chunk, citation["chunk_id"])
-            assert citation["quote"] in " ".join(chunk.text.split())
+    response = client.post("/api/courses/generate", json={"document_ids": [document["id"]]})
+    assert response.status_code == 502
+    assert client.get("/api/courses").json() == []
 
 
 def test_patch_course_and_lesson(client, document):
@@ -490,7 +486,7 @@ def test_generate_concurrent_request_id(client, document, monkeypatch):
     original = FakeLLM.chat
 
     def synchronized(self, messages, **kwargs):
-        if messages[0]["content"] == courses.prompts.COURSE_OUTLINE:
+        if messages[0]["content"] == prompts.COURSE_OUTLINE:
             barrier.wait(timeout=10)
         return original(self, messages, **kwargs)
 

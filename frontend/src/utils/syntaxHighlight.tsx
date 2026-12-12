@@ -22,6 +22,7 @@ const LANGUAGE_LABELS: Record<string, string> = {
   bash: "Bash",
   zsh: "Zsh",
   powershell: "PowerShell",
+  pwsh: "PowerShell",
   ps1: "PowerShell",
   sql: "SQL",
   json: "JSON",
@@ -51,7 +52,7 @@ const KEYWORDS = new Set([
   "DELETE", "CREATE", "TABLE", "AS", "AND", "OR", "NOT", "NULL", "fn", "mut", "pub",
 ]);
 
-const HASH_COMMENT_LANGS = new Set(["py", "python", "sh", "bash", "zsh", "yaml", "yml"]);
+const HASH_COMMENT_LANGS = new Set(["py", "python", "sh", "bash", "zsh", "powershell", "pwsh", "ps1", "yaml", "yml"]);
 
 const TOKEN_RE =
   /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#(?:include|define|ifdef|ifndef|endif|pragma|if|elif|else)\b|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|<[A-Za-z0-9_./+-]+\.h(?:pp)?>|<(?:iostream|vector|string|algorithm|cmath|cstdio|cstdlib|cstring|map|set|queue|stack|memory)>|\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?(?:[fFlLuU]+)?\b|\b[A-Za-z_]\w*(?=\s*\()|\b[A-Za-z_]\w*\b|<<|>>|==|!=|<=|>=|\*=|\+=|-=|\+\+|--|->|::|=)/g;
@@ -81,25 +82,25 @@ export function highlightCode(code: string, language: string): ReactNode {
 
     let cls = "";
     if (token.startsWith("//") || token.startsWith("/*")) {
-      cls = "italic text-[#78716C]";
+      cls = "syntax-comment";
     } else if (token.startsWith("#")) {
       if (isHashComment) {
-        cls = "italic text-[#78716C]";
+        cls = "syntax-comment";
       } else if (/^#(?:include|define|ifdef|ifndef|endif|pragma|if|elif|else)\b/.test(token)) {
-        cls = "text-[#9333EA]";
+        cls = "syntax-keyword";
       }
     } else if (token.startsWith('"') || token.startsWith("'") || token.startsWith("`")) {
-      cls = "text-[#2E7D32]";
+      cls = "syntax-string";
     } else if (token.startsWith("<") && token.endsWith(">")) {
-      cls = "text-[#2E7D32]";
+      cls = "syntax-string";
     } else if (/^\d|^0[xX]/.test(token)) {
-      cls = "text-[#B45309]";
+      cls = "syntax-number";
     } else if (/^[<=!>*+\-/:]/.test(token)) {
-      cls = "text-[#0284C7]";
+      cls = "syntax-operator";
     } else if (KEYWORDS.has(token)) {
-      cls = "text-[#7C3AED]";
+      cls = "syntax-keyword";
     } else if (code[match.index + token.length] === "(" || /^\s*\(/.test(code.slice(match.index + token.length, match.index + token.length + 8))) {
-      cls = "text-[#2563EB]";
+      cls = "syntax-function";
     }
 
     if (cls) {

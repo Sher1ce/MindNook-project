@@ -1,0 +1,131 @@
+"""Validate the common lesson rubric before a draft is counted as a lesson."""
+
+import re
+
+from .course_evidence import teaching_terms
+
+_SECTION = re.compile(r"(?m)^##[ \t]+([^\n]+)\n")
+_CITATION = re.compile(r"\[L(\d{1,8})\]")
+_NUMBERS = re.compile(r"(?<![A-Za-z])\d+(?:\.\d+)?(?:[%％])?")
+_ACTION_GROUPS = (
+    re.compile(r"定位|找出|标出|指出|识别|判断|辨认|辨别|identify|find|locate", re.I),
+    re.compile(r"区分|比较|分类|对照|区别|对比|compare|classify|distinguish", re.I),
+    re.compile(r"计算|求出|写出|实现|改写|执行|运行|补全|编写|创建|生成|遍历|统计|累计|汇总|输出|打印|写入|更新|筛选|访问|calculate|implement|write|run", re.I),
+    re.compile(r"解释|说明|描述|论证|证明|归纳|分析|陈述|概括|describe|explain|argue|justify", re.I),
+    re.compile(r"应用|操作|选择|构造|验证|检验|设计|检查|测试|核对|使用.+(?:访问|更新|筛选|保存|读取|记录|定位)|用.+解决|apply|choose|construct|verify|design", re.I),
+)
+_EXAMPLE_PART = re.compile(
+    r"(?m)^\s*(?:[-*]\s+)?(?:\[通用\][ \t]*)?(?:\*\*)?"
+    r"(?:操作|运行)?(输入|步骤|结果|预期输出)(?:\*\*)?\s*[:：]\s*(?:\*\*)?",
+)
+_CONCRETE = re.compile(r"[\d`「『“\"=]|给定|假设|给出|用户|场景|情境|数据|代码|given|input|scenario", re.I)
+_SOLUTION = re.compile(
+    r"(?im)^\s*(?:(?:[-*#]|\*\*)\s*)*(?:参考)?(?:正确答案|答案|解析|解答|解法|评分锚点|answer|solution)"
+    r"(?:\s*[:：]|\s*$)|参考答案(?:为|是)|正确(?:结论|选项)(?:为|是)|应当选择[ABCD]",
+)
+_HEDGES = re.compile(r"总是|一定|必然|保证|完全|彻底|消除|杜绝|从不|绝不|不再|always|guarantees?|eliminates?|never", re.I)
+_NEGATION = re.compile(r"不能|不会|不等于|并非|无法|不可|不保证|cannot|does not|is not", re.I)
+_PLACEHOLDER = re.compile(r"讲义暂未生成|讲义尚未生成|后续补充|待补充|资料阅读草稿")
+
+
+def _actions(text: str) -> set[int]:
+    return {index for index, pattern in enumerate(_ACTION_GROUPS) if pattern.search(text)}
+
+
+def _covers_focus(text: str, focus: str) -> bool:
+    if focus.casefold() in text.casefold():
+        return True
+    focus_terms = teaching_terms(focus)
+    overlap = len(focus_terms & teaching_terms(text))
+    return bool(focus_terms) and overlap >= min(2, len(focus_terms)) and overlap / len(focus_terms) >= .30
+
+
+def validate_objectives(objectives: list[str], focus: str) -> None:
+    if len(focus.strip()) < 2 or not any(_actions(item) for item in objectives):
+        raise ValueError("学习目标必须说明可观察动作与本课检查要点")
+
+
+def _sections(content: str) -> dict[str, str]:
+    # Markdown inside a fenced example cannot replace a section or exercise.
+    masked = re.sub(r"(?ms)^ {0,3}(```+|~~~+)[^\n]*\n.*?^ {0,3}\1\s*$",
+                    lambda match: re.sub(r"(?m)^#", "＃", match.group()), content)
+    matches = list(_SECTION.finditer(masked))
+    return {match[1].strip(): content[match.end():matches[index + 1].start() if index + 1 < len(matches)
+                                    else len(content)].strip()
+            for index, match in enumerate(matches)}
+
+
+def _verify_example(example: str) -> None:
+    parts = _EXAMPLE_PART.split(example)
+    labels = parts[1::2]
+    if labels[:2] != ["输入", "步骤"] or not set(labels[2:]) & {"结果", "预期输出"}:
+        raise ValueError("示例需要独立的具体输入、过程和可核对结果")
+    given, steps, *outputs = parts[2::2]
+    result = "\n".join(outputs)
+    if (not _CONCRETE.search(given)
+            or sum(char.isalnum() for char in steps) < 12
+            or not re.search(r"[\w]|\[\s*\]|\{\s*\}", result)
+            or result.strip("。！.! \n") in {"完成", "成功", "正确", "见上"}
+            or given.strip() == result.strip()):
+        raise ValueError("示例需要独立的具体输入、过程和可核对结果")
+    if "```" in example and not re.search(r"(?m)^```\w+[\w+-]*\s*\n\S.*\n[\s\S]+?^```\s*$", example):
+        raise ValueError("代码示例需要完整的多行代码块和可核对结果")
+
+
+def _verify_exercise(exercise: str, example: str, objectives: list[str], focus: str) -> None:
+    exercise_terms = teaching_terms(exercise)
+    covers_objective = any(
+        len(exercise_terms & terms) >= max(2, len(terms) * .19)
+        for terms in map(teaching_terms, objectives)
+    )
+    if (not (_covers_focus(exercise, focus) or covers_objective) or not _CONCRETE.search(exercise)
+            or not _actions(exercise) & _actions(" ".join(objectives)) or _SOLUTION.search(exercise)
+            or _CITATION.search(exercise)):
+        raise ValueError("独立练习需要用新情境检查本课目标，且不得预置答案")
+    if any(line.strip(" -*") in example for line in exercise.splitlines() if len(line.strip(" -*")) >= 16):
+        raise ValueError("独立练习应使用新输入")
+
+
+def _supports(claim: str, quote: str) -> bool:
+    claim = _CITATION.sub("", claim)
+    verbatim = " ".join(claim.split()).lstrip("> ").rstrip(" 。.")
+    if len(verbatim) >= 12 and verbatim in quote:
+        return True
+    for term, pattern in (("程度", _HEDGES), ("否定", _NEGATION)):
+        left = {match.casefold() for match in pattern.findall(claim)}
+        right = {match.casefold() for match in pattern.findall(quote)}
+        if (term == "程度" and not left <= right) or (term == "否定" and bool(left) != bool(right)):
+            return False
+    if not set(_NUMBERS.findall(claim)) <= set(_NUMBERS.findall(quote)):
+        return False
+    terms, source_terms = teaching_terms(claim), teaching_terms(quote)
+    return len(terms & source_terms) >= min(5, len(terms)) and len(terms & source_terms) / max(1, len(terms)) >= .43
+
+
+def validate_lesson(content: str, objectives: list[str], focus: str, citations: list[dict]) -> None:
+    validate_objectives(objectives, focus)
+    if _PLACEHOLDER.search(content):
+        raise ValueError("讲义只有待补内容")
+    sections = _sections(content)
+    required = {"核心概念": 28, "完整示例": 48, "易错点": 18, "独立练习": 20}
+    for name, minimum in required.items():
+        if sum(character.isalnum() for character in sections.get(name, "")) < minimum:
+            raise ValueError(f"讲义小节内容不足：{name}")
+    _verify_example(sections["完整示例"])
+    _verify_exercise(sections["独立练习"], sections["完整示例"], objectives, focus)
+    claims = sections["核心概念"].splitlines()
+    by_id: dict[int, list[str]] = {}
+    for citation in citations:
+        by_id.setdefault(citation["source_id"], []).append(citation["quote"])
+    if not citations and (_CITATION.search(content) or "[通用]" not in content):
+        raise ValueError("通用讲义需要来源边界，不能附教材引用")
+    if citations:
+        if not any(_CITATION.search(line) for line in claims):
+            raise ValueError("核心论断需要紧邻原文引用")
+        for line in claims:
+            if sum(char.isalnum() for char in line) >= 12 and not (_CITATION.search(line) or "[通用]" in line):
+                raise ValueError("核心论断需要引用，通用补充需要标记")
+        for line in content.splitlines():
+            ids = [int(value) for value in _CITATION.findall(line)]
+            if any(not any(_supports(line, quote) for quote in by_id.get(identifier, [])) for identifier in ids):
+                raise ValueError("引用摘录未支持紧邻的论断")

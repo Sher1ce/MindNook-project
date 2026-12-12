@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { Quiz, QuizResult } from "../api/types";
 import { AnswerComparison } from "./AnswerComparison";
+import { LessonGuidanceCard, type LessonGuidanceContext } from "./LessonGuidanceCard";
 import { VariantPractice } from "./VariantPractice";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -19,6 +20,8 @@ export function LessonQuiz({
   onRegenerate,
   regenerateBusy = false,
   onSubmitting,
+  guidanceContext,
+  focusedQuestionId,
 }: {
   quiz: Quiz;
   result: QuizResult | null;
@@ -26,6 +29,8 @@ export function LessonQuiz({
   onRegenerate: () => void;
   regenerateBusy?: boolean;
   onSubmitting: (submitting: boolean) => void;
+  guidanceContext?: LessonGuidanceContext;
+  focusedQuestionId?: string | null;
 }) {
   const toast = useToast();
   const [answers, setAnswers] = useState<Record<string, string>>(quiz.last_attempt?.answers ?? {});
@@ -36,6 +41,7 @@ export function LessonQuiz({
   const answered = quiz.questions.filter((question) => answers[question.id]?.trim()).length;
   const total = quiz.questions.length;
   const allAnswered = total > 0 && answered === total;
+  const guidance = guidanceContext && result?.lesson_guidance ? result.lesson_guidance : null;
 
   async function submit() {
     if (busy || !allAnswered || result) return;
@@ -85,11 +91,27 @@ export function LessonQuiz({
           <ProgressBar className="mt-3" value={total > 0 ? (answered / total) * 100 : 0} label="答题进度" size="sm" />
         )}
 
+        {guidance && guidanceContext && (
+          <LessonGuidanceCard
+            guidance={guidance}
+            quizId={quiz.id}
+            questions={quiz.questions}
+            results={results}
+            context={guidanceContext}
+          />
+        )}
+
         <div className="mt-4 space-y-3">
           {quiz.questions.map((question) => {
             const item = results.find((entry) => entry.question_id === question.id);
+            const focused = focusedQuestionId === question.id;
             return (
-              <div key={question.id} className="rounded-row border border-line p-4">
+              <div
+                key={question.id}
+                id={`lesson-question-${question.id}`}
+                tabIndex={-1}
+                className={`rounded-row border p-4 transition-colors duration-150 motion-reduce:transition-none ${focused ? "border-accent bg-surface/40" : "border-line"}`}
+              >
                 <div className="mb-3 flex items-start justify-between gap-3">
                   <h3 className="min-w-0 break-words text-sm font-medium">
                     <span className="num">{question.ordinal}. </span>

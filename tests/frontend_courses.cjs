@@ -191,6 +191,11 @@ async function generation() {
   button(reopened, '恢复 / 重试原请求').props.onClick(); await tick();
   assert.deepEqual(bodies, [input, input]); assert.equal(created[0].id, 'saved');
   assert.equal(core.pendingCourseGeneration(), null); reopened.close();
+  const topicInput = { request_id: 'topic-request', document_ids: [], title: 'Python', learner_level: '零基础' };
+  core.saveCourseGeneration(topicInput);
+  assert.deepEqual(core.pendingCourseGeneration().input, topicInput);
+  core.clearCourseGeneration(topicInput.request_id);
+  assert.equal(core.pendingCourseGeneration(), null);
 }
 async function exerciseRecovery() {
   params = { courseId: 'A', lessonId: 'lA' };

@@ -7,7 +7,11 @@ import { MathText } from "./MathText";
 import { QuestionInput } from "./QuestionInput";
 import { Skeleton } from "./Skeleton";
 
-export function VariantPractice({ quizId, questionId }: { quizId: string; questionId: string }) {
+export function VariantPractice({ quizId, questionId, transfer = false }: {
+  quizId: string;
+  questionId: string;
+  transfer?: boolean;
+}) {
   const titleId = useId();
   const [variant, setVariant] = useState<QuestionVariant | null>(null);
   const [answer, setAnswer] = useState("");
@@ -56,9 +60,9 @@ export function VariantPractice({ quizId, questionId }: { quizId: string; questi
 
   const feedback = result?.results.find(item => item.question_id === variant?.question.id);
   return <section aria-labelledby={titleId} className="mt-4 min-w-0 space-y-3">
-    <h3 id={titleId} className="text-sm font-semibold">用变式题检验纠错</h3>
+    <h3 id={titleId} className="text-sm font-semibold">{transfer ? "检验换情境后能否独立作答" : "用变式题检验纠错"}</h3>
     {!variant ? <>
-      <p className="text-sm text-muted">对照正确答案和错因后，独立完成一道同知识点题目。</p>
+      <p className="text-sm text-muted">{transfer ? "用同一个知识点解决条件不同的题目。" : "对照正确答案和错因后，独立完成一道同知识点题目。"}</p>
       <Button variant="secondary" disabled={busy} onClick={() => void generate()}>
         {busy ? "正在生成并校验…" : "再练一道变式题"}
       </Button>

@@ -155,6 +155,7 @@ export function normalizeCourse(raw: unknown): Course | null {
   const total = Math.max(0, Math.round(finite(source.total_lessons) ?? finite(source.lesson_total) ?? finite(source.lesson_count) ?? lessons.length));
   const completed = Math.max(0, Math.round(finite(source.completed_lessons) ?? finite(source.completed_count) ?? lessons.filter((lesson) => lesson.status === "completed").length));
   const subject = isRecord(source.subject) ? source.subject : null;
+  const meta = isRecord(source.bootstrap_meta) ? source.bootstrap_meta : null;
 
   return {
     id,
@@ -174,6 +175,17 @@ export function normalizeCourse(raw: unknown): Course | null {
     percent: finite(source.percent) ?? finite(source.progress_percent),
     progress_percent: finite(source.progress_percent) ?? finite(source.percent),
     next_lesson_id: optionalText(source.next_lesson_id),
+    grounding_mode: optionalText(source.grounding_mode) ?? undefined,
+    grounding_notice: optionalText(source.grounding_notice),
+    bootstrap_meta: meta ? {
+      degraded: meta.degraded === true,
+      partial_fallback: meta.partial_fallback === true,
+      general_knowledge: meta.general_knowledge === true,
+      scope_boundary: optionalText(meta.scope_boundary) ?? undefined,
+      coverage_gaps: Array.isArray(meta.coverage_gaps)
+        ? meta.coverage_gaps.filter((gap): gap is string => typeof gap === "string" && !!gap.trim())
+        : [],
+    } : undefined,
     lessons: Array.isArray(source.lessons) ? lessons : undefined,
     created_at: optionalText(source.created_at),
     updated_at: optionalText(source.updated_at),
@@ -291,6 +303,34 @@ export function nextCourseLesson(course: Course): CourseLesson | null {
     ?? lessons.find((lesson) => lesson.status === "needs_review")
     ?? lessons.find((lesson) => lesson.status !== "completed")
     ?? null;
+}
+
+export function courseNextLessonTitle(course: Course): string | null {
+  if (course.progress && typeof course.progress === "object") {
+    const title = course.progress.next_lesson_title ?? course.progress.next_lesson?.title;
+    if (typeof title === "string" && title.trim()) return title.trim();
+  }
+  return nextCourseLesson(course)?.title ?? null;
+}
+
+export function courseGroundingLabel(course: Course): string | null {
+  if (course.bootstrap_meta?.general_knowledge) return "通用知识";
+  const mode = course.grounding_mode;
+  if (mode === "outline_only") return "目录骨架";
+  if (mode === "exam_reverse") return "真题反推";
+  if (mode === "hybrid") return "教材 + 真题";
+  return null;
+}
+
+export function courseActionLabel(course: Course): string {
+  const total = courseLessonCount(course);
+  const completed = courseCompletedCount(course);
+  if (course.status === "completed" || (total > 0 && completed >= total)) return "回顾课程";
+  const started = completed > 0
+    || coursePercent(course) > 0
+    || course.status === "active"
+    || Boolean(course.lessons?.some((lesson) => lesson.status !== "not_started"));
+  return started ? "继续学习" : "开始学习";
 }
 
 export function formatMinutes(minutes: number | null | undefined): string {

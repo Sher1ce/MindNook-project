@@ -263,16 +263,6 @@ class FakeLLM:
                              "By taking part in campus activities, students can develop useful skills "
                              "and build lasting friendships.",
             }, ensure_ascii=False)
-        if "按标题与目标规划循序渐进的通用课程" in task:
-            payload = json.loads(messages[1]["content"])
-            title = payload["title"]
-            topics = ("基本对象", "常用记号", "定义和判定", "典型推导", "反例分析", "综合题目", "迁移应用", "独立自检")
-            return json.dumps({"description": f"（测试模式）{title}", "lessons": [
-                {"title": f"{title[:60]} · {topic}", "objectives": [f"说明{topic}"], "key_points": [topic],
-                 "content_md": f"（测试模式）围绕{title[:60]}练习{topic}。任选一个熟悉的例子，列出前提、核对定义并记录结果。最后改动一个前提并重新验证。",
-                 "micro_checks": [f"能否用自己的例子解释{topic}？"]}
-                for topic in topics[:payload["lesson_count"]]
-            ]}, ensure_ascii=False)
         if "任务：极简冷启动建课" in task:
             payload = json.loads(messages[1]["content"])
             mode = str(payload.get("mode") or "outline_only")
@@ -324,32 +314,44 @@ class FakeLLM:
             }, ensure_ascii=False)
         if "任务：课程大纲" in task:
             payload = json.loads(messages[1]["content"])
-            count = max(4, min(8, int(payload.get("lesson_count", 4))))
-            goal = payload.get("goal") or "课程"
-            return json.dumps({
-                "title": f"（测试）{goal}课程",
-                "description": "（测试模式）依据所选资料规划课程，覆盖基础概念、方法与练习。",
-                "lessons": [{"title": f"第 {index + 1} 课：资料要点{index + 1}",
-                             "evidence": _fake_course_evidence(payload, index)}
-                            for index in range(count)],
-            }, ensure_ascii=False)
+            count = max(1, min(8, int(payload.get("lesson_count", 4))))
+            title = payload.get("title") or payload.get("goal") or "课程"
+            topics = {}
+            for source in payload.get("sources", []):
+                topics.setdefault(source["topic_id"], source)
+            general = ("基本对象", "常用记号", "定义和判定", "典型推导", "反例分析", "综合题目", "迁移应用", "独立自检")
+            lessons = []
+            for index in range(count):
+                if topics:
+                    topic_id, source = list(topics.items())[index]
+                    label = str(source.get("heading") or source["text"].splitlines()[0]).strip(" #").rstrip("。")[:36]
+                    evidence = _fake_course_evidence({"sources": [source]})
+                else:
+                    topic_id, label, evidence = None, f"{title[:24]}{general[index]}", []
+                lessons.append({"title": f"第 {index + 1} 课：{label}", "objectives": [f"说明{label}的适用条件"],
+                                "assessment_focus": label, "topic_id": topic_id, "evidence": evidence})
+            description = "（测试模式）按学习目标与先修条件规划课程。"
+            return json.dumps({"title": f"（测试）{title}课程", "description": description, "lessons": lessons},
+                              ensure_ascii=False)
         if "任务：课时内容" in task:
             payload = json.loads(messages[1]["content"])
-            tutorial = (
-                "## 核心概念\n处理前先确认条件与目标，再解释当前概念解决的具体问题，判断它能否直接适用于题面。\n\n"
-                "## 完整示例\n例如输入一个带边界的具体场景，先对照条件进行分类，再比较变化前后的结果，并逐步说明判断所依赖的依据和结果怎样验证。\n\n"
-                "## 易错点\n仅凭题目的标题作判断会忽略条件，应先检查给定数据。\n\n"
-                "## 独立练习\n把示例中的一个适用条件改掉，写出新的判断，并用一句话解释依据。\n"
-            ) if "四个二级小节" in task else ""
-            return json.dumps({"lessons": [{
-                "order_index": index + 1,
-                "title": item["title"],
-                "objectives": [f"理解{item['title']}的核心概念", "能独立完成本课练习"],
-                "evidence": _fake_course_evidence(payload, index),
-                "content_md": (f"# {item['title']}\n\n{tutorial}" if tutorial else f"# {item['title']}\n\n（测试模式）本课依据资料讲解核心概念与适用条件。\n\n"
-                               "## 核心概念\n- 定义与适用条件。\n- 公式 $a^2+b^2=c^2$。\n\n"
-                               "## 示例\n1. 读题并整理已知条件。\n2. 代入公式完成计算。\n"),
-            } for index, item in enumerate(payload.get("lessons", []))]}, ensure_ascii=False)
+            lessons = []
+            for item in payload["lessons"]:
+                focus = item["assessment_focus"]
+                evidence = _fake_course_evidence(item)
+                claim = f'> {evidence[0]["quote"]} [L{evidence[0]["source_id"]}]' if evidence else ""
+                content = (
+                    f"# {item['title']}\n\n## 核心概念\n{claim}\n"
+                    f"[通用] 针对{focus}先列出已知条件，再逐项解释所用规则为什么适用于题面。\n\n"
+                    "## 完整示例\n[通用]\n"
+                    "输入：给定直角三角形两直角边分别为 3 和 4。\n"
+                    "步骤：确认是直角三角形，将两个直角边代入 $a^2+b^2=c^2$ 并计算平方和。\n"
+                    "结果：平方和为 25，斜边长度为 5。\n\n"
+                    "## 易错点\n仅凭题目的标题作判断会忽略条件，应先检查给定数据。\n\n"
+                    f"## 独立练习\n给定两边长为 5 和 12、夹角为 60 度的三角形，说明{focus}含有哪些适用条件。\n"
+                )
+                lessons.append({**item, "content_md": content, "evidence": evidence})
+            return json.dumps({"lessons": lessons}, ensure_ascii=False)
         if "任务：主讲教练" in task:
             payload = json.loads(messages[1]["content"])
             content = str(payload.get("content_md") or "").strip()

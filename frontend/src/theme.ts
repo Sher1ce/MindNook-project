@@ -45,11 +45,11 @@ export const THEMES: readonly Theme[] = [
   {
     id: "paper",
     name: "纸墨",
-    description: "默认 · 暖纸墨绿",
+    description: "默认 · 象牙白与陶烬橙",
     darkSidebar: false,
     radius: "面板 12 / 控件 8",
     displayFont: "衬线（Instrument Serif）",
-    swatch: { canvas: "#faf9f5", ground: "#ffffff", accent: "#2f5d50", text: "#141413", sidebar: "#ffffff" },
+    swatch: { canvas: "#faf9f5", ground: "#ffffff", accent: "#af4e2d", text: "#141413", sidebar: "#faf9f5" },
     copy: {
       greeting: "温故而知新，今天也翻两页。",
       empty: "书架还空着，先放一份资料进来吧。",
@@ -59,11 +59,11 @@ export const THEMES: readonly Theme[] = [
   {
     id: "night",
     name: "夜幕",
-    description: "暗黑旗舰 · 石墨翠绿",
+    description: "暗黑旗舰 · 暖黑陶橙",
     darkSidebar: true,
     radius: "面板 8 / 行 6",
     displayFont: "无衬线 · 等宽数字",
-    swatch: { canvas: "#0c0d0f", ground: "#14161a", accent: "#10b981", text: "#f3f5f8", sidebar: "#101216" },
+    swatch: { canvas: "#141413", ground: "#1c1b19", accent: "#d97757", text: "#f3f1eb", sidebar: "#161514" },
     copy: {
       greeting: "深夜学习，也留一盏灯。",
       empty: "灯还亮着，先放一份资料再开始。",

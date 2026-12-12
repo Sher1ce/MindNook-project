@@ -17,7 +17,7 @@ from ...services.teaching.quiz import SUBJECTIVE_TYPES, generate_questions, grad
 from ...services.knowledge.knowledge import question_refs, record_quiz_errors
 from ...services.materials.retrieval import retrieve
 from ...services.materials.chapters import chapter_name
-from ...services.teaching import exam_mode, exam_projection, quiz_export
+from ...services.teaching import adaptive, exam_mode, exam_projection, quiz_export
 from ...services.platform import idempotency
 from ...services.agent import workspace
 from ...services.teaching.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
@@ -68,6 +68,7 @@ def quiz_out(db: Session, quiz: Quiz):
             correct_count=sum(item["correct"] for item in results) if attempt.results is not None else None,
             total=len(results) if attempt.results is not None else len(questions),
             snapshot_available=attempt.results is not None,
+            lesson_guidance=adaptive.lesson_guidance(db, quiz, results) if attempt.revealed_at is not None else None,
         )
     return QuizOut(
         id=quiz.id, title=quiz.title, created_at=quiz.created_at,
@@ -439,12 +440,14 @@ def _submit_quiz(quiz_id, body, db):
             urgent_summary=f"quiz:{quiz_id}; source={source}",
         )
     attempt.results = saved_results
+    guidance = adaptive.lesson_guidance(db, quiz, saved_results)
     db.commit()
     refs = [{"kind": "quiz_attempt", "id": attempt.id, "question_key": question.id} for question in questions]
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results, attempt_id=attempt.id,
                      graded_count=len(credits), pending_count=len(questions) - len(credits),
-                     attempt_ref=refs[0] if len(refs) == 1 else None, attempt_refs=refs)
+                     attempt_ref=refs[0] if len(refs) == 1 else None, attempt_refs=refs,
+                     lesson_guidance=guidance)
 
 
 @router.get("/{quiz_id}/attempts/{attempt_id}/answers")

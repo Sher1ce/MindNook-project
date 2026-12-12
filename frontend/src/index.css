@@ -4,6 +4,7 @@
 @import "./styles/landing.css";
 @import "./styles/motion.css";
 @import "./styles/lesson.css";
+@import "./styles/claude-polish.css";
 @import "/katex/katex.min.css";
 @config "./tailwind.config.js";
 
@@ -17,10 +18,10 @@
 @tailwind utilities;
 
 :root {
-  --ground: #ffffff; --canvas: #faf9f5; --surface: #f5f0e8;
-  --border: #e6dfd8; --rule: #ebe6df; --control-border: #d8cfc4;
-  --text: #141413; --muted: #6c6a64; --accent: #2f5d50; --accent-ink: #ffffff;
-  --active: #efe9de;
+  --ground: #ffffff; --canvas: #faf9f5; --surface: #f4f1ea;
+  --border: #e7e3da; --rule: #ede9e1; --control-border: #d8d1c5;
+  --text: #141413; --muted: #69665e; --accent: #af4e2d; --accent-ink: #ffffff;
+  --active: #ece7dc;
   --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
   --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
   --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
@@ -78,13 +79,13 @@
   --illus-glow: none;
 }
 
-/* 夜幕：深色石墨画布 + 翠绿强调 + 锐利小圆角 + 等宽数字 */
+/* 夜幕：暖黑画布 + 陶烬橙强调 + 锐利小圆角 + 等宽数字 */
 :root[data-theme="night"] {
   color-scheme: dark;
-  --ground: #14161a; --canvas: #0c0d0f; --surface: #1b1e24;
-  --border: #262b34; --rule: #1f242c; --control-border: #323946;
-  --text: #f3f5f8; --muted: #8e98a8; --accent: #10b981; --accent-ink: #07130f;
-  --active: #252a33;
+  --ground: #1c1b19; --canvas: #141413; --surface: #252421;
+  --border: #2c2b27; --rule: #23221f; --control-border: #3c3a34;
+  --text: #f3f1eb; --muted: #9f9b92; --accent: #d97757; --accent-ink: #141413;
+  --active: #2e2c28;
   --status-positive: #67d7a3; --status-negative: #ffa1a1; --status-warning: #f0c879;
   --status-corrected: #96c7ff;
   --mastery-0-ink: #a5adbb; --mastery-1-ink: #8ed3ed; --mastery-2-ink: #93bcff;
@@ -93,10 +94,10 @@
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
-  --sidebar: #101216; --sidebar-border: #1e232b;
-  --sidebar-text: #f3f5f8; --sidebar-muted: #8e98a8;
-  --sidebar-active: #1f242d; --sidebar-active-text: #ffffff;
-  --sidebar-accent: #34d399;
+  --sidebar: #161514; --sidebar-border: #252420;
+  --sidebar-text: #f3f1eb; --sidebar-muted: #9f9b92;
+  --sidebar-active: #262522; --sidebar-active-text: #ffffff;
+  --sidebar-accent: #d97757;
   /* 夜幕：极简线性插画 + 微弱发光；填色透明，只留线。 */
   --illus-outline: #7db8ff; --illus-paper: transparent; --illus-shine: #d8ecff;
   --illus-green: transparent; --illus-yellow: transparent; --illus-orange: transparent;

@@ -76,7 +76,7 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
           const usable = isUsableDocument(document);
           const checked = selected.includes(document.id);
           return (
-            <label key={document.id} className={`flex items-center gap-3 rounded-row px-2 py-2.5 text-sm transition-colors duration-150 ${usable ? "cursor-pointer hover:bg-surface" : "cursor-default opacity-60"} ${checked ? "bg-surface" : ""}`}>
+            <label key={document.id} className={`flex min-h-11 items-center gap-3 rounded-row border px-2.5 py-2.5 text-sm transition-colors duration-150 motion-reduce:transition-none sm:min-h-10 ${usable ? "cursor-pointer hover:bg-surface" : "cursor-default opacity-60"} ${checked ? "border-accent/40 bg-surface" : "border-transparent"}`}>
               <input type="checkbox" disabled={!usable} checked={checked} onChange={() => toggle(document.id)} className="shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-text" title={document.title}>{document.title}</span>

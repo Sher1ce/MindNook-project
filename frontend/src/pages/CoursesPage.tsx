@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { acceptCourse, CourseRequestGate } from "../utils/courseRequests";
 import { clearCourseGeneration, pendingCourseGeneration } from "../utils/courseGeneration";
 import { useNavigate } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { CircleAlert, Plus } from "lucide-react";
 import { api } from "../api/client";
 import type { Course } from "../api/types";
 import { Button } from "../components/Button";
@@ -84,17 +84,23 @@ export function CoursesPage() {
     if (cursor === course.id) void load();
   }
 
+  const headerDescription = !loading && !error && total > 0
+    ? `共 ${total} 门课程`
+    : "选择一门课程继续推进，或按资料生成新路径";
+
   return (
     <>
       <PageHeader
         title="课程"
-        description={!loading && !error && total > 0 ? `共 ${total} 门课程，按课时逐节推进` : undefined}
-        secondaryActions={<Button variant="secondary" onClick={() => setBootstrapOpen(true)}>按目录 / 真题建课</Button>}
+        description={headerDescription}
         primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
 
-      {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 border-l-2 border-warning pl-3">
-        <p className="text-sm text-muted">上一次生成的结果还没确认，可以沿用原请求恢复，不会重复创建。</p>
+      {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3">
+        <p className="flex min-w-0 items-center gap-2 text-sm text-text">
+          <CircleAlert size={16} className="shrink-0 text-warning" aria-hidden="true" />
+          <span className="min-w-0">上一次生成的结果还没确认，可以沿用原请求恢复，不会重复创建。</span>
+        </p>
         <Button variant="secondary" onClick={() => setWizard(true)}>恢复生成</Button>
       </div>}
 
@@ -127,12 +133,7 @@ export function CoursesPage() {
         <EmptyState
           title="还没有课程"
           description="有资料就勾选资料生成，没有也行——写下想学的主题，AI 会排出一条按课时推进的学习路径。"
-          action={(
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button onClick={() => setWizard(true)}>生成第一门课程</Button>
-              <Button variant="ghost" onClick={() => setBootstrapOpen(true)}>已有教材目录或真题？</Button>
-            </div>
-          )}
+          action={<Button onClick={() => setWizard(true)}>生成第一门课程</Button>}
         />
       ) : (
         <div className="stagger-list grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -157,10 +158,12 @@ export function CoursesPage() {
 
       {wizard && (
         <CourseWizardModal
+          onUseOutline={() => { setWizard(false); setBootstrapOpen(true); }}
           onClose={() => { setWizard(false); void load(); }}
           onCreated={(course) => {
             setWizard(false);
-            toast("课程已生成", "success");
+            const draft = course.bootstrap_meta?.degraded || course.bootstrap_meta?.partial_fallback;
+            toast(draft ? "课程草稿已生成" : "课程已生成", "success");
             navigate(`/courses/${course.id}`);
           }}
         />

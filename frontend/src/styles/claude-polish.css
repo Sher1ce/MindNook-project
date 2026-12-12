@@ -1,0 +1,119 @@
+/* Claude Code Desktop inspired visual & motion polish across all public themes. */
+:root {
+  --ease-claude: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-composer: 0 1px 3px rgba(20, 20, 19, 0.04), 0 4px 14px rgba(20, 20, 19, 0.035);
+}
+
+:root[data-theme="night"] {
+  --shadow-composer: 0 2px 6px rgba(0, 0, 0, 0.28), 0 8px 20px rgba(0, 0, 0, 0.22);
+}
+
+/* Composer shell elevation & gentle focus halo */
+.agent-composer-shell {
+  box-shadow: var(--shadow-composer);
+  transition: border-color 160ms var(--ease-claude), box-shadow 180ms var(--ease-claude);
+}
+
+.agent-composer-shell:is(:focus-within, [data-dragging="true"]) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--control-border));
+  box-shadow:
+    var(--shadow-composer),
+    0 0 0 3px color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+/* User message warm flat pill with whisper-thin edge */
+.agent-user-bubble {
+  background-color: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+}
+
+/* Live 3-dot thinking pulse (matches Claude / Harness live tool trace) */
+.claude-pulse-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+
+.claude-pulse-dots > span {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claude-pulse-dots > span {
+    animation: claude-dot-breathe 1.2s var(--ease-claude) infinite;
+  }
+  .claude-pulse-dots > span:nth-child(2) {
+    animation-delay: 160ms;
+  }
+  .claude-pulse-dots > span:nth-child(3) {
+    animation-delay: 320ms;
+  }
+}
+
+@keyframes claude-dot-breathe {
+  0%, 80%, 100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+/* Thinking trace timeline rows */
+.claude-trace-rail {
+  border-left: 1px solid var(--border);
+  padding-left: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claude-trace-step {
+    animation: claude-step-in 180ms var(--ease-claude) backwards;
+  }
+  .claude-trace-step:nth-child(2) { animation-delay: 25ms; }
+  .claude-trace-step:nth-child(3) { animation-delay: 50ms; }
+  .claude-trace-step:nth-child(4) { animation-delay: 75ms; }
+  .claude-trace-step:nth-child(5) { animation-delay: 100ms; }
+}
+
+@keyframes claude-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Subtle interactive polish for sidebar links and toggle pills */
+.nav-link {
+  transition: background-color 140ms var(--ease-claude), color 140ms var(--ease-claude), border-color 140ms var(--ease-claude);
+}
+
+.filter-pill {
+  transition: background-color 140ms var(--ease-claude), border-color 140ms var(--ease-claude), color 140ms var(--ease-claude);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-composer-shell,
+  .nav-link,
+  .filter-pill {
+    transition: none !important;
+  }
+  .claude-pulse-dots > span,
+  .claude-trace-step {
+    animation: none !important;
+  }
+  .claude-pulse-dots > span {
+    opacity: 0.85;
+  }
+}

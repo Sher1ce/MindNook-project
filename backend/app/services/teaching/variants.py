@@ -1,16 +1,15 @@
 """Validate a single same-concept variation before performing any writes."""
-from types import SimpleNamespace
-
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sqlalchemy import select
 
-from ...models import Document, MistakeState, Question, QuestionVariant, Quiz, QuizAttempt
+from ...models import Chunk, Course, Document, MistakeState, Question, QuestionVariant, Quiz, QuizAttempt
 from ...schemas import GeneratedQuestion
 from ..review import mistake_states
 from ..materials.documents import owned
 from ..knowledge.knowledge import link_question, normalized_name, normalized_stem, points_for_question, upsert_points
 from .quiz import generate_questions, quote_matches
+from .adaptive import lesson_for_practice, lesson_guidance
 from ..materials.retrieval import Hit, retrieve
 from ..materials.summarize import generate_object
 
@@ -62,8 +61,14 @@ def generate_variant(db, quiz_id, question_id):
         QuizAttempt.status == "submitted",
     ).order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.id.desc()).limit(1))
     result = next((row for row in (attempt.results or []) if row.get("question_id") == question.id), None) if attempt else None
-    if not result or result.get("grading_status", "graded") != "graded" or result.get("correct") is not False:
-        raise HTTPException(422, "请先完成判分，仅错题可以生成变式题")
+    if not result or result.get("grading_status", "graded") != "graded":
+        raise HTTPException(422, "请先完成判分，再练变式题")
+    transfer = result.get("correct") is True
+    if result.get("correct") is not False:
+        guidance = lesson_guidance(db, quiz, attempt.results) if attempt.revealed_at is not None else None
+        if not transfer or not guidance or guidance.action not in {"transfer_practice", "continue"} \
+                or guidance.question_id != question.id:
+            raise HTTPException(422, "该题暂无变式练习，请先完成随堂练习或选择一道错题")
     existing = existing_variant(db, question)
     if existing:
         return existing
@@ -74,17 +79,22 @@ def generate_variant(db, quiz_id, question_id):
     points = points_for_question(db, question)
     concepts = [{"id": point.id, "name": point.name, "summary": point.summary} for point in points]
     document = owned(db, Document, question.source_document_id) if question.source_document_id else None
+    lesson = lesson_for_practice(db, quiz) if document is None else None
+    source_id = document.id if document else lesson.id if lesson else None
     hits = retrieve(db, question.stem, [document.id]) if document else []
+    if lesson and question.source_quote and quote_matches(question.source_quote, lesson.content_md or ""):
+        hits.append(Hit(Chunk(document_id=lesson.id, text=lesson.content_md,
+                                        locator="本节讲义"), lesson.title))
     if document and question.source_quote and not any(
         quote_matches(question.source_quote, hit.chunk.text) for hit in hits
     ):
         # Course lecture quotes can be synthetic sources rather than indexed chunks.
-        hits.append(Hit(SimpleNamespace(document_id=document.id, text=question.source_quote,
+        hits.append(Hit(Chunk(document_id=document.id, text=question.source_quote,
                                         locator="原题出处"), document.title))
     if not hits:
         raise HTTPException(422, "原题缺少可核验的资料，请补充资料后重试")
     payload = dict(count=1, types=[question.type], difficulty=question.difficulty or "medium",
-                   document_ids=[document.id], knowledge_points=concepts,
+                   document_ids=[source_id], knowledge_points=concepts,
                    original_question={"stem": question.stem, "answer": result.get("correct_answer", question.answer),
                                       "explanation": result.get("explanation", question.explanation),
                                       "source_quote": question.source_quote, "kp_analysis": question.kp_analysis},
@@ -92,7 +102,7 @@ def generate_variant(db, quiz_id, question_id):
     state = db.scalar(select(MistakeState).where(
         MistakeState.user_id == question.user_id, MistakeState.question_id == question.id,
     ).order_by(MistakeState.updated_at.desc(), MistakeState.id.desc()).limit(1))
-    if state is not None:
+    if state is not None and not transfer:
         tag = mistake_states.resolve_error_tag(state.error_tag, state.cause)
         payload.update(error_tag=tag, variant_instruction=variant_instruction_for_error_tag(tag))
     db.commit()  # All model calls precede writes and release the read transaction.
@@ -136,18 +146,27 @@ def generate_variant(db, quiz_id, question_id):
     existing = existing_variant(db, question)
     if existing:
         return existing
+    if lesson is not None:
+        current = lesson_for_practice(db, quiz)
+        if current is None or not quote_matches(item.source_quote, current.content_md or ""):
+            raise HTTPException(409, "课时讲义已更新，请从当前课时重新开始练习")
     if not points:
-        points = upsert_points(db, quiz.user_id, document.subject_id, document.id,
+        subject_id = document.subject_id if document else owned(db, Course, lesson.course_id).subject_id
+        points = upsert_points(db, quiz.user_id, subject_id, document.id if document else None,
                                [{"name": check.name.strip(), "summary": check.summary}])
         for point in points:
             link_question(point, question.id)
         selected_ids = {point.id for point in points}
-    variant_quiz = Quiz(user_id=quiz.user_id, title="错题变式练习", document_ids=[document.id])
+    variant_quiz = Quiz(user_id=quiz.user_id, title="课时迁移练习" if transfer else "错题变式练习",
+                        document_ids=[document.id] if document else [])
     db.add(variant_quiz)
     db.flush()
+    values = item.model_dump()
+    if document is None:
+        values["source_document_id"] = None
     variant_question = Question(user_id=quiz.user_id, quiz_id=variant_quiz.id, ordinal=1,
                                 difficulty=question.difficulty, chapter_id=question.chapter_id,
-                                **item.model_dump())
+                                **values)
     db.add(variant_question)
     db.flush()
     for point in points:

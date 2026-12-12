@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.llm import FakeLLM
 from app.models import Course, CourseLesson, Quiz, QuizAttempt
 from app.services.teaching import courses
+from test_courses import document as document
 from test_courses import generate_course
 
 
@@ -130,7 +131,7 @@ def test_p2_01_invalid_model_mapping_fails_without_saving(client, document, monk
         calls.append(messages[0]["content"])
         value = json.loads(original(self, messages, **kwargs))
         if (defect == "outline_count" and "任务：课程大纲" in messages[0]["content"]):
-            value["lessons"] = value["lessons"][:4]
+            value["lessons"].append(value["lessons"][0])
         elif defect != "outline_count" and "任务：课时内容" in messages[0]["content"]:
             if defect == "duplicate":
                 value["lessons"][1]["order_index"] = 1
@@ -144,7 +145,7 @@ def test_p2_01_invalid_model_mapping_fails_without_saving(client, document, monk
     monkeypatch.setattr(FakeLLM, "chat", broken)
     response = client.post("/api/courses/generate", json={"document_ids": [document["id"]], "duration_hours": 12})
     assert response.status_code == 502
-    assert len(calls) == (1 if defect == "outline_count" else 2)
+    assert len(calls) == (2 if defect == "outline_count" else 9)
     assert client.get("/api/courses").json() == []
 
 
@@ -160,7 +161,7 @@ def test_p2_01_sorts_valid_mapping(client, document, monkeypatch):
     monkeypatch.setattr(FakeLLM, "chat", corrected)
     data = generate_course(client, document)
     assert [item["order_index"] for item in data["lessons"]] == list(range(1, 7))
-    assert len(calls) == 1
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize("fallback", [False, True])

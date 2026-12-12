@@ -2,9 +2,12 @@
 
 import json
 import re
+import unicodedata
+from dataclasses import dataclass, field
 from html import escape
 from types import SimpleNamespace
 
+import numpy as np
 from fastapi import HTTPException
 from sqlalchemy import select
 
@@ -12,16 +15,252 @@ from ...models import Chunk, Document
 from ...models.curation_models import active_chunk
 from ...schemas.teaching import GeneratedCourseLesson
 from ..materials.documents import is_answer_document
-from ..materials.retrieval import Hit, retrieve
+from ..materials.retrieval import Hit, adjacent_course_chunks, retrieve, retrieve_many, scoped_course_chunks
 
 EVIDENCE_BYTES = 4800
 MAX_EXCERPTS = 12
 RICH_EVIDENCE_BYTES = 6200
 RICH_EXCERPT_BYTES = 620
-_FRONT_MATTER = re.compile(r"(?:封\s*面|扉\s*页|版权页|目\s*录|table\s+of\s+contents|contents|title\s+page|cover(?:\s+page)?)", re.I)
+_FRONT_MATTER = re.compile(
+    r"(?:(?:课程)?封\s*面|扉\s*页|版权页|(?:课程)?目\s*录|table\s+of\s+contents|contents|title\s+page|cover(?:\s+page)?)",
+    re.I,
+)
 _COVER_METADATA = re.compile(
     r"(?m)^\s*(?:课程名称|授课教师|主讲教师|讲师|汇报人|指导老师|学院|班级|学号|日期)\s*[:：]",
 )
+_INTRO = re.compile(
+    r"^(?:课程)?(?:导言|绪论|前言|导读|序言|课程介绍|课程简介|导论|概述|introduction|overview|preface)"
+    r"(?=$|[\s:：—与及（(._-])",
+    re.I,
+)
+_SUBSTANTIVE = re.compile(
+    r"定义|是指|意味着|等于|满足|条件|反例|推导|计算|步骤|输出|语法|\b(?:defined|when|input|output|returns?)\b|[=→]",
+    re.I,
+)
+_ADMINISTRATION = re.compile(
+    r"课程安排|授课安排|学时安排|考勤|学分|教学计划|课程大纲|考核方式|联系我们|课件下载|讲师|教材选用|作业提交"
+    r"|office hours|course schedule|grading policy",
+    re.I,
+)
+_EXAMPLE = re.compile(r"(?:反例|示例|实例|例题|案例|演示|\bexample\b|\bcounterexample\b)", re.I)
+_PRACTICE = re.compile(r"(?:习题|练习|自测|实训|\bexercise\b|\bpractice\b)", re.I)
+_MD_HEADING = re.compile(r"(?m)^[ \t]*#{1,6}[ \t]+(?P<title>[^\n]+)\n?")
+_HEADING_DECORATION = re.compile(
+    r"^(?:第[一二三四五六七八九十百千万零〇\d]+[章节篇]|[\d.]+[、.\s]+)\s*|"
+    r"(?:[·：:—\s]*(?:上篇|下篇|上册|下册|续篇|续讲|续|进阶|基础|第[一二三四五六七八九十\d]+部分))$",
+)
+_SCOPE_OPTIONS = {"strict_document_scope": True, "safe_chunks_only": True,
+                  "include_answer_keys": False, "cloud_allowed": False}
+
+
+def teaching_terms(text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    terms = set(re.findall(r"[a-z][a-z0-9_]{1,}", normalized))
+    for run in re.findall(r"[\u3400-\u9fff]+", normalized):
+        terms.update(run[index:index + 2] for index in range(len(run) - 1))
+    return terms
+
+
+def _plain_heading(text: str) -> str:
+    return _HEADING_DECORATION.sub("", text.strip(" #：:。—-")).strip().casefold()
+
+
+@dataclass
+class TeachingExcerpt:
+    hit: Hit
+    heading: str
+    role: str
+    text: str
+
+
+@dataclass
+class TeachingTopic:
+    id: int
+    title: str
+    excerpts: list[TeachingExcerpt] = field(default_factory=list)
+    terms: set[str] = field(default_factory=set)
+    vector: np.ndarray | None = field(default=None, repr=False, compare=False)
+
+
+def teaching_excerpts(hit: Hit) -> list[TeachingExcerpt]:
+    """Separate material roles while preserving contiguous text and the original locator."""
+    chunk = hit.chunk
+    if not chunk.locator or not chunk.text.strip():
+        return []
+    heading = chunk.heading or hit.document_title
+    parts = []
+    position = 0
+    for match in _MD_HEADING.finditer(chunk.text):
+        if chunk.text[position:match.start()].strip():
+            parts.append((heading, chunk.text[position:match.start()]))
+        heading, position = match["title"], match.start()
+    parts.append((heading, chunk.text[position:]))
+    excerpts = []
+    for heading, raw in parts:
+        value = raw.strip()
+        label = _plain_heading(heading)
+        first_line = _plain_heading(value.splitlines()[0]) if value else ""
+        prose = _MD_HEADING.sub("", value).strip()
+        if not prose or any(_FRONT_MATTER.fullmatch(name) for name in (label, first_line)):
+            continue
+        if len(_COVER_METADATA.findall(value)) >= 2 and not _SUBSTANTIVE.search(prose):
+            continue
+        technical = " ".join(line for line in re.split(r"[。！？\n]", prose) if not _ADMINISTRATION.search(line))
+        if _INTRO.search(label) and len(_SUBSTANTIVE.findall(technical)) < 2:
+            role = "introduction"
+        elif _PRACTICE.search(label):
+            role = "practice"
+        elif _EXAMPLE.search(label):
+            role = "example"
+        elif len(" ".join(prose.split())) >= 55:
+            role = "concept"
+        else:
+            role = "context"
+        excerpts.append(TeachingExcerpt(hit, heading, role, value))
+    return excerpts
+
+
+def _similar(left: set[str], right: set[str]) -> float:
+    return len(left & right) / max(1, len(left | right))
+
+
+def _excerpt_key(text: str) -> str:
+    return re.sub(r"[^\w]", "", unicodedata.normalize("NFKC", _MD_HEADING.sub("", text)).casefold())
+
+
+def _local_vector(encoded: bytes | None) -> np.ndarray | None:
+    if not encoded or len(encoded) % 4:
+        return None
+    vector = np.frombuffer(encoded, dtype=np.float32)
+    norm = np.linalg.norm(vector)
+    return vector / norm if np.isfinite(norm) and norm > 0 else None
+
+
+def _related_topic(topic: TeachingTopic, heading: str, terms: set[str], vector, document_id: str) -> bool:
+    overlap = _similar(topic.terms, terms)
+    if overlap >= .30 or (_similar(teaching_terms(topic.title), teaching_terms(heading)) >= .34 and overlap >= .12):
+        return True
+    return (vector is not None and topic.vector is not None and vector.shape == topic.vector.shape
+            and topic.excerpts[0].hit.chunk.document_id != document_id
+            and float(vector @ topic.vector) >= .86)
+
+
+def course_topics(db, user_id: str, document_ids: list[str], query: str) -> tuple[list[TeachingTopic], list[str]]:
+    ranked = retrieve(db, query, document_ids, user_id=user_id, k=36, **_SCOPE_OPTIONS) if query else []
+    scanned = scoped_course_chunks(db, user_id, document_ids)
+    order = {doc_id: index for index, doc_id in enumerate(document_ids)}
+    hits = sorted({hit.chunk.id: hit for hit in (*ranked, *scanned)}.values(),
+                  key=lambda hit: (order[hit.chunk.document_id], hit.chunk.ordinal))
+    topics, intros = [], []
+    seen = set()
+    previous: dict[str, TeachingTopic] = {}
+    for hit in hits:
+        vector = _local_vector(hit.chunk.embedding)
+        for excerpt in teaching_excerpts(hit):
+            key = _excerpt_key(excerpt.text)
+            if key in seen:
+                continue
+            seen.add(key)
+            if excerpt.role == "introduction":
+                if len(intros) < 2:
+                    intros.append(" ".join(excerpt.text.split())[:150])
+                continue
+            scoped_previous = previous.get(hit.chunk.document_id)
+            heading = _plain_heading(excerpt.heading)
+            topic = next((item for item in topics if heading == _plain_heading(item.title)
+                          and (not _INTRO.fullmatch(heading) or item is scoped_previous)), None)
+            terms = teaching_terms(excerpt.heading + "\n" + excerpt.text[:480])
+            if topic is None and excerpt.role == "concept":
+                topic = next((item for item in topics
+                              if _related_topic(item, excerpt.heading, terms, vector, hit.chunk.document_id)), None)
+            if topic is None and excerpt.role in {"example", "practice", "context"}:
+                if scoped_previous is not None:
+                    scoped_previous.excerpts.append(excerpt)
+                continue
+            if topic is None:
+                topic = TeachingTopic(len(topics) + 1, excerpt.heading[:160], terms=terms, vector=vector)
+                topics.append(topic)
+            topic.excerpts.append(excerpt)
+            previous[hit.chunk.document_id] = topic
+    if not topics:
+        raise HTTPException(422, "所选资料只有导览或缺少可学习的正文，请补充资料后重试")
+    relevance = teaching_terms(query)
+    if len(topics) > 12:
+        topics = sorted(sorted(topics, key=lambda item: len(item.terms & relevance), reverse=True)[:12],
+                        key=lambda item: item.id)
+    return topics, intros
+
+
+def _source(excerpt: TeachingExcerpt, identifier: int, text: str) -> dict:
+    chunk = excerpt.hit.chunk
+    return {"source_id": identifier, "document_id": chunk.document_id, "chunk_id": chunk.id,
+            "document_title": excerpt.hit.document_title[:160], "locator": chunk.locator[:120],
+            "text": text}
+
+
+def outline_sources(topics: list[TeachingTopic]) -> tuple[list[dict], list[Hit]]:
+    sources, hits = [], []
+    excerpt_limit = min(480, 3850 // max(1, len(topics)))
+    for depth in range(2):
+        for topic in topics:
+            if depth >= len(topic.excerpts):
+                continue
+            excerpt = topic.excerpts[depth]
+            text = excerpt.text.encode()[:excerpt_limit].decode(errors="ignore")
+            source = _source(excerpt, len(sources) + 1, text) | {
+                "topic_id": topic.id, "heading": topic.title, "role": excerpt.role,
+            }
+            if len(json.dumps([*sources, source], ensure_ascii=False).encode()) <= 5800:
+                sources.append(source)
+                hits.append(excerpt.hit)
+    return sources, hits
+
+
+def lesson_sources(db, user_id, document_ids, lessons, topics):
+    """Re-query selected documents per objective and preserve safe adjacent chunks as separate citations."""
+    by_topic = {topic.id: topic for topic in topics}
+    queries = [" ".join([item.title, *item.objectives, item.assessment_focus, terms])[:600]
+               for item in lessons for terms in ("定义 适用条件", "示例 输入 步骤 结果 反例")]
+    results = retrieve_many(db, queries, document_ids, user_id=user_id, k=6, **_SCOPE_OPTIONS)
+    collected, used_hits = [], []
+    for index, lesson in enumerate(lessons):
+        topic = by_topic[lesson.topic_id]
+        terms = teaching_terms(" ".join([topic.title, lesson.title, lesson.assessment_focus]))
+        known_ids = {item.hit.chunk.id for item in topic.excerpts}
+        matched = {hit.chunk.id: hit for hits in results[2 * index:2 * index + 2] for hit in hits
+                   if hit.chunk.id in known_ids or len(teaching_terms(
+                       (hit.chunk.heading or "") + " " + hit.chunk.text[:450]) & terms) >= 2}
+        chosen = [topic.excerpts[0]]
+        for hits in reversed(results[2 * index:2 * index + 2]):
+            for hit in hits:
+                if hit.chunk.id in matched and hit.chunk.id != chosen[0].hit.chunk.id:
+                    picked = next((item for item in teaching_excerpts(hit) if item.role not in ("introduction", "practice")), None)
+                    if picked:
+                        chosen.append(picked)
+                        break
+        # Prefer a second document for a cross-document explanation when ranking underrepresents it.
+        chosen.extend(sorted(topic.excerpts[1:], key=lambda item: (
+            item.hit.chunk.document_id == chosen[0].hit.chunk.document_id, item.role != "example"))[:2])
+        centers = [excerpt.hit for excerpt in chosen[:4]]
+        adjacent = adjacent_course_chunks(db, user_id, centers)
+        ordered = []
+        for excerpt in chosen:
+            ordered.append(excerpt)
+            ordered.extend(part for hit in adjacent.get(excerpt.hit.chunk.id, ())
+                           for part in teaching_excerpts(hit) if part.role not in ("introduction", "practice"))
+        sources, seen = [], set()
+        for excerpt in ordered:
+            key = _excerpt_key(excerpt.text)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            source = _source(excerpt, len(sources) + 1, excerpt.text.encode()[:1200].decode(errors="ignore"))
+            if len(json.dumps([*sources, source], ensure_ascii=False).encode()) > 3900:
+                continue
+            sources.append(source)
+            used_hits.append(excerpt.hit)
+        collected.append(sources)
+    return collected, used_hits
 
 
 def _substantive_excerpt(hit: Hit) -> bool:
@@ -129,8 +368,9 @@ def cited_lesson(content: str, citations: list[dict]) -> str:
     ids = {item["source_id"] for item in citations}
     if any(int(value) not in ids for value in re.findall(r"\[L(\d{1,8})\]", content)):
         raise ValueError("讲义包含未校验的资料编号")
-    labels = "\n".join(f'> [L{item["source_id"]}] {" ".join(item["document_title"].split())} · '
-                       f'{" ".join(item["locator"].split())}' for item in citations)
+    labels = dict.fromkeys(f'> [L{item["source_id"]}] {" ".join(item["document_title"].split())} · '
+                           f'{" ".join(item["locator"].split())}' for item in citations)
+    labels = "\n".join(labels)
     return f"{content}\n\n{labels}"
 
 

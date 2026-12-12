@@ -430,7 +430,7 @@ export function AgentComposer({
                 {unlimitedUsage ? "个人密钥 · 不限次" : `今日联网 ${usage.used} / ${usage.limit}`}
               </p>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[12px]">
-                <Link to="/settings" className="font-medium text-accent hover:underline">
+                <Link to="/settings?tab=llm" className="font-medium text-accent hover:underline">
                   去设置配置 Tavily →
                 </Link>
                 <a

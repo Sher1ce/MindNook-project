@@ -97,6 +97,7 @@ export function DataManagementPanel() {
   const [infoError, setInfoError] = useState("");
   const [backups, setBackups] = useState<BackupEntry[] | null>(null);
   const [backupsLoading, setBackupsLoading] = useState(true);
+  const [backupsError, setBackupsError] = useState("");
 
   const [exporting, setExporting] = useState(false);
 
@@ -114,7 +115,6 @@ export function DataManagementPanel() {
     try {
       setInfo(await api.exportInfo());
     } catch (error) {
-      setInfo(null);
       setInfoError(error instanceof Error ? error.message : "数据概览读取失败，请重试。");
     } finally {
       setInfoLoading(false);
@@ -123,11 +123,12 @@ export function DataManagementPanel() {
 
   const loadBackups = useCallback(async () => {
     setBackupsLoading(true);
+    setBackupsError("");
     try {
       const result = await api.listBackups();
       setBackups(result.backups);
     } catch (error) {
-      setBackups(null);
+      setBackupsError(error instanceof Error ? error.message : "备份列表读取失败，请重试。");
       toast(error);
     } finally {
       setBackupsLoading(false);
@@ -233,6 +234,11 @@ export function DataManagementPanel() {
       </div>
 
       {/* 1) 数据概览 */}
+      {info && infoError && (
+        <p role="alert" className="mt-4 text-sm text-negative">
+          刷新失败，当前保留上次概览：{infoError}
+        </p>
+      )}
       {infoLoading && !info ? (
         <div className="mt-4"><Skeleton /></div>
       ) : info ? (
@@ -322,6 +328,11 @@ export function DataManagementPanel() {
           导出包与导入前自动备份都会列在这里；恢复前会自动备份当前数据。
         </p>
         <div className="mt-3">
+          {backups && backupsError && (
+            <p role="alert" className="mb-2 text-sm text-negative">
+              刷新失败，当前保留上次备份列表：{backupsError}
+            </p>
+          )}
           {backupsLoading && !backups ? (
             <Skeleton />
           ) : backups === null ? (

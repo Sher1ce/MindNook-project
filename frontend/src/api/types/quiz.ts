@@ -51,6 +51,13 @@ export interface QuestionVariant {
   last_attempt: QuizAttempt | null;
 }
 
+export type LessonGuidanceAction = "review_concept" | "worked_example" | "transfer_practice" | "continue";
+
+export interface LessonGuidance {
+  action: LessonGuidanceAction;
+  question_id?: string | null;
+}
+
 export interface QuizResult {
   quiz_id: string;
   score: number;
@@ -59,6 +66,7 @@ export interface QuizResult {
   attempt_id?: string;
   graded_count?: number;
   pending_count?: number;
+  lesson_guidance?: LessonGuidance | null;
   results: {
     question_id: string;
     correct: boolean;

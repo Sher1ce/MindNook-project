@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { api } from "../api/client";
 import type { Course, Document } from "../api/types";
@@ -17,16 +16,16 @@ import { CourseWizardDuration } from "./course/CourseWizardDuration";
 import { CourseWizardGoal } from "./course/CourseWizardGoal";
 import { CourseWizardMaterials } from "./course/CourseWizardMaterials";
 
-const generationSteps = ["梳理所选资料", "设计课程大纲", "编写课时内容与目标"];
-
 export function CourseWizardModal({
   onClose,
   onCreated,
   subjectId,
+  onUseOutline,
 }: {
   onClose: () => void;
   onCreated: (course: Course) => void;
   subjectId?: string;
+  onUseOutline?: () => void;
 }) {
   const toast = useToast();
   const reduceMotion = useReducedMotion();
@@ -42,11 +41,11 @@ export function CourseWizardModal({
   const [topic, setTopic] = useState("");
   const [intentId, setIntentId] = useState<string | null>(null);
   const [detail, setDetail] = useState("");
+  const [learnerLevel, setLearnerLevel] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [hours, setHours] = useState<CourseDuration>((pending?.input.duration_hours as CourseDuration) ?? 8);
   const [phase, setPhase] = useState<"form" | "generating" | "failed">(pending ? "failed" : "form");
   const [error, setError] = useState("");
-  const [hint, setHint] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const hoursTouched = useRef(false);
   const sourceTouched = useRef(Boolean(pending));
@@ -77,13 +76,6 @@ export function CourseWizardModal({
       setStep(0);
     }
   }, [libraryEmpty]);
-
-  useEffect(() => {
-    if (phase !== "generating") return;
-    setHint(0);
-    const timer = setInterval(() => setHint((value) => Math.min(value + 1, generationSteps.length - 1)), 6000);
-    return () => clearInterval(timer);
-  }, [phase]);
 
   const keys = stepKeys(source);
   const key = keys[step] ?? keys[0]!;
@@ -127,7 +119,9 @@ export function CourseWizardModal({
         request_id: requestIdRef.current,
         document_ids: documentIds,
         subject_id: subjectId || (subjects.length === 1 ? subjects[0] ?? undefined : undefined),
+        ...(source === "topic" ? { title: topic.trim() } : {}),
         ...(goal ? { goal } : {}),
+        ...(learnerLevel ? { learner_level: learnerLevel } : {}),
         duration_hours: hours,
       };
       if (!pending) setPending(saveCourseGeneration(input));
@@ -165,22 +159,6 @@ export function CourseWizardModal({
             <div role="progressbar" aria-label="课程生成进度" className="progress-indeterminate mt-4 h-1 overflow-hidden rounded-full bg-surface">
               <span className="block h-full w-1/3 rounded-full bg-accent" />
             </div>
-            <ol className="mt-5 space-y-2.5 text-sm">
-              {generationSteps.map((label, index) => {
-                const done = index < hint;
-                const active = index === hint;
-                return (
-                  <li key={label} className="flex items-center gap-3">
-                    <span className={`flex h-4 w-4 shrink-0 items-center justify-center ${done ? "text-positive" : active ? "text-accent" : "text-muted"}`}>
-                      {done
-                        ? <Check size={14} aria-hidden="true" />
-                        : <span className={`rounded-full bg-current ${active ? "h-1.5 w-1.5 animate-pulse" : "h-1 w-1"}`} aria-hidden="true" />}
-                    </span>
-                    <span className={active ? "text-text" : "text-muted"}>{label}{active ? "…" : ""}</span>
-                  </li>
-                );
-              })}
-            </ol>
           </div>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] text-muted">生成完成后会自动跳转到课程详情。</p>
@@ -188,11 +166,11 @@ export function CourseWizardModal({
           </div>
         </div>
       ) : phase === "failed" ? (
-        <div role="alert">
+        <div role="alert" className="rounded-row border border-line bg-surface p-4">
           <p className="text-sm font-medium text-negative">生成结果尚未确认</p>
           <p className="mt-1 break-words text-sm text-muted">{error || "请稍后重试。"}</p>
           <p className="mt-2 text-[13px] text-muted">上次请求可能已保存。恢复时沿用原请求，不会重复创建同一课程。</p>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             <Button onClick={() => void startGenerate()}>恢复 / 重试原请求</Button>
             <Button variant="secondary" onClick={() => {
               clearCourseGeneration(requestIdRef.current);
@@ -205,46 +183,59 @@ export function CourseWizardModal({
           <WizardProgress labels={keys.map((item) => stepLabels[item])} step={step} />
           {step === 0 && !libraryEmpty && <SourceToggle value={source} onChange={changeSource} />}
 
-          {key === "materials" && (
-            <CourseWizardMaterials
-              documents={documents}
-              state={documentState}
-              selected={selected}
-              onChange={setSelected}
-              onRetry={() => void loadDocuments()}
-              onUseTopic={() => changeSource("topic")}
-            />
-          )}
-          {key === "goal" && (
-            <CourseWizardGoal
-              source={source}
-              topic={topic}
-              intentId={intentId}
-              detail={detail}
-              topicError={showErrors ? topicError : ""}
-              materialTitles={materialTitles}
-              libraryHref={libraryHref}
-              noDocuments={libraryEmpty}
-              onTopic={setTopic}
-              onIntent={chooseIntent}
-              onDetail={setDetail}
-              onSubmit={goNext}
-            />
-          )}
-          {key === "duration" && (
-            <CourseWizardDuration
-              hours={hours}
-              intentId={intentId}
-              materialCount={documentIds.length}
-              goal={goal}
-              onHours={(value) => { hoursTouched.current = true; setHours(value); }}
-              onEditGoal={() => setStep(keys.indexOf("goal"))}
-            />
-          )}
+          <motion.div
+            key={key}
+            initial={reduceMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={uiSpring}
+          >
+            {key === "materials" && (
+              <CourseWizardMaterials
+                documents={documents}
+                state={documentState}
+                selected={selected}
+                onChange={setSelected}
+                onRetry={() => void loadDocuments()}
+                onUseTopic={() => changeSource("topic")}
+              />
+            )}
+            {key === "goal" && (
+              <CourseWizardGoal
+                source={source}
+                topic={topic}
+                intentId={intentId}
+                detail={detail}
+                learnerLevel={learnerLevel}
+                topicError={showErrors ? topicError : ""}
+                materialTitles={materialTitles}
+                libraryHref={libraryHref}
+                noDocuments={libraryEmpty}
+                onTopic={setTopic}
+                onIntent={chooseIntent}
+                onDetail={setDetail}
+                onLearnerLevel={setLearnerLevel}
+                onSubmit={goNext}
+              />
+            )}
+            {key === "duration" && (
+              <CourseWizardDuration
+                hours={hours}
+                intentId={intentId}
+                materialCount={documentIds.length}
+                goal={goal}
+                onHours={(value) => { hoursTouched.current = true; setHours(value); }}
+                onEditGoal={() => setStep(keys.indexOf("goal"))}
+              />
+            )}
+          </motion.div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <p className="min-w-0 flex-1 text-[13px] text-muted" aria-live="polite">
-              {key === "materials" && documentState === "ready" && !selected.length ? "勾选至少 1 份资料，或切换到「只写主题」。" : ""}
+              {step === 0 && onUseOutline
+                ? <button type="button" onClick={onUseOutline} className="min-h-11 text-left text-accent hover:underline">按教材目录或真题建课</button>
+                : key === "materials" && documentState === "ready" && !selected.length
+                  ? "勾选至少 1 份资料，或切换到「只写主题」。"
+                  : null}
             </p>
             <div className="flex gap-2">
               {step > 0 && <Button variant="secondary" onClick={() => setStep(step - 1)}>上一步</Button>}

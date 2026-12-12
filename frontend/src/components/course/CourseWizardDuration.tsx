@@ -22,7 +22,7 @@ export function CourseWizardDuration({ hours, intentId, materialCount, goal, onH
           {durationOptions.map((option) => {
             const active = hours === option.hours;
             return (
-              <label key={option.hours} className={`flex cursor-pointer flex-col gap-1 rounded-row border px-3.5 py-3 transition-colors duration-150 ${active ? "border-accent bg-surface" : "border-line hover:border-control"}`}>
+              <label key={option.hours} className={`flex cursor-pointer flex-col gap-1 rounded-row border px-3.5 py-3 transition-colors duration-150 motion-reduce:transition-none focus-within:outline focus-within:outline-2 focus-within:outline-accent ${active ? "border-accent bg-surface" : "border-line hover:border-control"}`}>
                 <span className="flex items-center justify-between gap-2">
                   <span className="num text-base font-medium text-text">{option.label}</span>
                   <input type="radio" name="course-duration" value={option.hours} checked={active} onChange={() => onHours(option.hours)} className="shrink-0" />

@@ -48,10 +48,10 @@ export function AccountSecurityPanel() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
         <div>
-          <h2 className="text-base font-semibold text-text">我的账号与配额</h2>
-          <p className="mt-1 text-xs text-muted">查看当前登录身份、今日额度使用情况及修改登录密码。</p>
+          <h2 className="text-base font-semibold text-text">账号与用量</h2>
+          <p className="mt-1 text-xs text-muted">当前账号服务端配置 · 查看登录身份、今日额度使用情况及修改登录密码。</p>
         </div>
-        <Button variant="secondary" onClick={() => void logout()}>
+        <Button variant="secondary" className="min-h-11 sm:min-h-9" onClick={() => void logout()}>
           退出登录
         </Button>
       </div>
@@ -98,7 +98,7 @@ export function AccountSecurityPanel() {
               disabled={saving}
               value={oldPassword}
               onChange={(e) => setOldPassword(e.target.value)}
-              className="h-9 w-full text-sm"
+              className="w-full"
             />
           </label>
           <label className="block text-xs">
@@ -109,7 +109,7 @@ export function AccountSecurityPanel() {
               disabled={saving}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="h-9 w-full text-sm"
+              className="w-full"
             />
           </label>
           <label className="block text-xs">
@@ -120,11 +120,11 @@ export function AccountSecurityPanel() {
               disabled={saving}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="h-9 w-full text-sm"
+              className="w-full"
             />
           </label>
         </div>
-        <Button type="submit" busy={saving}>
+        <Button type="submit" busy={saving} className="min-h-11 sm:min-h-9">
           更新密码并重新登录
         </Button>
       </form>

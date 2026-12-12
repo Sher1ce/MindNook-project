@@ -1,16 +1,21 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { api } from "../api/client";
 import type { LLMConfig } from "../api/types";
+import { useAuth } from "../contexts/AuthContext";
+import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { LLM_PRESETS, PersonalLLMConfigPanel } from "./PersonalLLMConfigPanel";
+import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
 
 export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const toast = useToast();
+  const { authEnabled, isAdmin } = useAuth();
   const fastModelId = useId();
   const fallbackHintId = useId();
   const [config, setConfig] = useState<LLMConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [apiKey, setApiKey] = useState("");
@@ -22,28 +27,28 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const [showAdvanced, setShowAdvanced] = useState(true);
   const [tavilyKey, setTavilyKey] = useState("");
 
-  useEffect(() => {
-    let live = true;
-    void api.getLLMConfig()
-      .then((data) => {
-        if (!live) return;
-        setConfig(data);
-        setBaseUrl(data.base_url || "https://api.deepseek.com");
-        setModel(data.model || "deepseek-chat");
-        setFastModel(data.fast_model ?? "");
-        setVisionEnabled(Boolean(data.vision_enabled));
-        setAllowSharedFallback(data.allow_shared_llm_fallback ?? true);
-      })
-      .catch((error) => {
-        if (live) toast(error);
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
+  const loadConfig = useCallback(async () => {
+    setLoading(true);
+    setLoadFailed(false);
+    try {
+      const data = await api.getLLMConfig();
+      setConfig(data);
+      setBaseUrl(data.base_url || "https://api.deepseek.com");
+      setModel(data.model || "deepseek-chat");
+      setFastModel(data.fast_model ?? "");
+      setVisionEnabled(Boolean(data.vision_enabled));
+      setAllowSharedFallback(data.allow_shared_llm_fallback ?? true);
+    } catch (error) {
+      setLoadFailed(true);
+      toast(error);
+    } finally {
+      setLoading(false);
+    }
   }, [toast]);
+
+  useEffect(() => {
+    void loadConfig();
+  }, [loadConfig]);
 
   async function handleSave(options?: { clearApiKey?: boolean; clearTavilyKey?: boolean }) {
     setSaving(true);
@@ -76,6 +81,8 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
     }
   }
 
+  const isSiteShared = authEnabled && isAdmin;
+
   if (!loading && config && config.can_edit === false) {
     return <PersonalLLMConfigPanel onSaved={onSaved} />;
   }
@@ -84,9 +91,16 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
         <div>
-          <h2 className="text-base font-semibold text-text">模型与 API 密钥</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-text">模型与 API 密钥</h2>
+            <Badge tone={isSiteShared ? "warning" : "neutral"}>
+              {isSiteShared ? "站点共享配置" : "本机配置"}
+            </Badge>
+          </div>
           <p className="mt-1 text-xs text-muted">
-            只需填写一个主模型 API 密钥即可驱动教学、识图与记忆工具链，保存后热生效。
+            {isSiteShared
+              ? "当前编辑的是全站共享默认密钥与体验额度开关，保存后对全站成员热生效。"
+              : "当前编辑的是当前设备本地密钥，驱动教学、识图与记忆工具链，保存后热生效。"}
           </p>
         </div>
         <span
@@ -97,6 +111,18 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
           {config?.configured ? `已配置 (${config.api_key_masked})` : "未配置密钥"}
         </span>
       </div>
+
+      {loading && !config ? (
+        <Skeleton rows={3} />
+      ) : loadFailed && !config ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-negative/40 bg-surface p-4 text-sm text-negative">
+          <span>模型配置读取失败，已禁用保存以避免覆盖原有配置。</span>
+          <Button variant="secondary" className="min-h-11 sm:min-h-9" onClick={() => void loadConfig()}>
+            重试
+          </Button>
+        </div>
+      ) : (
+        <>
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted">快速预设</span>
@@ -284,15 +310,17 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
-        <Button busy={saving} disabled={loading} onClick={() => void handleSave()}>
+        <Button busy={saving} disabled={loading || loadFailed || !config} className="min-h-11 sm:min-h-9" onClick={() => void handleSave()}>
           保存并立即生效
         </Button>
         {config?.configured && (
-          <Button variant="secondary" busy={saving} disabled={loading} onClick={() => void handleSave({ clearApiKey: true })}>
+          <Button variant="secondary" busy={saving} disabled={loading || loadFailed} className="min-h-11 sm:min-h-9" onClick={() => void handleSave({ clearApiKey: true })}>
             清除已存密钥
           </Button>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

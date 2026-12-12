@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { LLMEffectiveSource, UserLLMConfig, UserLLMConfigUpdate } from "../api/types";
+import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
@@ -117,10 +118,13 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
         <div>
-          <h2 className="text-base font-semibold text-text">我的模型与 API 密钥</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-text">我的模型与 API 密钥</h2>
+            <Badge tone="positive">个人密钥</Badge>
+          </div>
           {config && (
             <p className="mt-1 text-sm text-muted">
-              {config.allow_shared_llm_fallback
+              仅对当前账号生效 · {config.allow_shared_llm_fallback
                 ? "个人密钥优先，站点体验额度可用时自动补充。"
                 : "站点体验额度已关闭，请配置自己的 API 密钥。"}
             </p>

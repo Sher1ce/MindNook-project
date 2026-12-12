@@ -118,15 +118,14 @@ function extractText(node: ReactNode): string {
   return "";
 }
 
-function CodeBlock({ language, raw, children, preProps }: {
+function CodeBlock({ language, raw, preProps }: {
   language: string;
   raw: string;
-  children: ReactNode;
   preProps: Record<string, unknown>;
 }) {
   const [copied, setCopied] = useState(false);
   const label = formatLanguageLabel(language);
-  const highlighted = language ? highlightCode(raw, language) : null;
+  const highlighted = highlightCode(raw, language);
 
   async function handleCopy() {
     try {
@@ -139,7 +138,7 @@ function CodeBlock({ language, raw, children, preProps }: {
   }
 
   return (
-    <div className="group/code my-3 overflow-hidden rounded-panel border border-line/70 bg-ground/75 text-text">
+    <div className="markdown-code-block group/code my-3 overflow-hidden rounded-panel border border-line/70 bg-ground text-text">
       <div className="flex items-center justify-between border-b border-line/50 bg-surface/60 px-3.5 py-1.5 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5 font-medium"><Code2 size={13} className="opacity-75" aria-hidden="true" /><span>{label}</span></span>
         <button
@@ -152,8 +151,8 @@ function CodeBlock({ language, raw, children, preProps }: {
           <span>{copied ? "已复制" : "复制"}</span>
         </button>
       </div>
-      <pre {...preProps} className="!my-0 !rounded-none !border-0 !bg-transparent px-4 py-3 font-mono text-[13px] leading-6 text-text overflow-x-auto">
-        {highlighted ? <code className="!bg-transparent !p-0 !text-text">{highlighted}</code> : children}
+      <pre {...preProps} className="!my-0 !rounded-none !border-0 !bg-transparent !text-text px-4 py-3 font-mono text-[13px] leading-6 overflow-x-auto">
+        <code className="!bg-transparent !p-0 !text-inherit">{highlighted}</code>
       </pre>
     </div>
   );
@@ -184,7 +183,7 @@ export const mermaidComponents: Components = {
     if (["", "js", "javascript"].includes(language) && isVisualizationScript(raw)) {
       return <InteractiveCanvasCard source={raw} rawScript />;
     }
-    return <CodeBlock language={language} raw={raw} preProps={props}>{children}</CodeBlock>;
+    return <CodeBlock language={language} raw={raw} preProps={props} />;
   },
 };
 interface MarkdownNode {

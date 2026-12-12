@@ -8,6 +8,7 @@ type Props = {
   topic: string;
   intentId: string | null;
   detail: string;
+  learnerLevel: string;
   topicError: string;
   materialTitles: string[];
   libraryHref: string;
@@ -15,10 +16,11 @@ type Props = {
   onTopic: (value: string) => void;
   onIntent: (id: string | null) => void;
   onDetail: (value: string) => void;
+  onLearnerLevel: (value: string) => void;
   onSubmit: () => void;
 };
 
-const chip = "min-h-8 rounded-control border px-3 text-[13px] transition-colors duration-150";
+const chip = "min-h-9 rounded-control border px-3 text-[13px] transition-colors duration-150 motion-reduce:transition-none";
 
 export function CourseWizardGoal(props: Props) {
   const { source, topic, intentId, detail, topicError, materialTitles, libraryHref, noDocuments } = props;
@@ -84,6 +86,16 @@ export function CourseWizardGoal(props: Props) {
             );
           })}
         </div>
+      </div>
+
+      <div className="mt-5">
+        <label htmlFor="wizard-level" className="mb-1.5 block text-[13px] font-medium text-text">已有基础</label>
+        <select id="wizard-level" className="w-full" value={props.learnerLevel} onChange={(event) => props.onLearnerLevel(event.target.value)}>
+          <option value="">不限</option>
+          <option>零基础</option>
+          <option>学过基础，想巩固</option>
+          <option>能做基础练习，想进阶</option>
+        </select>
       </div>
 
       <div className="mt-5">

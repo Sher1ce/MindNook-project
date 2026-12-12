@@ -3,10 +3,6 @@
 生成阶段只做检索与模型调用，全部数据库写入集中在最后一次事务里：
 任何一步失败（模型异常、JSON 不合法、课时数量不一致、内容为空）都不会留下课程记录。
 """
-import json
-import re
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, text
@@ -18,19 +14,18 @@ from ...llm import get_course_writer, get_llm
 from ...models import Chunk, Course, CourseLesson, Question, Quiz, QuizAttempt, Subject, now
 from ...schemas import (
     CourseDetail, CourseGenerateIn, CourseLessonOut, CourseOut, CourseProgress,
-    CourseOutline, GeneratedCourseLessons, NextLesson,
+    NextLesson,
 )
-from ..platform import prompts
 from ..materials.documents import validate_documents, validate_subject
 from . import exam_mode
-from .course_evidence import checked_citations, cited_lesson, course_evidence, grounded_reading_draft, validate_sources
-from .course_generation import (
-    CourseGenerationTimeout, course_generation, course_json_object, request_course_json, time_left, validate_tutorial_lesson,
+from .course_evidence import (
+    course_topics, grounded_reading_draft, lesson_sources, outline_sources, validate_sources,
 )
+from .course_generation import CourseGenerationTimeout, course_generation, time_left
+from .course_planning import GROUNDED_BOUNDARY, grounded_outline, lesson_count_for, write_lessons
 from .quiz import generate_questions
 from ..materials.retrieval import Hit, retrieve
 
-LESSON_MIN, LESSON_MAX = 4, 8
 EXERCISE_COUNT = 4
 EXERCISE_TYPES = ("single_choice", "true_false")
 COURSE_LIMIT = 200
@@ -47,7 +42,8 @@ def _write_transaction(db: Session) -> None:
 def _detach_hits(db: Session, hits) -> None:
     # Session 默认 commit 会使 ORM 过期，提示词读取过期片段会重新开启事务。
     for chunk in {hit.chunk for hit in hits}:
-        db.expunge(chunk)
+        if chunk in db:
+            db.expunge(chunk)
 
 
 def _existing_course(db: Session, user_id: str, request_id: str | None) -> Course | None:
@@ -64,29 +60,8 @@ def _touch(course: Course) -> None:
     course.stable_version += 1
 
 
-def lesson_count_for(duration_hours: int) -> int:
-    """4/8/12 学时分别规划 4/6/8 课，其余学时落在 4-8 区间内。"""
-    count = LESSON_MIN + 2 * ((int(duration_hours) - 4) // 4)
-    return max(LESSON_MIN, min(LESSON_MAX, count))
-
-
 def lesson_minutes(duration_hours: int, count: int) -> int:
     return max(15, round(int(duration_hours) * 60 / max(1, count)))
-
-
-def _generate(prompt: str, payload: dict, sources, model, message: str, validate, *, deadline,
-              primary=None, recovery=None, max_tokens=6000):
-    messages = [
-        {"role": "system", "content": prompt},
-        {"role": "user", "content": json.dumps({**payload, "sources": sources}, ensure_ascii=False)},
-    ]
-
-    def parse(content):
-        result = model.model_validate(course_json_object(content, allow_wrapped=recovery is not None))
-        return validate(result)
-
-    return request_course_json(messages, parse, primary=primary or get_llm, recovery=recovery,
-                               deadline=deadline, failure=message, max_tokens=max_tokens)
 
 
 def _guard_tool_write(db: Session, deadline: float | None) -> None:
@@ -114,7 +89,7 @@ def generate_course(db: Session, body: CourseGenerateIn, *, title: str | None = 
 
         detail = bootstrap_course(db, CourseBootstrapIn(
             title=title or goal[:200], goal=goal, subject_id=body.subject_id,
-            duration_hours=body.duration_hours, request_id=body.request_id,
+            duration_hours=body.duration_hours, learner_level=body.learner_level, request_id=body.request_id,
         ), deadline=deadline, general=True)
         return db.get(Course, detail.id)
 
@@ -122,79 +97,6 @@ def generate_course(db: Session, body: CourseGenerateIn, *, title: str | None = 
         return _generate_grounded_course(db, body, user_id, document_ids, goal, title,
                                          deadline=expires, from_tool=deadline is not None,
                                          allow_draft=allow_reading_draft or deadline is not None)
-
-
-def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, allow_draft):
-    count = lesson_count_for(body.duration_hours)
-
-    def validate_outline(value):
-        if len(value.lessons) != count or len({item.title.casefold() for item in value.lessons}) != count:
-            raise ValueError("大纲课时数与请求不一致")
-        return value, [{item["source_id"] for item in checked_citations(lesson.evidence, sources)}
-                       for lesson in value.lessons]
-
-    outline, outline_evidence = _generate(
-        prompts.COURSE_OUTLINE,
-        {"goal": goal, "duration_hours": body.duration_hours, "lesson_count": count,
-         "subject": subject_name or "", **({"title": title} if title else {})},
-        sources, CourseOutline, "课程大纲生成失败或缺少可核对的资料证据，请重试", validate_outline,
-        deadline=deadline, recovery=get_course_writer if allow_draft else None,
-    )
-
-    def _safe_lesson_citations(raw_evidence, permitted):
-        for allow_scope in (permitted, None):
-            try:
-                return checked_citations(raw_evidence, sources, permitted=allow_scope)
-            except ValueError:
-                continue
-        fallback_ids = sorted(permitted) if permitted else [sources[0]["source_id"]]
-        picked = [item for item in sources if item["source_id"] in fallback_ids[:2]] or sources[:1]
-        return [{k: v for k, v in item.items() if k != "text"} | {"quote": " ".join(item["text"].split())[:120]}
-                for item in picked]
-
-    def validate_content(value, offset=0, size=count):
-        items = sorted(value.lessons, key=lambda item: item.order_index)
-        if [item.order_index for item in items] != list(range(1, size + 1)):
-            raise ValueError("课时序号必须完整且唯一")
-        evidence = []
-        for item, planned, permitted in zip(items, outline.lessons[offset:], outline_evidence[offset:]):
-            item.order_index += offset
-            item.title = planned.title.strip()
-            if allow_draft:
-                validate_tutorial_lesson(item.content_md)
-            citations = _safe_lesson_citations(item.evidence, permitted)
-            valid_ids = {c["source_id"] for c in citations}
-            item.content_md = re.sub(
-                r"\[L(\d{1,8})\]",
-                lambda m: m.group(0) if int(m.group(1)) in valid_ids else "",
-                item.content_md,
-            )
-            item.content_md = cited_lesson(item.content_md, citations)
-            evidence.append(citations)
-        return items, evidence
-
-    def generate_batch(offset, size):
-        planned = zip(outline.lessons[offset:offset + size], outline_evidence[offset:offset + size])
-        lessons = [{"order_index": index, "title": item.title, "evidence_ids": sorted(allowed)}
-                   for index, (item, allowed) in enumerate(planned, 1)]
-        prompt = prompts.COURSE_TUTORIAL_CONTENT if allow_draft else prompts.COURSE_CONTENT
-        return _generate(
-            prompt, {"course_title": outline.title, "goal": goal, "lessons": lessons},
-            sources, GeneratedCourseLessons, "课时生成失败或证据与大纲不一致，请重试",
-            lambda value: validate_content(value, offset, len(lessons)), deadline=deadline,
-            primary=get_course_writer if allow_draft else None, max_tokens=4600 if allow_draft else 6000,
-        )
-
-    if not allow_draft:
-        items, evidence = generate_batch(0, count)
-        return outline, items, evidence
-    size = (count + 2) // 3
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        jobs = [pool.submit(copy_context().run, generate_batch, offset, size) for offset in range(0, count, size)]
-        batches = [job.result() for job in jobs]
-    items = [item for lessons, _ in batches for item in lessons]
-    evidence = [citation for _, citations in batches for citation in citations]
-    return outline, items, evidence
 
 
 def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
@@ -205,23 +107,42 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
     subject_name = db.scalar(select(Subject.name).where(
         Subject.id == body.subject_id, Subject.user_id == user_id,
     )) if body.subject_id else None
-    hits, sources = course_evidence(db, user_id, document_ids, goal or title, richer_coverage=allow_draft)
-    _detach_hits(db, hits)
+    topics, introductions = course_topics(db, user_id, document_ids, goal or title)
+    sources, hits = outline_sources(topics)
+    _detach_hits(db, [excerpt.hit for topic in topics for excerpt in topic.excerpts])
     db.commit()
 
     draft = False
+    coverage_gaps = []
+    requested_count = lesson_count_for(body.duration_hours)
+    generating_deadline = deadline - (5 if allow_draft else 0)
     try:
-        outline, items, evidence = _grounded_lessons(
-            body, goal, title, subject_name, sources,
-            deadline=deadline - (5 if allow_draft else 0), allow_draft=allow_draft,
+        outline = grounded_outline(
+            title=title, goal=goal, learner_level=body.learner_level, duration_hours=body.duration_hours,
+            subject=subject_name, sources=sources, introductions=introductions, primary=get_llm,
+            recovery=get_course_writer, deadline=generating_deadline,
         )
+        per_lesson, retrieved_hits = lesson_sources(db, user_id, document_ids, outline.lessons, topics)
+        _detach_hits(db, retrieved_hits)
+        db.commit()
+        hits.extend(retrieved_hits)
+        items = write_lessons(
+            outline, per_lesson, goal, body.learner_level, primary=get_course_writer,
+            recovery=get_course_writer, deadline=generating_deadline,
+        )
+        evidence = [item.evidence for item in items]
+        coverage_gaps.extend(outline.coverage_gaps)
     except (HTTPException, CourseGenerationTimeout) as exc:
         if not allow_draft or (isinstance(exc, HTTPException) and exc.status_code not in {502, 503}):
             raise
+        originals = list({source["topic_id"]: source for source in reversed(sources)}.values())[::-1]
         outline, items, evidence = grounded_reading_draft(
-            hits, sources, goal, title, subject_name, lesson_count_for(body.duration_hours),
+            hits, originals, goal, title, subject_name, requested_count,
         )
         draft = True
+        coverage_gaps.append("完整讲义未通过生成与质量检查，目前提供资料阅读草稿。")
+    if len(items) < requested_count:
+        coverage_gaps.append(f"所选资料与学习目标可支持 {len(items)} 节，学时原可安排最多 {requested_count} 节。")
     minutes = lesson_minutes(body.duration_hours, len(items))
     title = title or outline.title.strip()
     if not title:
@@ -231,7 +152,10 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         user_id=user_id, title=title[:200], description=outline.description.strip(),
         subject_id=body.subject_id, source_document_ids=document_ids,
         goal=goal or None, total_lessons=len(items), status="draft",
-        bootstrap_meta={"lesson_evidence": evidence, **({"degraded": True, "partial_fallback": True} if draft else {})},
+        bootstrap_meta={"lesson_evidence": evidence, "scope_boundary": GROUNDED_BOUNDARY,
+                        "coverage_gaps": coverage_gaps, "duration_hours": body.duration_hours,
+                        **({"learner_level": body.learner_level} if body.learner_level else {}),
+                        **({"degraded": True, "partial_fallback": True} if draft else {})},
     )
     try:
         time_left(deadline)
@@ -506,7 +430,7 @@ def _exercise_sources(lesson: CourseLesson, hits: list[Hit]) -> list[Hit]:
         # 题目出处外键仍关联课程资料；标题/定位明确标注这是课时讲义。
         # 此临时 Chunk 不加入 Session，资料变更复核只使用真实检索 hits。
         sources.append(Hit(
-            chunk=Chunk(document_id=hits[0].chunk.document_id, text=lesson.content_md,
+            chunk=Chunk(document_id=hits[0].chunk.document_id if hits else lesson.id, text=lesson.content_md,
                         locator=f"第 {lesson.order_index} 课时讲义：{lesson.title}"),
             document_title=f"课时讲义 · {lesson.title}",
         ))
@@ -529,16 +453,16 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
     retrieval_fallback = not hits
     if not hits and document_ids:
         hits = retrieve(db, "", document_ids, k=8)
-    if not hits:
+    generation_sources = _exercise_sources(lesson, hits)
+    if not generation_sources or (document_ids and not hits):
         raise HTTPException(422, "课程资料不可用，无法生成练习，请先重新导入资料")
-    payload = {"document_ids": document_ids, "count": EXERCISE_COUNT,
+    payload = {"document_ids": document_ids or [lesson.id], "count": EXERCISE_COUNT,
                "types": list(EXERCISE_TYPES), "difficulty": "medium",
                "course_goal": course.goal or "", "lesson_title": lesson.title,
                "lesson_objectives": list(lesson.objectives or []),
                "lesson_content_md": lesson.content_md,
                "retrieval_fallback": retrieval_fallback,
                "scope_instruction": "仅考查本课教学内容与目标，允许引用 sources 中的检索片段或本课讲义"}
-    generation_sources = _exercise_sources(lesson, hits)
     _detach_hits(db, hits)
     db.commit()
     generated = generate_questions(payload, generation_sources)
@@ -571,8 +495,10 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
         db.add(quiz)
         db.flush()
         for ordinal, item in enumerate(generated, 1):
-            db.add(Question(user_id=course.user_id, quiz_id=quiz.id, ordinal=ordinal,
-                            **item.model_dump()))
+            values = item.model_dump()
+            if values["source_document_id"] == lesson.id and not document_ids:
+                values["source_document_id"] = None  # 课时讲义的临时标识不是资料库外键。
+            db.add(Question(user_id=course.user_id, quiz_id=quiz.id, ordinal=ordinal, **values))
         lesson.quiz_id = quiz.id
         _touch(course)
         db.commit()

@@ -1,337 +1,265 @@
-import { PageHeader } from "../components/PageHeader";
-import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
-import { DataManagementPanel } from "../components/DataManagementPanel";
-import { LLMConfigPanel } from "../components/LLMConfigPanel";
-import { AccountSecurityPanel } from "../components/AccountSecurityPanel";
-import { AdminCloudPanel } from "../components/AdminCloudPanel";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAuth } from "../contexts/AuthContext";
-import { api } from "../api/client";
-import type { Health, QuoteCategoryFilter, QuotePreferences } from "../api/types";
-import { Button } from "../components/Button";
+import { ArrowLeft, ChevronRight } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { useSearchParams } from "react-router-dom";
+import { AccountSecurityPanel } from "../components/AccountSecurityPanel";
+import { AdminCloudPanel, type AdminTab } from "../components/AdminCloudPanel";
+import { DataManagementPanel } from "../components/DataManagementPanel";
+import { LearnerProfilePanel } from "../components/LearnerProfilePanel";
+import { LLMConfigPanel } from "../components/LLMConfigPanel";
+import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
-import { EmptyState } from "../components/EmptyState";
 import { useToast } from "../components/Toast";
-import { readWebUsage } from "../utils/research";
-import { THEMES, resolveTheme, setTheme, type ThemeId } from "../theme";
+import {
+  AssistantSettingsSection,
+  ServiceStatusSection,
+  SkinPicker,
+} from "../components/settings/PersonalSettingsSections";
+import { useAuth } from "../contexts/AuthContext";
 
-type SettingsSection = "cloud-admin" | "account" | "llm" | "learning" | "appearance" | "data";
+type PersonalTab = "account" | "llm" | "appearance" | "learning" | "data";
+type SettingsTab = PersonalTab | AdminTab;
 
-const BASE_SECTIONS: { id: SettingsSection; label: string; desc: string }[] = [
-  { id: "llm", label: "模型与密钥", desc: "API Key 与识图" },
-  { id: "learning", label: "学习与助手", desc: "档案与主动提醒" },
-  { id: "appearance", label: "外观与名言", desc: "主题皮肤与名言" },
-  { id: "data", label: "数据与状态", desc: "备份导入与服务" },
-];
-
-const QUOTE_CATEGORIES: { value: QuoteCategoryFilter; label: string; hint: string }[] = [
-  { value: "all", label: "全部", hint: "激励与反思交替出现" },
-  { value: "inspiration", label: "只激励", hint: "适合需要一点推力的时候" },
-  { value: "reflection", label: "只反思", hint: "适合复盘与慢下来的时候" },
-];
-
-function QuotePreferencesPanel() {
-  const toast = useToast();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [enabled, setEnabled] = useState(true);
-  const [category, setCategory] = useState<QuoteCategoryFilter>("all");
-  const [loadFailed, setLoadFailed] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    void api.quotePreferences()
-      .then((preferences: QuotePreferences) => {
-        if (!live) return;
-        setEnabled(preferences.quote_enabled);
-        setCategory(preferences.quote_categories);
-      })
-      .catch(() => { if (live) setLoadFailed(true); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, []);
-
-  async function save() {
-    setSaving(true);
-    try {
-      const preferences = await api.updateQuotePreferences({ quote_enabled: enabled, quote_categories: category });
-      setEnabled(preferences.quote_enabled);
-      setCategory(preferences.quote_categories);
-      setLoadFailed(false);
-      toast("名言设置已保存。", "success");
-    } catch (error) {
-      toast(error);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="mt-6 border-t border-line pt-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-text">每日名言</h3>
-        {loadFailed && <span className="text-xs text-warning">读取失败，保存将使用当前选择</span>}
-      </div>
-      <label className="mt-3 flex items-start gap-2.5 text-sm">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={enabled}
-          disabled={loading || saving}
-          onChange={(event) => setEnabled(event.target.checked)}
-        />
-        <span>
-          在首页问候区显示今日名言
-          <span className="mt-0.5 block text-xs text-muted">每天固定一句；关闭后不显示卡片，收藏仍保留。</span>
-        </span>
-      </label>
-      <fieldset className="mt-4" disabled={loading || saving}>
-        <legend className="mb-2 text-xs font-medium text-muted">类别偏好</legend>
-        <div className="flex flex-wrap gap-2">
-          {QUOTE_CATEGORIES.map((option) => (
-            <label
-              key={option.value}
-              title={option.hint}
-              className={`flex cursor-pointer items-center gap-2 rounded-control border px-3 py-1.5 text-sm transition-colors ${
-                category === option.value ? "border-accent bg-surface font-medium" : "border-line bg-ground hover:border-control"
-              }`}
-            >
-              <input
-                type="radio"
-                name="quote-category"
-                value={option.value}
-                checked={category === option.value}
-                onChange={() => setCategory(option.value)}
-              />
-              {option.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <div className="mt-4">
-        <Button busy={saving} disabled={loading} onClick={() => void save()}>保存名言设置</Button>
-      </div>
-    </div>
-  );
+interface SectionItem {
+  id: SettingsTab;
+  label: string;
+  desc: string;
+  group: "personal" | "admin";
 }
 
-function AssistantSettingsSection() {
-  const toast = useToast();
-  const [enabled, setEnabled] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    void api.assistantSettings()
-      .then((settings) => { if (live) setEnabled(Boolean(settings.ai_proactive_hints)); })
-      .catch(() => undefined)
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, []);
-
-  async function persist(next: boolean) {
-    setEnabled(next);
-    setSaving(true);
-    try {
-      const saved = await api.saveAssistantSettings({ ai_proactive_hints: next });
-      setEnabled(Boolean(saved.ai_proactive_hints));
-      toast(next ? "已开启 AI 主动提醒" : "已关闭 AI 主动提醒", "success");
-    } catch (cause) {
-      setEnabled(!next);
-      toast(cause, "error");
-    } finally { setSaving(false); }
-  }
-
-  return (
-    <div className="border-t border-line pt-5">
-      <h3 className="text-sm font-semibold text-text">AI 主动提醒</h3>
-      <label className="mt-3 flex items-start gap-2.5 text-sm">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={enabled}
-          disabled={loading || saving}
-          onChange={(event) => void persist(event.target.checked)}
-        />
-        <span>
-          打开首页时评估学习提醒（每天最多 3 条，不后台推送）
-          <span className="mt-0.5 block text-xs text-muted">关闭后首页不显示「待你处理」卡片，对话问答仍正常可用。</span>
-        </span>
-      </label>
-    </div>
-  );
-}
-
-function SkinPicker() {
-  const [current, setCurrent] = useState<ThemeId>(() => resolveTheme());
-  return (
-    <div>
-      <h2 className="text-base font-semibold text-text">外观与皮肤</h2>
-      <p className="mt-1 text-xs text-muted">切换后即时生效并保存到本地。</p>
-      <div role="radiogroup" aria-label="皮肤选择" className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
-        {THEMES.map((theme) => {
-          const active = theme.id === current;
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              onClick={() => {
-                setTheme(theme.id);
-                setCurrent(theme.id);
-              }}
-              className={`flex min-w-0 flex-col gap-2 rounded-panel border p-2 text-left transition-colors sm:p-3 ${
-                active ? "border-accent bg-surface" : "border-line bg-ground hover:border-control"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-14 overflow-hidden rounded-row border border-line"
-                style={{ background: theme.swatch.canvas }}
-              >
-                <span className="w-1/4 shrink-0" style={{ background: theme.swatch.sidebar }} />
-                <span className="m-1.5 flex min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-row p-1.5" style={{ background: theme.swatch.ground }}>
-                  <span className="h-1.5 w-3/5 rounded-sm" style={{ background: theme.swatch.text }} />
-                  <span className="h-1.5 w-2/5 rounded-sm" style={{ background: theme.swatch.accent }} />
-                </span>
-              </span>
-              <span className="flex items-center justify-between gap-1 text-sm font-medium text-text">
-                <span>{theme.name}</span>
-                {active && <span className="text-xs text-accent">使用中</span>}
-              </span>
-              <span className="text-xs leading-4 text-muted">{theme.description}</span>
-            </button>
-          );
-        })}
-      </div>
-      <QuotePreferencesPanel />
-    </div>
-  );
+function isAdminTab(tab: SettingsTab): tab is AdminTab {
+  return tab === "overview" || tab === "members" || tab === "invites" || tab === "feedback";
 }
 
 export function SettingsPage() {
   const toast = useToast();
-  const { authEnabled, isAdmin, quota } = useAuth();
-  const sections = useMemo(() => {
-    const list: { id: SettingsSection; label: string; desc: string }[] = [];
-    if (authEnabled && isAdmin) {
-      list.push({ id: "cloud-admin", label: "云端后台管理", desc: "用户、邀请码与数据" });
-    }
-    if (authEnabled) {
-      list.push({ id: "account", label: "账号与配额", desc: "密码与今日用量" });
-    }
-    for (const item of BASE_SECTIONS) {
-      if (item.id === "data" && authEnabled && !isAdmin) {
-        list.push({ id: "data", label: "服务状态", desc: "模型与检索运行状态" });
-      } else {
-        list.push(item);
-      }
-    }
-    return list;
-  }, [authEnabled, isAdmin]);
-  const [section, setSection] = useState<SettingsSection>(() => (authEnabled && isAdmin ? "cloud-admin" : "llm"));
-  const [health, setHealth] = useState<Health | null>(null);
-  const [usage] = useState(() => readWebUsage());
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setHealth(await api.health());
-    } catch (error) {
-      setHealth(null);
-      toast(error);
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+  const reduceMotion = useReducedMotion();
+  const { loading: authLoading, authEnabled, isAdmin, refresh } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [mobile, setMobile] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
+  );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const query = window.matchMedia("(max-width: 767px)");
+    const sync = () => setMobile(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
+  const canManageSite = authEnabled && isAdmin;
+  const personalDefault: PersonalTab = authEnabled ? "account" : "llm";
+
+  const sections = useMemo<SectionItem[]>(() => {
+    const list: SectionItem[] = [];
+    if (authEnabled) {
+      list.push({ id: "account", label: "账号与用量", desc: "登录身份、配额与密码", group: "personal" });
+    }
+    list.push(
+      { id: "llm", label: "模型与密钥", desc: "API Key、识图与联网", group: "personal" },
+      { id: "appearance", label: "外观与名言", desc: "主题皮肤与每日名言", group: "personal" },
+      { id: "learning", label: "学习偏好", desc: "学习档案与主动提醒", group: "personal" },
+      {
+        id: "data",
+        label: authEnabled && !isAdmin ? "服务状态" : "数据与状态",
+        desc: authEnabled && !isAdmin ? "模型与检索运行状态" : "备份导入与服务状态",
+        group: "personal",
+      },
+    );
+    if (canManageSite) {
+      list.push(
+        { id: "overview", label: "概览", desc: "账号、邀请与资源摘要", group: "admin" },
+        { id: "members", label: "成员", desc: "配额、角色与账号状态", group: "admin" },
+        { id: "invites", label: "邀请码", desc: "查看、签发与停用", group: "admin" },
+        { id: "feedback", label: "反馈", desc: "用户反馈与处理状态", group: "admin" },
+      );
+    }
+    return list;
+  }, [authEnabled, canManageSite, isAdmin]);
+
+  const rawParam = searchParams.get("tab");
+  const normalizedParam = rawParam === "cloud-admin" ? "overview" : rawParam;
+  const matchedSection = normalizedParam
+    ? sections.find((item) => item.id === normalizedParam) ?? null
+    : null;
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (rawParam && !matchedSection) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [authLoading, matchedSection, rawParam, setSearchParams]);
+
+  const activeSection: SettingsTab = matchedSection?.id ?? personalDefault;
+  const activeItem = sections.find((item) => item.id === activeSection) ?? sections[0];
+  const showMobileList = mobile && !matchedSection;
+
+  const selectSection = useCallback(
+    (id: SettingsTab) => {
+      setSearchParams({ tab: id });
+    },
+    [setSearchParams],
+  );
+
+  const backToDirectory = useCallback(() => {
+    setSearchParams({});
+  }, [setSearchParams]);
+
+  const handleAdminForbidden = useCallback(() => {
+    setSearchParams({}, { replace: true });
+    toast("站点管理权限已变更，已返回个人设置。", "error");
+    void refresh();
+  }, [refresh, setSearchParams, toast]);
+
+  const personalSections = sections.filter((item) => item.group === "personal");
+  const adminSections = sections.filter((item) => item.group === "admin");
+
+  if (authLoading) {
+    return (
+      <>
+        <PageHeader title="设置" description="正在确认账号与访问权限…" />
+        <Skeleton rows={3} />
+      </>
+    );
+  }
+
+  const navGroups = (
+    <div className="space-y-5">
+      <div>
+        <div className="mb-1.5 px-2 text-xs font-semibold text-muted">个人设置</div>
+        <div className="space-y-1">
+          {personalSections.map((item) => {
+            const active = !showMobileList && activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => selectSection(item.id)}
+                className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-row border px-3 py-2 text-left transition-colors ${
+                  active
+                    ? "border-accent/40 bg-surface text-text"
+                    : "border-transparent bg-ground text-text hover:bg-surface md:bg-transparent md:text-muted md:hover:bg-ground md:hover:text-text"
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className={`block text-sm ${active ? "font-semibold text-text" : "font-medium"}`}>{item.label}</span>
+                  <span className="mt-0.5 block text-xs text-muted">{item.desc}</span>
+                </span>
+                {mobile && <ChevronRight size={16} className="shrink-0 text-muted" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {adminSections.length > 0 && (
+        <div className="border-t border-line pt-4">
+          <div className="mb-1.5 px-2 text-xs font-semibold text-muted">站点管理</div>
+          <div className="space-y-1">
+            {adminSections.map((item) => {
+              const active = !showMobileList && activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => selectSection(item.id)}
+                  className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-row border px-3 py-2 text-left transition-colors ${
+                    active
+                      ? "border-accent/40 bg-surface text-text"
+                      : "border-transparent bg-ground text-text hover:bg-surface md:bg-transparent md:text-muted md:hover:bg-ground md:hover:text-text"
+                  }`}
+                >
+                  <span className="min-w-0">
+                    <span className={`block text-sm ${active ? "font-semibold text-text" : "font-medium"}`}>{item.label}</span>
+                    <span className="mt-0.5 block text-xs text-muted">{item.desc}</span>
+                  </span>
+                  {mobile && <ChevronRight size={16} className="shrink-0 text-muted" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <>
       <PageHeader
         title="设置"
-        overflowActions={
-          <Button variant="secondary" busy={loading} onClick={() => void load()}>
-            刷新状态
-          </Button>
-        }
+        description={canManageSite ? "管理个人账号与偏好，或进入站点管理处理成员与邀请。" : "管理个人账号、模型密钥、外观与学习偏好。"}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <nav aria-label="设置分类" className="flex gap-1.5 overflow-x-auto lg:flex-col">
-          {sections.map((item) => {
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={`shrink-0 rounded-row border px-3 py-2.5 text-left transition-colors ${
-                  active
-                    ? "border-accent/40 bg-surface text-text"
-                    : "border-transparent text-muted hover:bg-ground hover:text-text"
-                }`}
-              >
-                <div className={`text-sm ${active ? "font-semibold text-text" : "font-medium"}`}>{item.label}</div>
-                <div className="mt-0.5 hidden text-xs text-muted lg:block">{item.desc}</div>
-              </button>
-            );
-          })}
+      {showMobileList ? (
+        <nav aria-label="设置分类" className="rounded-panel border border-line bg-ground p-3">
+          {navGroups}
         </nav>
-
-        <div className="min-w-0 rounded-panel border border-line bg-ground p-5 sm:p-6">
-          {section === "cloud-admin" && authEnabled && isAdmin && <AdminCloudPanel />}
-
-          {section === "account" && authEnabled && <AccountSecurityPanel />}
-
-          {section === "llm" && <LLMConfigPanel onSaved={() => void load()} />}
-
-          {section === "learning" && (
-            <div className="space-y-6">
-              <LearnerProfilePanel />
-              <AssistantSettingsSection />
-            </div>
+      ) : (
+        <div className="grid gap-5 md:grid-cols-[216px_minmax(0,1fr)]">
+          {!mobile && (
+            <nav aria-label="设置分类" className="min-w-0">
+              {navGroups}
+            </nav>
           )}
 
-          {section === "appearance" && <SkinPicker />}
-
-          {section === "data" && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-base font-semibold text-text">运行状态</h2>
-                {loading ? (
-                  <div className="mt-3"><Skeleton rows={2} /></div>
-                ) : health ? (
-                  <dl className="mt-3 divide-y divide-line border-t border-b border-line text-sm">
-                    {[
-                      ["语言模型", `${health.llm.configured ? "已配置" : "未配置"} · ${health.llm.model || "未指定"}`],
-                      ["资料检索", `${health.embeddings.mode === "hybrid" ? "混合检索" : "全文检索"} · ${health.embeddings.model}`],
-                      ["联网搜索", `${health.search.tavily_configured ? "已配置" : "未配置"}（今日已用 ${authEnabled && quota ? `${quota.daily_web_used}/${quota.daily_web_limit ?? "不限"}` : `${usage.used}/${usage.limit}`}）`],
-                      ["后端服务", health.status === "ok" ? `运行正常 · ${health.version}` : health.status],
-                    ].map(([label, value]) => (
-                      <div key={label} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-                        <dt className="font-medium text-text">{label}</dt>
-                        <dd className="text-muted">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                ) : (
-                  <div className="mt-3">
-                    <EmptyState title="暂时无法连接后端" description="请检查本地服务状态" action={<Button onClick={() => void load()}>重试</Button>} />
-                  </div>
-                )}
+          <div className="min-w-0 space-y-3">
+            {mobile && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={backToDirectory}
+                  className="button-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3 text-sm font-medium"
+                >
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  返回设置目录
+                </button>
+                <span className="text-sm font-semibold text-text">
+                  {activeItem?.group === "admin" ? `站点管理 · ${activeItem.label}` : activeItem?.label}
+                </span>
               </div>
-              {(!authEnabled || isAdmin) && <DataManagementPanel />}
-            </div>
-          )}
+            )}
+
+            <motion.div
+              key={activeSection}
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: reduceMotion ? 0 : 0.14 }}
+              className="min-w-0 rounded-panel border border-line bg-ground p-4 sm:p-6"
+            >
+              {isAdminTab(activeSection) && canManageSite && (
+                <AdminCloudPanel
+                  tab={activeSection}
+                  onNavigate={(nextTab) => selectSection(nextTab)}
+                  onForbidden={handleAdminForbidden}
+                />
+              )}
+
+              {activeSection === "account" && authEnabled && <AccountSecurityPanel />}
+
+              {activeSection === "llm" && <LLMConfigPanel />}
+
+              {activeSection === "appearance" && <SkinPicker />}
+
+              {activeSection === "learning" && (
+                <div className="space-y-6">
+                  <LearnerProfilePanel />
+                  <AssistantSettingsSection />
+                </div>
+              )}
+
+              {activeSection === "data" && (
+                <div className="space-y-6">
+                  <ServiceStatusSection />
+                  {(!authEnabled || isAdmin) && <DataManagementPanel />}
+                </div>
+              )}
+            </motion.div>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }

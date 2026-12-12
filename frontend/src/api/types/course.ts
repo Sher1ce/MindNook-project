@@ -67,6 +67,13 @@ export interface Course {
   next_lesson_id?: string | null;
   grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | string;
   grounding_notice?: string | null;
+  bootstrap_meta?: {
+    degraded?: boolean;
+    partial_fallback?: boolean;
+    general_knowledge?: boolean;
+    scope_boundary?: string;
+    coverage_gaps?: string[];
+  };
   lessons?: CourseLesson[];
   created_at?: string | null;
   updated_at?: string | null;
@@ -74,9 +81,11 @@ export interface Course {
 
 export interface CourseGenerateInput {
   request_id?: string;
+  title?: string;
   document_ids: string[];
   subject_id?: string | null;
   goal?: string | null;
+  learner_level?: string;
   duration_hours?: number;
   allow_reading_draft?: boolean;
 }
