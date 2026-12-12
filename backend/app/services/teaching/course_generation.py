@@ -1,6 +1,7 @@
 """Admission, deadlines and bounded model recovery for course generation."""
 
 import json
+import re
 from contextlib import contextmanager
 from time import monotonic
 
@@ -14,6 +15,16 @@ from ..platform.heavy_work import COURSE_TIMEOUT_SECONDS, COURSE_WORK, heavy_wor
 
 class CourseGenerationTimeout(TimeoutError):
     pass
+
+
+def validate_tutorial_lesson(content: str) -> None:
+    sections = re.split(r"(?m)^##[ \t]+([^\n]+)\n", content)
+    required = {"核心概念": 28, "完整示例": 48, "易错点": 18, "独立练习": 20}
+    found = {name.strip(): body for name, body in zip(sections[1::2], sections[2::2])}
+    for name, minimum in required.items():
+        body = re.sub(r"\[L\d+\]", "", found.get(name, ""))
+        if sum(character.isalnum() for character in body) < minimum:
+            raise ValueError(f"讲义小节内容不足：{name}")
 
 
 def time_left(deadline: float) -> float:

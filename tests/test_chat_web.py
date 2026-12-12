@@ -103,8 +103,8 @@ def configured_search(monkeypatch):
     monkeypatch.setattr(get_settings(), "tavily_api_key", "test-key")
     calls = []
     results = [
-        {"title": "网页标题", "url": "https://example.com/article", "content": "网页摘要", "score": 0.9},
-        {"title": "另一网页", "url": "http://news.example.org:8080/page", "content": "第二段摘要", "score": 0.1},
+        {"title": "网页标题", "url": "https://example.com/article", "content": CALCULUS_TEXT, "score": 0.9},
+        {"title": "另一网页", "url": "http://news.example.org:8080/page", "content": CALCULUS_TEXT, "score": 0.1},
     ]
 
     def post(url, **kwargs):
@@ -262,10 +262,11 @@ def test_search_once_with_eight_second_timeout_and_server_citations(
     # 不采信提供商或模型自报的引用元数据。
     configured_search[0][0].update(index=999, domain="forged.invalid", fetched_at="1900-01-01")
     result = send(client, chat_path)
-    assert configured_search[1] == [("https://api.tavily.com/search", {
-        "json": {"api_key": "test-key", "query": "零命中的问题", "max_results": 5, "search_depth": "basic"},
-        "timeout": 8.0,
-    })]
+    (endpoint, request), = configured_search[1]
+    assert endpoint == "https://api.tavily.com/search"
+    assert request["json"] == {"api_key": "test-key", "query": "零命中的问题", "max_results": 5,
+                               "search_depth": "basic", "include_raw_content": True}
+    assert 0 < request["timeout"] <= 6.0
     assert result["web_search_used"] is True
     assert result["web_search_query"] == "零命中的问题"
     assert result["web_search_skipped_reason"] is None
@@ -307,13 +308,13 @@ def test_empty_or_all_filtered_results_are_no_results(client, chat_path, configu
     configured_search[0][:] = ([{"title": "bad", "url": "javascript:bad", "content": "bad"}] if invalid_only else [])
     result = send(client, chat_path)
     assert_skipped(result, "no_results", "零命中的问题")
-    assert len(configured_search[1]) == 1
+    assert [request["json"]["search_depth"] for _, request in configured_search[1]] == ["basic", "advanced"]
     assert all("外部网页资料" not in message["content"] for message in captured_llm[0])
 
 
 def test_at_most_five_results(client, chat_path, configured_search):
     configured_search[0][:] = [
-        {"title": f"网页{i}", "url": f"https://example.com/{i}", "content": "摘要"} for i in range(10)
+        {"title": f"网页{i}", "url": f"https://example.com/{i}", "content": CALCULUS_TEXT} for i in range(10)
     ]
     result = send(client, chat_path)
     assert [citation["index"] for citation in result["assistant_message"]["web_citations"]] == list(range(1, 6))
@@ -449,8 +450,8 @@ def test_chat_search_enforces_total_wait_deadline(monkeypatch):
         assert finished.wait(2)
 
 
-@pytest.mark.parametrize("timeout,expected", [(None, 20), (3.5, 3.5)])
-def test_existing_search_keeps_default_timeout_and_accepts_override(monkeypatch, timeout, expected):
+@pytest.mark.parametrize("timeout,provider_budget", [(None, 18.0), (3.5, 2.625)])
+def test_existing_search_keeps_default_timeout_and_accepts_override(monkeypatch, timeout, provider_budget):
     monkeypatch.setattr(get_settings(), "tavily_api_key", "test-key")
     calls = []
 
@@ -460,7 +461,7 @@ def test_existing_search_keeps_default_timeout_and_accepts_override(monkeypatch,
 
     monkeypatch.setattr(httpx, "post", post)
     assert websearch.search_web("query", timeout=timeout) == []
-    assert calls[0]["timeout"] == expected
+    assert all(0 < call["timeout"] <= provider_budget for call in calls)
 
 
 @pytest.mark.parametrize("existing_web_citations", [False, True])

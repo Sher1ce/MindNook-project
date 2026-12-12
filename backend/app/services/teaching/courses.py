@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..platform.auth_context import current_user_id
-from ...llm import get_fast_llm, get_llm
+from ...llm import get_course_writer, get_llm
 from ...models import Chunk, Course, CourseLesson, Question, Quiz, QuizAttempt, Subject, now
 from ...schemas import (
     CourseDetail, CourseGenerateIn, CourseLessonOut, CourseOut, CourseProgress,
@@ -24,7 +24,9 @@ from ..platform import prompts
 from ..materials.documents import validate_documents, validate_subject
 from . import exam_mode
 from .course_evidence import checked_citations, cited_lesson, course_evidence, grounded_reading_draft, validate_sources
-from .course_generation import CourseGenerationTimeout, course_generation, course_json_object, request_course_json, time_left
+from .course_generation import (
+    CourseGenerationTimeout, course_generation, course_json_object, request_course_json, time_left, validate_tutorial_lesson,
+)
 from .quiz import generate_questions
 from ..materials.retrieval import Hit, retrieve
 
@@ -136,7 +138,7 @@ def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, all
         {"goal": goal, "duration_hours": body.duration_hours, "lesson_count": count,
          "subject": subject_name or "", **({"title": title} if title else {})},
         sources, CourseOutline, "课程大纲生成失败或缺少可核对的资料证据，请重试", validate_outline,
-        deadline=deadline,
+        deadline=deadline, recovery=get_course_writer if allow_draft else None,
     )
 
     def _safe_lesson_citations(raw_evidence, permitted):
@@ -158,6 +160,8 @@ def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, all
         for item, planned, permitted in zip(items, outline.lessons[offset:], outline_evidence[offset:]):
             item.order_index += offset
             item.title = planned.title.strip()
+            if allow_draft:
+                validate_tutorial_lesson(item.content_md)
             citations = _safe_lesson_citations(item.evidence, permitted)
             valid_ids = {c["source_id"] for c in citations}
             item.content_md = re.sub(
@@ -173,12 +177,12 @@ def _grounded_lessons(body, goal, title, subject_name, sources, *, deadline, all
         planned = zip(outline.lessons[offset:offset + size], outline_evidence[offset:offset + size])
         lessons = [{"order_index": index, "title": item.title, "evidence_ids": sorted(allowed)}
                    for index, (item, allowed) in enumerate(planned, 1)]
-        prompt = prompts.COURSE_CONTENT.replace("600–1100", "350–600") if allow_draft else prompts.COURSE_CONTENT
+        prompt = prompts.COURSE_TUTORIAL_CONTENT if allow_draft else prompts.COURSE_CONTENT
         return _generate(
             prompt, {"course_title": outline.title, "goal": goal, "lessons": lessons},
             sources, GeneratedCourseLessons, "课时生成失败或证据与大纲不一致，请重试",
             lambda value: validate_content(value, offset, len(lessons)), deadline=deadline,
-            primary=get_fast_llm if allow_draft else None, max_tokens=4600 if allow_draft else 6000,
+            primary=get_course_writer if allow_draft else None, max_tokens=4600 if allow_draft else 6000,
         )
 
     if not allow_draft:
@@ -201,7 +205,7 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
     subject_name = db.scalar(select(Subject.name).where(
         Subject.id == body.subject_id, Subject.user_id == user_id,
     )) if body.subject_id else None
-    hits, sources = course_evidence(db, user_id, document_ids, goal or title)
+    hits, sources = course_evidence(db, user_id, document_ids, goal or title, richer_coverage=allow_draft)
     _detach_hits(db, hits)
     db.commit()
 

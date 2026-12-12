@@ -12,18 +12,70 @@ from ...models import Chunk, Document
 from ...models.curation_models import active_chunk
 from ...schemas.teaching import GeneratedCourseLesson
 from ..materials.documents import is_answer_document
-from ..materials.retrieval import retrieve
+from ..materials.retrieval import Hit, retrieve
 
 EVIDENCE_BYTES = 4800
 MAX_EXCERPTS = 12
+RICH_EVIDENCE_BYTES = 6200
+RICH_EXCERPT_BYTES = 620
+_FRONT_MATTER = re.compile(r"(?:封\s*面|扉\s*页|版权页|目\s*录|table\s+of\s+contents|contents|title\s+page|cover(?:\s+page)?)", re.I)
+_COVER_METADATA = re.compile(
+    r"(?m)^\s*(?:课程名称|授课教师|主讲教师|讲师|汇报人|指导老师|学院|班级|学号|日期)\s*[:：]",
+)
 
 
-def course_evidence(db, user_id, document_ids, query):
+def _substantive_excerpt(hit: Hit) -> bool:
+    chunk = hit.chunk
+    text = " ".join(chunk.text.split())
+    heading = " ".join((chunk.heading or "").split())
+    if not chunk.locator or len(text) < 60 or text == heading:
+        return False
+    first_line = chunk.text.strip().splitlines()[0].strip()
+    if any(_FRONT_MATTER.fullmatch(value.strip(" #：:。—-")) for value in (heading, first_line)):
+        return False
+    return not (chunk.ordinal <= 1 and len(text) < 240 and len(_COVER_METADATA.findall(chunk.text)) >= 2)
+
+
+def _covered_hits(db, document_ids, query, options) -> list[Hit]:
+    candidates: dict[str, list[Hit]] = {doc_id: [] for doc_id in document_ids}
+    seen_text: set[str] = set()
+
+    def add(hits):
+        for hit in hits:
+            if not _substantive_excerpt(hit):
+                continue
+            text = " ".join(hit.chunk.text.split())
+            if text not in seen_text:
+                seen_text.add(text)
+                candidates[hit.chunk.document_id].append(hit)
+
+    add(retrieve(db, query, document_ids, **(options | {"k": MAX_EXCERPTS * 2})))
+    # Bound extra work even for large selections. Fill poorly covered documents
+    # from their own scoped corpus, where the global ranking cannot crowd them out.
+    desired = max(2, (MAX_EXCERPTS + len(candidates) - 1) // max(1, len(candidates)))
+    underrepresented = (doc_id for doc_id, hits in candidates.items() if len(hits) < desired)
+    for doc_id in list(underrepresented)[:MAX_EXCERPTS]:
+        add(retrieve(db, "", [doc_id], **(options | {"k": min(18, desired * 3)})))
+
+    ordered = []
+    for index in range(max((len(hits) for hits in candidates.values()), default=0)):
+        ordered.extend(hits[index] for hits in candidates.values() if index < len(hits))
+        if len(ordered) >= MAX_EXCERPTS:
+            break
+    return ordered[:MAX_EXCERPTS]
+
+
+def course_evidence(db, user_id, document_ids, query, *, richer_coverage=False):
     options = {"user_id": user_id, "strict_document_scope": True, "safe_chunks_only": True,
                "include_answer_keys": False, "cloud_allowed": False, "k": MAX_EXCERPTS}
-    hits = retrieve(db, query, document_ids, **options)
-    if not hits and query.strip():
-        hits = retrieve(db, "", document_ids, **options)
+    if richer_coverage:
+        hits = _covered_hits(db, document_ids, query, options)
+        byte_budget, excerpt_limit = RICH_EVIDENCE_BYTES, RICH_EXCERPT_BYTES
+    else:
+        hits = retrieve(db, query, document_ids, **options)
+        if not hits and query.strip():
+            hits = retrieve(db, "", document_ids, **options)
+        byte_budget, excerpt_limit = EVIDENCE_BYTES, 580
     sources = []
     used_hits = []
     for hit in hits:
@@ -32,8 +84,8 @@ def course_evidence(db, user_id, document_ids, query):
             continue
         excerpt = {"source_id": len(sources) + 1, "document_id": chunk.document_id, "chunk_id": chunk.id,
                    "document_title": hit.document_title[:160], "locator": chunk.locator[:120],
-                   "text": chunk.text.strip().encode("utf-8")[:580].decode("utf-8", errors="ignore")}
-        if len(json.dumps([*sources, excerpt], ensure_ascii=False).encode("utf-8")) > EVIDENCE_BYTES:
+                   "text": chunk.text.strip().encode("utf-8")[:excerpt_limit].decode("utf-8", errors="ignore")}
+        if len(json.dumps([*sources, excerpt], ensure_ascii=False).encode("utf-8")) > byte_budget:
             break
         sources.append(excerpt)
         used_hits.append(hit)

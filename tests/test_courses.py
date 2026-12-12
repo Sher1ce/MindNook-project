@@ -173,6 +173,35 @@ def test_generate_opt_in_material_batches_keep_global_lesson_order(client, docum
     assert all(citations for citations in course["bootstrap_meta"]["lesson_evidence"])
 
 
+def test_generate_opt_in_material_batches_degrade_placeholder_lectures(client, document, monkeypatch):
+    original = FakeLLM.chat
+    cover = "封面导览：本课按教材顺序安排学习计划，先浏览资料目录，再确认课堂进度。阅读前请准备记录本，以便整理复习计划。"
+    placeholder = (
+        f"# 课程封面\n\n{cover}\n\n"
+        "## 核心概念\n\n待补。\n\n"
+        "## 完整示例\n\n待补。\n\n"
+        "## 易错点\n\n待补。\n\n"
+        "## 独立练习\n\n待补。"
+    )
+
+    def placeholder_content(self, messages, **kwargs):
+        result = original(self, messages, **kwargs)
+        if "任务：课时内容" not in messages[0]["content"]:
+            return result
+        payload = json.loads(result)
+        for lesson in payload["lessons"]:
+            lesson["content_md"] = placeholder
+        return json.dumps(payload, ensure_ascii=False)
+
+    monkeypatch.setattr(FakeLLM, "chat", placeholder_content)
+    course = generate_course(client, document, allow_reading_draft=True)
+    assert course["bootstrap_meta"]["degraded"] is True
+    assert course["bootstrap_meta"]["partial_fallback"] is True
+    assert all("草稿" in lesson["content_md"] and cover not in lesson["content_md"]
+               for lesson in course["lessons"])
+    assert all(citations for citations in course["bootstrap_meta"]["lesson_evidence"])
+
+
 @pytest.mark.parametrize("failed_stage", ["任务：课程大纲", "任务：课时内容"])
 def test_generate_opt_in_reading_draft_uses_selected_material(client, document, monkeypatch, failed_stage):
     unrelated = client.post("/api/documents/text", json={

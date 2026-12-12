@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from ..platform.coverage import query_terms
 from . import websearch
+from .web_search_sources import readable_raw_content
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ SEARCH_TIMEOUT = 8.0
 FETCH_TIMEOUT = 8.0
 _PUBLIC_DOMAINS = ("wikipedia.org", "arxiv.org", "doi.org")
 _ACADEMIC_SUFFIXES = (".edu", ".gov", ".edu.cn", ".gov.cn", ".ac.uk", ".gov.uk")
+_EXTRACT_FIRST_DOMAINS = ("zhihu.com", "csdn.net", "mp.weixin.qq.com")
 
 
 def clean_web_url(value) -> str | None:
@@ -57,6 +59,11 @@ def _fetch_priority(result: dict) -> int:
     ):
         return 0
     return 1
+
+
+def _extract_first(url: str) -> bool:
+    host = (urlparse(url).hostname or "").rstrip(".")
+    return any(host == domain or host.endswith(f".{domain}") for domain in _EXTRACT_FIRST_DOMAINS)
 
 
 def select_paragraphs(query: str, text: str, limit: int = PARAGRAPHS_PER_PAGE) -> str:
@@ -115,6 +122,9 @@ def _utc_iso(value) -> str:
 
 
 def _fetch_pages(targets, deadline):
+    if not targets:
+        return
+
     def fetch(url):
         remaining = deadline - monotonic()
         if remaining > 0:
@@ -146,15 +156,24 @@ def _readable_page(page) -> bool:
 
 
 def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
-    outcomes = list(_fetch_pages(targets, deadline))
-    direct_count = sum(_readable_page(page) for _, page in outcomes)
-    remaining = min(MAX_PAGES - plan.pages_read - direct_count, MAX_EXTRACT_URLS - len(extract_attempts))
+    ready, direct_targets = {}, []
+    for result in targets:
+        url = result["url"]
+        if result.get("raw_content"):
+            ready[url] = {"url": url, "text": result["raw_content"]}
+        elif _extract_first(url):
+            ready[url] = websearch.PageFetchError(websearch.WAF_FALLBACK_NOTE, reason="waf", waf_url=url)
+        else:
+            direct_targets.append(result)
+    ready.update((result["url"], page) for result, page in _fetch_pages(direct_targets, deadline))
+    outcomes = [(result, ready[result["url"]]) for result in targets if result["url"] in ready]
+    readable_count = sum(_readable_page(page) for _, page in outcomes)
+    remaining = min(MAX_PAGES - plan.pages_read - readable_count, MAX_EXTRACT_URLS - len(extract_attempts))
     waf_urls = dict.fromkeys(
-        page.waf_url for result, page in outcomes
+        page.waf_url for _, page in outcomes
         if isinstance(page, websearch.PageFetchError)
         and page.waf_url
         and page.waf_url not in extract_attempts
-        and not (isinstance(result.get("raw_content"), str) and len(result["raw_content"].strip()) >= 400)
     )
     extract_urls = list(waf_urls)[:max(0, remaining)]
     extract_attempts.update(extract_urls)
@@ -163,11 +182,7 @@ def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
     for result, page in outcomes:
         fallback_note = None
         if isinstance(page, websearch.PageFetchError):
-            raw_content = result.get("raw_content")
-            if isinstance(raw_content, str) and len(raw_content.strip()) >= 200:
-                page = {"url": result["url"], "title": result["title"], "text": raw_content.strip()}
-            else:
-                page = extracted.get(page.waf_url)
+            page = extracted.get(page.waf_url)
             if page is None:
                 page = {"text": result["snippet"].strip()}
                 fallback_note = websearch.WAF_FALLBACK_NOTE
@@ -183,9 +198,9 @@ def _append_fetched_pages(plan, targets, pages, deadline, extract_attempts):
             plan.pages_read += 1
         title = page.get("title")
         pages.append({
-            **result,
-            "title": (title[:200] if isinstance(title, str) and title else result["title"]),
+            "title": title[:200] if isinstance(title, str) and title else result["title"],
             "url": clean_web_url(page.get("url")) or result["url"],
+            "snippet": result["snippet"],
             "fetched_at": _utc_iso(page.get("fetched_at")),
             "text": page["text"],
             "fallback_note": fallback_note,
@@ -233,12 +248,16 @@ def search_and_fetch(plan, queries, reserve, usage_today):
             seen.add(url)
             title = item.get("title")
             snippet = item.get("snippet")
-            results.append({
+            result = {
                 "title": title[:200] if isinstance(title, str) and title else url,
                 "url": url,
                 "domain": domain_of(url),
                 "snippet": snippet[:500] if isinstance(snippet, str) else "",
-            })
+            }
+            raw = readable_raw_content(item.get("raw_content"))
+            if raw:
+                result["raw_content"] = raw
+            results.append(result)
             if len(results) >= MAX_RESULTS:
                 break
         if len(results) >= 3:
@@ -249,7 +268,7 @@ def search_and_fetch(plan, queries, reserve, usage_today):
         if not search_error:
             yield {"stage": "web_search", "detail": "没有找到相关网页，继续使用本地资料…"}
     else:
-        plan.results = results
+        plan.results = [{key: value for key, value in result.items() if key != "raw_content"} for result in results]
         pages = []
         extract_attempts = set()
         deadline = monotonic() + FETCH_TIMEOUT * 1.5

@@ -593,3 +593,8 @@ def test_requests_course_create_matches_reversed_order_and_retry():
         "再次重新生成", [{"role": "assistant", "content": "create_study_course 创建课程失败"}],
     ) is True
     assert ai_tool_docs.requests_course_retry("再试一次", [{"role": "user", "content": "算一下导数"}]) is False
+    options = [{"role": "assistant", "content": "建课可以分为三大模块，也可以按资料顺序，请选一个方向。"}]
+    for choice in ("三大模块", "第一条", "就选这个"):
+        assert ai_tool_docs.requests_course_retry(choice, [*options, {"role": "user", "content": choice}])
+    for other_reply in ("不用建课了", "可以解释一下吗？", "先看导数"):
+        assert not ai_tool_docs.requests_course_retry(other_reply, options)

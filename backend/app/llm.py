@@ -60,6 +60,7 @@ class LLMClient:
     def __init__(self, model: str | None = None):
         config = resolve_effective_llm_config()
         self.model = config.model if model is None else model
+        self.disable_thinking = False
         self.client = OpenAI(
             base_url=config.base_url,
             api_key=config.api_key,
@@ -75,6 +76,8 @@ class LLMClient:
                       max_tokens=max_tokens, timeout=timeout)
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if self.disable_thinking:
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         response = self.client.chat.completions.create(**kwargs)
         content = response.choices[0].message.content
         usage = response.usage
@@ -332,12 +335,18 @@ class FakeLLM:
             }, ensure_ascii=False)
         if "任务：课时内容" in task:
             payload = json.loads(messages[1]["content"])
+            tutorial = (
+                "## 核心概念\n处理前先确认条件与目标，再解释当前概念解决的具体问题，判断它能否直接适用于题面。\n\n"
+                "## 完整示例\n例如输入一个带边界的具体场景，先对照条件进行分类，再比较变化前后的结果，并逐步说明判断所依赖的依据和结果怎样验证。\n\n"
+                "## 易错点\n仅凭题目的标题作判断会忽略条件，应先检查给定数据。\n\n"
+                "## 独立练习\n把示例中的一个适用条件改掉，写出新的判断，并用一句话解释依据。\n"
+            ) if "四个二级小节" in task else ""
             return json.dumps({"lessons": [{
                 "order_index": index + 1,
                 "title": item["title"],
                 "objectives": [f"理解{item['title']}的核心概念", "能独立完成本课练习"],
                 "evidence": _fake_course_evidence(payload, index),
-                "content_md": (f"# {item['title']}\n\n（测试模式）本课依据资料讲解核心概念与适用条件。\n\n"
+                "content_md": (f"# {item['title']}\n\n{tutorial}" if tutorial else f"# {item['title']}\n\n（测试模式）本课依据资料讲解核心概念与适用条件。\n\n"
                                "## 核心概念\n- 定义与适用条件。\n- 公式 $a^2+b^2=c^2$。\n\n"
                                "## 示例\n1. 读题并整理已知条件。\n2. 代入公式完成计算。\n"),
             } for index, item in enumerate(payload.get("lessons", []))]}, ensure_ascii=False)
@@ -579,3 +588,11 @@ def get_fast_llm():
     if not config.api_key:
         raise LLMNotConfigured("未配置 DEEPSEEK_API_KEY，请在 .env 中填写后重启")
     return LLMClient(model=config.fast_model or config.model)
+
+
+def get_course_writer():
+    """Use the configured model's non-thinking mode for DeepSeek lecture prose."""
+    client = get_fast_llm()
+    if isinstance(client, LLMClient) and client.client.base_url.host == "api.deepseek.com":
+        client.disable_thinking = True
+    return client

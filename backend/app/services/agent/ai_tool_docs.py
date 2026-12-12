@@ -129,12 +129,26 @@ def requests_course_create(question: str) -> bool:
 
 
 def requests_course_retry(question: str, messages: list[dict]) -> bool:
-    if not re.search(r"重新生成|再次生成|再试一次|重试", question):
+    q = question.strip().rstrip("。！!").strip()
+    if re.search(r"[？?]|如何|怎么|怎样|(?:不要|别|暂不|不用|取消|算了).{0,8}(?:建课|创建|生成|课程)", q):
         return False
     recent = " ".join(
         m.get("content", "") for m in messages[-6:] if isinstance(m.get("content"), str)
     )
-    return bool(re.search(r"课程|create_study_course", recent))
+    if not re.search(r"建课|建一[门个].{0,8}课|生成.{0,12}课程|课程链接|create_study_course", recent):
+        return False
+    if re.search(r"重新生成|再次生成|再试一次|重试", q):
+        return True
+    previous = next((m["content"] for m in reversed(messages[-4:])
+                     if m.get("role") == "assistant" and isinstance(m.get("content"), str)), "")
+    if not re.search(r"建课|生成.{0,12}课程|选一个|哪[个条门]", previous):
+        return False
+    if re.fullmatch(r"好[的呀啊]?|可以|就(?:选)?这个|开始吧?|生成吧|建吧", q):
+        return True
+    return bool(re.search(r"选|方案|方向|模块", previous)) and (
+        bool(re.fullmatch(r"(?:就选|选)?第[一二三四五六七八九十\d]+[个条门项种]", q))
+        or (2 <= len(q) <= 60 and q in previous and re.search(r"算了|取消|不用|不要|不选|不建|暂不", q) is None)
+    )
 
 
 def create_study_course(db: Session, user_id: str, args: CreateStudyCourseArgs, *,

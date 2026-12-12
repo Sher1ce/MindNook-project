@@ -14,27 +14,40 @@ from app.services.materials import embeddings
 from app.services.materials.retrieval import retrieve
 
 
-def test_missing_tavily(client):
-    response = client.post("/api/search/web", json={"query": "材料力学"})
-    assert response.status_code == 503
-    assert "tavily.com" in response.json()["detail"]
+def test_missing_tavily_uses_public_search(client, monkeypatch):
+    def get(url, **kwargs):
+        pages = [{"title": "城市公园", "key": "城市公园", "excerpt": "向公众开放的城市绿地。"}]
+        assert kwargs["params"]["q"] == "城市公园"
+        return httpx.Response(200, json={"pages": pages if url.startswith("https://zh.") else []},
+                              request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    response = client.post("/api/search/web", json={"query": "城市公园"})
+    assert response.status_code == 200, response.text
+    (result,) = response.json()["results"]
+    assert result["title"] == "城市公园"
+    assert result["url"].startswith("https://zh.wikipedia.org/wiki/")
 
 
 def test_tavily_payload_and_mapping(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "tavily_api_key", "测试密钥")
+    summary = "材料发生弹性变形时，外力撤去后物体可以恢复到初始形状。"
 
     def post(url, **kwargs):
         assert url == "https://api.tavily.com/search"
-        assert kwargs == {"json": {"api_key": "测试密钥", "query": "材料力学", "max_results": 2,
-                                   "search_depth": "basic"}, "timeout": 20}
+        assert kwargs["json"] == {"api_key": "测试密钥", "query": "材料力学", "max_results": 2,
+                                  "search_depth": "basic", "include_raw_content": True}
+        assert 0 < kwargs["timeout"] <= 18.0
         return httpx.Response(200, json={"results": [
-            {"title": "资料", "url": "https://example.com", "content": "摘要", "score": 0.9}
+            {"title": "资料", "url": "https://example.com", "content": summary, "raw_content": summary * 30, "score": 0.9}
         ]}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx, "post", post)
     response = client.post("/api/search/web", json={"query": "材料力学", "max_results": 2})
     assert response.status_code == 200
-    assert response.json() == {"results": [{"title": "资料", "url": "https://example.com", "snippet": "摘要", "score": 0.9}]}
+    assert response.json() == {"results": [
+        {"title": "资料", "url": "https://example.com", "snippet": summary, "score": 0.9},
+    ]}
 
 
 def test_arxiv_atom_parsing(client, monkeypatch):
@@ -72,10 +85,8 @@ def test_network_errors_become_chinese_502(client, monkeypatch):
 
 
 def test_health_stats_cors_and_validation(client):
-    from app.main import app as fastapi_app
-
     health = client.get("/api/health").json()
-    assert health == {"status": "ok", "version": fastapi_app.version,
+    assert health == {"status": "ok", "db": "ok", "version": "v3.9",
                       "llm": {"configured": False, "model": "deepseek-chat"},
                       "search": {"tavily_configured": False},
                       "embeddings": {"mode": "fts5", "model": "BAAI/bge-small-zh-v1.5"}}

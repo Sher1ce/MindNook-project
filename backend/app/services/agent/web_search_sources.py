@@ -28,6 +28,14 @@ _PUBLIC_HEADERS = {"User-Agent": "MindNook/1.0 (https://mindnook.cn)"}
 _SUPPLEMENT_TIMEOUT = 1.5
 _SUPPLEMENT_JOIN_TIMEOUT = 0.2
 _FALLBACK_RESERVE = 2.0
+_ADVANCED_MIN_BUDGET = 2.5
+_MIN_RAW_CONTENT = 300
+_MIN_SNIPPET = 20
+_WAF_TITLE = re.compile(
+    r"(?:^\s*|[> :])(?:403\s+forbidden|405\s+(?:method\s+)?not\s+allowed|429\s+too\s+many\s+requests|just a moment|"
+    r"attention required.*cloudflare|access denied|request blocked|访问被拦截|访问受限|安全验证|人机验证|网站防火墙|Web应用防火墙)",
+    re.IGNORECASE,
+)
 _ACADEMIC_QUERY = re.compile(
     r"学术|论文|期刊|数学|定理|微积分|极限|积分|方程|代数|几何|洛必达|泰勒|拉格朗日|傅里叶|"
     r"计算机|算法|编程|机器学习|深度学习|人工智能|神经网络|大模型|物理|量子|相对论|"
@@ -40,14 +48,57 @@ _AUTHORITY_QUERY = re.compile(r"官方|权威|原始文献|\b(?:official|authori
 _ATOM = "{http://www.w3.org/2005/Atom}"
 
 
-def _search_tavily(key: str, query: str, limit: int, timeout: float) -> list[dict]:
+def has_waf_challenge(text: str) -> bool:
+    head = text.strip()[:64 * 1024]
+    markers = ("/cdn-cgi/challenge-platform/", "window._cf_chl_opt", "aliyunwaf", "aliyungf",
+               "waf.aliyun.com", "errors.aliyun.com", "waf error page",
+               "当前访问请求存在安全风险", "您的请求已被防火墙拦截",
+               "请开启javascript", "enable javascript and cookies to continue",
+               "verify you are human", "complete the captcha", "captcha required", "captcha-delivery",
+               "请输入验证码", "请完成验证码", "geetest", "cf-turnstile")
+    lowered = head.lower()
+    if any(marker in lowered for marker in markers):
+        return True
+    title = re.search(r"<(?:title|h1)\b[^>]*>([^<]+)", head, re.IGNORECASE)
+    heading = title[1] if title else head.partition("\n")[0].lstrip("# ")
+    return _WAF_TITLE.search(heading) is not None
+
+
+def readable_raw_content(value: object) -> str | None:
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) >= _MIN_RAW_CONTENT and not has_waf_challenge(text):
+            return text
+    return None
+
+
+def _usable_tavily_result(result: dict) -> bool:
+    url = result["url"]
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        return False
+    try:
+        parsed = httpx.URL(url)
+    except httpx.InvalidURL:
+        return False
+    if not parsed.host or parsed.userinfo:
+        return False
+    snippet = result["snippet"]
+    return bool(readable_raw_content(result.get("raw_content"))) or (
+        isinstance(snippet, str) and len(snippet.strip()) >= _MIN_SNIPPET and not has_waf_challenge(snippet)
+    )
+
+
+def _search_tavily(key: str, query: str, limit: int, deadline: float, depth: str) -> list[dict]:
+    timeout = deadline - time.monotonic()
+    if timeout <= 0 or (depth == "advanced" and timeout < _ADVANCED_MIN_BUDGET):
+        raise TimeoutError
     response = httpx.post(
         "https://api.tavily.com/search",
         json={
             "api_key": key,
             "query": query,
             "max_results": limit,
-            "search_depth": "basic",
+            "search_depth": depth,
             "include_raw_content": True,
         },
         timeout=timeout,
@@ -69,6 +120,21 @@ def _search_tavily(key: str, query: str, limit: int, timeout: float) -> list[dic
             item["raw_content"] = raw.strip()[:6000]
         out.append(item)
     return out
+
+
+def _retry_tavily(key: str, query: str, limit: int, deadline: float, basic: list[dict]) -> list[dict]:
+    if any(map(_usable_tavily_result, basic)) or deadline - time.monotonic() < _ADVANCED_MIN_BUDGET:
+        return basic
+    future = _TAVILY_SEARCH_EXECUTOR.submit(_search_tavily, key, query, limit, deadline, "advanced")
+    try:
+        advanced = future.result(timeout=max(0.0, deadline - time.monotonic()))
+    except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+        return basic
+    finally:
+        future.cancel()
+    if not basic or any(map(_usable_tavily_result, advanced)):
+        return list(_unique_by_url(advanced + basic).values())[:limit]
+    return basic
 
 
 def _unique_by_url(results: list[dict]) -> dict[str, dict]:
@@ -108,14 +174,15 @@ def search_with_key(key: str, query: str, max_results: int, timeout: float | Non
     start = time.monotonic()
     deadline = start + budget
     reserve = min(_FALLBACK_RESERVE, budget / 4)
-    tavily = _TAVILY_SEARCH_EXECUTOR.submit(_search_tavily, key, query, max_results, budget)
+    tavily_deadline = deadline - reserve
+    tavily = _TAVILY_SEARCH_EXECUTOR.submit(_search_tavily, key, query, max_results, tavily_deadline, "basic")
     supplement_budget = min(_SUPPLEMENT_TIMEOUT, reserve)
     supplement_deadline = start + supplement_budget
     supplement = None
     if supplement_budget > 0 and (_ACADEMIC_QUERY.search(query) or _AUTHORITY_QUERY.search(query)):
         supplement = _PUBLIC_SUPPLEMENT_EXECUTOR.submit(_search_free_before, query, max_results, supplement_deadline)
     try:
-        results = tavily.result(timeout=max(0.0, deadline - reserve - time.monotonic()))
+        results = tavily.result(timeout=max(0.0, tavily_deadline - time.monotonic()))
     except Exception as tavily_error:
         public = _supplement_results(supplement, supplement_deadline)
         if public:
@@ -128,6 +195,7 @@ def search_with_key(key: str, query: str, max_results: int, timeout: float | Non
             raise SearchError("联网搜索失败，请稍后重试") from tavily_error
     finally:
         tavily.cancel()
+    results = _retry_tavily(key, query, max_results, tavily_deadline, results)
     join_deadline = min(supplement_deadline, time.monotonic() + _SUPPLEMENT_JOIN_TIMEOUT)
     return _fuse_results(results, _supplement_results(supplement, join_deadline) or [], max_results)
 
