@@ -54,7 +54,7 @@ def _outline(raw: dict, count: int, sources: list[dict]) -> CourseOutline:
         validate_objectives(lesson.objectives, lesson.assessment_focus)
         if sources:
             candidates = [source for source in sources if source["topic_id"] == lesson.topic_id]
-            if not candidates:
+            if not candidates or lesson.topic_id in topic_ids:
                 by_id = {source["source_id"]: source for source in sources}
                 matched_src = next(
                     (by_id[ev.get("source_id")] for ev in (lesson.evidence or [])
