@@ -16,7 +16,8 @@ _ACTION_GROUPS = (
 )
 _EXAMPLE_PART = re.compile(
     r"(?m)^\s*(?:[-*]|\d+[.)]|#{1,4})?\s*(?:\[通用\][ \t]*)?(?:\*\*)?(?:\[通用\][ \t]*)?"
-    r"(?:操作|运行)?(输入(?:数据|参数|条件)?|步骤|过程|推导|分析|结果|预期输出|输出|结论)(?:\*\*)?\s*[:：]\s*(?:\*\*)?",
+    r"(?:\d+[.)]\s*)?(?:操作|运行)?(输入(?:数据|参数|条件|示例)?|步骤|过程|推导|分析|结果|预期输出|输出|结论)"
+    r"(?:\*\*)?\s*(?:[:：]|(?<=\S)(?=\s*\n))\s*(?:\*\*)?",
 )
 _CONCRETE = re.compile(r"[\d`「『“\"=]|给定|假设|给出|用户|场景|情境|数据|代码|given|input|scenario", re.I)
 _SOLUTION = re.compile(
@@ -84,7 +85,7 @@ def _verify_example(example: str) -> None:
             or result.strip("。！.! \n") in {"完成", "成功", "正确", "见上"}
             or given.strip() == result.strip()):
         raise ValueError("示例需要独立的具体输入、过程和可核对结果")
-    if "```" in example and not re.search(r"(?m)^```\w+[\w+-]*\s*\n\S.*\n[\s\S]+?^```\s*$", example):
+    if "```" in example and not re.search(r"(?m)^\s*```\w*[\w+-]*\s*\n[\s\S]+?^\s*```\s*$", example):
         raise ValueError("代码示例需要完整的多行代码块和可核对结果")
 
 
