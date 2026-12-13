@@ -104,9 +104,15 @@ def _verify_exercise(exercise: str, example: str, objectives: list[str], focus: 
 
 
 def _supports(claim: str, quote: str) -> bool:
+    if "[通用]" in claim:
+        head = claim.split("[通用]", 1)[0].strip()
+        if head:
+            claim = head
     claim = _CITATION.sub("", claim)
     verbatim = " ".join(claim.split()).lstrip("> ").rstrip(" 。.")
-    if len(verbatim) >= 12 and verbatim in quote:
+    compact_claim = re.sub(r"\s+", "", verbatim)
+    compact_quote = re.sub(r"\s+", "", quote)
+    if len(compact_claim) >= 12 and compact_claim in compact_quote:
         return True
     for term, pattern in (("程度", _HEDGES), ("否定", _NEGATION)):
         left = {match.casefold() for match in pattern.findall(claim)}

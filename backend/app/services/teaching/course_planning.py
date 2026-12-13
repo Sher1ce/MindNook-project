@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ...schemas.teaching import CourseOutline, GeneratedCourseLessons
 from ..platform import prompts
-from .course_evidence import checked_citations, cited_lesson
+from .course_evidence import checked_citations, cited_lesson, teaching_terms
 from .course_generation import course_json_object, request_course_json
 from .course_quality import validate_lesson, validate_objectives
 
@@ -123,6 +123,16 @@ def _align_verbatim_citations(content: str, evidence: list[dict], sources: list[
     return content, evidence
 
 
+def _best_sentence(text: str, quote: str) -> str:
+    q_terms = teaching_terms(quote or "")
+    sents = [s.strip() for s in re.split(r"[。！？\n]+", text) if len(s.strip()) >= 8]
+    if q_terms and sents:
+        best = max(sents, key=lambda s: len(q_terms & teaching_terms(s)))
+        if len(q_terms & teaching_terms(best)) >= 2:
+            return " ".join(best.split())[:120]
+    return " ".join(text.split())[:120]
+
+
 def _snap_lesson_evidence(raw_evidence: list[dict], sources: list[dict]) -> list[dict]:
     try:
         return checked_citations(raw_evidence, sources)
@@ -137,8 +147,12 @@ def _snap_lesson_evidence(raw_evidence: list[dict], sources: list[dict]) -> list
             if sid in seen:
                 continue
             seen.add(sid)
-            src = by_id[sid]
-            snapped.append({"source_id": sid, "quote": " ".join(src["text"].split())[:120]})
+            try:
+                snapped.extend(checked_citations([ev], sources))
+                continue
+            except ValueError:
+                pass
+            snapped.append({"source_id": sid, "quote": _best_sentence(by_id[sid]["text"], str(ev.get("quote") or ""))})
         if not snapped:
             first = sources[0]
             snapped = [{"source_id": first["source_id"], "quote": " ".join(first["text"].split())[:120]}]
