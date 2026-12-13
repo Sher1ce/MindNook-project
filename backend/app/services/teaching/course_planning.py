@@ -123,7 +123,29 @@ def _align_verbatim_citations(content: str, evidence: list[dict], sources: list[
     return content, evidence
 
 
-def _write_batch(outline, lesson_sources, goal, learner_level, offset, *, primary, recovery, deadline):
+def _snap_lesson_evidence(raw_evidence: list[dict], sources: list[dict]) -> list[dict]:
+    try:
+        return checked_citations(raw_evidence, sources)
+    except ValueError:
+        by_id = {src["source_id"]: src for src in sources}
+        snapped = []
+        seen = set()
+        for ev in (raw_evidence or [])[:3]:
+            if not isinstance(ev, dict) or ev.get("source_id") not in by_id:
+                continue
+            sid = ev["source_id"]
+            if sid in seen:
+                continue
+            seen.add(sid)
+            src = by_id[sid]
+            snapped.append({"source_id": sid, "quote": " ".join(src["text"].split())[:120]})
+        if not snapped:
+            first = sources[0]
+            snapped = [{"source_id": first["source_id"], "quote": " ".join(first["text"].split())[:120]}]
+        return checked_citations(snapped, sources)
+
+
+def _write_batch(outline, lesson_sources, goal, learner_level, offset, *, primary, recovery, deadline, allow_snap=False):
     lessons = outline.lessons[offset:offset + len(lesson_sources)]
     payload = {"course_title": outline.title, "goal": goal, "learner_level": learner_level or "初学",
                "lessons": [
@@ -138,16 +160,25 @@ def _write_batch(outline, lesson_sources, goal, learner_level, offset, *, primar
         if [item.order_index for item in items] != list(range(1, len(lessons) + 1)):
             raise ValueError("课时序号必须完整且唯一")
         for item, planned, sources in zip(items, lessons, lesson_sources, strict=True):
-            if item.title.strip() != planned.title:
+            if not allow_snap and item.title.strip() != planned.title:
                 raise ValueError("讲义与大纲课名不一致")
             item.order_index += offset
             item.title = planned.title
             item.objectives = planned.objectives
             if not sources and item.evidence:
                 raise ValueError("无资料讲义不能引用不存在的教材")
-            item.evidence = checked_citations(item.evidence, sources) if sources else []
             if sources:
+                item.evidence = _snap_lesson_evidence(item.evidence, sources) if allow_snap else checked_citations(item.evidence, sources)
+                valid_ids = {ev["source_id"] for ev in item.evidence}
+                if allow_snap:
+                    item.content_md = re.sub(
+                        r"\[L(\d{1,8})\]",
+                        lambda m: m.group(0) if int(m.group(1)) in valid_ids else "",
+                        item.content_md,
+                    )
                 item.content_md, item.evidence = _align_verbatim_citations(item.content_md, item.evidence, sources)
+            else:
+                item.evidence = []
             validate_lesson(item.content_md, item.objectives, planned.assessment_focus, item.evidence)
             if sources:
                 item.content_md = cited_lesson(item.content_md, item.evidence)
@@ -159,15 +190,15 @@ def _write_batch(outline, lesson_sources, goal, learner_level, offset, *, primar
     )
 
 
-def write_lessons(outline, sources, goal, learner_level, *, primary, recovery=None, deadline):
+def write_lessons(outline, sources, goal, learner_level, *, primary, recovery=None, deadline, allow_snap=False):
     count = len(outline.lessons)
     if count <= 2:
         return _write_batch(outline, sources, goal, learner_level, 0,
-                            primary=primary, recovery=recovery, deadline=deadline)
+                            primary=primary, recovery=recovery, deadline=deadline, allow_snap=allow_snap)
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(copy_context().run, _write_batch,
                             outline, sources[offset:offset + 2], goal, learner_level, offset,
-                            primary=primary, recovery=recovery, deadline=deadline)
+                            primary=primary, recovery=recovery, deadline=deadline, allow_snap=allow_snap)
                 for offset in range(0, count, 2)]
         return [item for job in jobs for item in job.result()]
 

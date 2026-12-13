@@ -128,7 +128,7 @@ def _generate_grounded_course(db: Session, body: CourseGenerateIn, user_id: str,
         hits.extend(retrieved_hits)
         items = write_lessons(
             outline, per_lesson, goal, body.learner_level, primary=get_course_writer,
-            recovery=get_course_writer, deadline=generating_deadline,
+            recovery=get_course_writer, deadline=generating_deadline, allow_snap=allow_draft,
         )
         evidence = [item.evidence for item in items]
         coverage_gaps.extend(outline.coverage_gaps)
