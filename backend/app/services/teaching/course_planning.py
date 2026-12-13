@@ -53,9 +53,23 @@ def _outline(raw: dict, count: int, sources: list[dict]) -> CourseOutline:
     for lesson in outline.lessons:
         validate_objectives(lesson.objectives, lesson.assessment_focus)
         if sources:
+            candidates = [source for source in sources if source["topic_id"] == lesson.topic_id]
+            if not candidates:
+                by_id = {source["source_id"]: source for source in sources}
+                matched_src = next(
+                    (by_id[ev.get("source_id")] for ev in (lesson.evidence or [])
+                     if isinstance(ev, dict) and ev.get("source_id") in by_id and by_id[ev["source_id"]]["topic_id"] not in topic_ids),
+                    None,
+                )
+                if matched_src is not None:
+                    lesson.topic_id = matched_src["topic_id"]
+                else:
+                    fallback_topic = next((s["topic_id"] for s in sources if s["topic_id"] not in topic_ids), None)
+                    if fallback_topic is not None:
+                        lesson.topic_id = fallback_topic
+                candidates = [source for source in sources if source["topic_id"] == lesson.topic_id]
             if lesson.topic_id in topic_ids:
                 raise ValueError("每个资料主题只能独立开课一次")
-            candidates = [source for source in sources if source["topic_id"] == lesson.topic_id]
             lesson.evidence = _outline_evidence(lesson.evidence, candidates)
             topic_ids.add(lesson.topic_id)
         elif lesson.topic_id is not None or lesson.evidence:
