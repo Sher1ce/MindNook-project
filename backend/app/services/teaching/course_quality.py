@@ -15,8 +15,8 @@ _ACTION_GROUPS = (
     re.compile(r"应用|操作|选择|构造|验证|检验|设计|检查|测试|核对|使用.+(?:访问|更新|筛选|保存|读取|记录|定位)|用.+解决|apply|choose|construct|verify|design", re.I),
 )
 _EXAMPLE_PART = re.compile(
-    r"(?m)^\s*(?:[-*]\s+)?(?:\[通用\][ \t]*)?(?:\*\*)?"
-    r"(?:操作|运行)?(输入|步骤|结果|预期输出)(?:\*\*)?\s*[:：]\s*(?:\*\*)?",
+    r"(?m)^\s*(?:[-*]|\d+[.)]|#{1,4})?\s*(?:\[通用\][ \t]*)?(?:\*\*)?(?:\[通用\][ \t]*)?"
+    r"(?:操作|运行)?(输入(?:数据|参数|条件)?|步骤|过程|推导|分析|结果|预期输出|输出|结论)(?:\*\*)?\s*[:：]\s*(?:\*\*)?",
 )
 _CONCRETE = re.compile(r"[\d`「『“\"=]|给定|假设|给出|用户|场景|情境|数据|代码|given|input|scenario", re.I)
 _SOLUTION = re.compile(
@@ -55,13 +55,29 @@ def _sections(content: str) -> dict[str, str]:
             for index, match in enumerate(matches)}
 
 
+def _normalize_example_label(label: str) -> str:
+    if label.startswith("输入"):
+        return "输入"
+    if label in {"步骤", "过程", "推导", "分析"}:
+        return "步骤"
+    return "结果"
+
+
 def _verify_example(example: str) -> None:
     parts = _EXAMPLE_PART.split(example)
-    labels = parts[1::2]
-    if labels[:2] != ["输入", "步骤"] or not set(labels[2:]) & {"结果", "预期输出"}:
+    raw_labels = parts[1::2]
+    labels = [_normalize_example_label(item) for item in raw_labels]
+    if "输入" not in labels or "步骤" not in labels or "结果" not in labels:
         raise ValueError("示例需要独立的具体输入、过程和可核对结果")
-    given, steps, *outputs = parts[2::2]
-    result = "\n".join(outputs)
+    in_idx = labels.index("输入")
+    step_idx = labels.index("步骤")
+    res_idx = len(labels) - 1 - labels[::-1].index("结果")
+    if not (in_idx < step_idx < res_idx):
+        raise ValueError("示例需要独立的具体输入、过程和可核对结果")
+    segments = parts[2::2]
+    given = segments[in_idx]
+    steps = "\n".join(segments[in_idx + 1:res_idx])
+    result = "\n".join(segments[res_idx:])
     if (not _CONCRETE.search(given)
             or sum(char.isalnum() for char in steps) < 12
             or not re.search(r"[\w]|\[\s*\]|\{\s*\}", result)
