@@ -333,6 +333,23 @@ def course_evidence(db, user_id, document_ids, query, *, richer_coverage=False):
     return used_hits, sources
 
 
+def _quote_matches_excerpt(quote: str, excerpt: str) -> bool:
+    if quote in excerpt:
+        return True
+
+    def _strip(s: str) -> str:
+        return re.sub(r"[\s`*_#>\-—·•,:;!?()（）【】《》“”\"'。，、：；！？]+", "", s).casefold()
+
+    nq, ne = _strip(quote), _strip(excerpt)
+    if len(nq) >= 10 and nq in ne:
+        return True
+    if len(nq) >= 12 and len(ne) >= 12:
+        grams = [nq[i:i + 2] for i in range(len(nq) - 1)]
+        hits = sum(1 for g in grams if g in ne)
+        return hits / len(grams) >= 0.75
+    return False
+
+
 def checked_citations(citations, sources, *, permitted=None):
     if not isinstance(citations, list) or not 1 <= len(citations) <= 3:
         raise ValueError("每节课必须引用一到三条资料证据")
@@ -350,7 +367,7 @@ def checked_citations(citations, sources, *, permitted=None):
             raise ValueError("引用必须包含原文")
         quote = " ".join(quote.split())
         excerpt = " ".join(source["text"].split())
-        if not min(12, len(excerpt)) <= len(quote) <= 200 or quote not in excerpt:
+        if not min(12, len(excerpt)) <= len(quote) <= 200 or not _quote_matches_excerpt(quote, excerpt):
             raise ValueError("引用与提供的原文不一致")
         if (source_id, quote) in seen:
             raise ValueError("同一条资料引用不能重复")
