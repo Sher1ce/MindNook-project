@@ -95,7 +95,9 @@ def _verify_exercise(exercise: str, example: str, objectives: list[str], focus: 
         len(exercise_terms & terms) >= max(2, len(terms) * .19)
         for terms in map(teaching_terms, objectives)
     )
-    if (not (_covers_focus(exercise, focus) or covers_objective) or not _CONCRETE.search(exercise)
+    needs_concrete = 2 in _actions(" ".join(objectives))
+    if (not (_covers_focus(exercise, focus) or covers_objective)
+            or (needs_concrete and not _CONCRETE.search(exercise))
             or not _actions(exercise) & _actions(" ".join(objectives)) or _SOLUTION.search(exercise)
             or _CITATION.search(exercise)):
         raise ValueError("独立练习需要用新情境检查本课目标，且不得预置答案")
