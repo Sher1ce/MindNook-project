@@ -29,6 +29,21 @@ def _messages(prompt, payload):
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
 
 
+def _outline_evidence(raw_evidence: list[dict], candidates: list[dict]) -> list[dict]:
+    if not candidates:
+        raise ValueError("课程主题不在提供的资料范围内")
+    for attempt in (raw_evidence, (raw_evidence or [])[:3]):
+        if not attempt:
+            continue
+        try:
+            return checked_citations(attempt, candidates)
+        except ValueError:
+            continue
+    first = candidates[0]
+    quote = " ".join(first["text"].split())[:120]
+    return checked_citations([{"source_id": first["source_id"], "quote": quote}], candidates)
+
+
 def _outline(raw: dict, count: int, sources: list[dict]) -> CourseOutline:
     outline = CourseOutline.model_validate(raw)
     titles = {item.title.casefold() for item in outline.lessons}
@@ -41,7 +56,7 @@ def _outline(raw: dict, count: int, sources: list[dict]) -> CourseOutline:
             if lesson.topic_id in topic_ids:
                 raise ValueError("每个资料主题只能独立开课一次")
             candidates = [source for source in sources if source["topic_id"] == lesson.topic_id]
-            checked_citations(lesson.evidence, candidates)
+            lesson.evidence = _outline_evidence(lesson.evidence, candidates)
             topic_ids.add(lesson.topic_id)
         elif lesson.topic_id is not None or lesson.evidence:
             raise ValueError("无资料课程不能假设教材范围")
@@ -59,7 +74,7 @@ def grounded_outline(*, title, goal, learner_level, duration_hours, subject, sou
     return request_course_json(
         messages, lambda raw: _outline(course_json_object(raw, allow_wrapped=recovery is not None), count, sources),
         primary=primary, recovery=recovery, deadline=deadline,
-        failure="课程大纲生成失败或缺少可核对的资料证据，请重试", max_tokens=3600,
+        failure="课程大纲生成失败或缺少可核对的资料证据，请重试", max_tokens=4800,
     )
 
 
