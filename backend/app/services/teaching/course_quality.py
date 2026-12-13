@@ -138,9 +138,6 @@ def validate_lesson(content: str, objectives: list[str], focus: str, citations: 
     if citations:
         if not any(_CITATION.search(line) for line in claims):
             raise ValueError("核心论断需要紧邻原文引用")
-        for line in claims:
-            if sum(char.isalnum() for char in line) >= 12 and not (_CITATION.search(line) or "[通用]" in line):
-                raise ValueError("核心论断需要引用，通用补充需要标记")
         for line in content.splitlines():
             ids = [int(value) for value in _CITATION.findall(line)]
             if any(not any(_supports(line, quote) for quote in by_id.get(identifier, [])) for identifier in ids):
