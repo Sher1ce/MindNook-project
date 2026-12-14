@@ -203,8 +203,8 @@ export function SettingsPage() {
   const navContent = (
     <div className="flex h-full flex-col">
       <div className="border-b border-line p-3">
-        <div className="relative flex items-center">
-          <Search size={14} className="pointer-events-none absolute left-2.5 text-muted" aria-hidden="true" />
+        <div className="flex h-9 items-center gap-2 rounded-control border border-line bg-ground px-2.5 focus-within:border-accent">
+          <Search size={14} className="shrink-0 text-muted" aria-hidden="true" />
           <input
             ref={searchInputRef}
             type="search"
@@ -212,10 +212,10 @@ export function SettingsPage() {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="搜索设置…"
             aria-label="搜索设置"
-            className="h-9 w-full rounded-control border border-line bg-ground pl-8 pr-7 text-xs text-text placeholder:text-muted focus:border-accent focus:outline-none"
+            className="min-w-0 flex-1 !border-0 !bg-transparent !p-0 text-xs text-text placeholder:text-muted !shadow-none focus:!outline-none"
           />
           {!query && (
-            <kbd className="pointer-events-none absolute right-2 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-muted">
+            <kbd className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] leading-none text-muted">
               /
             </kbd>
           )}
