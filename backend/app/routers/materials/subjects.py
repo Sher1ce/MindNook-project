@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -102,4 +103,21 @@ def delete_subject(subject_id: str, db: Session = Depends(get_db)):
     db.execute(update(Document).where(Document.subject_id == subject.id).values(subject_id=None))
     db.delete(subject)
     db.commit()
+    return OK()
+
+
+class BatchDeleteSubjectsIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+@router.post("/batch-delete", response_model=OK)
+def batch_delete_subjects(body: BatchDeleteSubjectsIn, db: Session = Depends(get_db)):
+    unique_ids = list(dict.fromkeys(body.ids))
+    subjects = [owned(db, Subject, sid) for sid in unique_ids]
+    subject_ids = [s.id for s in subjects]
+    if subject_ids:
+        db.execute(update(Document).where(Document.subject_id.in_(subject_ids)).values(subject_id=None))
+        for subject in subjects:
+            db.delete(subject)
+        db.commit()
     return OK()

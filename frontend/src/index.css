@@ -32,7 +32,7 @@
   --mastery-3-ink: #2a7347; --mastery-4-ink: #1b5a38; --mastery-5-ink: #855900;
   --positive: var(--status-positive); --negative: var(--status-negative); --warning: var(--status-warning);
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-display: "Instrument Serif", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "PingFang SC", Georgia, serif;
+  --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: var(--font-code);
   --font-code: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 12px; --radius-control: 8px; --radius-row: 8px;

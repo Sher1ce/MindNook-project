@@ -208,6 +208,9 @@ export function SettingsPage() {
           <input
             ref={searchInputRef}
             type="search"
+            name="settings-filter"
+            autoComplete="off"
+            data-lpignore="true"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="搜索设置…"

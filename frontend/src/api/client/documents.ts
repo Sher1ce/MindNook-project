@@ -141,6 +141,7 @@ export const documentsApi = {
   createSubject: (body: SubjectInput) => request<Subject>("/subjects", json("POST", body)),
   updateSubject: (key: string, body: Partial<SubjectInput>) => request<Subject>(`/subjects/${id(key)}`, json("PATCH", body)),
   deleteSubject: (key: string) => remove(`/subjects/${id(key)}`),
+  batchDeleteSubjects: (ids: string[]) => request<{ ok: boolean }>("/subjects/batch-delete", json("POST", { ids })),
   listDocuments,
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),

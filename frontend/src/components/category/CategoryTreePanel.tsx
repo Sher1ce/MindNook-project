@@ -172,19 +172,14 @@ export function CategoryTreePanel({
     if (!ids.length) return;
     setBusy(true);
     try {
-      const results = await Promise.allSettled(ids.map((id) => api.deleteSubject(id)));
-      const okCount = results.filter((r) => r.status === "fulfilled").length;
-      const failCount = results.length - okCount;
-      if (okCount > 0) {
-        toast(failCount > 0 ? `已删除 ${okCount} 个学科，${failCount} 个失败` : `已删除 ${okCount} 个未分类学科`, failCount > 0 ? "error" : "success");
-      } else {
-        toast("删除失败，请稍后重试", "error");
-      }
+      await api.batchDeleteSubjects(ids);
+      toast(`已删除 ${ids.length} 个未分类学科`, "success");
       setSelectedUnassigned(new Set());
-      if (okCount === results.length) {
-        setManagingUnassigned(false);
-      }
+      setManagingUnassigned(false);
       await onChanged();
+    } catch (error) {
+      toast(error);
+      throw error;
     } finally {
       setBusy(false);
     }
