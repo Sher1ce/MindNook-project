@@ -19,7 +19,7 @@ SKIP_ANY_DIRS = {
 }
 SKIP_ROOT_DIRS = {
     "dist", "build", "data", "backups", "logs", ".agent-collab", ".taste-skill", ".b2_tmp",
-    "samples", "docs", "tests",
+    "samples", "docs", "tests", "mobile-android",
 }
 SKIP_SUFFIXES = {
     ".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".db-journal", ".zip",
