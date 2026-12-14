@@ -126,6 +126,7 @@ class CourseExerciseIn(BaseModel):
 
 
 class CourseTutorIn(BaseModel):
+    block_id: str | None = Field(default=None, min_length=1, max_length=64)
     lesson_id: str
     question: Nonempty
     # 兼容不支持 ReadableStream 的客户端：显式 stream=false 时一次性返回完整回答。

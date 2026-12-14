@@ -5,11 +5,17 @@ import type {
   AttachMaterialOut,
   Citation,
   Course,
+  CourseBlockRegenerateInput,
   CourseBootstrapInput,
   CourseBootstrapOut,
+  CourseDiscussion,
   CourseGenerateInput,
+  CourseGenerationRetryOut,
+  CourseGenerationSnapshot,
   CourseLesson,
   CourseLessonState,
+  CourseSpecDraft,
+  CourseSpecDraftConfirmInput,
   CourseTutorInput,
   CourseTutorReply,
   Quiz,
@@ -18,10 +24,20 @@ import type {
   SlopeTransferKind,
   SlopeTransferStartOut,
 } from "../types";
-import { normalizeCourse, normalizeCourseList, normalizeExercise, normalizeLesson, normalizeLessonState } from "../../utils/courses";
+import {
+  normalizeCourse,
+  normalizeCourseList,
+  normalizeCourseSpecDraft,
+  normalizeExercise,
+  normalizeGenerationSnapshot,
+  normalizeLesson,
+  normalizeLessonGeneration,
+  normalizeLessonState,
+} from "../../utils/courses";
 
 // ---- 课程生成（S2） ----
 export const coursePath = (courseId: string) => `/courses/${id(courseId)}`;
+const courseLessonPath = (courseId: string, lessonId: string) => `${coursePath(courseId)}/lessons/${id(lessonId)}`;
 
 export async function listCourses(signal?: AbortSignal): Promise<Course[]> {
   return normalizeCourseList(await request<unknown>("/courses", { signal }));
@@ -43,6 +59,79 @@ export async function getCourse(courseId: string, signal?: AbortSignal): Promise
 export async function getCourseGeneration(requestId: string, signal?: AbortSignal): Promise<Course> {
   const course = normalizeCourse(await request<unknown>(`/courses/generation/${id(requestId)}`, { signal }));
   if (!course) throw new ApiError("生成结果数据异常，请使用原请求重试。", 200);
+  return course;
+}
+
+export async function getCourseGenerationStatus(courseId: string, signal?: AbortSignal): Promise<CourseGenerationSnapshot> {
+  const snapshot = normalizeGenerationSnapshot(await request<unknown>(`${coursePath(courseId)}/generation`, { signal }));
+  if (!snapshot) throw new ApiError("生成状态数据异常，请稍后重试。", 200);
+  if (snapshot.course_id !== courseId) throw new ApiError("生成状态与当前课程不匹配，请刷新后重试。", 200);
+  return snapshot;
+}
+
+function readCourseLesson(raw: unknown, courseId: string, lessonId: string): CourseLesson {
+  const lesson = normalizeLesson(raw);
+  if (!lesson || lesson.id !== lessonId || lesson.course_id !== courseId) {
+    throw new ApiError("课时数据异常，请稍后重试。", 200);
+  }
+  return lesson;
+}
+
+export async function getCourseLesson(courseId: string, lessonId: string, signal?: AbortSignal): Promise<CourseLesson> {
+  return readCourseLesson(await request<unknown>(courseLessonPath(courseId, lessonId), { signal }), courseId, lessonId);
+}
+
+export async function regenerateLessonBlock(
+  courseId: string, lessonId: string, blockId: string, body: CourseBlockRegenerateInput, signal?: AbortSignal,
+): Promise<CourseLesson> {
+  const raw = await request<unknown>(`${courseLessonPath(courseId, lessonId)}/blocks/${id(blockId)}/regenerate`, {
+    ...json("POST", body), signal,
+  });
+  return readCourseLesson(raw, courseId, lessonId);
+}
+
+function isCourseDiscussion(value: unknown): value is CourseDiscussion {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === "string" && typeof row.lesson_id === "string"
+    && (row.block_id === null || typeof row.block_id === "string")
+    && typeof row.question === "string" && typeof row.answer === "string" && typeof row.created_at === "string";
+}
+
+export async function listCourseDiscussions(courseId: string, lessonId?: string, signal?: AbortSignal): Promise<CourseDiscussion[]> {
+  const query = lessonId ? `?lesson_id=${id(lessonId)}` : "";
+  const raw = await request<{ items?: unknown } | null>(`${coursePath(courseId)}/discussions${query}`, { signal });
+  if (!Array.isArray(raw?.items) || !raw.items.every(isCourseDiscussion)) {
+    throw new ApiError("讨论记录数据异常，请重试。", 200);
+  }
+  return raw.items.filter(item => item.answer.trim() && (!lessonId || item.lesson_id === lessonId));
+}
+
+export async function retryLessonGeneration(
+  courseId: string,
+  lessonId: string,
+  expectedAttempt: number,
+): Promise<CourseGenerationRetryOut> {
+  const raw = await request<Record<string, unknown>>(
+    `${coursePath(courseId)}/lessons/${id(lessonId)}/generation/retry`,
+    json("POST", { expected_attempt: expectedAttempt }),
+  );
+  const lesson = normalizeLessonGeneration(raw.lesson);
+  if (lesson?.lesson_id !== lessonId || typeof raw.generation_version !== "number") {
+    throw new ApiError("重试状态数据异常，请刷新课程。", 200);
+  }
+  return { generation_version: raw.generation_version, lesson };
+}
+
+export async function getCourseSpecDraft(draftId: string, signal?: AbortSignal): Promise<CourseSpecDraft> {
+  const draft = normalizeCourseSpecDraft(await request<unknown>(`/courses/spec-drafts/${id(draftId)}`, { signal }));
+  if (draft?.id !== draftId) throw new ApiError("建课草稿数据异常，请重试。", 200);
+  return draft;
+}
+
+export async function confirmCourseSpecDraft(draftId: string, body: CourseSpecDraftConfirmInput): Promise<Course> {
+  const course = normalizeCourse(await request<unknown>(`/courses/spec-drafts/${id(draftId)}/confirm`, json("POST", body)));
+  if (!course) throw new ApiError("确认建课失败：服务未返回课程信息，请重试。", 200);
   return course;
 }
 
@@ -126,13 +215,25 @@ export async function streamCourseTutor(
   }
   if (!response.ok) {
     let detail = `请求失败（${response.status}）`;
+    let code: string | undefined;
+    let payload: unknown;
     try {
       const data: unknown = await response.json();
-      if (data && typeof data === "object" && "detail" in data && typeof data.detail === "string") detail = data.detail;
+      if (data && typeof data === "object" && "detail" in data) {
+        const raw = (data as { detail: unknown }).detail;
+        if (typeof raw === "string" && raw.trim()) detail = raw;
+        else if (raw && typeof raw === "object") {
+          payload = raw;
+          const record = raw as Record<string, unknown>;
+          if (typeof record.code === "string" && record.code.trim()) code = record.code;
+          if (typeof record.message === "string" && record.message.trim()) detail = record.message;
+          else if (code === "LESSON_NOT_READY") detail = "本节讲义尚未生成就绪，请等待生成完成。";
+        }
+      }
     } catch {
       // 错误体不是 JSON 时保留状态码文案。
     }
-    throw new ApiError(detail, response.status);
+    throw new ApiError(detail, response.status, { code, payload });
   }
   const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
   if (!response.body || !contentType.includes("text/event-stream")) {
@@ -226,13 +327,25 @@ export async function courseTutor(courseId: string, body: CourseTutorInput, sign
   }
   if (!response.ok) {
     let detail = `请求失败（${response.status}）`;
+    let code: string | undefined;
+    let payload: unknown;
     try {
       const data: unknown = await response.json();
-      if (data && typeof data === "object" && "detail" in data && typeof data.detail === "string") detail = data.detail;
+      if (data && typeof data === "object" && "detail" in data) {
+        const raw = (data as { detail: unknown }).detail;
+        if (typeof raw === "string" && raw.trim()) detail = raw;
+        else if (raw && typeof raw === "object") {
+          payload = raw;
+          const record = raw as Record<string, unknown>;
+          if (typeof record.code === "string" && record.code.trim()) code = record.code;
+          if (typeof record.message === "string" && record.message.trim()) detail = record.message;
+          else if (code === "LESSON_NOT_READY") detail = "本节讲义尚未生成就绪，请等待生成完成。";
+        }
+      }
     } catch {
       // 错误体不是 JSON 时保留状态码文案。
     }
-    throw new ApiError(detail, response.status);
+    throw new ApiError(detail, response.status, { code, payload });
   }
   const text = await response.text();
   const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
@@ -313,6 +426,13 @@ export const coursesApi = {
   courses: listCourses,
   coursePage: listCoursePage,
   courseGeneration: getCourseGeneration,
+  courseGenerationStatus: getCourseGenerationStatus,
+  courseLesson: getCourseLesson,
+  regenerateLessonBlock,
+  courseDiscussions: listCourseDiscussions,
+  retryLessonGeneration,
+  courseSpecDraft: getCourseSpecDraft,
+  confirmCourseSpecDraft,
   course: getCourse,
   deleteCourse,
   regenerateCourse,

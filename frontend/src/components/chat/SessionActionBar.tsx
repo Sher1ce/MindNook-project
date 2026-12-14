@@ -18,7 +18,8 @@ export function SessionActionBar({
   onDismiss: () => void;
 }) {
   const navigate = useNavigate();
-  const navItems = items.filter((item) => item.kind !== "prompt");
+  const navItems = items.filter((item): item is WorkspaceAction & { route: string } =>
+    item.kind !== "prompt" && item.kind !== "confirm_course_spec" && Boolean(item.route));
   if (!navItems.length) return null;
 
   return (
@@ -38,7 +39,7 @@ export function SessionActionBar({
               key={`${item.route}:${item.label}`}
               type="button"
               onClick={() => navigate(item.route)}
-              title={REASON_TEXT[item.reason_code] || "打开对应工作台"}
+              title={REASON_TEXT[item.reason_code ?? ""] || "打开对应工作台"}
               className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/30 bg-ground px-3 py-1 text-xs font-medium text-text shadow-2xs transition-colors hover:border-accent hover:bg-accent/10 hover:text-accent"
             >
               <span className="truncate">{item.label}</span>

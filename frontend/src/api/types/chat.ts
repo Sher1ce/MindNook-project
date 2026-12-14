@@ -134,9 +134,9 @@ export interface WebCitation {
 export interface WorkspaceAction {
   kind: string;
   target_id?: string | null;
-  route: string;
+  route?: string;
   label: string;
-  reason_code: string;
+  reason_code?: string;
   prompt?: string | null;
 }
 

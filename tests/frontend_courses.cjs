@@ -83,6 +83,7 @@ React.useEffect = (fn, deps) => {
     r.jobs.push(() => { r.cells[i]?.cleanup?.(); r.cells[i] = { deps, cleanup: fn() }; });
   }
 };
+React.useLayoutEffect = React.useEffect;
 function renderer(Component, props = {}) {
   return { cells: [], index: 0, jobs: [], tree: null,
     render() { active = this; this.index = 0; this.jobs = []; this.tree = Component(props); active = null; this.jobs.forEach(fn => fn()); return this.tree; },
@@ -181,6 +182,7 @@ async function generation() {
   core.saveCourseGeneration(input);
   mock.api.documents = async () => [];
   const bodies = [];
+  mock.api.courseGeneration = async () => { throw new ui.ApiError('pending', 404); };
   mock.api.generateCourse = async body => { bodies.push(body); throw new TypeError('lost response after commit'); };
   const first = renderer(ui.CourseWizardModal, { onClose() {}, onCreated() {} }); first.render();
   button(first, '恢复 / 重试原请求').props.onClick(); await tick(); first.render(); first.close();

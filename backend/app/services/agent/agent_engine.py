@@ -23,6 +23,7 @@ from .ai_contract import (
 from .agent_stream import ask_model, final_chunks, planning_reply, remaining
 from .ai_tool_router import select_tool_labels
 from .chat_context import CHAT_INTENT_RULES
+from .course_intent import CourseTurn, is_defaults_confirmation
 from .harness_graph import (
     HarnessConfig, HarnessToolCall, check_viz_reply, run_harness, subagent_stages, viz_repair_message,
 )
@@ -51,7 +52,7 @@ SESSION_RULES = (
     "直至用户明确修改或撤回。用户追问、提出思路或请你核对推理、证明时，先直接判断其正确性，指出成立的步骤、必要条件和细微漏洞，"
     "再按需补充。此类请求优先于通用解题模板，仍须服从本轮教学动作和防泄题规则。"
     "仅在用户明确要求写入资料库时使用 save_text_to_library。只有本轮实际调用该工具并取得真实 document_id，才能声称已保存到资料库。"
-    "仅在用户明确要求创建课程时使用 create_study_course，成功后给出工具返回的课程链接。"
+    "仅在用户明确要求建课或确认建课时调用 create_study_course。返回 needs_confirmation 时提示确认卡片，只有返回 course_id 时才说明课程已创建。"
     "用户请你制定或调整英语学习计划时，用 create_english_study_plan 保存目标。导航意图使用 navigate_to_page。"
     "这两个工具成功后总结结果即可，直达链接由系统附上。"
     "本轮允许使用 verify_math 时，对可形式化的求导、极值或等式验算先调用工具：用 diff 核对导数，"
@@ -249,14 +250,15 @@ def _visible_citations(messages: list[dict], initial_count: int) -> dict:
     return citations
 
 
-def _run_batch(requests, pending, deadline, *, budget, user_id, factory, scope, config=None, on_stage=None):
+def _run_batch(requests, pending, deadline, *, budget, user_id, factory, scope, config=None, on_stage=None, course_turn=None):
     def invoke(request):
         started = time.monotonic()
         timeout = {"create_study_course": COURSE_CREATE_TOOL_TIMEOUT_SECONDS,
                    "web_search": ai_tools.WEB_SEARCH_TIMEOUT_SECONDS}.get(request.call.name, DEFAULT_TOOL_TIMEOUT_SECONDS)
         result = ai_tools.call(request.call.name, request.arguments, user_id=user_id,
                                timeout=min(timeout, remaining(deadline)),
-                               budget=budget, session_factory=factory, chunk_scope=scope)
+                               budget=budget, session_factory=factory, chunk_scope=scope,
+                               **({"course_turn": course_turn} if request.call.name == "create_study_course" else {}))
         return _strip_private(result), round((time.monotonic() - started) * 1000, 2)
 
     calls = [HarnessToolCall(index, request.call.name, lambda request=request: invoke(request))
@@ -283,7 +285,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
               stream: bool = False, on_stage: Callable[[dict], None] | None = None,
               final_temperature: float | None = None, question: str | None = None,
               image_ids: tuple[str, ...] = (), response_style: str = "auto", harness_config: HarnessConfig | None = None,
-              web_search_allowed: bool = True,
+              web_search_allowed: bool = True, session_id: str | None = None,
               ) -> Generator[dict, None, AgentResult]:
     """分轮发送进度，返回终稿或可回退的状态。数据库守卫异常沿原路由传播。"""
     def stage(name, detail, **fields):
@@ -333,7 +335,8 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             labels["web_search"] = _TOOL_LABELS["web_search"]
         if ai_tool_docs.requests_library_save(question or ""):
             labels["save_text_to_library"] = _TOOL_LABELS["save_text_to_library"]
-        if ai_tool_docs.requests_course_create(learner_text) or ai_tool_docs.requests_course_retry(learner_text, messages):
+        if (ai_tool_docs.requests_course_create(learner_text) or ai_tool_docs.requests_course_retry(learner_text, messages)
+                or is_defaults_confirmation(learner_text)):
             labels["create_study_course"] = _TOOL_LABELS["create_study_course"]
         if subject_id or re.search(r"知识点|学科|课程|\b(?:knowledge points?|subject|course)\b", learner_text, re.I):
             labels["list_knowledge_points"] = _TOOL_LABELS["list_knowledge_points"]
@@ -401,6 +404,8 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             memory_self_manage.consolidate_turn_memory(factory, user_id, learner_text, subject_id)
 
     def finish(chunks=(), degraded_reason=None):
+        if any(item.get("kind") == "confirm_course_spec" for item in emitted_actions):
+            chunks = ("已准备建课草稿，请确认学习需求后创建课程。",)
         if isinstance(chunks, tuple):
             chunks, viz_degraded = check_viz(chunks)
             degraded_reason = degraded_reason or ("viz_unavailable" if viz_degraded else None)
@@ -487,7 +492,8 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         batch_stages = []
         results, durations = _run_batch(requests, pending, planning_deadline, budget=budget, user_id=user_id,
                                        factory=factory, scope=scope, config=harness_config,
-                                       on_stage=batch_stages.append)
+                                       on_stage=batch_stages.append,
+                                       course_turn=CourseTurn(question or "", session_id))
         exam_guard.guard_output(db)
         for event in batch_stages:
             if on_stage is not None:
@@ -504,9 +510,11 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                 for item in (result.get("data") or {}).get("items") or []:
                     if isinstance(item, dict) and len(emitted_drills) < 3:
                         emitted_drills.append(item)
-            elif request.call.name == "suggest_workspace_actions" and result.get("status") == STATUS_OK:
+            elif request.call.name in {"suggest_workspace_actions", "create_study_course"} and result.get("status") == STATUS_OK:
                 item = (result.get("data") or {}).get("item")
-                if isinstance(item, dict) and len(emitted_actions) < 3:
+                if request.call.name == "create_study_course" and isinstance(item, dict) and item not in emitted_actions:
+                    emitted_actions.insert(0, item)
+                elif request.call.name == "suggest_workspace_actions" and isinstance(item, dict) and len(emitted_actions) < 3:
                     emitted_actions.append(item)
             elif request.call.name in {"navigate_to_page", "create_english_study_plan"} and result["status"] == STATUS_OK:
                 page_links.update(agent_actions.page_links(result["data"]))

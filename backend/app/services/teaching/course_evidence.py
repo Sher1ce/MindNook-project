@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from hashlib import sha256
 from html import escape
 from types import SimpleNamespace
 
@@ -11,11 +12,14 @@ import numpy as np
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from ...models import Chunk, Document
+from ...models import Chapter, Chunk, Document
 from ...models.curation_models import active_chunk
 from ...schemas.teaching import GeneratedCourseLesson
 from ..materials.documents import is_answer_document
-from ..materials.retrieval import Hit, adjacent_course_chunks, retrieve, retrieve_many, scoped_course_chunks
+from ..materials.retrieval import (
+    Hit, _is_safe_chunk, adjacent_course_chunks, retrieve, retrieve_many, scoped_course_chunks,
+)
+from .course_selection import balanced_topics, planning_view
 
 EVIDENCE_BYTES = 4800
 MAX_EXCERPTS = 12
@@ -145,8 +149,10 @@ def _related_topic(topic: TeachingTopic, heading: str, terms: set[str], vector, 
             and float(vector @ topic.vector) >= .86)
 
 
-def course_topics(db, user_id: str, document_ids: list[str], query: str) -> tuple[list[TeachingTopic], list[str]]:
-    ranked = retrieve(db, query, document_ids, user_id=user_id, k=36, **_SCOPE_OPTIONS) if query else []
+def course_topics(db, user_id: str, document_ids: list[str], query: str, *,
+                  rank: bool = True, diversify: bool = False, topic_limit: int = 12
+                  ) -> tuple[list[TeachingTopic], list[str]]:
+    ranked = retrieve(db, query, document_ids, user_id=user_id, k=36, **_SCOPE_OPTIONS) if query and rank else []
     scanned = scoped_course_chunks(db, user_id, document_ids)
     order = {doc_id: index for index, doc_id in enumerate(document_ids)}
     hits = sorted({hit.chunk.id: hit for hit in (*ranked, *scanned)}.values(),
@@ -169,7 +175,12 @@ def course_topics(db, user_id: str, document_ids: list[str], query: str) -> tupl
             heading = _plain_heading(excerpt.heading)
             topic = next((item for item in topics if heading == _plain_heading(item.title)
                           and (not _INTRO.fullmatch(heading) or item is scoped_previous)), None)
-            terms = teaching_terms(excerpt.heading + "\n" + excerpt.text[:480])
+            if diversify and excerpt.role == "concept":
+                # Repeated slide/page headings alone do not establish a teaching topic.
+                topic = None
+                terms = teaching_terms(_MD_HEADING.sub("", excerpt.text)[:480])
+            else:
+                terms = teaching_terms(excerpt.heading + "\n" + excerpt.text[:480])
             if topic is None and excerpt.role == "concept":
                 topic = next((item for item in topics
                               if _related_topic(item, excerpt.heading, terms, vector, hit.chunk.document_id)), None)
@@ -185,6 +196,8 @@ def course_topics(db, user_id: str, document_ids: list[str], query: str) -> tupl
     if not topics:
         raise HTTPException(422, "所选资料只有导览或缺少可学习的正文，请补充资料后重试")
     relevance = teaching_terms(query)
+    if diversify:
+        return balanced_topics(topics, relevance, limit=topic_limit), intros
     if len(topics) > 12:
         topics = sorted(sorted(topics, key=lambda item: len(item.terms & relevance), reverse=True)[:12],
                         key=lambda item: item.id)
@@ -198,21 +211,38 @@ def _source(excerpt: TeachingExcerpt, identifier: int, text: str) -> dict:
             "text": text}
 
 
-def outline_sources(topics: list[TeachingTopic]) -> tuple[list[dict], list[Hit]]:
+def outline_sources(topics: list[TeachingTopic], *, compact=False, wide=False) -> tuple[list[dict], list[Hit]]:
     sources, hits = [], []
-    excerpt_limit = min(480, 3850 // max(1, len(topics)))
+    document_numbers = {}
+    excerpt_limit = 480 if wide else min(480, (3000 if compact else 3850) // max(1, len(topics)))
     for depth in range(2):
-        for topic in topics:
+        ordered = topics
+        if compact and depth:
+            shown = {s["document_id"] for s in sources}
+            ordered = sorted(topics, key=lambda t: len(t.excerpts) <= depth
+                             or t.excerpts[depth].hit.chunk.document_id in shown)
+        for topic in ordered:
             if depth >= len(topic.excerpts):
                 continue
             excerpt = topic.excerpts[depth]
+            if wide and depth and (excerpt.role != "concept" or
+                                   excerpt.hit.chunk.document_id == topic.excerpts[0].hit.chunk.document_id):
+                continue
             text = excerpt.text.encode()[:excerpt_limit].decode(errors="ignore")
             source = _source(excerpt, len(sources) + 1, text) | {
                 "topic_id": topic.id, "heading": topic.title, "role": excerpt.role,
             }
-            if len(json.dumps([*sources, source], ensure_ascii=False).encode()) <= 5800:
-                sources.append(source)
-                hits.append(excerpt.hit)
+            if compact or wide:
+                # Internal IDs and locators stay on the server. Budget only the planning view.
+                source["document_number"] = document_numbers.get(source["document_id"], len(document_numbers) + 1)
+            if not wide:
+                preview = [planning_view(s) for s in [*sources, source]] if compact else [*sources, source]
+                if len(json.dumps(preview, ensure_ascii=False).encode()) > 5800:
+                    continue
+            sources.append(source)
+            hits.append(excerpt.hit)
+            if compact or wide:
+                document_numbers[source["document_id"]] = source["document_number"]
     return sources, hits
 
 
@@ -378,15 +408,20 @@ def checked_citations(citations, sources, *, permitted=None):
     return checked
 
 
-def cited_lesson(content: str, citations: list[dict]) -> str:
+def cited_lesson(content: str, citations: list[dict], *, escape_labels: bool = False) -> str:
     content = content.strip()
     if len(content) < 40:
         raise ValueError("讲义正文不完整")
     ids = {item["source_id"] for item in citations}
     if any(int(value) not in ids for value in re.findall(r"\[L(\d{1,8})\]", content)):
         raise ValueError("讲义包含未校验的资料编号")
-    labels = dict.fromkeys(f'> [L{item["source_id"]}] {" ".join(item["document_title"].split())} · '
-                           f'{" ".join(item["locator"].split())}' for item in citations)
+    labels = {}
+    for item in citations:
+        title = " ".join(item["document_title"].split())
+        locator = " ".join(item["locator"].split())
+        if escape_labels:
+            title, locator = _plain_markdown(title), _plain_markdown(locator)
+        labels[f'> [L{item["source_id"]}] {title} · {locator}'] = None
     labels = "\n".join(labels)
     return f"{content}\n\n{labels}"
 
@@ -462,3 +497,99 @@ def validate_sources(db, document_ids, hits, user_id) -> None:
             or any(documents[hit.chunk.document_id].title != hit.document_title
                    or is_answer_document(documents[hit.chunk.document_id], metadata_only=True) for hit in hits)):
         raise HTTPException(409, "课程资料在生成期间发生变化，请重新生成")
+
+
+V4_SOURCE_LIMIT = 24
+
+
+def _v4_locked_answers(document):
+    labels = (document.doc_role or "", *(document.tags or ()))
+    return any(label.strip().casefold() == "answer_key_locked" for label in labels)
+
+
+def v4_documents(db, user_id, document_ids, chapter_ids=(), subject_id=None, *, expand_chapters=False):
+    if chapter_ids:
+        chapters = select(Chapter.id).where(Chapter.id.in_(chapter_ids), Chapter.user_id == user_id)
+        if subject_id:
+            chapters = chapters.where(Chapter.subject_id == subject_id)
+        if set(db.scalars(chapters)) != set(chapter_ids):
+            raise HTTPException(404, "未找到指定章节")
+    if not document_ids and not (chapter_ids and expand_chapters):
+        return []
+    query = select(Document).where(Document.user_id == user_id)
+    if document_ids:
+        query = query.where(Document.id.in_(document_ids))
+    else:
+        query = query.where(Document.status == "ready", Document.superseded_by.is_(None))
+    if chapter_ids:
+        query = query.where(Document.chapter_id.in_(chapter_ids))
+    rows = list(db.scalars(query.order_by(Document.created_at, Document.id).limit(V4_SOURCE_LIMIT + 1)
+                           .execution_options(populate_existing=True)))
+    if len(rows) > V4_SOURCE_LIMIT:
+        raise HTTPException(422, f"最多可选择 {V4_SOURCE_LIMIT} 份教学资料")
+    by_id = {row.id: row for row in rows}
+    if document_ids and (set(by_id) != set(document_ids) or any(_v4_locked_answers(row) for row in rows)):
+        raise HTTPException(404, "未找到指定资料")
+    eligible = [row for row in rows if row.status == "ready" and row.superseded_by is None
+                and not (_v4_locked_answers(row) or is_answer_document(row, metadata_only=True))]
+    if not eligible or (document_ids and len(eligible) != len(document_ids)):
+        raise HTTPException(422, "请选择已入库的教学资料，答案资料不能用于备课")
+    return [by_id[identifier] for identifier in document_ids] if document_ids else eligible
+
+
+def v4_scope_version(documents):
+    return [[row.id, row.chapter_id, row.title, row.updated_at.isoformat() if row.updated_at else None]
+            for row in documents]
+
+
+def _v4_active_hits(db, user_id, documents, identifiers):
+    by_doc = {doc.id: doc for doc in documents}
+    if not identifiers or not by_doc:
+        return {}
+    return {chunk.id: Hit(chunk, by_doc[chunk.document_id].title) for chunk in db.scalars(select(Chunk).where(
+        Chunk.id.in_(identifiers), Chunk.document_id.in_(by_doc), Chunk.user_id == user_id, active_chunk(),
+    ).execution_options(populate_existing=True))
+        if chunk.locator and _is_safe_chunk(chunk, by_doc[chunk.document_id].title)}
+
+
+def _v4_chunk_version(chunk):
+    payload = [chunk.document_id, chunk.heading, chunk.locator, chunk.section_id, chunk.text]
+    return sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
+
+
+def v4_source_versions(db, user_id, documents, sources):
+    hits = _v4_active_hits(db, user_id, documents, [source["chunk_id"] for source in sources])
+    return {identifier: _v4_chunk_version(hit.chunk) for identifier, hit in hits.items()}
+
+
+def v4_lesson_sources(db, user_id, documents, plan):
+    if not documents:
+        return [], {}
+    identifiers = [item["chunk_id"] for item in plan["evidence"]]
+    anchors = list(_v4_active_hits(db, user_id, documents, identifiers).values())
+    query = " ".join([plan["title"], *plan["objectives"], plan["assessment_focus"]])[:600]
+    ranked = retrieve(db, query, [doc.id for doc in documents], user_id=user_id, k=8, **_SCOPE_OPTIONS)
+    centers = list({hit.chunk.id: hit for hit in [*anchors, *ranked]}.values())[:5]
+    adjacent = adjacent_course_chunks(db, user_id, centers)
+    sources, versions, seen = [], {}, set()
+    # Rank matching sections inside a chunk before consuming the budget on its neighbours.
+    terms = teaching_terms(query)
+    neighbours = [item for hit in centers for item in adjacent.get(hit.chunk.id, ())]
+    for group in (centers, neighbours):
+        for candidate in group:
+            parts = teaching_excerpts(candidate)
+            parts.sort(key=lambda p: len(teaching_terms(p.heading + p.text[:350]) & terms), reverse=True)
+            for part in parts:
+                if part.role in {"practice", "introduction"}:
+                    continue
+                text = part.text.encode()[:950].decode(errors="ignore")
+                key = _excerpt_key(text)
+                if not key or key in seen:
+                    continue
+                source = _source(part, len(sources) + 1, text)
+                if len(json.dumps([*sources, source], ensure_ascii=False).encode()) > 3900:
+                    continue
+                sources.append(source)
+                versions[candidate.chunk.id] = _v4_chunk_version(candidate.chunk)
+                seen.add(key)
+    return sources, versions

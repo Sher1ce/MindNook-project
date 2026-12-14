@@ -1,0 +1,93 @@
+{
+  "date": "2026-12-14",
+  "release": "4.1",
+  "deployed": true,
+  "gate": "scripts/verify_gate.py --files <changed> --tests <suite> --frontend",
+  "checks": [
+    "architecture",
+    "lines",
+    "ruff",
+    "tsc",
+    "lint",
+    "build"
+  ],
+  "pytest": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "344",
+    "time": "71.254",
+    "timestamp": "2026-12-14T10:14:16.871178+08:00"
+  },
+  "files": [
+    "tests.test_b2_mistake_redo",
+    "tests.test_course_audit",
+    "tests.test_course_bootstrap",
+    "tests.test_course_exercise_sources",
+    "tests.test_course_lesson_contract",
+    "tests.test_course_outline_coverage",
+    "tests.test_course_planning",
+    "tests.test_course_spec_drafts",
+    "tests.test_course_v4_generation",
+    "tests.test_course_v4_migration",
+    "tests.test_courses",
+    "tests.test_courses_frontend",
+    "tests.test_courses_practice",
+    "tests.test_exam_mode",
+    "tests.test_knowledge_evidence",
+    "tests.test_lesson_refiner_and_p0",
+    "tests.test_quizzes",
+    "tests.test_s10_langgraph_spine_and_memory_loop",
+    "tests.test_v41_course_workspace",
+    "tests.test_v41_feedback",
+    "tests.test_v41_planning",
+    "tests.test_wave4_heavy_work"
+  ],
+  "warnings": 9,
+  "separate_math_suite": {
+    "passed": 20,
+    "intermittent_timeouts": true
+  },
+  "browser": {
+    "mock_api": true,
+    "viewport": [
+      390,
+      844
+    ],
+    "themes": [
+      "paper",
+      "night",
+      "mist"
+    ],
+    "screenshots": [
+      "tests/artifacts/v41/mist-390-lesson-discussion.png",
+      "tests/artifacts/v41/night-390-chat-confirm.png",
+      "tests/artifacts/v41/paper-390-course-chapters.png",
+      "tests/artifacts/v41/paper-390-lesson-rag-blocks.png",
+      "tests/artifacts/v41/paper-390-wizard-spec.png"
+    ]
+  },
+  "deployed_at": "2026-12-14T10:25:11+08:00",
+  "production": {
+    "url": "https://mindnook.cn",
+    "health": 200,
+    "archive_sha256": "9e47ae82bb93773b3f197823351d8fc11c41419f05cbecad9f512290d88013de",
+    "runtime_files_matched": 8,
+    "entry_asset": "/assets/index-CitTr6on.js",
+    "entry_asset_matched": true,
+    "discussion_schema_present": true,
+    "backup": "pre-v41-20261214-102206"
+  },
+  "full_repository_gate": {
+    "passed": 3833,
+    "failed": 97,
+    "errors": 45,
+    "skipped": 2,
+    "baseline_sample": {
+      "cases": 190,
+      "same_failures": 21
+    },
+    "line_scan": "local artifact access denied; two pre-existing test files above 600 lines"
+  }
+}

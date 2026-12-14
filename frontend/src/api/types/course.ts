@@ -8,6 +8,108 @@ export type CourseStatus = "draft" | "active" | "completed";
 
 export type LessonStatus = "not_started" | "in_progress" | "completed" | "needs_review";
 
+export type CoursePace = "quick" | "standard" | "deep" | "custom" | "adaptive";
+
+export interface CourseFocusConstraints {
+  tags: string[];
+  notes: string;
+  chapter_ids: string[];
+}
+
+export interface CourseSpecInput {
+  learner_level?: string | null;
+  goal_type?: string | null;
+  teaching_style?: string | null;
+  pace?: CoursePace | null;
+  target_lessons?: number | null;
+  duration_hours?: number | null;
+  focus_constraints?: CourseFocusConstraints;
+}
+
+export interface CourseSpec {
+  learner_level: string;
+  goal_type: string;
+  teaching_style: string;
+  pace: CoursePace;
+  target_lessons: number | null;
+  duration_hours: number;
+  focus_constraints: CourseFocusConstraints;
+}
+
+export type GenerationStatus = "pending" | "researching" | "generating" | "ready" | "failed";
+
+export interface GenerationError {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
+export interface LessonGeneration {
+  lesson_id: string;
+  order_index: number;
+  status: GenerationStatus;
+  attempt: number;
+  error: GenerationError | null;
+  notice: string | null;
+  retryable: boolean;
+}
+
+export interface GenerationCounts {
+  pending: number;
+  researching: number;
+  generating: number;
+  ready: number;
+  failed: number;
+}
+
+export interface CourseGenerationSnapshot {
+  course_id: string;
+  engine_version: 3 | 4;
+  generation_version: number;
+  counts: GenerationCounts;
+  has_active: boolean;
+  lessons: LessonGeneration[];
+}
+
+export interface CourseGenerationRetryOut {
+  generation_version: number;
+  lesson: LessonGeneration;
+}
+
+export type CourseSpecDraftStatus = "pending" | "creating" | "created" | "expired";
+
+export interface CourseSpecDraft {
+  id: string;
+  version: number;
+  status: CourseSpecDraftStatus;
+  title: string | null;
+  goal: string | null;
+  subject_id: string | null;
+  document_ids: string[];
+  course_spec: CourseSpecInput | CourseSpec | null;
+  course_id: string | null;
+}
+
+export interface CourseSpecDraftConfirmInput {
+  expected_version: number;
+  mode: "custom" | "defaults";
+  course_spec?: CourseSpecInput;
+}
+
+export interface CourseLectureBlock {
+  id: string;
+  block_kind: "concept_explain" | "worked_example" | "pitfall_warning" | "micro_check";
+  title: string;
+  content_md: string;
+  order_index: number;
+  version: number;
+}
+
+export interface CourseBlockRegenerateInput {
+  expected_version: number;
+  mode: "rewrite" | "expand";
+}
+
 export interface CourseLesson {
   stable_version?: number;
   progress?: CourseProgress | null;
@@ -15,16 +117,19 @@ export interface CourseLesson {
   course_id?: string;
   order_index: number;
   title: string;
+  chapter?: string | null;
   objectives: string[];
   content_md: string;
   status: LessonStatus;
   quiz_id: string | null;
   estimated_minutes: number | null;
-  grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | string;
+  grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | "general" | string;
   grounding_notice?: string | null;
   exam_weight?: "high" | "medium" | "low" | string | null;
   question_types?: string[];
   attached_document_ids?: string[];
+  generation?: LessonGeneration | null;
+  lecture_blocks?: CourseLectureBlock[];
   created_at?: string | null;
 }
 
@@ -49,6 +154,9 @@ export interface CourseProgress {
 
 export interface Course {
   stable_version?: number;
+  engine_version?: 3 | 4;
+  generation_version?: number;
+  course_spec?: CourseSpec | null;
   id: string;
   title: string;
   description: string | null;
@@ -65,7 +173,7 @@ export interface Course {
   progress?: number | CourseProgress | null;
   progress_percent?: number | null;
   next_lesson_id?: string | null;
-  grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | string;
+  grounding_mode?: "grounded" | "outline_only" | "exam_reverse" | "hybrid" | "general" | string;
   grounding_notice?: string | null;
   bootstrap_meta?: {
     degraded?: boolean;
@@ -88,6 +196,8 @@ export interface CourseGenerateInput {
   learner_level?: string;
   duration_hours?: number;
   allow_reading_draft?: boolean;
+  engine_version?: 3 | 4;
+  course_spec?: CourseSpecInput;
 }
 
 /** 课时练习：兼容返回 Quiz 本体、{quiz_id} 或 {quiz, questions} 三种形态。 */
@@ -99,7 +209,17 @@ export interface CourseExercise {
 
 export interface CourseTutorInput {
   lesson_id: string;
+  block_id?: string;
   question: string;
+}
+
+export interface CourseDiscussion {
+  id: string;
+  lesson_id: string;
+  block_id: string | null;
+  question: string;
+  answer: string;
+  created_at: string;
 }
 
 export interface CourseTutorReply {

@@ -42,7 +42,8 @@ from ...services.platform import idempotency
 from ...services.knowledge import insights, learning_report, summarizer
 from ...services.platform.auth_context import current_user_id
 from ...services.teaching.courses import (
-    compute_progress, course_lessons, course_out, lesson_out, next_lesson,
+    compute_progress, course_lessons, course_out, lesson_for, lesson_out, next_lesson, require_ready,
+    scoped_lesson_blocks,
 )
 from ...services.materials.documents import owned
 from ...services.knowledge.knowledge_evidence import record_learning_event
@@ -57,7 +58,8 @@ from ...services.teaching.learning_helpers import (
     TITLE_PATTERN as TITLE_PATTERN,
     Graded,
     assistant_out, assistant_payload, assistant_row, course_assistant, existing_event,
-    following_block, grade_block_answer, lesson_blocks, match_question, owned_block,
+    following_block, grade_block_answer, match_question, owned_block as _owned_course_block,
+    lesson_blocks as lesson_blocks,
     split_lecture, split_sections as split_sections, submit_response,
 )
 
@@ -144,15 +146,21 @@ def put_assistant(subject_id: str, body: AssistantIn, db: Session = Depends(get_
 # 讲义块生成与读取
 # ---------------------------------------------------------------------------
 
+
+def owned_block(db, block_id):
+    block, course = _owned_course_block(db, block_id)
+    require_ready(lesson_for(db, course, block.lesson_id))
+    return block, course
+
+
 @router.post("/courses/{course_id}/lessons/{lesson_id}/blocks",
              response_model=list[LectureBlockOut])
 def create_blocks(course_id: str, lesson_id: str, db: Session = Depends(get_db)):
     """生成课时讲义块；同一课时已生成时直接返回已有块（幂等）。"""
-    from ...services.teaching.courses import lesson_for
-
     course = owned(db, Course, course_id)
     lesson = lesson_for(db, course, lesson_id)
-    existing = lesson_blocks(db, lesson.id)
+    require_ready(lesson)
+    existing = scoped_lesson_blocks(db, course, lesson)
     if existing:
         return existing
     source_doc_ids = list(course.source_document_ids or [])
@@ -170,11 +178,11 @@ def create_blocks(course_id: str, lesson_id: str, db: Session = Depends(get_db))
     except IntegrityError:
         # 并发请求先后写入：后到者放弃本次写入，返回先到者已落库的块。
         db.rollback()
-        existing = lesson_blocks(db, lesson.id)
+        existing = scoped_lesson_blocks(db, course, lesson)
         if not existing:
             raise HTTPException(409, "讲义块生成冲突，请重试")
         return existing
-    return lesson_blocks(db, lesson.id)
+    return scoped_lesson_blocks(db, course, lesson)
 
 
 @router.get("/learning/blocks/{block_id}", response_model=LectureBlockOut)
@@ -272,11 +280,11 @@ def start_learning(subject_id: str = Query(..., min_length=1),
     lessons = course_lessons(db, course)
     if not lessons:
         raise HTTPException(404, "该课程还没有课时，请先补全课时内容")
-    lesson = next_lesson(lessons) or lessons[0]
     if lesson_id is not None:
-        from ...services.teaching.courses import lesson_for
-
         lesson = lesson_for(db, course, lesson_id)
+    else:
+        lesson = next_lesson(lessons) or next((row for row in lessons if row.gen_status == "ready"), lessons[0])
+    require_ready(lesson)
     current = compute_progress(course, lessons)
     # 难度按学科取数一次，当前课时内所有块共用同一建议难度。
     plan = adaptive.plan_for_subject(db, subject.id, subject.user_id)
@@ -288,7 +296,7 @@ def start_learning(subject_id: str = Query(..., min_length=1),
         blocks=[LearningBlockSummary(
             id=item.id, title=item.title, order_index=item.order_index,
             has_teaching=teaching.has_teaching(item), difficulty=plan.difficulty,
-        ) for item in lesson_blocks(db, lesson.id)],
+        ) for item in scoped_lesson_blocks(db, course, lesson)],
         difficulty=plan.difficulty,
         progress=LearningProgress(
             done=sum(1 for item in lessons if item.status == "completed"),
@@ -333,6 +341,8 @@ def _submit_block(block_id, body, db):
     graded = grade_block_answer(question, body.answer, block=block, used_hint=body.used_hint)
     remedy = teaching.classify_remedy(question, body.answer, graded.correct)
     following = following_block(db, block) if question is not None else None
+    if following is not None and following.course_id != course.id:
+        following = None
     attempt = BlockAttempt(
         block_id=block.id, user_id=user_id, question_id=body.question_id,
         answer=body.answer, correct=bool(graded.correct), used_hint=body.used_hint,
@@ -443,7 +453,9 @@ def _create_event(body, db):
         raise HTTPException(422, detail={"code": "ACTION_MISMATCH", "message": "该事件类型仅由事实服务写入"})
     subject = owned(db, Subject, body.subject_id)
     if body.block_id is not None:
-        owned_block(db, body.block_id)
+        _, course = owned_block(db, body.block_id)
+        if course.engine_version == 4 and course.subject_id != subject.id:
+            raise HTTPException(404, "未找到指定记录")
     if body.knowledge_point_id is not None:
         owned(db, KnowledgePoint, body.knowledge_point_id)
     from ...services.teaching.plan_execution import validate_plan_context

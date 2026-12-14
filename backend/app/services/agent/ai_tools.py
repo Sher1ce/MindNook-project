@@ -335,12 +335,12 @@ def reset_budgets() -> None:
 
 def _execute(tool: Tool, args: StrictArgs, user_id: str, session_factory=None,
              chunk_scope: ChunkScope | None = None, deadline: float | None = None,
-             llm_override=None, role: str = "member") -> ToolOutput:
+             llm_override=None, role: str = "member", course_turn=None) -> ToolOutput:
     factory = session_factory or _session_factory()
     with bind_user_context(user_id, role, llm_override=llm_override), factory() as session:
         try:
             if tool.name == "create_study_course":
-                return tool.handler(session, user_id, args, scope=chunk_scope, deadline=deadline)
+                return tool.handler(session, user_id, args, scope=chunk_scope, deadline=deadline, course_turn=course_turn)
             if tool.name in _COURSE_EDIT_TOOLS or tool.name in {
                 "verify_math", "run_code_sandbox", "save_text_to_library", "web_search",
             }:
@@ -392,7 +392,7 @@ def _failure(name: str, started: float, as_of: str, code: str, args_hash: str,
 def call(name: str, arguments: Any, *, user_id: str,
          timeout: float | None = None,
          budget: ToolBudget | None = None, session_factory=None,
-         chunk_scope: ChunkScope | None = None) -> dict:
+         chunk_scope: ChunkScope | None = None, course_turn=None) -> dict:
     """执行一个工具；失败返回 ToolResult 信封，不向调用方抛异常。"""
     started = time.perf_counter()
     as_of = utc_now_iso()
@@ -430,7 +430,7 @@ def call(name: str, arguments: Any, *, user_id: str,
     try:
         if name != "verify_math":
             future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
-                                      deadline, bound_user_llm_override(), current_user_role())
+                                      deadline, bound_user_llm_override(), current_user_role(), course_turn)
     except BaseException:
         if course_job:
             _COURSE_DISPATCH_SLOT.release()

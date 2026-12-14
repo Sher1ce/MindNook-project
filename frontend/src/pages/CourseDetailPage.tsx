@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { acceptCourse, applyLessonState, CourseRequestGate } from "../utils/courseRequests";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronRight, Target } from "lucide-react";
+import { ArrowLeft, ArrowRight, Target } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { Course, CourseLesson } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
-import { CourseStatusBadge, LessonStatusBadge } from "../components/CourseStatusBadge";
+import { CourseStatusBadge } from "../components/CourseStatusBadge";
+import { CourseGenerationProgress, GenerationQuery } from "../components/course/CourseGenerationStatus";
+import { currentGeneration, useCourseGeneration, withCourseGeneration } from "../components/course/useCourseGeneration";
+import { CourseLessonDirectory } from "../components/course/CourseLessonDirectory";
+import { CourseDiscussionHistory } from "../components/course/CourseDiscussionHistory";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { ProgressBar } from "../components/ProgressBar";
@@ -18,14 +22,17 @@ import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { canUseViewTransition } from "../utils/viewTransition";
 import {
   courseActionLabel, courseCompletedCount, courseErrorMessage, courseGroundingLabel,
-  courseLessonCount, coursePercent, formatMinutes, nextCourseLesson,
+  courseGenerationCounts, courseLessonCount, coursePercent, formatMinutes, isV4Course, nextCourseLesson,
 } from "../utils/courses";
 
 export function CourseDetailPage() {
   const { courseId = "" } = useParams<{ courseId: string }>();
   const toast = useToast();
   const navigate = useNavigate();
-  const [course, setCourse] = useState<Course | null>(null);
+  const [baseCourse, setCourse] = useState<Course | null>(null);
+  const currentCourse = baseCourse?.id === courseId ? baseCourse : null;
+  const { results, refresh } = useCourseGeneration(currentCourse ? [currentCourse] : []);
+  const course = currentCourse ? withCourseGeneration(currentCourse, results[courseId]) : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
@@ -100,6 +107,9 @@ export function CourseDetailPage() {
   if (!course || course.id !== courseId) return null;
 
   const lessons = course.lessons ?? [];
+  const v4 = isV4Course(course);
+  const generation = currentGeneration(course, results[courseId]);
+  const refreshGeneration = (minVersion?: number) => refresh(courseId, minVersion);
   const total = courseLessonCount(course);
   const completed = courseCompletedCount(course);
   const percent = coursePercent(course);
@@ -110,11 +120,12 @@ export function CourseDetailPage() {
   const lessonHref = (lessonId: string) => `/courses/${course.id}/lessons/${lessonId}`;
   const action = confirmation?.courseId === course.id ? confirmation.action : null;
   const actionLabel = action === "delete" ? "删除课程" : "重新生成课程";
-  const ctaLabel = next?.status === "needs_review" ? "复习本节" : courseActionLabel(course);
+  const ctaLabel = next?.status === "needs_review" ? "复习本节"
+    : v4 && next?.status === "not_started" ? "阅读本节" : courseActionLabel(course);
 
   async function enterLesson(target: CourseLesson) {
     if (enteringRef.current) return;
-    if (target.status === "not_started") {
+    if (!v4 && target.status === "not_started") {
       enteringRef.current = true;
       setEntering(true);
       try {
@@ -154,9 +165,9 @@ export function CourseDetailPage() {
         description={`${course.subject_name ?? "未分学科"} · 共 ${total} 课时`}
         backTo="/courses"
         overflowActions={<>
-          <Button variant="secondary" onClick={() => setConfirmation({ courseId, action: "regenerate" })}>
+          {!v4 && <Button variant="secondary" onClick={() => setConfirmation({ courseId, action: "regenerate" })}>
             重新生成课程
-          </Button>
+          </Button>}
           <Button variant="secondary" className="hover:text-negative" onClick={() => setConfirmation({ courseId, action: "delete" })}>
             删除课程
           </Button>
@@ -235,6 +246,11 @@ export function CourseDetailPage() {
         </div>
       </Card>
 
+      {v4 && <Card className="mb-6 space-y-2" aria-label="讲义生成">
+        <CourseGenerationProgress counts={generation?.counts ?? courseGenerationCounts(course)} total={total} />
+        <GenerationQuery error={results[courseId]?.error} onRefresh={() => refreshGeneration()} />
+      </Card>}
+
       {(course.bootstrap_meta?.scope_boundary || course.bootstrap_meta?.coverage_gaps?.length
         || course.source_document_ids.length > 0 || course.bootstrap_meta?.degraded || course.bootstrap_meta?.partial_fallback) && (
         <details className="mb-6 rounded-row border border-line bg-ground px-4 py-3 text-sm">
@@ -262,53 +278,14 @@ export function CourseDetailPage() {
           <span className="num text-[13px] text-muted">{lessons.length || total} 节</span>
         </div>
         {lessons.length ? (
-          <Card className="overflow-hidden !p-0">
-            <ol className="divide-y divide-line">
-              {lessons.map((lesson, index) => {
-                const minutes = formatMinutes(lesson.estimated_minutes);
-                const isNext = next?.id === lesson.id;
-                return (
-                  <li key={lesson.id}>
-                    <Link
-                      to={lessonHref(lesson.id)}
-                      viewTransition={canUseViewTransition()}
-                      className={`group flex items-center gap-3 px-4 py-3.5 transition-colors duration-150 ease-out hover:bg-surface motion-reduce:transition-none sm:gap-4 sm:px-5 sm:py-4 ${isNext ? "bg-surface/65" : ""}`}
-                    >
-                      <span className={`num w-6 shrink-0 text-[13px] ${isNext ? "font-semibold text-accent" : "text-muted"}`} aria-hidden="true">
-                        {String(index + 1).padStart(2, "0")}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block break-words text-sm font-medium text-text">{lesson.title}</span>
-                        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
-                          {isNext && (
-                            <span className="font-medium text-accent">
-                              {lesson.status === "needs_review" ? "建议复习" : "下一节"}
-                            </span>
-                          )}
-                          {minutes && <span className="num">约 {minutes}</span>}
-                          {lesson.objectives.length > 0 && <span className="num">{lesson.objectives.length} 个目标</span>}
-                          {lesson.quiz_id && <span>含练习</span>}
-                        </span>
-                      </span>
-                      <LessonStatusBadge status={lesson.status} />
-                      <ChevronRight
-                        size={16}
-                        aria-hidden="true"
-                        className="shrink-0 text-muted transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none"
-                      />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ol>
-          </Card>
+          <CourseLessonDirectory courseId={courseId} lessons={lessons} nextId={next?.id} v4={v4} onRefresh={refreshGeneration} />
         ) : (
           <EmptyState
             title="课程还没有课时"
-            description="生成时没有返回课时内容，重新生成一次通常就能补全。"
+            description={v4 ? "当前课程没有可显示的课时。" : "生成时没有返回课时内容，重新生成一次通常就能补全。"}
             action={(
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button onClick={() => setConfirmation({ courseId, action: "regenerate" })}>重新生成课程</Button>
+                {!v4 && <Button onClick={() => setConfirmation({ courseId, action: "regenerate" })}>重新生成课程</Button>}
                 <Link to="/courses" className="button-secondary inline-flex h-9 items-center justify-center rounded-control px-4 text-sm font-medium text-text">
                   返回课程列表
                 </Link>
@@ -317,6 +294,9 @@ export function CourseDetailPage() {
           />
         )}
       </section>
+      <div className="mt-6">
+        <CourseDiscussionHistory key={courseId} courseId={courseId} lessons={lessons} />
+      </div>
     </>
   );
 }

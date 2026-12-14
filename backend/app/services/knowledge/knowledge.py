@@ -368,7 +368,7 @@ def points_document_ids(db, kp):
     )).all()
 
 
-def record_quiz_errors(db, questions, user_id):
+def record_quiz_errors(db, questions, user_id, *, subject_id=None):
     if not questions:
         return
     counts = select(KnowledgePointQuestion.knowledge_point_id, func.count().label("total")).where(
@@ -381,8 +381,11 @@ def record_quiz_errors(db, questions, user_id):
     mastery = func.max(0, func.min(100, 50 - func.min(60, 15 * wrong)
         + func.min(50, 10 * KnowledgePoint.review_correct)
         - func.min(50, 10 * (KnowledgePoint.review_count - KnowledgePoint.review_correct))))
-    db.execute(update(KnowledgePoint).where(
+    statement = update(KnowledgePoint).where(
         KnowledgePoint.user_id == user_id,
         KnowledgePoint.id.in_(select(counts.c.knowledge_point_id)),
-    ).values(wrong_count=wrong, version=KnowledgePoint.version + 1,
+    )
+    if subject_id is not None:
+        statement = statement.where(KnowledgePoint.subject_id == subject_id)
+    db.execute(statement.values(wrong_count=wrong, version=KnowledgePoint.version + 1,
              last_activity_at=now(), mastery=mastery).execution_options(synchronize_session=False))

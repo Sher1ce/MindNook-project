@@ -20,6 +20,24 @@ from .memory_lifecycle import is_formal_success, resolve_mastered_failure_memori
 STATUSES = ("没接触过", "见过", "能跟做", "能独立做", "熟练稳定", "能讲明白")
 SOURCES = {"quiz", "photo", "lesson", "self", "review", "variant", "explain", "correction"}
 SPACED_INTERVAL = timedelta(hours=24)
+COURSE_FEEDBACK_POINTS = "course_feedback_point_ids"
+
+
+def quiz_receipt_points(db, attempt, result) -> set[str] | None:
+    """Use frozen course attribution when replaying an attempt, including old unverified course rows."""
+    from ...models import Course, CourseLesson, Quiz
+
+    if COURSE_FEEDBACK_POINTS in result:
+        ids = result[COURSE_FEEDBACK_POINTS]
+        return set(ids) if isinstance(ids, list) and all(isinstance(value, str) for value in ids) else set()
+    quiz = db.get(Quiz, attempt.quiz_id)
+    if quiz is not None and quiz.activity_kind == "formative":
+        return set()
+    bound = db.scalar(select(CourseLesson.id).join(Course).where(
+        CourseLesson.quiz_id == attempt.quiz_id, CourseLesson.user_id == attempt.user_id,
+        Course.user_id == attempt.user_id, Course.engine_version == 4,
+    ).limit(1))
+    return set() if bound else None
 
 
 def _utc(timestamp):
@@ -356,6 +374,7 @@ def record_learning_event(db, event, *, refresh=True):
     if original_review is None or original_review.user_id != event.user_id or item is None or item.user_id != event.user_id or item.question_id != qid:
         review_id = None
     correct, independent = event.correct, _independence(data) if event.correct is not None else None
+    quiz_points = None
     if source in {"quiz", "variant"}:
         if not quiz_id:
             source, independent = "lesson", None
@@ -365,8 +384,11 @@ def record_learning_event(db, event, *, refresh=True):
                 original_quiz.status != "submitted" or result.get("grading_status") != "graded"
                 or not (original_quiz.answers or {}).get(qid, "").strip()):
                 return
+            quiz_points = quiz_receipt_points(db, original_quiz, result)
+            if quiz_points is not None and not quiz_points:
+                return
             correct = result.get("correct") if result.get("grading_status") != "pending" else None
-            independent = _independence(result)
+            independent = True if quiz_points else _independence(result)
             if qid not in (original_quiz.answers or {}) and not any(k in result for k in ("your_answer", "my_answer", "answer")):
                 independent = None
     if refresh and source in {"self", "lesson"} and event.correct is None and not event.question_id:
@@ -375,6 +397,8 @@ def record_learning_event(db, event, *, refresh=True):
            "quiz:" + str(quiz_id) + ":" + str(qid) if quiz_id else
            "review:" + str(review_id) if review_id else "event:" + event.id)
     for point in _event_points(db, event):
+        if quiz_points is not None and point.id not in quiz_points:
+            continue
         add_evidence(db, point, source=source, dedupe_key=key, correct=correct,
             independent=independent,
             used_hint=data.get("used_hint") is True, used_answer=data.get("used_answer") is True,
@@ -450,6 +474,9 @@ def backfill_point(db, point):
             if question.quiz_id != attempt.quiz_id:
                 continue
             result = results.get(qid, {})
+            quiz_points = quiz_receipt_points(db, attempt, result)
+            if quiz_points is not None and point.id not in quiz_points:
+                continue
             if attempt.contract_version == 1 and (result.get("grading_status") != "graded"
                     or not (attempt.answers or {}).get(qid, "").strip()):
                 continue
@@ -468,7 +495,7 @@ def backfill_point(db, point):
                 legacy.detail = {**(legacy.detail or {}), "origin_table": "quiz_attempts", "origin_id": attempt.id}
                 continue
             source = result.get("evidence_source", "quiz")
-            independence = _independence(result)
+            independence = True if quiz_points else _independence(result)
             if qid not in (attempt.answers or {}) and not any(k in result for k in ("your_answer", "my_answer", "answer")):
                 independence = None
             add_evidence(db, point, source=source if source in SOURCES else "quiz", dedupe_key=key,

@@ -10,6 +10,7 @@ import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { CourseCard } from "../components/CourseCard";
 import { CourseBootstrapModal } from "../components/CourseBootstrapModal";
 import { CourseWizardModal } from "../components/CourseWizardModal";
+import { currentGeneration, useCourseGeneration } from "../components/course/useCourseGeneration";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { useToast } from "../components/Toast";
@@ -28,6 +29,7 @@ export function CoursesPage() {
   const [total, setTotal] = useState(0);
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const requests = useMemo(() => new CourseRequestGate(), []);
+  const { results: generation } = useCourseGeneration(courses);
 
   const load = useCallback(async (after?: string) => {
     const request = requests.begin();
@@ -46,9 +48,10 @@ export function CoursesPage() {
       const saved = pendingCourseGeneration();
       if (saved?.input.request_id) {
         try {
-          await api.courseGeneration(saved.input.request_id, request.signal);
+          const recovered = await api.courseGeneration(saved.input.request_id, request.signal);
           if (!request.current()) return;
           clearCourseGeneration(saved.input.request_id);
+          setCourses(old => old.some(item => item.id === recovered.id) ? old : [recovered, ...old]);
         } catch { /* Missing results stay recoverable with the original request. */ }
       }
       if (request.current()) setPending(pendingCourseGeneration());
@@ -137,7 +140,8 @@ export function CoursesPage() {
         />
       ) : (
         <div className="stagger-list grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {courses.map((course) => <CourseCard key={course.id} course={course} onDelete={setCourseToDelete} />)}
+          {courses.map((course) => <CourseCard key={course.id} course={course}
+            generation={currentGeneration(course, generation[course.id])} onDelete={setCourseToDelete} />)}
         </div>
       )}
 

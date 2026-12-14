@@ -1,0 +1,55 @@
+{
+  "deployed": true,
+  "passed": 137,
+  "grounded": {
+    "outline": 3.35,
+    "ready_seconds": [
+      28.94,
+      52.85,
+      81.05,
+      110.22,
+      135.44,
+      154.74
+    ],
+    "sources": [
+      [
+        7
+      ],
+      [
+        4,
+        7
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        3
+      ],
+      [
+        1,
+        6
+      ],
+      [
+        1
+      ]
+    ],
+    "removed_markers": [
+      1,
+      2,
+      4
+    ]
+  },
+  "general": {
+    "outline": 2.04,
+    "ready_seconds": [
+      16.43,
+      33.51,
+      56.72,
+      84.63
+    ]
+  },
+  "deployed_at": "2026-12-13T21:36:56+08:00",
+  "health": 200,
+  "runtime_files_matched": 7
+}

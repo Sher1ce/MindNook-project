@@ -3,6 +3,7 @@ import { Check, CircleAlert } from "lucide-react";
 import type { CourseLesson } from "../api/types";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { CourseLectureBlocks, type TutorPreset } from "./course/CourseLectureBlocks";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 
 export type RegenerationMode = "rewrite" | "expand_examples";
@@ -12,14 +13,19 @@ export function LessonContentCard({
   articleRef,
   regeneratingMode,
   onRegenerate,
+  onBlockLesson,
+  onBlockAsk,
 }: {
   lesson: CourseLesson;
   articleRef: RefObject<HTMLElement>;
   regeneratingMode: RegenerationMode | null;
-  onRegenerate: (mode: RegenerationMode) => void;
+  onRegenerate?: (mode: RegenerationMode) => void;
+  onBlockLesson?: (lesson: CourseLesson) => void;
+  onBlockAsk?: (prompt: string, block: NonNullable<TutorPreset["block"]>) => void;
 }) {
   return (
     <Card>
+      {lesson.generation?.notice && <p className="mb-4 break-words text-[13px] text-muted">{lesson.generation.notice}</p>}
       {lesson.objectives.length > 0 && (
         <section aria-labelledby="lesson-objectives" className="mb-5 rounded-row bg-surface p-4">
           <h2 id="lesson-objectives" className="text-sm font-medium text-text">本节目标</h2>
@@ -33,10 +39,13 @@ export function LessonContentCard({
           </ul>
         </section>
       )}
-      {lesson.content_md.trim() ? (
+      {(lesson.content_md.trim() || !!lesson.lecture_blocks?.length) ? (
         <article id="lesson-content-top" ref={articleRef} aria-label="课时内容" className="relative">
           <div className="lesson-read-progress -mx-4 mb-3 sm:-mx-6" aria-hidden="true"><span /></div>
-          <MarkdownAnswer content={lesson.content_md} variant="lesson" />
+          {lesson.lecture_blocks?.length ? (
+            <CourseLectureBlocks key={`${lesson.course_id}:${lesson.id}`} courseId={lesson.course_id ?? ""} lessonId={lesson.id}
+              blocks={lesson.lecture_blocks} onLesson={onBlockLesson} onAsk={onBlockAsk} />
+          ) : <MarkdownAnswer content={lesson.content_md} variant="lesson" />}
         </article>
       ) : (
         <div id="lesson-content-top" className="rounded-row bg-surface px-4 py-8 text-center">
@@ -45,7 +54,7 @@ export function LessonContentCard({
           <p className="mt-1 text-[13px] text-muted">可以生成本节讲义，或向 AI 提问。</p>
         </div>
       )}
-      <div role="group" aria-label="讲义编辑" className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+      {onRegenerate && <div role="group" aria-label="讲义编辑" className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
         <span className="text-[13px] text-muted">觉得讲得不够透彻？可微调本节讲义</span>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -65,7 +74,7 @@ export function LessonContentCard({
             {regeneratingMode === "expand_examples" ? "正在补充例题…" : "补充例题与代码"}
           </Button>
         </div>
-      </div>
+      </div>}
     </Card>
   );
 }

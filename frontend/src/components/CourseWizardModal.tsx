@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Course, Document } from "../api/types";
-import { courseErrorMessage, type CourseDuration } from "../utils/courses";
+import { courseErrorMessage } from "../utils/courses";
 import { clearCourseGeneration, pendingCourseGeneration, saveCourseGeneration } from "../utils/courseGeneration";
 import {
-  composeGoal, generationEta, stepKeys, stepLabels, studyIntents, topicProblem, type CourseSource,
+  composeGoal, stepKeys, stepLabels, topicProblem, type CourseSource,
 } from "../utils/courseWizard";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 import { uiSpring } from "./chat/motion";
 import { SourceToggle, WizardProgress } from "./course/CourseWizardChrome";
-import { CourseWizardDuration } from "./course/CourseWizardDuration";
+import { CourseSpecFields, courseSpecPayload, courseSpecValues } from "./course/CourseSpecFields";
 import { CourseWizardGoal } from "./course/CourseWizardGoal";
 import { CourseWizardMaterials } from "./course/CourseWizardMaterials";
 
@@ -39,15 +39,12 @@ export function CourseWizardModal({
   const [documentState, setDocumentState] = useState<"loading" | "ready" | "failed">("loading");
   const [selected, setSelected] = useState<string[]>(pending?.input.document_ids ?? []);
   const [topic, setTopic] = useState("");
-  const [intentId, setIntentId] = useState<string | null>(null);
   const [detail, setDetail] = useState("");
-  const [learnerLevel, setLearnerLevel] = useState("");
+  const [spec, setSpec] = useState(() => courseSpecValues(pending?.input.course_spec));
   const [showErrors, setShowErrors] = useState(false);
-  const [hours, setHours] = useState<CourseDuration>((pending?.input.duration_hours as CourseDuration) ?? 8);
   const [phase, setPhase] = useState<"form" | "generating" | "failed">(pending ? "failed" : "form");
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
-  const hoursTouched = useRef(false);
   const sourceTouched = useRef(Boolean(pending));
   const requestIdRef = useRef(pending?.input.request_id ?? crypto.randomUUID());
 
@@ -80,11 +77,11 @@ export function CourseWizardModal({
   const keys = stepKeys(source);
   const key = keys[step] ?? keys[0]!;
   const documentIds = source === "materials" ? selected : [];
-  const goal = composeGoal(source, topic, intentId, detail);
+  const goal = composeGoal(source, topic, detail);
   const topicError = source === "topic" ? topicProblem(topic) : "";
   const needMaterials = key === "materials" && (documentState !== "ready" || !selected.length);
   const libraryHref = subjectId ? `/subjects/${encodeURIComponent(subjectId)}` : "/library";
-  const eta = generationEta(pending?.input.document_ids.length ?? documentIds.length);
+  const specForm = useRef<HTMLFormElement>(null);
 
   function changeSource(next: CourseSource) {
     sourceTouched.current = true;
@@ -93,41 +90,41 @@ export function CourseWizardModal({
     setShowErrors(false);
   }
 
-  function chooseIntent(id: string | null) {
-    setIntentId(id);
-    const intent = studyIntents.find((item) => item.id === id);
-    if (intent && !hoursTouched.current) setHours(intent.hours);
-  }
-
   function goNext() {
     if (needMaterials) return;
     if (key === "goal" && topicError) { setShowErrors(true); return; }
     setShowErrors(false);
     if (step < keys.length - 1) setStep(step + 1);
-    else void startGenerate();
   }
 
-  async function startGenerate() {
-    if (abortRef.current || (!pending && !documentIds.length && !goal)) return;
+  async function startGenerate(mode: "custom" | "defaults" = "custom") {
+    if (abortRef.current) return;
+    if (!pending && topicError) { setShowErrors(true); return; }
+    if (!pending && !documentIds.length && !goal) return;
     setPhase("generating");
     setError("");
     const controller = new AbortController();
     abortRef.current = controller;
     try {
+      const requestId = pending?.input.request_id ?? requestIdRef.current;
       const subjects = [...new Set(documents.filter((document) => documentIds.includes(document.id)).map((document) => document.subject_id))];
       const input = pending?.input ?? {
-        request_id: requestIdRef.current,
+        engine_version: 4 as const,
+        request_id: requestId,
         document_ids: documentIds,
         subject_id: subjectId || (subjects.length === 1 ? subjects[0] ?? undefined : undefined),
         ...(source === "topic" ? { title: topic.trim() } : {}),
         ...(goal ? { goal } : {}),
-        ...(learnerLevel ? { learner_level: learnerLevel } : {}),
-        duration_hours: hours,
+        ...(mode === "custom" ? { course_spec: courseSpecPayload(spec) } : {}),
       };
       if (!pending) setPending(saveCourseGeneration(input));
-      const course = await api.generateCourse(input, controller.signal);
+      const recovered = pending ? await api.courseGeneration(requestId, controller.signal).catch(cause => {
+        if (!(cause instanceof ApiError) || cause.status !== 404) throw cause;
+        return null;
+      }) : null;
+      const course = recovered ?? await api.generateCourse(input, controller.signal);
       if (controller.signal.aborted) return;
-      clearCourseGeneration(input.request_id);
+      clearCourseGeneration(requestId);
       onCreated(course);
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -150,18 +147,17 @@ export function CourseWizardModal({
 
   return (
     <Modal title="生成课程" onClose={phase === "generating" ? cancel : onClose}>
-      <motion.div initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={uiSpring}>
+      <motion.div initial={reduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={uiSpring}>
       {phase === "generating" ? (
         <div className="py-1">
           <div role="status" aria-live="polite">
-            <p className="text-base font-medium text-text">正在生成课程…</p>
-            <p className="mt-1 text-[13px] leading-5 text-muted">通常需要 {eta}，生成期间请保持页面打开。</p>
+            <p className="text-base font-medium text-text">正在准备课程大纲…</p>
+            <p className="mt-1 text-[13px] leading-5 text-muted">大纲就绪后会打开课程目录，各节讲义将在后台生成。</p>
             <div role="progressbar" aria-label="课程生成进度" className="progress-indeterminate mt-4 h-1 overflow-hidden rounded-full bg-surface">
               <span className="block h-full w-1/3 rounded-full bg-accent" />
             </div>
           </div>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] text-muted">生成完成后会自动跳转到课程详情。</p>
             <Button variant="secondary" onClick={cancel}>停止等待</Button>
           </div>
         </div>
@@ -203,29 +199,20 @@ export function CourseWizardModal({
               <CourseWizardGoal
                 source={source}
                 topic={topic}
-                intentId={intentId}
                 detail={detail}
-                learnerLevel={learnerLevel}
                 topicError={showErrors ? topicError : ""}
                 materialTitles={materialTitles}
                 libraryHref={libraryHref}
                 noDocuments={libraryEmpty}
                 onTopic={setTopic}
-                onIntent={chooseIntent}
                 onDetail={setDetail}
-                onLearnerLevel={setLearnerLevel}
                 onSubmit={goNext}
               />
             )}
-            {key === "duration" && (
-              <CourseWizardDuration
-                hours={hours}
-                intentId={intentId}
-                materialCount={documentIds.length}
-                goal={goal}
-                onHours={(value) => { hoursTouched.current = true; setHours(value); }}
-                onEditGoal={() => setStep(keys.indexOf("goal"))}
-              />
+            {key === "spec" && (
+              <form ref={specForm} onSubmit={event => { event.preventDefault(); void startGenerate(); }}>
+                <CourseSpecFields value={spec} onChange={setSpec} />
+              </form>
             )}
           </motion.div>
 
@@ -237,9 +224,12 @@ export function CourseWizardModal({
                   ? "勾选至少 1 份资料，或切换到「只写主题」。"
                   : null}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {step > 0 && <Button variant="secondary" onClick={() => setStep(step - 1)}>上一步</Button>}
-              <Button onClick={goNext} disabled={needMaterials}>{step < keys.length - 1 ? "下一步" : "生成课程"}</Button>
+              {key === "goal" && <Button variant="secondary" onClick={() => void startGenerate("defaults")}>按默认设置快建</Button>}
+              {key === "spec"
+                ? <Button onClick={() => specForm.current?.requestSubmit()}>生成课程</Button>
+                : <Button onClick={goNext} disabled={needMaterials}>下一步</Button>}
             </div>
           </div>
         </>

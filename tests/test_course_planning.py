@@ -1,13 +1,16 @@
 """Exercise the normal API and course rubric with isolated source fixtures."""
 
 import json
+from time import monotonic
 
 import pytest
 
 from app.llm import FakeLLM
 from app.models import Chunk, Document
-from app.services.teaching import course_evidence
-from app.services.teaching.course_planning import _align_verbatim_citations
+from app.schemas.course_planning import CourseV4Outline
+from app.schemas.course_spec import normalize_spec
+from app.services.teaching import course_evidence, course_planning
+from app.services.teaching.course_planning import _align_verbatim_citations, _outline
 from app.services.teaching.course_quality import validate_lesson
 
 
@@ -23,6 +26,44 @@ def _document(session, title, sections, *, user="local"):
         rows.append(row)
     session.commit()
     return doc.id, rows
+
+
+def test_v4_outline_owns_quotes_but_rejects_out_of_topic_source_ids():
+    original = "条件筛选是指用一个布尔表达式决定是否保留元素。"
+    source = {"source_id": 1, "topic_id": 1, "heading": "条件筛选", "text": original}
+    lesson = {"title": "条件筛选", "objectives": ["实现条件筛选，保留符合条件的元素"],
+              "assessment_focus": "条件筛选", "topic_id": 1,
+              "evidence": [{"source_id": 1, "quote": "模型自行组织的提纲"}]}
+    response = {"title": "编程入门", "lessons": [lesson]}
+    result = _outline(response, 1, [source], schema=CourseV4Outline)
+    assert result.lessons[0].evidence[0]["quote"] == original
+    lesson["source_ids"] = [2]
+    with pytest.raises(ValueError, match="锚点必须属于选定主题"):
+        _outline(response, 1, [source], schema=CourseV4Outline)
+
+
+def test_v4_outline_retries_with_action_feedback(monkeypatch):
+    calls = []
+
+    def complete(_model, messages, **_kwargs):
+        calls.append(list(messages))
+        goal = "熟悉基本概念" if len(calls) == 1 else "实现条件筛选并保留符合条件的元素"
+        return json.dumps({"title": "Python 入门", "lessons": [
+            {"title": f"条件筛选 {n}", "objectives": [goal], "assessment_focus": "条件筛选"}
+            for n in range(4)
+        ]})
+
+    monkeypatch.setattr(course_planning, "complete_course_text", complete)
+    spec = normalize_spec(None, learner_level=None, duration_hours=4).model_copy(
+        update={"pace": "quick", "target_lessons": 4},
+    )
+    plan = course_planning.outline_v4(
+        title="Python 入门", goal="练习条件筛选", spec=spec, subject=None,
+        sources=[], introductions=[], model=None, deadline=monotonic() + 10,
+    )
+    assert len(calls) == 2
+    assert "可观察动作" in calls[1][-1]["content"]
+    assert len(plan.lessons) == 4
 
 
 FILTER = (

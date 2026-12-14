@@ -5,6 +5,7 @@ import { CanvasPreviewContext } from "../InteractiveCanvasCard";
 import { type ChatMessage, type Citation } from "../../api/types";
 import { AppRouteCard, normalizeAppRoute } from "./AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./CourseLaunchCard";
+import { CourseSpecConfirmCard } from "./CourseSpecConfirmCard";
 import { uiSpring } from "./motion";
 
 type MessageProps = ComponentProps<typeof MessageBody>;
@@ -40,6 +41,7 @@ function extractRouteCards(message: ChatMessage): RouteCardItem[] {
   };
 
   for (const item of message.agent_actions_json?.items ?? []) {
+    if (item.kind === "confirm_course_spec") continue;
     if (item.kind === "create_study_course" || item.reason_code === "create_study_course") {
       const id = item.target_id;
       push(item.route || (typeof id === "string" ? "/courses/" + id : undefined), item.label);
@@ -84,6 +86,10 @@ export const ChatMessageItem = memo(function ChatMessageItem({
     ),
   }), [actions, actionsDisabled, question, streaming]);
   const routeCards = message.role === "assistant" && !streaming ? extractRouteCards(message) : [];
+  const draftIds = message.role === "assistant" && !streaming
+    ? [...new Set((message.agent_actions_json?.items ?? []).flatMap(item =>
+      item.kind === "confirm_course_spec" && item.target_id ? [item.target_id] : []))]
+    : [];
   const incoming = !reduceMotion && (streaming || message.id.startsWith("user-"));
 
   return (
@@ -95,6 +101,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           onRecall={canRecall ? actions.onRecall : undefined}
           onEditMessage={canEdit ? actions.onEditMessage : undefined} onOpenCitation={citationHandler} />
       </CanvasPreviewContext.Provider>
+      {draftIds.map(draftId => <CourseSpecConfirmCard key={draftId} draftId={draftId} disabled={actionsDisabled} />)}
       {routeCards.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-2">
           {routeCards.map((card) => card.isCourse

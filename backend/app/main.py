@@ -110,6 +110,7 @@ async def lifespan(app: FastAPI):
     from .services.materials import archive as archive_service
     from .services.materials import curation as curation_service, curation_queue
     from .services.materials import document_ingest
+    from .services.teaching.course_lesson_jobs import worker_loop
     document_ingest.set_background_index_paused(False)
     document_ingest.recover_processing_documents()
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="persistent-jobs") as recovery:
@@ -120,10 +121,13 @@ async def lifespan(app: FastAPI):
             curation_queue.submit_job(job_id)
         curation_recovery = asyncio.create_task(curation_queue.recovery_loop())
         ingest_recovery = asyncio.create_task(document_ingest.retry_background_index())
+        course_stop = asyncio.Event()
+        course_worker = asyncio.create_task(worker_loop(course_stop))
         try:
             yield
         finally:
             document_ingest.set_background_index_paused(True)
+            course_stop.set()
             ingest_recovery.cancel()
             curation_recovery.cancel()
             try:
@@ -132,6 +136,7 @@ async def lifespan(app: FastAPI):
                         await task
             finally:
                 curation_queue.set_scheduler(None)
+                await course_worker
 
 
 class SPAFiles(StaticFiles):

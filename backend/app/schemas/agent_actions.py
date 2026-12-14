@@ -117,9 +117,15 @@ class WorkspaceAction(BaseModel):
         raise ValueError("非白名单工作台路由")
 
 
+class ConfirmCourseSpecAction(BaseModel):
+    kind: Literal["confirm_course_spec"] = "confirm_course_spec"
+    target_id: Identifier
+    label: Literal["确认建课需求"] = "确认建课需求"
+
+
 class WorkspaceActions(BaseModel):
     message_id: Identifier
-    items: list[WorkspaceAction] = Field(max_length=3)
+    items: list[WorkspaceAction | ConfirmCourseSpecAction] = Field(max_length=3)
 
 
 class ChatMessageCreate(MessageIn):

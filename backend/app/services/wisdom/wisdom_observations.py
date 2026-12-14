@@ -93,6 +93,8 @@ def record_urgent_diagnostic_memory(
     title: str,
     summary: str,
     origin_key: str,
+    focus_key: str | None = None,
+    origin_kind: str = "chat",
     message_id: str | None = None,
     chapter_id: str | None = None,
     knowledge_point_id: str | None = None,
@@ -103,9 +105,10 @@ def record_urgent_diagnostic_memory(
     uid = user_id or current_user_id()
     clean_title = (title or "诊断急诊卡点").strip()[:200]
     clean_summary = (summary or clean_title).strip()[:2000]
-    focus_key = f"subskill:{sub_skill_id}" if sub_skill_id else (
-        f"node:{wisdom_node_id}" if wisdom_node_id else f"title:{clean_title[:48]}"
-    )
+    if focus_key is None:
+        focus_key = f"subskill:{sub_skill_id}" if sub_skill_id else (
+            f"node:{wisdom_node_id}" if wisdom_node_id else f"title:{clean_title[:48]}"
+        )
 
     observed = db.scalar(
         select(WisdomObservation).where(
@@ -201,7 +204,7 @@ def record_urgent_diagnostic_memory(
         memory_id=mem.id,
         origin_key=origin_key,
         focus_key=focus_key,
-        origin_kind="chat",
+        origin_kind=origin_kind,
         message_id=message_id,
         verification="unverified",
     )

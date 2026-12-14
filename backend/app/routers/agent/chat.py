@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ...config import get_settings
 from ...db import get_db
 from ...llm import FakeLLM, get_llm
-from ...models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, now
+from ...models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, CourseSpecDraft, now
 from ...schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
 from ...schemas.agent_actions import (
     ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
@@ -45,6 +45,15 @@ def _bind_assistant_artifacts(
 ) -> tuple[list[dict], list[dict]]:
     drills = list(plan.agent.drills) if plan.agent else []
     actions = list(plan.agent.actions) if plan.agent else []
+    confirm_ids = {item["target_id"] for item in actions if item.get("kind") == "confirm_course_spec"}
+    if confirm_ids:
+        owned_ids = set(db.scalars(select(CourseSpecDraft.id).where(
+            CourseSpecDraft.id.in_(confirm_ids), CourseSpecDraft.user_id == user_id,
+            CourseSpecDraft.session_id == assistant.session_id,
+        )))
+        actions = [item for item in actions if item.get("kind") != "confirm_course_spec"
+                   or item["target_id"] in owned_ids]
+    actions = actions[:3]
     followup = agent_actions.extract_followup_prompt_action(db, assistant.content, actions, plan.wisdom_route)
     if followup is not None:
         actions.append(followup)

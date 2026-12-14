@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from ...config import Settings, get_settings
 from ...services.platform import limits
+from ...services.platform.heavy_work import PDF_WORK, guard_heavy_work
 from ...services.materials import ocr, ocr_calibrate, ocr_layout, ocr_vision
 
 router = APIRouter(prefix="/ocr", tags=["识图"])
@@ -43,6 +44,7 @@ def _vision_preview(path: Path, settings: Settings) -> dict:
 
 
 @router.post("/preview")
+@guard_heavy_work(PDF_WORK)
 def preview(file: UploadFile = File(...), mode: Literal["fast", "vision"] = "fast"):
     settings = get_settings()
     available = ocr_vision.vision_available(settings)

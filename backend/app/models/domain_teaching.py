@@ -6,7 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..services.platform.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
-__all__ = ['Quiz', 'Question', 'QuestionVariant', 'QuizAttempt', 'AnswerCorrection', 'WritingTask', 'WritingSubmission', 'Course', 'CourseLesson', 'ASSISTANT_STYLE_DEFAULT', 'SubjectAssistant', 'LectureBlock', 'BlockAttempt', 'LessonPoint', 'DailyTaskCompletion', 'TeachingSession', 'SessionTurn']
+__all__ = ['Quiz', 'Question', 'QuestionVariant', 'QuizAttempt', 'AnswerCorrection', 'WritingTask', 'WritingSubmission', 'Course', 'CourseSpecDraft', 'CourseLesson', 'ASSISTANT_STYLE_DEFAULT', 'SubjectAssistant', 'LectureBlock', 'BlockAttempt', 'LessonPoint', 'DailyTaskCompletion', 'TeachingSession', 'SessionTurn', 'CourseDiscussion']
 
 
 class Quiz(Identity, Owned, Created, Base):
@@ -125,6 +125,9 @@ class Course(Identity, Owned, Created, Base):
     request_id: Mapped[str | None] = mapped_column(String(200))
     stable_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     __mapper_args__ = {"version_id_col": stable_version}
+    engine_version: Mapped[int] = mapped_column(Integer, server_default="3")
+    course_spec: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    generation_version: Mapped[int] = mapped_column(Integer, server_default="0")
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text, default="")
     subject_id: Mapped[str | None] = mapped_column(
@@ -139,10 +142,33 @@ class Course(Identity, Owned, Created, Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
+class CourseSpecDraft(Identity, Owned, Created, Base):
+    __tablename__ = "course_spec_drafts"
+    __table_args__ = (Index("ix_course_spec_drafts_turn", "user_id", "session_id", "turn_key"),)
+
+    session_id: Mapped[str | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"))
+    turn_key: Mapped[str | None] = mapped_column(String(64))
+    request_id: Mapped[str] = mapped_column(String(36), default=new_id)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str] = mapped_column(String(200))
+    goal: Mapped[str] = mapped_column(String(500))
+    subject_id: Mapped[str | None] = mapped_column(String(64))
+    document_ids: Mapped[list] = mapped_column(JSON)
+    allowed_document_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    preferences: Mapped[dict] = mapped_column(JSON)
+    confirmed_spec: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    confirmed_document_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    claim_id: Mapped[str | None] = mapped_column(String(36))
+    claim_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    course_id: Mapped[str | None] = mapped_column(String(36))
+
+
 class CourseLesson(Identity, Owned, Created, Base):
     """课时；删除课程时由数据库外键级联删除，quiz 与知识点保留。"""
 
     __tablename__ = "course_lessons"
+    __table_args__ = (Index("ix_course_lessons_generation", "gen_status", "gen_lease_expires_at", "order_index"),)
     course_id: Mapped[str] = mapped_column(
         ForeignKey("courses.id", ondelete="CASCADE"), index=True
     )
@@ -157,6 +183,14 @@ class CourseLesson(Identity, Owned, Created, Base):
     exam_weight: Mapped[str | None] = mapped_column(String(20))
     question_types: Mapped[list] = mapped_column(JSON, default=list)
     attached_document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    gen_status: Mapped[str] = mapped_column(Text, server_default="ready")
+    gen_error: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    gen_attempt: Mapped[int] = mapped_column(Integer, server_default="0")
+    gen_lease_token: Mapped[str | None] = mapped_column(Text)
+    gen_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    gen_plan: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    gen_checkpoint: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    gen_notice: Mapped[str | None] = mapped_column(Text)
 
 
 # T40: default teaching style; missing JSON keys are filled by callers.
@@ -200,6 +234,7 @@ class LectureBlock(Base):
     )
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     title: Mapped[str] = mapped_column(Text, default="")
+    block_kind: Mapped[str] = mapped_column(Text, default="legacy", server_default="legacy")
     content_md: Mapped[str] = mapped_column(Text, default="")
     # 主讲教练生成的讲解正文；与原始讲义 content_md 分开存放，重复请求直接复用。
     teaching_md: Mapped[str] = mapped_column(Text, default="", server_default="")
@@ -298,3 +333,15 @@ class SessionTurn(Identity, Created, Base):
     kind: Mapped[str] = mapped_column(String(20))
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
 
+
+
+class CourseDiscussion(Identity, Owned, Created, Base):
+    """One completed, course-scoped tutor exchange. Never a mastery record."""
+
+    __tablename__ = "course_discussions"
+    __table_args__ = (Index("ix_course_discussion_history", "user_id", "course_id", "created_at"),)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
+    lesson_id: Mapped[str] = mapped_column(ForeignKey("course_lessons.id", ondelete="CASCADE"), index=True)
+    block_id: Mapped[str | None] = mapped_column(ForeignKey("lecture_blocks.id", ondelete="SET NULL"))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)

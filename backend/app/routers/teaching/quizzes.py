@@ -17,11 +17,11 @@ from ...services.teaching.quiz import SUBJECTIVE_TYPES, generate_questions, grad
 from ...services.knowledge.knowledge import question_refs, record_quiz_errors
 from ...services.materials.retrieval import retrieve
 from ...services.materials.chapters import chapter_name
-from ...services.teaching import adaptive, exam_mode, exam_projection, quiz_export
+from ...services.teaching import adaptive, course_feedback, exam_guard, exam_mode, exam_projection, quiz_export
 from ...services.platform import idempotency
 from ...services.agent import workspace
 from ...services.teaching.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
-from ...services.knowledge.knowledge_evidence import record_question_evidence
+from ...services.knowledge.knowledge_evidence import COURSE_FEEDBACK_POINTS, record_question_evidence
 from ...services.teaching.good_questions import auto_suggest_questions
 from ...services.teaching.variants import generate_variant
 from ...services.teaching.plan_execution import validate_plan_context
@@ -271,10 +271,7 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db),
     wrong_ids = []
 
     def action():
-        result = _submit_quiz(quiz_id, body, db)
-        wrong_ids.extend(item.question_id for item in result.results
-                         if item.grading_status == "graded" and not item.correct)
-        return result
+        return _submit_quiz(quiz_id, body, db, wrong_ids=wrong_ids)
 
     try:
         result = idempotency.execute(db, "quiz_submit:" + quiz_id, key, body.model_dump(), action)
@@ -287,11 +284,14 @@ def submit_quiz(quiz_id: str, body: SubmitIn, db: Session = Depends(get_db),
     return result
 
 
-def _submit_quiz(quiz_id, body, db):
+def _submit_quiz(quiz_id, body, db, *, wrong_ids=None):
     quiz = owned(db, Quiz, quiz_id)
     if quiz.activity_kind == "summative" or exam_mode.active_for(db, quiz_id):
         exam_mode.reconcile_expired(db)
         raise HTTPException(409, {"code": "EXAM_ATTEMPT_REQUIRED", "message": "请使用考试作答接口"})
+    initial_scope = course_feedback.quiz_scope(db, quiz)
+    if initial_scope:
+        exam_guard.guard(db)
     variant = db.scalar(select(QuestionVariant).where(
         QuestionVariant.quiz_id == quiz_id, QuestionVariant.user_id == quiz.user_id))
     if body.source == "variant" and variant is None:
@@ -331,7 +331,7 @@ def _submit_quiz(quiz_id, body, db):
             raise HTTPException(409, "这道变式题已提交，请查看反馈并按计划复习")
     document_ids = answer_document_scope(db, quiz.document_ids)
     db.commit()  # Release the read transaction before grading/model calls.
-    results, credits, wrong = [], [], []
+    results, credits = [], []
     for question in questions:
         answer = answers.get(question.id, "")
         if question.type in SUBJECTIVE_TYPES and variant is None:
@@ -350,8 +350,6 @@ def _submit_quiz(quiz_id, body, db):
             continue
         grade = (grade_question(question, answer, reference["reference_answer"])
                  if question.type in SUBJECTIVE_TYPES else grade_question(question, answer))
-        if not grade.correct:
-            wrong.append(question)
         credits.append(grade.credit)
         results.append(GradeResult(
             question_id=question.id, correct=grade.correct, your_answer=answer,
@@ -374,32 +372,62 @@ def _submit_quiz(quiz_id, body, db):
         ).values(submitted=True).execution_options(synchronize_session=False))
         if claimed.rowcount != 1:
             raise HTTPException(409, "这道变式题已提交，请刷新查看反馈")
-    record_wrongs(db, wrong)
-    record_quiz_errors(db, wrong, current_user_id())
-    attempt = QuizAttempt(quiz_id=quiz_id, score=score,
+    attempt = QuizAttempt(quiz_id=quiz_id, user_id=quiz.user_id, score=score,
                           answers={question.id: answers.get(question.id, "") for question in questions},
                           results=[], revealed_at=now())
     db.add(attempt)
     db.flush()
+    scope = course_feedback.quiz_scope(db, quiz)
+    course_practice = scope is not None or initial_scope is not None or quiz.activity_kind == "formative"
+    if scope:
+        exam_guard.guard_active(db)
+    qualifying_practice = scope is not None and not course_feedback.has_revealed_practice(db, attempt)
+    eligible = {}
+    points = {}
     saved_results = []
     for question, result in zip(questions, results):
         context = contexts.get(question.id)
         metadata = context.model_dump(exclude={"question_id", "answer"}) if context else {}
-        saved_results.append({**result.model_dump(mode="json"), **metadata,
-                              "used_hint": metadata.get("used_hint", False),
-                              "used_answer": metadata.get("used_answer", False), "evidence_source": source})
+        saved = {**result.model_dump(mode="json"), **metadata,
+                 "used_hint": metadata.get("used_hint", False),
+                 "used_answer": metadata.get("used_answer", False), "evidence_source": source}
+        if course_practice:
+            qualified = qualifying_practice and course_feedback.qualifies(question, result, metadata)
+            mapped = course_feedback.practice_points(db, *scope, question) if qualified else []
+            eligible[question.id], points[question.id] = qualified, mapped
+            saved["course_feedback_eligible"] = qualified
+            saved[COURSE_FEEDBACK_POINTS] = [point.id for point in mapped]
+        saved_results.append(saved)
+    wrong = [q for q, result in zip(questions, results) if not result.correct
+             and result.grading_status == "graded" and eligible.get(q.id, True)]
+    if wrong_ids is not None:
+        wrong_ids.extend(q.id for q in wrong)
+    record_wrongs(db, wrong)
+    record_quiz_errors(
+        db, [q for q in wrong if points.get(q.id)] if scope else wrong,
+        quiz.user_id, subject_id=scope[0].subject_id if scope else None,
+    )
+    for question, result in zip(questions, results):
         if result.grading_status != "graded":
             continue
-        record_question_evidence(
-            db, question, source=source, correct=result.correct,
-            dedupe_key=f"quiz:{attempt.id}:{question.id}", created_at=attempt.submitted_at,
-            detail={"origin_table": "quiz_attempts", "origin_id": attempt.id,
-                    "answer": answers.get(question.id, ""), "question_summary": question.stem},
-            **metadata,
-        )
-        if (result.correct and metadata.get("confidence_level") in {"guessed", "eliminated"}) or (
-            metadata.get("self_note") and str(metadata.get("self_note")).strip()
-        ):
+        context = contexts.get(question.id)
+        metadata = context.model_dump(exclude={"question_id", "answer"}) if context else {}
+        if scope and points[question.id]:
+            for point in points[question.id]:
+                db.expire(point)  # The legacy wrong counter increments its row version using SQL.
+            course_feedback.record_practice_feedback(db, scope[0], attempt, question, result,
+                                                     points[question.id], metadata)
+        elif not course_practice:
+            record_question_evidence(
+                db, question, source=source, correct=result.correct,
+                dedupe_key=f"quiz:{attempt.id}:{question.id}", created_at=attempt.submitted_at,
+                detail={"origin_table": "quiz_attempts", "origin_id": attempt.id,
+                        "answer": answers.get(question.id, ""), "question_summary": question.stem},
+                **metadata,
+            )
+        should_note = (result.correct and metadata.get("confidence_level") in {"guessed", "eliminated"}) or (
+            str(metadata.get("self_note") or "").strip())
+        if should_note and (not course_practice or qualifying_practice):
             from ...services.knowledge.memory_bank import record_self_eval_memory
             record_self_eval_memory(
                 db, user_id=quiz.user_id, question=question, correct=result.correct,
@@ -412,22 +440,23 @@ def _submit_quiz(quiz_id, body, db):
     user_id = current_user_id()
     references = {item.question_id: item.correct_answer for item in results}
     for question, result in zip(questions, results):
-        if result.grading_status != "graded" or result.correct:
+        if result.grading_status != "graded" or result.correct or not eligible.get(question.id, True):
             continue
         context = contexts.get(question.id)
         flags = context.model_dump(exclude={"question_id", "answer"}) if context else {}
         record_wrong_answer(
             db, user_id=user_id, kind="quiz_attempt", ref_id=attempt.id, question=question,
             answer=answers.get(question.id, ""), graded=True, correct=False,
-            independent=None if context is None else (
+            independent=True if scope else None if context is None else (
                 not flags.get("used_hint") and not flags.get("used_answer")),
-            subject_id=subject_id_for_question(db, question),
+            subject_id=scope[0].subject_id if scope else subject_id_for_question(db, question),
+            point_ids=[point.id for point in points[question.id]] if scope else None,
             occurred_at=attempt.submitted_at, source=source,
             reference_answer=references.get(question.id),
         )
     from ...services.wisdom.wisdom_observations import emit_domain_signal
     for question, result in zip(questions, results):
-        if result.grading_status != "graded":
+        if course_practice or result.grading_status != "graded":
             continue
         emit_domain_signal(
             db,
@@ -441,7 +470,6 @@ def _submit_quiz(quiz_id, body, db):
         )
     attempt.results = saved_results
     guidance = adaptive.lesson_guidance(db, quiz, saved_results)
-    db.commit()
     refs = [{"kind": "quiz_attempt", "id": attempt.id, "question_key": question.id} for question in questions]
     return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results, attempt_id=attempt.id,

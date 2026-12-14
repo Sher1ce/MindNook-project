@@ -11,7 +11,7 @@ _ACTION_GROUPS = (
     re.compile(r"定位|找出|标出|指出|识别|判断|辨认|辨别|identify|find|locate", re.I),
     re.compile(r"区分|比较|分类|对照|区别|对比|compare|classify|distinguish", re.I),
     re.compile(r"计算|求出|写出|实现|改写|执行|运行|补全|编写|创建|生成|遍历|统计|累计|汇总|输出|打印|写入|更新|筛选|访问|calculate|implement|write|run", re.I),
-    re.compile(r"解释|说明|描述|论证|证明|归纳|分析|陈述|概括|describe|explain|argue|justify", re.I),
+    re.compile(r"解释|说明|描述|论证|证明|归纳|分析|评估|评价|阐述|推断|推导|陈述|概括|describe|explain|argue|justify", re.I),
     re.compile(r"应用|操作|选择|构造|验证|检验|设计|检查|测试|核对|使用.+(?:访问|更新|筛选|保存|读取|记录|定位)|用.+解决|apply|choose|construct|verify|design", re.I),
 )
 _EXAMPLE_PART = re.compile(
@@ -96,11 +96,14 @@ def _verify_exercise(exercise: str, example: str, objectives: list[str], focus: 
         for terms in map(teaching_terms, objectives)
     )
     needs_concrete = 2 in _actions(" ".join(objectives))
-    if (not (_covers_focus(exercise, focus) or covers_objective)
-            or (needs_concrete and not _CONCRETE.search(exercise))
-            or not _actions(exercise) & _actions(" ".join(objectives)) or _SOLUTION.search(exercise)
-            or _CITATION.search(exercise)):
-        raise ValueError("独立练习需要用新情境检查本课目标，且不得预置答案")
+    if _SOLUTION.search(exercise) or _CITATION.search(exercise):
+        raise ValueError("独立练习只保留题干，不附答案或资料编号")
+    if not (_covers_focus(exercise, focus) or covers_objective):
+        raise ValueError("独立练习偏离本课考查技能，请围绕该技能出题")
+    if not _actions(exercise) & _actions(" ".join(objectives)):
+        raise ValueError("独立练习须要求学生执行与本课学习目标一致的动作")
+    if needs_concrete and not _CONCRETE.search(exercise):
+        raise ValueError("计算或编程练习须给出具体输入或可操作情境")
     if any(line.strip(" -*") in example for line in exercise.splitlines() if len(line.strip(" -*")) >= 16):
         raise ValueError("独立练习应使用新输入")
 
@@ -132,8 +135,7 @@ def validate_lesson(content: str, objectives: list[str], focus: str, citations: 
     if _PLACEHOLDER.search(content):
         raise ValueError("讲义只有待补内容")
     sections = _sections(content)
-    required = {"核心概念": 28, "完整示例": 48, "易错点": 18, "独立练习": 20}
-    for name, minimum in required.items():
+    for name, minimum in SECTION_MINIMUM.items():
         if sum(character.isalnum() for character in sections.get(name, "")) < minimum:
             raise ValueError(f"讲义小节内容不足：{name}")
     _verify_example(sections["完整示例"])
@@ -151,3 +153,80 @@ def validate_lesson(content: str, objectives: list[str], focus: str, citations: 
             ids = [int(value) for value in _CITATION.findall(line)]
             if any(not any(_supports(line, quote) for quote in by_id.get(identifier, [])) for identifier in ids):
                 raise ValueError("引用摘录未支持紧邻的论断")
+
+
+_FENCE = re.compile(r"^ {0,3}([\x60]{3,}|~{3,})(.*)$")
+SECTION_MINIMUM = {"核心概念": 28, "完整示例": 48, "易错点": 18, "独立练习": 20}
+_V4_HEADINGS = tuple(SECTION_MINIMUM)
+
+
+def lesson_contract(plan):
+    """Use the same action groups and ordered sections for writing and validation."""
+    objectives = " ".join(plan["objectives"])
+    actions = [match[0] for pattern in _ACTION_GROUPS if (match := pattern.search(objectives))]
+    return {
+        "各节最低有效字数": SECTION_MINIMUM,
+        "核心概念需解释": plan["assessment_focus"],
+        "练习至少执行以下一种动作": actions,
+        "练习须有具体输入": 2 in _actions(objectives),
+    }
+
+
+_RAW_HTML = re.compile(r"<!--|</?[A-Za-z][\w-]*(?:\s|/?>)")
+_V4_DISCLOSURE = re.compile(
+    r"(?:参考|标准|正确)?(?:答案|解答|解析|解题思路|评分(?:锚点|要点)|提示)\s*(?:[:：]|(?:为|是|选)\s*)"
+    r"|(?:参考|标准|正确)答案|应(?:该|当)选|正确(?:选项|结论|结果)|"
+    r"\b(?:answer|solution|explanation|hint|rubric)\s*[:：]|\b(?:the answer is|therefore choose)\b",
+    re.I,
+)
+
+
+def _aligned_concept(text, focus, objectives):
+    if _covers_focus(text, focus):
+        return True
+    # Accept a paraphrase only with independent subject and objective evidence.
+    terms = teaching_terms(text)
+    common = teaching_terms("解释判断说明分析选择比较实际应用问题条件方法理解掌握评估定位使用区分")
+    anchors = (teaching_terms(focus) & terms) - common
+    if not anchors:
+        return False
+    for objective in objectives:
+        detail = teaching_terms(objective) - common - teaching_terms(focus)
+        if len(detail & terms) >= max(2, len(detail) * .25):
+            return True
+    return False
+
+
+def validate_v4_markdown(content, objectives, focus, citations):
+    headings, prose = [], []
+    fence = None
+    for line in content.splitlines():
+        marker = _FENCE.fullmatch(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = None
+            elif headings and headings[-1] == "独立练习":
+                prose.append(line)
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        if matched := re.match(r"^ {0,3}(#{1,6})[ \t]+(.+?)\s*$", line):
+            if len(matched[1]) <= 2:
+                if len(matched[1]) != 2:
+                    raise ValueError("讲义包含多余标题")
+                headings.append(matched[2])
+        # Markdown renders balanced inline code as text. Keep the original for disclosure checks.
+        visible = re.sub(r"(?<![\\\x60])\x60([^\x60]+)\x60(?!\x60)", "", line)
+        if _RAW_HTML.search(visible) or re.search(r"!\[[^\]]*\][ \t]*(?:\(|\[)", visible):
+            raise ValueError("讲义包含 HTML 或图片引用")
+        if headings and headings[-1] == "独立练习":
+            prose.append(line)
+    if fence or tuple(headings) != _V4_HEADINGS or re.search(r"[:：,，=]\s*$", content):
+        raise ValueError("讲义结构不完整")
+    exercise = re.sub(r"[\x60*_>\[\]（）()]", "", "\n".join(prose))
+    if _V4_DISCLOSURE.search(exercise):
+        raise ValueError("独立练习包含答案或提示")
+    validate_lesson(content, objectives, focus, citations)
+    if not _aligned_concept(_sections(content)["核心概念"], focus, objectives):
+        raise ValueError("核心概念必须讲解本课考查技能")

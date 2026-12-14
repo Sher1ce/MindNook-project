@@ -283,7 +283,7 @@ def test_general_syllabus_recovery_fills_missing_content_and_preserves_order(mon
     assert all("解释元素的存储和取出顺序" in lesson["content_md"] for lesson in plan["lessons"])
 
 
-def test_create_study_course_reports_partial_lesson_fallback(client, monkeypatch):
+def test_legacy_course_generate_reports_partial_lesson_fallback(client, monkeypatch):
     modes = []
 
     class Model:
@@ -298,18 +298,13 @@ def test_create_study_course_reports_partial_lesson_fallback(client, monkeypatch
             ]})
 
     monkeypatch.setattr(course_bootstrap, "get_fast_llm", Model)
-    response = client.post("/api/ai/tools/create_study_course", json={
-        "arguments": {"title": "数据结构", "goal": "理解线性结构"},
-    })
+    response = client.post("/api/courses/generate", json={"title": "数据结构", "goal": "理解线性结构"})
     assert response.status_code == 200, response.text
-    result = response.json()
-    assert result["status"] == "ok", result
-    data = result["data"]
+    course = response.json()
     assert modes == [True, False]
-    assert data["degraded"] is True and data["partial_fallback"] is True
-    assert data["degraded_reason"] == "partial_lesson_fallback"
-    assert "AI 重写本节" in data["warning"]
-    lessons = client.get(f"/api/courses/{data['course_id']}").json()["lessons"]
+    assert course["bootstrap_meta"]["degraded"] is True and course["bootstrap_meta"]["partial_fallback"] is True
+    assert "engine_version" not in course
+    lessons = course["lessons"]
     assert "讲义暂未生成" in lessons[1]["content_md"]
     assert "这是已有完整讲义" in lessons[0]["content_md"]
 

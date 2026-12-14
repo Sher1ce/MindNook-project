@@ -20,7 +20,7 @@ from .course_bootstrap import (
 from .course_generation import course_generation, course_json_object, time_left
 from .courses import (
     _guard_tool_write, _touch, course_detail, course_lessons, course_status, grounding_notice_for,
-    lesson_for, lesson_minutes, lesson_out, progress,
+    lesson_for, lesson_minutes, lesson_out, progress, require_legacy_authoring, require_ready,
 )
 from .exam_guard import guard, guard_output
 
@@ -117,8 +117,9 @@ def _judge_micro_check(messages: list[dict[str, str]]) -> _MicroCheckGrade | Non
 def grade_lesson_micro_check(
     db: Session, course: Course, lesson: CourseLesson, body: MicroCheckGradeIn,
 ) -> MicroCheckGradeOut:
+    require_ready(lesson)
     guard(db)
-    user_id, lesson_id = course.user_id, lesson.id
+    user_id, lesson_id, engine_version = course.user_id, lesson.id, course.engine_version
     attempt = json.dumps(body.model_dump(), ensure_ascii=False)
     context = (
         f"课时：{_prompt_text(lesson.title, 250)}\n"
@@ -140,6 +141,9 @@ def grade_lesson_micro_check(
             passed=False, score=0, feedback="测试模型未提供判分结果。",
             key_points_covered=[], missing_points=[], evidence_recorded=0,
         )
+    if engine_version == 4:
+        # The Markdown exercise has no server-bound question ID or independent-answer receipt.
+        return MicroCheckGradeOut(**grade.model_dump(), evidence_recorded=0)
 
     digest = sha256((body.question + body.answer).encode("utf-8")).hexdigest()[:24]
     key = f"micro_check:{lesson_id}:{digest}"
@@ -170,6 +174,8 @@ def grade_lesson_micro_check(
 def regenerate_lesson_content(
     db: Session, course: Course, lesson: CourseLesson, body: LessonRegenerateIn,
 ) -> CourseLessonOut:
+    require_ready(lesson)
+    require_legacy_authoring(course)
     with course_generation(db) as deadline:
         return _regenerate_lesson_content(db, course, lesson, body, deadline)
 
@@ -266,6 +272,7 @@ def _commit_course_edit(db: Session, course: Course, *, deadline: float | None =
 
 
 def regenerate_course_content(db: Session, course: Course) -> CourseDetail:
+    require_legacy_authoring(course)
     with course_generation(db) as deadline:
         return _regenerate_course_content(db, course, deadline)
 
@@ -335,6 +342,7 @@ def update_course_outline_for_user(
 ) -> dict:
     _guard_tool_write(db, deadline)
     course = _owned_course(db, user_id, course_id)
+    require_legacy_authoring(course)
     previous = course_lessons(db, course)
     by_id = {lesson.id: lesson for lesson in previous}
     by_title = {}
@@ -385,6 +393,8 @@ def upsert_lesson_content_for_user(
     _guard_tool_write(db, deadline)
     course = _owned_course(db, user_id, course_id)
     lesson = lesson_for(db, course, lesson_id)
+    require_ready(lesson)
+    require_legacy_authoring(course)
     if not content_md.strip() or (title is not None and not title.strip()):
         raise HTTPException(422, "课时标题和讲义正文不能为空")
     if lesson.content_md != content_md:
@@ -399,7 +409,7 @@ def upsert_lesson_content_for_user(
 
 
 def heal_unassigned_subjects(db: Session, user_id: str) -> dict[str, int]:
-    courses_scope = (Course.user_id == user_id, Course.subject_id.is_(None))
+    courses_scope = (Course.user_id == user_id, Course.subject_id.is_(None), Course.engine_version == 3)
     points_scope = (KnowledgePoint.user_id == user_id, KnowledgePoint.subject_id.is_(None))
     pending = union_all(select(Course.id).where(*courses_scope),
                         select(KnowledgePoint.id).where(*points_scope)).limit(1)

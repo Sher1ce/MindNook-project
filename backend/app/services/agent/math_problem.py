@@ -54,6 +54,12 @@ def _statement(text: str) -> str:
 
 def needs_math_verification(text: str) -> bool:
     text = _statement(text)
+    # A learner reporting difficulty with a topic has supplied no operand.
+    # Keep explicit requests, formulas and mixed turns on the verification path.
+    if re.fullmatch(r"我(?:总是|一直|经常|还是|老是)?(?:不会|不懂|搞不懂|弄不懂|学不会|不擅长)"
+                    r"(?:算|做)?[一-鿿]{0,16}(?:求导|解方程|化简|积分|求极限)(?:题|法)?", text):
+        if not re.search(r"请|帮|验算|核对|计算|这道|这个|下列", text):
+            return False
     if _SYMBOLIC_IMPERATIVE.fullmatch(text):
         return True
     if _REQUEST.search(text) and (_MATH_CUE.search(text) or re.search(r"\b[a-z]\b", text, re.I)):

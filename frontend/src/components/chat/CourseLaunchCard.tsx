@@ -7,7 +7,7 @@ export function courseLaunchPath(value: unknown): string | undefined {
 }
 
 export function CourseLaunchCard({ to, title }: { to: string; title?: string }) {
-  const style = "my-1 inline-flex min-h-10 max-w-full items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-[13px] font-medium text-accent no-underline transition-colors hover:border-accent hover:bg-active focus-visible:outline focus-visible:outline-accent";
+  const style = "my-1 inline-flex min-h-10 max-w-full items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-[13px] font-medium text-accent no-underline transition-colors motion-reduce:transition-none hover:border-accent hover:bg-active focus-visible:outline focus-visible:outline-accent";
   return (
     <Link to={to} className={style}>
       <BookOpen size={15} className="shrink-0" aria-hidden="true" />

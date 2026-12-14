@@ -175,6 +175,7 @@ class HarnessToolCall:
 
 
 class AgentHarnessState(TypedDict, total=False):
+    course_stage: str
     context_budget: int
     history: list[dict]
     context: list[dict] | None
@@ -197,6 +198,7 @@ class AgentHarnessState(TypedDict, total=False):
 
 
 class HarnessConfig(TypedDict, total=False):
+    course_handlers: dict[str, Callable[[], bool]]
     pre_step: Callable[[dict], None]
     post_tool: Callable[[dict], None]
     harness_notes: list[dict]
@@ -407,7 +409,12 @@ def _observe(node, state, config):
     _notify(config.get("pre_step"), _event(step, name, "started", 0, name))
     if node is prepare_context and "harness_notes" in config and "harness_notes" not in state:
         state = {**state, "harness_notes": config["harness_notes"]}
-    patch = node(state)
+    if name in _COURSE_STAGES:
+        # Runtime-only handlers keep ORM handles, model drafts and learner context out of graph state.
+        proceed = config["course_handlers"][name]()
+        patch = node(state) if proceed else {"course_stage": "finalize"}
+    else:
+        patch = node(state)
     events = list(patch.get("events", []))
     if "cursor" in patch:
         for call in state["calls"][state.get("cursor", 0):patch["cursor"]]:
@@ -425,7 +432,30 @@ def finalize(_state: AgentHarnessState) -> AgentHarnessState:
     return {}  # LangGraph projects the output schema after the final lifecycle event.
 
 
+def course_prepare(_state):
+    return {"course_stage": "course_write"}
+
+
+def course_write(_state):
+    return {"course_stage": "course_publish"}
+
+
+def course_publish(_state):
+    return {"course_stage": "finalize"}
+
+
+_COURSE_STAGES = {fn.__name__: fn for fn in (course_prepare, course_write, course_publish)}
+
+
+def run_course_flow(prepare, write, publish):
+    return run_harness({"course_stage": "course_prepare"}, {"course_handlers": {
+        "course_prepare": prepare, "course_write": write, "course_publish": publish,
+    }})
+
+
 def _next_stage(state: AgentHarnessState) -> str:
+    if state.get("course_stage"):
+        return state["course_stage"]
     if state.get("subagents"):
         return "dispatch_subagents"
     calls, cursor = state.get("calls", []), state.get("cursor", 0)
@@ -440,7 +470,7 @@ def _after_viz(state: AgentHarnessState) -> str:
 
 
 _WORK_STAGES = (prepare_context, dispatch_subagents, execute_tools, verify_math)
-_STAGES = {node.__name__: node for node in (*_WORK_STAGES, verify_viz, repair_viz, finalize)}
+_STAGES = _COURSE_STAGES | {node.__name__: node for node in (*_WORK_STAGES, verify_viz, repair_viz, finalize)}
 
 
 def build_agent_harness_graph():
@@ -457,9 +487,11 @@ def build_agent_harness_graph():
     for name, node in _STAGES.items():
         graph.add_node(name, instrument(node))
     graph.add_edge(START, "prepare_context")
+    for name in _COURSE_STAGES:
+        graph.add_conditional_edges(name, _next_stage, ["course_write", "course_publish", "finalize"])
     for node in _WORK_STAGES:
         graph.add_conditional_edges(node.__name__, _next_stage,
-                                    ["dispatch_subagents", "execute_tools", "verify_math", "verify_viz", "finalize"])
+                                    ["course_prepare", "dispatch_subagents", "execute_tools", "verify_math", "verify_viz", "finalize"])
     graph.add_conditional_edges("verify_viz", _after_viz, ["repair_viz", "finalize"])
     graph.add_edge("repair_viz", "verify_viz")
     graph.add_edge("finalize", END)

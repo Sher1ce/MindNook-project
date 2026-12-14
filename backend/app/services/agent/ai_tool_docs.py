@@ -4,7 +4,6 @@ import re
 from time import monotonic
 from typing import Annotated
 
-from fastapi import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, load_only
@@ -12,8 +11,8 @@ from sqlalchemy.orm import Session, load_only
 from ...models.curation_models import DocumentVersion, active_chunk
 from ...models import Chapter, Chunk, Course, CourseLesson, Document, Subject
 from ...schemas.ai_assistant import StrictArgs
-from ...schemas.teaching import CourseGenerateIn
 from . import websearch
+from .ai_tool_course import CreateStudyCourseArgs, create_study_course
 from .ai_contract import CODE_FORBIDDEN, CODE_INVALID_ARGS, CODE_TIMEOUT, CODE_UNAVAILABLE, ToolError, ToolOutput, encode_size
 from ..materials import documents
 from ..materials.documents import ANSWER_ROLES, is_answer_document
@@ -21,7 +20,7 @@ from ..materials.parsing import ParseError
 from ..materials.retrieval import _is_safe_chunk
 from ..materials.search import contains_text
 from ..platform.auth_context import current_user_id
-from ..teaching import courses, lesson_refiner
+from ..teaching import lesson_refiner
 
 Identifier = Annotated[str, Field(min_length=1, max_length=64)]
 Query = Annotated[str, Field(min_length=1, max_length=200)]
@@ -75,12 +74,6 @@ class SaveTextToLibraryArgs(StrictArgs):
     content: Annotated[str, Field(min_length=1, max_length=40_000)]
     tags: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=20)
     subject_id: Identifier | None = None
-
-
-class CreateStudyCourseArgs(StrictArgs):
-    title: Query
-    goal: Annotated[str, Field(min_length=1, max_length=500)]
-    document_ids: list[Identifier] = Field(default_factory=list, max_length=20)
 
 
 class CourseOutlineLesson(StrictArgs):
@@ -149,48 +142,6 @@ def requests_course_retry(question: str, messages: list[dict]) -> bool:
         bool(re.fullmatch(r"(?:就选|选)?第[一二三四五六七八九十\d]+[个条门项种]", q))
         or (2 <= len(q) <= 60 and q in previous and re.search(r"算了|取消|不用|不要|不选|不建|暂不", q) is None)
     )
-
-
-def create_study_course(db: Session, user_id: str, args: CreateStudyCourseArgs, *,
-                        scope: ChunkScope | None = None, deadline: float | None = None) -> ToolOutput:
-    if user_id != current_user_id():
-        raise ToolError(CODE_FORBIDDEN, "只能在自己的工作区创建课程")
-    if not args.title.strip() or not args.goal.strip():
-        raise ToolError(CODE_INVALID_ARGS, "课程标题和学习目标不能为空")
-    for document_id in set(args.document_ids):
-        visible_document(db, user_id, document_id, scope)
-    try:
-        course = courses.generate_course(db, CourseGenerateIn(
-            goal=args.goal, document_ids=args.document_ids,
-        ), title=args.title, deadline=deadline)
-    except TimeoutError as exc:
-        raise ToolError(CODE_TIMEOUT, "课程生成超时，请重试") from exc
-    except HTTPException as exc:
-        if exc.status_code == 403:
-            raise ToolError(CODE_FORBIDDEN, str(exc.detail)) from exc
-        raise
-    meta = course.bootstrap_meta or {}
-    degraded = bool(meta.get("degraded"))
-    partial_fallback = bool(meta.get("partial_fallback"))
-    fallback = {}
-    if partial_fallback:
-        fallback = {
-            "warning": "课程大纲已生成，仍有课时的讲义待补全。可进入对应课时点击「AI 重写本节」。",
-            "degraded_reason": "partial_lesson_fallback", "retryable": True,
-        }
-    elif degraded:
-        fallback = {
-            "warning": "课程内容待补全，请稍后重试生成。",
-            "degraded_reason": "llm_generation_fallback", "retryable": True,
-        }
-    lesson_titles = list(db.scalars(
-        select(CourseLesson.title).where(CourseLesson.course_id == course.id).order_by(CourseLesson.order_index)
-    ))
-    return ToolOutput({
-        "course_id": course.id, "title": course.title, "url": f"/courses/{course.id}",
-        "lesson_titles": lesson_titles, "degraded": degraded, "partial_fallback": partial_fallback,
-        **fallback,
-    })
 
 
 def requests_library_save(question: str) -> bool:
@@ -485,7 +436,7 @@ SAVE_TOOL_DEFINITION = (
 )
 
 COURSE_TOOL_DEFINITION = (
-    "create_study_course", "用户明确要求时创建学习课程。可不传资料 ID，成功返回课程链接",
+    "create_study_course", "准备学习课程的需求草稿。返回 needs_confirmation 时请引导用户确认卡片，返回 course_id 后可提供课程链接。",
     CreateStudyCourseArgs, create_study_course,
 )
 

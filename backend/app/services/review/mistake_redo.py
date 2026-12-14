@@ -11,7 +11,7 @@ from ...models import (
     MistakeState, Question, QuizAttempt, ReviewHistory, ReviewItem, now,
 )
 from ..knowledge.knowledge import points_for_question
-from ..knowledge.knowledge_evidence import add_evidence, recompute_understanding
+from ..knowledge.knowledge_evidence import add_evidence, quiz_receipt_points, recompute_understanding
 from .mistake_states import (
     MISSING_EVIDENCE, _clean_key, _existing_claim, _fingerprint, _guard_version,
     _reference_time, _save_claim, _utc, attempt_key, begin_write, beijing_day,
@@ -28,7 +28,7 @@ class Attempt:
 
     def __init__(self, *, kind, ref_id, question, question_id, block_id, question_key,
                  graded, correct, independent, occurred_at, source, attempt_key,
-                 evidence_key, points=()):
+                 evidence_key, points=(), strict_points=False):
         self.kind = kind
         self.ref_id = ref_id
         self.question = question
@@ -43,6 +43,7 @@ class Attempt:
         self.attempt_key = attempt_key
         self.evidence_key = evidence_key
         self.points = list(points)
+        self.strict_points = strict_points
 
 
 def _independent(*flags) -> bool | None:
@@ -106,13 +107,17 @@ def resolve_attempt(db: Session, user_id: str, ref: dict) -> Attempt:
         used_hint, used_answer = result.get("used_hint"), result.get("used_answer")
         independent = None if used_hint is None and used_answer is None else (
             used_hint is not True and used_answer is not True)
+        frozen_points = quiz_receipt_points(db, attempt, result)
+        if frozen_points is not None:
+            points = sorted(frozen_points)
+            independent = bool(points)
         return Attempt(
             kind=kind, ref_id=identifier, question=question, question_id=question_key,
             block_id=None, question_key=question_key, graded=graded,
             correct=result.get("correct") is True, independent=independent,
             occurred_at=_utc(attempt.submitted_at), source="quiz", points=points,
             attempt_key=attempt_key(kind, identifier, question_key),
-            evidence_key=f"quiz:{identifier}:{question_key}",
+            evidence_key=f"quiz:{identifier}:{question_key}", strict_points=frozen_points is not None,
         )
 
     if kind == "review_history":
@@ -275,7 +280,11 @@ def verify_redo(db: Session, user_id: str, state: MistakeState, *,
         return reject(MISSING_EVIDENCE)
     # 只给这次原始作答真正覆盖到的知识点写证据；变式题不能顺手给整组点升档。
     touched = {point_id for point_id in attempt.points if point_id}
-    targets = [point for point in points if point.id in touched] or points
+    targets = [point for point in points if point.id in touched]
+    if not targets:
+        if attempt.strict_points:
+            return reject(MISSING_EVIDENCE)
+        targets = points
     evidence_ids: list[str] = []
     created = False
     for point in targets:

@@ -2,11 +2,11 @@
 import json
 import logging
 from contextlib import closing
+from time import monotonic
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import Field
 from sqlalchemy.orm import Session
 
 from ...db import get_db
@@ -14,13 +14,20 @@ from ...llm import LLMError
 from ...models import Course
 from .quizzes import quiz_out
 from ...schemas import (
-    CourseCompleteIn, CourseDetail, CourseExerciseIn, CourseExerciseOut, CourseGenerateIn, CourseLessonOut,
+    CourseCompleteIn, CourseDetail, CourseExerciseIn, CourseExerciseOut, CourseLessonOut,
     CourseLessonPatch, CourseLessonState, CourseOut, CoursePatch, CourseProgress, CourseTutorIn,
     CourseStateIn, CourseTutorOut, OK,
 )
+from ...schemas.course_generation import (
+    CourseGenerateRequest, CourseGenerationOut, CourseGenerationRetryIn, CourseGenerationRetryOut,
+    CourseLessonGenerationOut, CourseV4Detail, CourseV4Out,
+)
+from ...schemas.course_spec import CourseSpecConfirmIn, CourseSpecDraftOut
 from ...schemas.slope_transfer import SlopeTransferAttempt, SlopeTransferIn, SlopeTransferOut, SlopeTransferResult
-from ...services.teaching import course_bootstrap, courses, lesson_refiner, slope_transfer
-from ...services.platform import prompts
+from ...services.teaching import (
+    course_bootstrap, course_creation, course_lesson_jobs, course_spec_drafts, courses, lesson_refiner, slope_transfer,
+)
+from ...services.teaching import course_block_edit, course_workspace
 from ...services.agent import research
 from ...services.platform.auth_context import current_user_id
 from ...services.teaching.course_bootstrap import (
@@ -30,6 +37,7 @@ from ...services.teaching.course_bootstrap import (
     CourseBootstrapOut,
 )
 from ...services.teaching.exam_guard import guard, guard_output
+from ...services.teaching.course_generation import CourseGenerationTimeout
 from ...services.teaching.lesson_refiner import LessonRegenerateIn, MicroCheckGradeIn, MicroCheckGradeOut
 from ...services.teaching.teaching_visualization import INTERACTIVE_ANIMATION_RULE
 from ...services.materials.documents import owned
@@ -42,11 +50,6 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-class CourseGenerateRequest(CourseGenerateIn):
-    title: str | None = Field(default=None, max_length=200)
-    allow_reading_draft: bool = False
-
-
 @router.post("/{course_id}/slope-transfer/start", response_model=SlopeTransferOut)
 def start_slope_transfer(course_id: str, body: SlopeTransferIn, db: Session = Depends(get_db)):
     return slope_transfer.start(db, course_id, body.kind)
@@ -57,10 +60,42 @@ def submit_slope_transfer(course_id: str, body: SlopeTransferAttempt, db: Sessio
     return slope_transfer.submit(db, course_id, body)
 
 
-@router.post("/generate", response_model=CourseDetail)
-def generate_course(body: CourseGenerateRequest, db: Session = Depends(get_db)):
+def _generate_legacy(body, db):
     course = courses.generate_course(db, body, title=body.title, allow_reading_draft=body.allow_reading_draft)
     return courses.course_detail(db, course)
+
+
+@router.post("/generate", response_model=CourseV4Detail | CourseDetail)
+async def generate_course(body: CourseGenerateRequest, db: Session = Depends(get_db)):
+    if body.engine_version == 3:
+        return await anyio.to_thread.run_sync(_generate_legacy, body, db)
+    budget = course_creation.OUTLINE_SECONDS
+    deadline = monotonic() + budget
+    try:
+        with anyio.fail_after(budget):
+            return await anyio.to_thread.run_sync(
+                course_creation.create_v4_detail, db.get_bind(), body, deadline, abandon_on_cancel=True,
+            )
+    except TimeoutError as exc:
+        raise CourseGenerationTimeout("课程大纲生成超时，请使用原请求重试") from exc
+
+
+@router.get("/spec-drafts/{draft_id}", response_model=CourseSpecDraftOut)
+def get_spec_draft(draft_id: str, db: Session = Depends(get_db)):
+    return course_spec_drafts.get(db, draft_id)
+
+
+@router.post("/spec-drafts/{draft_id}/confirm", response_model=CourseV4Detail)
+async def confirm_spec_draft(draft_id: str, body: CourseSpecConfirmIn, db: Session = Depends(get_db)):
+    budget = course_creation.OUTLINE_SECONDS
+    deadline = monotonic() + budget
+    try:
+        with anyio.fail_after(budget):
+            return await anyio.to_thread.run_sync(
+                course_spec_drafts.confirm, db.get_bind(), draft_id, body, deadline, abandon_on_cancel=True,
+            )
+    except TimeoutError as exc:
+        raise CourseGenerationTimeout("课程大纲生成超时，请使用原草稿重试") from exc
 
 
 @router.post("/bootstrap", response_model=CourseBootstrapOut)
@@ -68,7 +103,7 @@ def bootstrap_course(body: CourseBootstrapIn, db: Session = Depends(get_db)):
     return course_bootstrap.bootstrap_course(db, body)
 
 
-@router.get("", response_model=list[CourseOut])
+@router.get("", response_model=list[CourseV4Out | CourseOut])
 def list_courses(db: Session = Depends(get_db)):
     lesson_refiner.heal_unassigned_subjects(db, current_user_id())
     return courses.course_list(db)
@@ -86,7 +121,7 @@ def list_course_page(limit: int = Query(default=50, ge=1, le=200),
     return courses.course_page(db, limit, after)
 
 
-@router.get("/generation/{request_id}", response_model=CourseDetail)
+@router.get("/generation/{request_id}", response_model=CourseV4Detail | CourseDetail)
 def generation_result(request_id: str, db: Session = Depends(get_db)):
     course = courses._existing_course(db, current_user_id(), request_id)
     if course is None:
@@ -94,12 +129,28 @@ def generation_result(request_id: str, db: Session = Depends(get_db)):
     return courses.course_detail(db, course)
 
 
-@router.get("/{course_id}", response_model=CourseDetail)
+@router.get("/{course_id}/generation", response_model=CourseGenerationOut)
+def get_generation(course_id: str, db: Session = Depends(get_db)):
+    return course_lesson_jobs.generation_snapshot(db, course_id, current_user_id())
+
+
+@router.get("/{course_id}/lessons/{lesson_id}", response_model=CourseLessonGenerationOut)
+def get_lesson(course_id: str, lesson_id: str, db: Session = Depends(get_db)):
+    return courses.lesson_detail(db, owned(db, Course, course_id), lesson_id)
+
+
+@router.post("/{course_id}/lessons/{lesson_id}/generation/retry",
+             response_model=CourseGenerationRetryOut, status_code=202)
+def retry_lesson(course_id: str, lesson_id: str, body: CourseGenerationRetryIn, db: Session = Depends(get_db)):
+    return course_lesson_jobs.retry_lesson(db, course_id, lesson_id, body.expected_attempt)
+
+
+@router.get("/{course_id}", response_model=CourseV4Detail | CourseDetail)
 def get_course(course_id: str, db: Session = Depends(get_db)):
     return courses.course_detail(db, owned(db, Course, course_id))
 
 
-@router.patch("/{course_id}", response_model=CourseOut)
+@router.patch("/{course_id}", response_model=CourseV4Out | CourseOut)
 def patch_course(course_id: str, body: CoursePatch, db: Session = Depends(get_db)):
     return courses.update_course(db, owned(db, Course, course_id), body)
 
@@ -157,6 +208,9 @@ def attach_lesson_material(
     body: AttachMaterialIn,
     db: Session = Depends(get_db),
 ):
+    course = owned(db, Course, course_id)
+    courses.require_ready(courses.lesson_for(db, course, lesson_id))
+    courses.require_legacy_authoring(course)
     return course_bootstrap.attach_lesson_material(db, course_id, lesson_id, body)
 
 
@@ -206,6 +260,17 @@ def master_lesson(course_id: str, lesson_id: str, db: Session = Depends(get_db))
                              stable_version=progress.stable_version)
 
 
+@router.post("/{course_id}/lessons/{lesson_id}/blocks/{block_id}/regenerate", response_model=CourseLessonGenerationOut)
+def regenerate_block(course_id: str, lesson_id: str, block_id: str, body: course_block_edit.BlockEdit,
+                     db: Session = Depends(get_db)):
+    return course_block_edit.regenerate(db, course_id, lesson_id, block_id, body)
+
+
+@router.get("/{course_id}/discussions")
+def course_discussions(course_id: str, lesson_id: str | None = None, db: Session = Depends(get_db)):
+    return course_workspace.discussions(db, course_id, lesson_id)
+
+
 @router.post("/{course_id}/tutor")
 def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
                  db: Session = Depends(get_db)):
@@ -216,15 +281,20 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
     """
     course = owned(db, Course, course_id)
     lesson = courses.lesson_for(db, course, body.lesson_id)
+    courses.require_ready(lesson)
     lesson_id = lesson.id
     current = courses.progress(db, course)
+    context, history = course_workspace.tutor_scope(db, course, lesson, body.block_id)
     plan = research.Plan(
+        course_history=history,
         session_id=None,
         question=body.question,
         document_ids=list(course.source_document_ids or []) or None,
         web_search="off",
         mode="tutor",
-        extra_context=f"{INTERACTIVE_ANIMATION_RULE}\n{prompts.course_tutor_context(course, lesson)}",
+        course_rule=INTERACTIVE_ANIMATION_RULE,
+        course_material=context if course.engine_version == 4 else "",
+        extra_context=context if course.engine_version != 4 else "",
     )
     db.commit()
     if not body.stream:
@@ -240,6 +310,7 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
             raise LLMError("模型返回了空内容，请重试")
         citations, web_citations = research.citations(plan, content)
         guard_output(db)
+        course_workspace.save_exchange(db, course_id, body, content)
         return CourseTutorOut(stable_version=current.stable_version, progress=current,
                               lesson_id=lesson_id, answer=content, citations=citations,
                               web_citations=web_citations)
@@ -263,6 +334,7 @@ def course_tutor(course_id: str, body: CourseTutorIn, request: Request,
             if not content.strip():
                 raise LLMError("模型返回了空内容，请重试")
             citations, web_citations = research.citations(plan, content)
+            course_workspace.save_exchange(stream_db, course_id, body, content)
             yield _sse("citations", {"citations": citations, "web_citations": web_citations})
             yield _sse("meta", {**research.meta(plan), "stable_version": current.stable_version,
                                 "progress": current.model_dump(mode="json")})

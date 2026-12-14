@@ -8,9 +8,10 @@ from sqlalchemy import select
 from app.llm import FakeLLM
 from app.models import Course, Document
 from app.services.agent import ai_tools
+from app.services.agent.course_intent import CourseTurn
 from app.services.materials import document_ingest, documents, papers
 from app.services.platform import heavy_work
-from app.services.teaching import course_bootstrap, course_generation
+from app.services.teaching import course_creation, course_generation
 from test_documents import pdf_bytes
 
 
@@ -108,18 +109,19 @@ def test_course_http_and_agent_worker_share_admission(client, document, monkeypa
     base = f"/api/courses/{course['id']}"
     lesson_id = course["lessons"][0]["id"]
     entered, release = Event(), Event()
-    original = course_bootstrap._general_course_plan
+    original = course_creation.outline_v4
 
-    def block_model(body, deadline, **kwargs):
-        assert 100 < course_generation.time_left(deadline) < 120
+    def block_model(**kwargs):
+        assert 0 < course_generation.time_left(kwargs["deadline"]) <= course_creation.OUTLINE_SECONDS
         entered.set()
         assert release.wait(10)
-        return original(body, deadline)
+        return original(**kwargs)
 
-    monkeypatch.setattr(course_bootstrap, "_general_course_plan", block_model)
+    monkeypatch.setattr(course_creation, "outline_v4", block_model)
     args = {"title": "课程任务", "goal": "学会课程核心知识"}
+    turn = CourseTurn("请按默认快速建课：课程任务", None)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        running = pool.submit(ai_tools.call, "create_study_course", args, user_id="local")
+        running = pool.submit(ai_tools.call, "create_study_course", args, user_id="local", course_turn=turn)
         try:
             assert entered.wait(5)
             assert_busy(client.post("/api/courses/generate", json={"title": "另一门课"}))
@@ -130,7 +132,7 @@ def test_course_http_and_agent_worker_share_admission(client, document, monkeypa
             assert_busy(upload_pdf(client))
             saved = client.post("/api/courses/generate", json=payload)
             assert saved.json()["id"] == course["id"]
-            result = ai_tools.call("create_study_course", args, user_id="local")
+            result = ai_tools.call("create_study_course", args, user_id="local", course_turn=turn)
             assert result["reason_code"] == "UNAVAILABLE" and result["retryable"] is True
         finally:
             release.set()
@@ -161,13 +163,13 @@ def test_course_deadline_returns_retryable_timeout_without_writing(client, docum
 
 def test_agent_timeout_keeps_admission_until_worker_exits(client, db_session, monkeypatch):
     entered, release, finished = Event(), Event(), Event()
-    plan = course_bootstrap._general_course_plan
+    plan = course_creation.outline_v4
     execute = ai_tools._execute
 
-    def slow_plan(body, deadline, **kwargs):
+    def slow_plan(**kwargs):
         entered.set()
         assert release.wait(5)
-        return plan(body, deadline)
+        return plan(**kwargs)
 
     def observe_worker(*args, **kwargs):
         try:
@@ -175,11 +177,12 @@ def test_agent_timeout_keeps_admission_until_worker_exits(client, db_session, mo
         finally:
             finished.set()
 
-    monkeypatch.setattr(course_bootstrap, "_general_course_plan", slow_plan)
+    monkeypatch.setattr(course_creation, "outline_v4", slow_plan)
     monkeypatch.setattr(ai_tools, "_execute", observe_worker)
     args = {"title": "超时建课", "goal": "生成练习路线"}
+    turn = CourseTurn("请按默认快速建课：超时建课", None)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        running = pool.submit(ai_tools.call, "create_study_course", args, user_id="local", timeout=2)
+        running = pool.submit(ai_tools.call, "create_study_course", args, user_id="local", timeout=2, course_turn=turn)
         try:
             assert entered.wait(5)
             result = running.result(timeout=5)

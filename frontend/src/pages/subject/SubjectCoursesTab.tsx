@@ -6,6 +6,7 @@ import type { SubjectData } from "./useSubjectData";
 import { useNavigate } from "react-router-dom";
 import { PlayCircle } from "lucide-react";
 import { CourseCard } from "../../components/CourseCard";
+import { currentGeneration, useCourseGeneration } from "../../components/course/useCourseGeneration";
 
 type Props = {
 courses: SubjectData["courses"]; documents: SubjectData["documents"]; busy: string; subjectId: string; requireDocuments: (action: () => void) => void; setWizard: (value: boolean) => void;
@@ -13,6 +14,7 @@ courses: SubjectData["courses"]; documents: SubjectData["documents"]; busy: stri
 
 export function SubjectCoursesTab({ courses, documents, busy, subjectId, requireDocuments, setWizard }: Props) {
   const navigate = useNavigate();
+  const { results } = useCourseGeneration(courses.data ?? []);
   return (
     <section id="subject-courses" aria-label="课程">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -40,7 +42,7 @@ export function SubjectCoursesTab({ courses, documents, busy, subjectId, require
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {courses.data.map((course) => (
-              <CourseCard key={course.id} course={course} />
+              <CourseCard key={course.id} course={course} generation={currentGeneration(course, results[course.id])} />
             ))}
           </div>
         )}

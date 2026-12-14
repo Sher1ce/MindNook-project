@@ -3,10 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, LockKeyhole, MessageCircleQuestion } from "lucide-react";
 import { api, ApiError } from "../api/client";
-import type { Course, Quiz, QuizResult } from "../api/types";
+import type { Course, CourseLesson, Quiz, QuizResult } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
-import { CourseTutorPanel } from "../components/CourseTutorPanel";
+import { CourseDiscussionHistory } from "../components/course/CourseDiscussionHistory";
+import type { TutorPreset } from "../components/course/CourseLectureBlocks";
+import { LessonTutorDrawer } from "../components/course/LessonTutorDrawer";
+import { isRagLesson, RagRetrievalLab } from "../components/course/RagRetrievalLab";
+import { GeneratedLessonPending, useGeneratedLesson } from "../components/course/GeneratedLessonReader";
+import { GenerationBadge } from "../components/course/CourseGenerationStatus";
+import { useCourseGeneration, withCourseGeneration } from "../components/course/useCourseGeneration";
 import { EmptyState } from "../components/EmptyState";
 import { EXAM_ASK_LOCK_TEXT, useExamMode } from "../components/exam/ExamMode";
 import { LessonContentCard, type RegenerationMode } from "../components/LessonContentCard";
@@ -18,7 +24,7 @@ import { LessonStatusBadge } from "../components/CourseStatusBadge";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { useToast } from "../components/Toast";
-import { courseErrorMessage, formatMinutes, nextCourseLesson } from "../utils/courses";
+import { courseErrorMessage, formatMinutes, isLessonReadyForLearning, isV4Course, nextCourseLesson } from "../utils/courses";
 import { acceptCourse, applyLessonState, CourseRequestGate } from "../utils/courseRequests";
 import {
   CONCEPT_SECTION_KEYWORDS, EXAMPLE_SECTION_KEYWORDS, extractLessonSectionHeadings,
@@ -32,7 +38,11 @@ export function LessonPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const examLocked = Boolean(useExamMode().locked);
-  const [course, setCourse] = useState<Course | null>(null);
+  const [baseCourse, setCourse] = useState<Course | null>(null);
+  const currentCourse = baseCourse?.id === courseId ? baseCourse : null;
+  const { results, refresh } = useCourseGeneration(currentCourse ? [currentCourse] : [], lessonId);
+  const course = currentCourse ? withCourseGeneration(currentCourse, results[courseId]) : null;
+  const v4 = isV4Course(course);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
@@ -48,7 +58,8 @@ export function LessonPage() {
   const [generatingNote, setGeneratingNote] = useState(false);
   const [notePromptDismissed, setNotePromptDismissed] = useState(false);
   const [tutorOpen, setTutorOpen] = useState(false);
-  const [tutorPreset, setTutorPreset] = useState<{ nonce: number; text: string } | null>(null);
+  const [tutorPreset, setTutorPreset] = useState<TutorPreset | null>(null);
+  const [discussionRevision, setDiscussionRevision] = useState(0);
   const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
   const startingRef = useRef(false);
   const lessonArticleRef = useRef<HTMLElement>(null);
@@ -59,9 +70,32 @@ export function LessonPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const regenerationRequests = useMemo(() => new CourseRequestGate(), [courseId, lessonId]);
 
-  const quickAskLesson = course?.lessons?.find((item) => item.id === lessonId) ?? null;
+  const listedLesson = course?.lessons?.find((item) => item.id === lessonId) ?? null;
+  const reader = useGeneratedLesson(courseId, v4 ? listedLesson : null);
+  const lesson = v4 && reader.lesson && listedLesson ? {
+    ...reader.lesson,
+    ...(listedLesson.stable_version !== undefined && listedLesson.stable_version >= (reader.lesson.stable_version ?? 0)
+      ? { status: listedLesson.status, quiz_id: listedLesson.quiz_id } : {}),
+    generation: listedLesson.generation,
+  } : v4 ? null : listedLesson;
+  const stableVersion = Math.max(course?.stable_version ?? 0, reader.lesson?.stable_version ?? 0);
+  const generatedQuizId = v4 ? lesson?.quiz_id : null;
+  useEffect(() => {
+    if (!v4) return;
+    if (!generatedQuizId) {
+      setQuiz(null); setResult(null); setExerciseError(""); setFocusedQuestionId(null);
+      return;
+    }
+    const controller = new AbortController();
+    void api.quiz(generatedQuizId, controller.signal).then(saved => {
+      if (!controller.signal.aborted) { setQuiz(saved); setResult(saved.last_attempt); }
+    }).catch(cause => {
+      if (!controller.signal.aborted) setExerciseError(courseErrorMessage(cause, "已有练习加载失败，请重试。"));
+    });
+    return () => controller.abort();
+  }, [generatedQuizId, v4]);
   useQuickAskRegister(
-    course && quickAskLesson ? { subject_id: course.subject_id ?? undefined, label: `课程「${course.title}」· ${quickAskLesson.title}` } : null,
+    course && lesson ? { subject_id: course.subject_id ?? undefined, label: `课程「${course.title}」· ${lesson.title}` } : null,
     1,
   );
 
@@ -75,6 +109,7 @@ export function LessonPage() {
       const data = await api.course(courseId, request.signal);
       if (!request.current() || !requests.acceptVersion(data.stable_version)) return;
       setCourse(old => acceptCourse(old, data, courseId));
+      if (isV4Course(data)) return;
       const quizId = data.lessons?.find(item => item.id === lessonId)?.quiz_id;
       if (quizId) {
         try {
@@ -104,6 +139,7 @@ export function LessonPage() {
     setStarting(false); setExerciseBusy(false); setCompleting(false); setSubmitting(false);
     setGeneratingNote(false); setNotePromptDismissed(false);
     setTutorOpen(false); setTutorPreset(null); setFocusedQuestionId(null);
+    setDiscussionRevision(0);
     void load();
     return () => requests.cancel();
   }, [load, requests]);
@@ -117,16 +153,7 @@ export function LessonPage() {
     if (examLocked) setTutorOpen(false);
   }, [examLocked]);
 
-  useEffect(() => {
-    if (!tutorOpen || typeof window === "undefined") return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setTutorOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tutorOpen]);
-
-  const headings = useMemo(() => extractLessonSectionHeadings(quickAskLesson?.content_md ?? ""), [quickAskLesson?.content_md]);
+  const headings = useMemo(() => extractLessonSectionHeadings(lesson?.content_md ?? ""), [lesson?.content_md]);
   const conceptSectionLabel = useMemo(() => findMatchingSectionLabel(headings, CONCEPT_SECTION_KEYWORDS), [headings]);
   const exampleSectionLabel = useMemo(() => findMatchingSectionLabel(headings, EXAMPLE_SECTION_KEYWORDS), [headings]);
 
@@ -149,13 +176,12 @@ export function LessonPage() {
   }
 
   async function startLesson() {
-    const currentLesson = course?.lessons?.find((item) => item.id === lessonId);
-    if (startingRef.current || starting || (currentLesson && currentLesson.status !== "not_started")) return;
+    if (startingRef.current || starting || lesson?.status !== "not_started") return;
     startingRef.current = true;
     const request = requests.begin();
     setStarting(true);
     try {
-      const state = await api.startLesson(courseId, lessonId, course?.stable_version);
+      const state = await api.startLesson(courseId, lessonId, v4 ? stableVersion : course?.stable_version);
       if (!request.current()) return;
       requests.acceptVersion(state.stable_version);
       setCourse(old => applyLessonState(old, state, courseId));
@@ -203,7 +229,7 @@ export function LessonPage() {
     const request = requests.begin();
     setCompleting(true);
     try {
-      const state = await api.completeLesson(courseId, lessonId, result?.score, selfCompleted, course?.stable_version);
+      const state = await api.completeLesson(courseId, lessonId, result?.score, selfCompleted, v4 ? stableVersion : course?.stable_version);
       if (!request.current()) return;
       requests.acceptVersion(state.stable_version);
       setCourse(old => applyLessonState(old, state, courseId));
@@ -280,7 +306,10 @@ export function LessonPage() {
   if (!course || course.id !== courseId) return null;
 
   const lessons = course.lessons ?? [];
-  const lesson = lessons.find((item) => item.id === lessonId) ?? null;
+  if (v4 && listedLesson && (!isLessonReadyForLearning(course, listedLesson) || !lesson)) {
+    return <GeneratedLessonPending courseId={courseId} lesson={listedLesson} readerError={reader.error} queryError={results[courseId]?.error}
+      onReload={reader.reload} onRefresh={minVersion => refresh(courseId, minVersion)} />;
+  }
 
   if (!lesson) {
     return (
@@ -314,13 +343,30 @@ export function LessonPage() {
     hasQuiz: Boolean(quiz),
   });
 
-  function openScopedTutorWithPrompt(prompt: string) {
+  function openScopedTutorWithPrompt(prompt: string, block?: TutorPreset["block"]) {
     if (examLocked) return;
     presetNonceRef.current += 1;
-    setTutorPreset({ nonce: presetNonceRef.current, text: prompt });
+    setTutorPreset({ nonce: presetNonceRef.current, text: prompt, block });
     setTutorOpen(true);
-    if (typeof document !== "undefined") {
-      document.getElementById("course-tutor-question")?.focus({ preventScroll: false });
+  }
+
+  function handleBlockLesson(updated: CourseLesson) {
+    reader.replaceLesson(updated);
+    if (updated.stable_version !== undefined) requests.acceptVersion(updated.stable_version);
+    if (!updated.quiz_id) {
+      try { sessionStorage.removeItem(`study-agent:exercise:${courseId}:${lessonId}`); } catch { /* ignore */ }
+      setQuiz(null); setResult(null); setExerciseError(""); setFocusedQuestionId(null);
+    }
+    if (updated.course_id === courseId) {
+      setCourse(old => {
+        if (!old || old.id !== courseId) return old;
+        if ((updated.stable_version ?? 0) < (old.stable_version ?? 0)) return old;
+        return {
+          ...old,
+          stable_version: updated.stable_version ?? old.stable_version,
+          lessons: old.lessons?.map(item => (item.id === updated.id ? { ...item, ...updated } : item)),
+        };
+      });
     }
   }
 
@@ -333,10 +379,11 @@ export function LessonPage() {
 
       <PageHeader
         title={lesson.title}
-        description={`第 ${index + 1} 课 / 共 ${lessons.length} 课`}
+        description={lesson.chapter ? `${lesson.chapter} · 第 ${index + 1} 课 / 共 ${lessons.length} 课` : `第 ${index + 1} 课 / 共 ${lessons.length} 课`}
         segments={(
           <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted">
             <LessonStatusBadge status={lesson.status} />
+            {v4 && <GenerationBadge status={lesson.generation?.status} />}
             {lesson.exam_weight && <span className="rounded-control bg-accent/15 px-2 py-0.5 text-xs text-accent">考频：{lesson.exam_weight}</span>}
             {minutes && <span className="num">约 {minutes}</span>}
             {lesson.quiz_id && <span>含练习</span>}
@@ -344,7 +391,7 @@ export function LessonPage() {
         )}
       />
 
-      {lesson.grounding_mode && lesson.grounding_mode !== "grounded" && (
+      {!v4 && lesson.grounding_mode && lesson.grounding_mode !== "grounded" && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3 text-sm">
           <div className="min-w-0 flex-1">
             <span className="font-medium text-text">薄资料推演模式（{lesson.grounding_mode}）</span>
@@ -380,8 +427,14 @@ export function LessonPage() {
             lesson={lesson}
             articleRef={lessonArticleRef}
             regeneratingMode={regeneratingMode}
-            onRegenerate={(mode) => void regenerateLesson(mode)}
+            onRegenerate={v4 ? undefined : (mode) => void regenerateLesson(mode)}
+            onBlockLesson={v4 ? handleBlockLesson : undefined}
+            onBlockAsk={v4 ? openScopedTutorWithPrompt : undefined}
           />
+
+          {!examLocked && isRagLesson(lesson) && <RagRetrievalLab key={lesson.id} />}
+          <CourseDiscussionHistory key={`${courseId}:${lesson.id}`} courseId={courseId} lessonId={lesson.id}
+            lessons={[lesson]} revision={discussionRevision} />
 
           <LessonMicroCheckPanel courseId={courseId} lesson={lesson} />
 
@@ -488,7 +541,7 @@ export function LessonPage() {
                   aria-expanded={tutorOpen}
                   aria-label={examLocked ? EXAM_ASK_LOCK_TEXT : "问本节"}
                   title={examLocked ? EXAM_ASK_LOCK_TEXT : "围绕本节向 AI 提问"}
-                  onClick={() => setTutorOpen(true)}
+                  onClick={() => openScopedTutorWithPrompt("")}
                   className="xl:hidden"
                 >
                   {examLocked ? <LockKeyhole size={15} aria-hidden="true" /> : <MessageCircleQuestion size={15} aria-hidden="true" />}
@@ -515,29 +568,8 @@ export function LessonPage() {
           )}
         </div>
 
-        <aside
-          aria-label="本节 AI 助教"
-          onClick={(event) => {
-            if (tutorOpen && event.target === event.currentTarget) setTutorOpen(false);
-          }}
-          className={tutorOpen
-            ? "fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 sm:items-center sm:p-4 xl:static xl:z-auto xl:block xl:min-w-0 xl:bg-transparent xl:p-0"
-            : "hidden min-w-0 xl:block"}
-        >
-          <div className={tutorOpen
-            ? "max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-panel shadow-float sm:max-w-lg sm:rounded-panel xl:max-h-none xl:w-auto xl:overflow-visible xl:rounded-none xl:shadow-none"
-            : "min-w-0"}
-          >
-            <CourseTutorPanel
-              key={`${courseId}:${lesson.id}`}
-              courseId={courseId}
-              lessonId={lesson.id}
-              lessonTitle={lesson.title}
-              presetDraft={tutorPreset}
-              onCloseMobile={() => setTutorOpen(false)}
-            />
-          </div>
-        </aside>
+        <LessonTutorDrawer courseId={courseId} lessonId={lesson.id} lessonTitle={lesson.title} open={tutorOpen}
+          preset={tutorPreset} onClose={() => setTutorOpen(false)} onAnswered={() => setDiscussionRevision(value => value + 1)} />
       </div>
 
       {attachOpen && (

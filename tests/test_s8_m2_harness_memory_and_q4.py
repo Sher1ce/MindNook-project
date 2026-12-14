@@ -229,18 +229,18 @@ def test_course_tool_offline_stays_retryable_without_saving_and_rejects_outside_
     response = client.post("/api/ai/tools/create_study_course", json={"arguments": arguments})
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["reason_code"] == "UNAVAILABLE" and result["retryable"] is True
-    assert [mode for mode, _ in calls] == [True, False]
-    assert 0 < calls[1][1] <= calls[0][1] <= 120
+    assert result["status"] == "ok" and result["data"]["status"] == "needs_confirmation"
+    assert calls == []
     assert db_session.scalars(select(Course.id)).all() == []
 
     bootstrap = client.post("/api/courses/bootstrap", json=arguments)
     assert bootstrap.status_code == 502 and "重试" in bootstrap.json()["detail"]
+    assert [mode for mode, _ in calls] == [True, False]
+    assert 0 < calls[1][1] <= calls[0][1] <= 120
     assert db_session.scalars(select(Course.id)).all() == []
 
 
 def test_chat_agent_exposes_course_tool_and_uses_persisted_link(db_session, monkeypatch):
-    monkeypatch.setattr(course_bootstrap, "get_fast_llm", FakeLLM)
     actual_call = ai_tools.call
 
     def call(name, arguments, *, timeout, **kwargs):
@@ -260,8 +260,8 @@ def test_chat_agent_exposes_course_tool_and_uses_persisted_link(db_session, monk
             return ToolReply(chunks=(result["data"]["url"],))
 
     messages = [{"role": "system", "content": "你是学习助手。"},
-                {"role": "user", "content": "请帮我创建一门微积分课程，目标是学习导数。"}]
-    events = agent_engine.run_agent(db_session, Model(), messages, user_id="local")
+                {"role": "user", "content": "请帮我创建一门微积分课程，按默认快速建课。"}]
+    events = agent_engine.run_agent(db_session, Model(), messages, user_id="local", question=messages[-1]["content"])
     stages = []
     while True:
         try:

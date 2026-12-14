@@ -130,7 +130,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/models/curation_models.py` | 资 | 治理审计、不可变版本与历史片段 |
 | `backend/app/models/memory_models.py` | 知 | 学习记忆与证据关联 |
 | `backend/app/models/wisdom_models.py` | 知 | 智慧库节点、子技能、诊断与观测 |
-| `backend/app/models/domain_teaching.py` | 教 | 测验/题目/作答、写作、课程/课时、助教、讲义块、课时知识点映射、教学会话 |
+| `backend/app/models/domain_teaching.py` | 教 | 测验/题目/作答、写作、课程/课时/建课草稿、助教、讲义块、课时知识点映射、教学会话 |
 | `backend/app/models/domain_knowledge.py` | 知 | 知识点、类比、证据、知识点关联、笔记与草稿 |
 | `backend/app/models/domain_review.py` | 复 | 复习条目/历史、卡片、生词/例句缓存及错题三态 |
 | `backend/app/models/domain_assets.py` | 资 | 文档/片段、论文分析/比较、归档与好题 |
@@ -155,7 +155,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 
 ## Wave4 单 worker 重任务护栏
 
-2C2G 容器内，PDF/ArXiv 解析（同步上传、后台入库、重建索引、论文下载解析）和 PDF 弱页检测、页图渲染、补识与课程生成共享一个进程内名额。同步请求满载返回 503 并带 `Retry-After: 2`。同一工作线程内的嵌套 PDF 处理复用名额。
+2C2G 容器内，PDF/ArXiv 解析（同步上传、后台入库、重建索引、论文下载解析）、PDF 弱页检测、页图渲染、补识、图片 OCR 预览与课程生成共享一个进程内名额。同步请求满载返回 503 并带 `Retry-After: 2`。同一工作线程内的嵌套 PDF 处理复用名额，OCR 能力查询可在满载时读取。
 后台文档已提交为 `processing`，满载时保留文件及状态，由应用的单线程入库执行器定期重试，进程重启时沿用待处理文档恢复流程。
 
 课程生成覆盖整课生成、冷启动、整课及单节讲义重生成和智能体建课工具，截止时间最多 120 秒。智能体工具沿用更早的调用截止时间。普通建课先规划目标与大纲，再分批生成讲义。有资料路径按证据覆盖限制课时，按目标从已选资料补取同节上下文。通用路径使用学时和学习基础规划。两条路径执行同一教学质量校验，各模型请求可补试一次。专用目录与真题冷启动仍保留考纲及考频契约。同步超时返回 504，智能体工具沿用可重试信封，执行中的工作在真正结束时释放名额。已持久化的同请求 ID 可直接回放。冷启动和资料挂载的请求、响应模型位于 `backend/app/schemas/course_bootstrap.py`，归教域。
@@ -163,6 +163,75 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 ## 完整模块归属
 
 `backend/app/schemas/course_planning.py` 定义教域共用的模型大纲契约，依赖共享基础类型 `backend/app/schemas/common.py`。`schemas/teaching.py` 保留既有导入路径。
+
+### v4.1 分层课程、随堂讨论与反馈
+
+沿用 engine_version=4。两个入口共享 CourseSpec。custom 支持 3–24 课，adaptive 在服务端根据候选主题、学习目标和资料范围重算，无材料默认 6 课。超过 8 课使用单元大纲，一次规划、至多一次纠错，共用 25 秒截止。单元和课时分别检查依赖并拓扑排序，只向客户端投影 chapter。实际课数以 total_lessons 为准，缩减或取舍见 coverage_gaps。
+
+后台队列与讲义块修改调用现有 Agent Harness 的 run_course_flow。主图 prepare_context → course_prepare → course_write → course_publish → finalize，运行时回调不写入图状态。任一阶段失去执行权即结束。保留无 LangGraph 安装时的同序兼容路径。后台写作在课程所有者上下文内临时读取已核验弱项，独立课时检查点保持原样。
+
+- POST `/api/courses/{course_id}/lessons/{lesson_id}/blocks/{block_id}/regenerate` 接受 mode（rewrite 或 expand）和 expected_version，返回最新单课。模型调用在事务外，保留原有材料标记并重验整课。提交前复核资料、考试、版本与归属，冲突返回 409，失败保留原文。旧卷保留并标识为 formative。
+- POST `/api/courses/{course_id}/tutor` 支持 block_id。当前课时同一块最近三轮进入主图的历史压缩。仅检索课程资料，空范围不检索。流式与普通回答完成后才写入 course_discussions。启动 create_all 幂等建表，课程或课时删除级联，块删除置空。GET `/api/courses/{course_id}/discussions` 可按 lesson_id 过滤，返回最近 100 条。全局聊天记录与掌握证据独立。
+- v4 随堂练习首次独立客观答题经账号、学科、知识点核对后写 KnowledgeEvidence 与智慧库观察。错答形成 Memory Bank 错因。服务端冻结可入账点，复做与历史回放复用。教学只读 active 错因、verified 观察与独立错答证据交集，最多 3 个相关主题、1000 UTF-8 字节。考试中不读取。未关联学科或无明确知识点的记录不用于正式反馈。
+
+### v4.0 M1 课程生成与 M2 接入契约
+
+v4 大纲由 course_selection 按文档轮选主题。模型只选 topic_id，服务端忽略旧模型回传的来源编号，按该主题的授权候选定位原文。coverage_gaps 说明直接纳入大纲的资料数量。正文可另行检索选定范围，按课生成原句键；仅在核心概念区展开为可核验原文。课时写作与校验共用节长度和练习动作要求，练习失败时可使用第二次调用仅修题干，拼接后重新校验全文。
+
+课程和课时同事务写入。旧库由 `db.migrate_course_generation` 幂等补列及索引，旧课读作 `engine_version=3`、`generation_version=0`、课时 `ready` 且尝试号为 0。v4 的创建快照从生成修订号 1 开始，生成状态变化独立维护此修订号。学习进度及人工编辑仍使用 `stable_version`。私有计划、备课点、租约和摘录只在服务端使用。
+
+`schemas/course_spec.py`、`schemas/course_generation.py` 和 v4 大纲 Schema 归教域。建课用共享模型适配器发起小 JSON 请求，课时写作复用共享模型适配器和提示词，每次请求同时读取正文与 `finish_reason`。SQLite 寻址和租约由 `course_lesson_jobs` 管理，`main.lifespan` 启动单一队列工作者。课内按顺序认领，跨课优先还没有可读讲义的课程，其次按课序和建课时间排队。槽满时维持待生成状态。租约 120 秒，过期自动回队一次，第二次过期转为可手动重试的失败。释放租约时校验课程和课时归属、租约令牌及尝试号。写讲义前读取所有者当前角色与模型配置。备课恢复点按课程输入、资料状态及内容版本复核。
+
+| 请求 | 响应与约定 |
+|---|---|
+| `POST /api/courses/generate` | 显式传 `engine_version: 4` 后，HTTP 200 响应为 `CourseDetail` 加 `engine_version`、`course_spec`、`generation_version`，每课增加 `generation`。新建响应的课时均为 `pending`。常规大纲目标为 10 秒，硬上限 25 秒（会话工具受更早截止时间约束），包含队列准入、资料校验、大纲调用和提交，超时 HTTP 504。重任务满载 HTTP 503，使用原请求键重试。无效的模型大纲 HTTP 502，输入及资料校验 HTTP 422，越权资料或章节 HTTP 404。省略 `engine_version` 默认使用 v3。 |
+| `GET /api/courses/generation/{request_id}` | 按用户和 `request_id` 回放已提交课程的当前快照。未找到 HTTP 404。重复 POST 同样回放，恢复时继续用原请求键。 |
+| `GET /api/courses/{id}/generation` | HTTP 200 返回 `course_id`、`engine_version`、`generation_version`、`counts`、`has_active` 和按课序排列的 `lessons`。计数始终包含 `pending/researching/generating/ready/failed`。前三种状态计入 `has_active`。每课仅含 `lesson_id/order_index/status/attempt/error/notice/retryable`。其中 `error` 为 `null` 或 `{code,message,retryable}`，`notice` 为字符串或 `null`。 |
+| `GET /api/courses/{id}/lessons/{lesson_id}` | HTTP 200 返回旧 `CourseLessonOut` 字段和 `generation`。用 `generation.status` 判断能否阅读正文，`status` 继续表示学习进度。未就绪时 `content_md` 为空。 |
+| `POST /api/courses/{id}/lessons/{lesson_id}/generation/retry` | 传轮询得到的整数 `expected_attempt`，从 0 开始。可重试的失败原子变成 `pending`，尝试号加 1，HTTP 202 返回 `{generation_version,lesson}`。同一次重试在待生成、备课或写作期间回放 HTTP 202。落后、已发布或不可重试时 HTTP 409，`detail` 含 `code: GENERATION_CONFLICT` 与当前 `lesson`。越权及父子不匹配返回 HTTP 404。 |
+| `GET /api/courses/spec-drafts/{draft_id}` | 返回 `{id,version,status,title,goal,subject_id,document_ids,course_spec,course_id}`。`status` 为 `pending`、`creating`、`created` 或 `expired`。`course_spec` 使用 M1 的公开偏好格式。其他用户的草稿返回 HTTP 404。 |
+| `POST /api/courses/spec-drafts/{draft_id}/confirm` | 请求 `{expected_version,mode,course_spec?}`。`custom` 接受提交的偏好，`defaults` 保留当前用户已明确的偏好，由服务端填缺项。成功返回 M1 v4 `CourseDetail`。HTTP 409 的 `detail.code` 可为 `COURSE_SPEC_VERSION_CONFLICT`、`COURSE_SPEC_CREATING`、`COURSE_SPEC_EXPIRED` 或 `EXAM_ACTIVE`。 |
+
+Agent `create_study_course` 用当前真实用户消息判断是否可以直接建课。已有完整偏好或明确要求采用默认设置时，服务端可直接提交。需要确认时，聊天消息通过 `agent_actions_json` 持久化 `{kind: "confirm_course_spec", target_id: draft_id, label: "确认建课需求"}`，SSE 在消息提交后发送同一动作。调试工具调用只准备草稿。相同会话、原始用户消息和资料范围会在草稿有效期内复用草稿。
+
+草稿有效期 24 小时。确认用短事务串行认领并校验所有者、会话、资料、章节和考试锁，再释放写事务调用 M1。生成租约为 30 秒，超时请求结束后由生成线程释放认领，进程中断后允许重新认领。最终写事务核对认领并原子提交课程、课时及草稿版本。HTTP 504 后可以重读草稿并重试同一版本，已经提交的相同确认用草稿专属的 M1 `request_id` 回放。
+
+建课仍接受 `title`、`goal`、`subject_id`、`document_ids`、顶层 `learner_level`、`duration_hours` 及 `request_id`。可选 `course_spec` 中的值优先，未填写的维度使用下面的默认值。标题、目标或可用资料至少提供一项。
+
+| 维度 | 输入与缺省 |
+|---|---|
+| `learner_level` | 字符串。预设可传「零基础」「了解基本概念」「有相关基础拔高」，也可直接输入已掌握的内容。先回退到顶层 `learner_level`，再默认「零基础」。 |
+| `goal_type` | 字符串。预设可传「快速上手实操」「系统吃透原理」「应试面试突击」「解决具体项目问题」，也可输入自定义成果。默认「快速上手实操」。 |
+| `teaching_style` | 字符串。预设可传「实战带练」「直观图解＋类比」「苏格拉底启发式」「严谨推导」，也可输入自定义讲法。默认「实战带练」。 |
+| `pace`、`target_lessons`、`duration_hours` | `quick/standard/deep` 分别对应 4/6/8 课，缺省为 `standard`。选 `custom` 时提交 4–8 的整数目标，学时范围 1–40，回退到顶层学时，未指定则为 8。资料支持的课数可低于目标，差额说明在 `bootstrap_meta.coverage_gaps`。 |
+| `focus_constraints` | 对象，含 `tags` 字符串数组、`notes` 文本和 `chapter_ids` 数组，默认空数组、空字符串、空数组。只填章节时从所选章节展开已入库资料。若同时选资料，每份资料须属于所选章节。最多 24 份资料。 |
+
+列表、详情和创建回放可用 `engine_version: 4` 识别 v4。用较新的生成修订更新目录，`has_active=false` 时停止轮询。显示 `ready` 的课时即可按需读正文。未就绪的学习操作返回 409，`detail.code` 为 `LESSON_NOT_READY`。旧版重建大纲、整课重写及旧式资料挂载只适用于 v3。v4 使用经过校验的纯 Markdown，引用由服务端核验，移除引用时在 `notice` 说明。未绑定到服务端题目的课时微检查可以给反馈，证据条数固定为 0。
+
+以下是 `test_real_http_wall_timeout_first_lesson_and_independent_failure` 在独立临时 SQLite、回环 TCP HTTP 和合成模型响应上取得的响应摘录。ID 替换为占位符，课时正文仅摘录首行。样例请求是 `{"engine_version":4,"title":"合成样例","request_id":"m1-http","course_spec":{"pace":"quick"}}`。
+
+```json
+{
+  "created_200": {
+    "engine_version": 4, "generation_version": 1,
+    "course_spec": {"learner_level":"零基础","goal_type":"快速上手实操","teaching_style":"实战带练","pace":"quick","target_lessons":4,"duration_hours":8,"focus_constraints":{"tags":[],"notes":"","chapter_ids":[]}}
+  },
+  "poll_200": {
+    "course_id": "course-id", "engine_version": 4, "generation_version": 6,
+    "counts": {"pending":2,"researching":0,"generating":1,"ready":1,"failed":0},
+    "has_active": true,
+    "lessons": [
+      {"lesson_id":"lesson-1","order_index":1,"status":"ready","attempt":0,"error":null,"notice":"本节使用通用知识，未核对教材原文。","retryable":false},
+      {"lesson_id":"lesson-2","order_index":2,"status":"generating","attempt":0,"error":null,"notice":null,"retryable":false},
+      {"lesson_id":"lesson-3","order_index":3,"status":"pending","attempt":0,"error":null,"notice":null,"retryable":false},
+      {"lesson_id":"lesson-4","order_index":4,"status":"pending","attempt":0,"error":null,"notice":null,"retryable":false}
+    ]
+  },
+  "first_lesson_200": {"id":"lesson-1","content_md":"## 核心概念","generation":{"lesson_id":"lesson-1","order_index":1,"status":"ready","attempt":0,"error":null,"notice":"本节使用通用知识，未核对教材原文。","retryable":false}},
+  "failed_lesson": {"lesson_id":"lesson-2","order_index":2,"status":"failed","attempt":0,"error":{"code":"incomplete","message":"模型未完整生成讲义，请重试","retryable":true},"notice":null,"retryable":true},
+  "retry_202": {"generation_version":14,"lesson":{"lesson_id":"lesson-2","order_index":2,"status":"pending","attempt":1,"error":null,"notice":null,"retryable":false}}
+}
+```
 
 v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执。复习历史、排期、既有证据入口与轮次回执同事务提交，R7 完成账继续校验原作答引用。微积分迁移使用教域白名单契约 `backend/app/schemas/slope_transfer.py`，复用课程题库、判分、考试锁及 `IdempotentRequest` 存服务端题面绑定与回执。公开字段见 [v3.8 Phase 2/3 API 契约](checkpoints/v3.8-phase23-api.md)。
 
@@ -233,6 +302,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/ai_tools.py` | shared | service | AI 工具注册与执行入口，统一参数校验、权限投影、超时、预算、16KiB 截断与审计 |
 | `backend/app/services/agent/ai_tools_helpers.py` | shared | service | AI 只读工具格式化、预算截断与参数解析辅助函数（从 ai_tools.py 拆分） |
 | `backend/app/services/agent/ai_tool_docs.py` | shared | service | 按用户和服务端范围读资料与课程目录、活跃分段、引用版本；排除答案和受保护试卷 |
+| `backend/app/services/agent/ai_tool_course.py` | 聊 | service | 建课工具的真实用户意图、草稿与成功结果投影 |
 | `backend/app/services/agent/ai_tool_math.py` | shared | service | 白名单 AST 构造 SymPy 表达式；限时子进程执行，隔离不可用时返回 unknown |
 | `backend/app/services/agent/ai_tool_paths.py` | shared | service | 校验学科与知识点归属，投影知域 DAG 先修路径和学习推荐，依赖有环时返回工具级不可用 |
 | `backend/app/services/agent/ai_tool_subjects.py` | shared | service | 智慧库进度与关联记忆、作文评阅、离线词库及论文拆解的只读投影 |
@@ -255,8 +325,18 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/platform/heavy_work.py` | shared | service | 单 worker 重任务准入、满载重试契约与课程超时上限 |
 | `backend/app/services/materials/content_search.py` | 资 | service | 资料正文级搜索：FTS5 优先、无索引/无命中 LIKE 降级并标注 engine |
 | `backend/app/services/teaching/course_bootstrap.py` | 教 | service | 极简冷启动建课（outline_only/exam_reverse/hybrid）、先修知识点拓扑与盲区提示、随学随拍（Just-in-Time Grounding）挂载材料升级为 grounded |
+| `backend/app/services/teaching/course_creation.py` | 教 | service | v4 五维偏好归一、轻量大纲及待生成课时原子创建 |
+| `backend/app/services/teaching/course_spec_drafts.py` | 教 | service | 用户建课草稿、确认认领及 v4 创建幂等回放 |
+| `backend/app/services/teaching/course_selection.py` | 教 | service | v4 按文档轮选主题，压缩模型可见的资料字段 |
 | `backend/app/services/teaching/course_evidence.py` | 教 | service | 区分资料用途、合并教学主题、按课检索与补取同节片段，保存前复核原文 |
 | `backend/app/services/teaching/course_generation.py` | 教 | service | 课程生成的名额、截止时间、限时恢复与失败回滚 |
+| `backend/app/services/teaching/course_block_edit.py` | 教 | service | 单块扩写与改写、整课校验及版本保护 |
+| `backend/app/services/teaching/course_workspace.py` | 教 | service | 课程讨论与单块追问上下文 |
+| `backend/app/services/teaching/course_unit_planning.py` | 教 | service | 长课单元依赖与课时规划 |
+| `backend/app/services/teaching/course_feedback.py` | 教 | service | 独立学习证据及已核验错因教学投影 |
+| `backend/app/services/teaching/course_lesson_jobs.py` | 教 | service | v4 队列准入、租约恢复、备课点复验、轮询和手动重试 |
+| `backend/app/services/teaching/course_lesson_writer.py` | 教 | service | v4 单课 Markdown、一次模型补试及引用与题面校验 |
+| `backend/app/services/teaching/lecture_blocks.py` | 教 | service | v4 讲义按已校验章节切块、同事务发布及单课读取 |
 | `backend/app/services/teaching/course_planning.py` | 教 | service | 资料建课与通用建课的大纲契约、分批生成和草稿回退 |
 | `backend/app/services/teaching/course_quality.py` | 教 | service | 校验可观察目标、出处与论断对应、可复核示例和未揭示答案的独立练习 |
 | `backend/app/services/materials/document_scope.py` | 资 | service | 只读反推资料课程/讲次归属（课程来源/课时标记/标题/章节），无法判定返回空与 reason |
@@ -336,6 +416,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/research.py` | 聊 | service | 本地覆盖→改写→联网预算→网页→引用过滤/流式回答，记录检索候选与耗时 |
 | `backend/app/services/agent/research_web.py` | 聊 | service | 研究联网额度、公开域优先抓取、限额降级与引用选段 |
 | `backend/app/services/agent/agent_engine.py` | 聊 | service | S2-A 有界 ReAct 多步工具调用编排、防死循环早停、考试锁三重复核与防泄题过滤 |
+| `backend/app/services/agent/course_intent.py` | 聊 | service | 从实际用户正文提取明确的建课授权和偏好 |
 | `backend/app/services/agent/agent_stream.py` | 聊 | service | 限时模型调用，区分首轮正文与工具批次，流式复核考试锁并缓冲可视化围栏 |
 | `backend/app/services/agent/math_problem.py` | shared | service | 从原始题面绑定单题运算、变量和适用范围，供聊天及讲义共享 |
 | `backend/app/services/agent/verify_first.py` | 聊 | service | 私有验算计划、两秒增量预算、服务端精确结论及结构化收据 |
@@ -448,7 +529,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/routers/materials/classify.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/curation.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/documents.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>入 `backend/app/services/materials/downloads.py`<br>入 `backend/app/services/materials/ocr.py`<br>入 `backend/app/services/materials/parsing.py`<br>入 `backend/app/services/materials/pdf_split.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
-| `backend/app/routers/materials/ocr.py` | shared `backend/app/services/platform/limits.py` |
+| `backend/app/routers/materials/ocr.py` | shared `backend/app/services/platform/limits.py`<br>shared `backend/app/services/platform/heavy_work.py` |
 | `backend/app/routers/materials/packs.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/papers.py` | shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/routers/materials/search.py` | 聊 `backend/app/services/agent/research.py`<br>聊 `backend/app/services/agent/websearch.py`<br>shared `backend/app/services/platform/auth_context.py` |
@@ -477,7 +558,8 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/agent_engine.py` | shared `backend/app/services/agent/ai_contract.py`<br>shared `backend/app/services/agent/ai_tools.py`<br>教 `backend/app/services/teaching/exam_guard.py`<br>教 `backend/app/services/teaching/exam_mode.py`<br>shared `backend/app/services/wisdom/wisdom_policy.py` |
 | `backend/app/services/agent/agent_stream.py` | 无跨域直接导入 |
 | `backend/app/services/agent/ai_tool_code.py` | 资 `backend/app/services/materials/search.py` |
-| `backend/app/services/agent/ai_tool_docs.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py`<br>教 `backend/app/services/teaching/courses.py` |
+| `backend/app/services/agent/ai_tool_docs.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py`<br>聊 `backend/app/services/agent/ai_tool_course.py`<br>教 `backend/app/services/teaching/lesson_refiner.py` |
+| `backend/app/services/agent/ai_tool_course.py` | shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/heavy_work.py`<br>教 `backend/app/services/teaching/course_creation.py`<br>教 `backend/app/services/teaching/course_evidence.py`<br>教 `backend/app/services/teaching/course_generation.py`<br>教 `backend/app/services/teaching/course_spec_drafts.py` |
 | `backend/app/services/agent/ai_tool_paths.py` | 知 `backend/app/services/knowledge/knowledge_path.py`<br>知 `backend/app/services/knowledge/notes_context.py` |
 | `backend/app/services/agent/ai_tool_subjects.py` | 复 `backend/app/services/review/wordbook.py`<br>教 `backend/app/services/teaching/writing.py`<br>知 `backend/app/services/wisdom/wisdom_diagnosis.py`<br>知 `backend/app/services/wisdom/wisdom_scoring.py`<br>知 `backend/app/services/wisdom/wisdom_spine.py` |
 | `backend/app/services/agent/ai_tools.py` | 聊 `backend/app/services/agent/agent_actions.py`<br>聊 `backend/app/services/agent/chat_images.py`<br>聊 `backend/app/services/agent/viz_templates.py`<br>聊 `backend/app/services/agent/workspace.py`<br>知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/mastery_policy.py`<br>知 `backend/app/services/knowledge/memory_bank.py`<br>资 `backend/app/services/materials/retrieval.py`<br>资 `backend/app/services/materials/search.py` |
@@ -545,7 +627,16 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/teaching/analogies.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/summarize.py`<br>shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/teaching/answer_key.py` | 资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/sections.py` |
 | `backend/app/services/teaching/course_bootstrap.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py` |
+| `backend/app/services/teaching/course_creation.py` | 资 `backend/app/services/materials/documents.py`<br>shared `backend/app/llm.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/services/teaching/course_spec_drafts.py` | 资 `backend/app/services/materials/documents.py`<br>shared `backend/app/services/platform/auth_context.py` |
+| `backend/app/services/teaching/course_selection.py` | 无跨域直接导入 |
 | `backend/app/services/teaching/course_evidence.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py` |
+| `backend/app/services/teaching/course_block_edit.py` | 聊 `backend/app/services/agent/harness_graph.py`<br>资 `backend/app/services/materials/documents.py`<br>shared `backend/app/llm.py` |
+| `backend/app/services/teaching/course_workspace.py` | 资 `backend/app/services/materials/documents.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/prompts.py` |
+| `backend/app/services/teaching/course_feedback.py` | 知 `backend/app/services/knowledge/knowledge.py`<br>知 `backend/app/services/knowledge/knowledge_evidence.py`<br>知 `backend/app/services/knowledge/mastery_policy.py`<br>知 `backend/app/services/knowledge/memory_lifecycle.py`<br>知 `backend/app/services/wisdom/wisdom_observations.py`<br>shared `backend/app/services/platform/auth_context.py` |
+| `backend/app/services/teaching/course_lesson_jobs.py` | 聊 `backend/app/services/agent/harness_graph.py`<br>shared `backend/app/config.py`<br>shared `backend/app/db.py`<br>shared `backend/app/services/platform/auth_context.py`<br>shared `backend/app/services/platform/heavy_work.py`<br>shared `backend/app/services/platform/user_llm_secrets.py` |
+| `backend/app/services/teaching/course_lesson_writer.py` | shared `backend/app/llm.py`<br>shared `backend/app/services/platform/prompts.py` |
+| `backend/app/services/teaching/lecture_blocks.py` | 无跨域直接导入 |
 | `backend/app/services/teaching/course_planning.py` | shared `backend/app/services/platform/prompts.py`<br>教 `backend/app/services/teaching/course_evidence.py`<br>教 `backend/app/services/teaching/course_generation.py`<br>教 `backend/app/services/teaching/course_quality.py` |
 | `backend/app/services/teaching/course_quality.py` | 教 `backend/app/services/teaching/course_evidence.py` |
 | `backend/app/services/teaching/courses.py` | 资 `backend/app/services/materials/documents.py`<br>资 `backend/app/services/materials/retrieval.py`<br>shared `backend/app/services/platform/auth_context.py`<br>教 `backend/app/services/teaching/course_planning.py` |
@@ -577,7 +668,8 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/wisdom/wisdom_router_helpers.py` | 资 `backend/app/services/materials/retrieval.py` |
 | `backend/app/services/wisdom/wisdom_spine.py` | 资 `backend/app/services/materials/document_profiles.py`<br>shared `backend/app/services/platform/auth_context.py` |
 | `backend/app/services/agent/ai_contract.py` | shared `backend/app/services/platform/heavy_work.py` |
-| `backend/app/services/teaching/course_generation.py` | shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/services/teaching/course_generation.py` | shared `backend/app/llm.py`<br>shared `backend/app/services/platform/heavy_work.py` |
+| `backend/app/llm.py` | 资 `backend/app/services/materials/downloads.py`<br>shared `backend/app/services/platform/user_llm_secrets.py`<br>教 `backend/app/services/teaching/course_planning.py`、`backend/app/services/teaching/course_lesson_writer.py`（FakeLLM 测试分支） |
 <!-- architecture-dependencies:end -->
 
 Q11：知域 `AiNote` 独立于 `KnowledgeNote`、`KnowledgeEvidence`；`ReviewItem.note_id` 只关联已定稿学习材料，不改变 SRS 或六档。生成、编辑、确认沿 `routers/knowledge/notes`，默认响应剥离答案；复习材料读取走 `/notes/review/{item_id}`，旧复习响应字段保持冻结。完整契约见 `docs/design/q11-notes-design.md`。

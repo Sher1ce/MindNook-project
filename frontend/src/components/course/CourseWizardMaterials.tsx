@@ -7,6 +7,8 @@ import { Button } from "../Button";
 import { Skeleton } from "../Skeleton";
 
 const SEARCH_THRESHOLD = 6;
+const MAX_COURSE_DOCUMENTS = 24;
+const canUseForCourse = (document: Document) => isUsableDocument(document) && !document.superseded_by;
 
 type Props = {
   documents: Document[];
@@ -25,9 +27,10 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
     return documents.filter((document) => [document.title, document.subject_name ?? "", ...(document.tags ?? [])]
       .some((value) => value.toLocaleLowerCase().includes(keyword)));
   }, [documents, query]);
-  const selectable = filtered.filter(isUsableDocument);
+  const selectable = filtered.filter(canUseForCourse);
   const allSelected = selectable.length > 0 && selectable.every((document) => selected.includes(document.id));
-  const unusable = documents.length - documents.filter(isUsableDocument).length;
+  const atLimit = selected.length >= MAX_COURSE_DOCUMENTS;
+  const unusable = documents.length - documents.filter(canUseForCourse).length;
 
   function toggle(id: string) {
     onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
@@ -35,7 +38,7 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
   function toggleAll() {
     onChange(allSelected
       ? selected.filter((id) => !selectable.some((document) => document.id === id))
-      : [...new Set([...selected, ...selectable.map((document) => document.id)])]);
+      : [...new Set([...selected, ...selectable.map((document) => document.id)])].slice(0, MAX_COURSE_DOCUMENTS));
   }
 
   if (state === "loading") return <Skeleton rows={4} rowClassName="h-10" label="正在加载资料" />;
@@ -61,7 +64,9 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
         </div>
         <div className="flex items-center gap-3 text-[13px]">
           <span className="num text-muted" aria-live="polite">已选 {selected.length} / {documents.length}</span>
-          <button type="button" onClick={toggleAll} disabled={!selectable.length} className="text-accent disabled:opacity-40">{allSelected ? "取消全选" : "全选"}</button>
+          <button type="button" onClick={toggleAll} disabled={!selectable.length || (atLimit && !allSelected)} className="text-accent disabled:opacity-40">
+            {allSelected ? "取消全选" : selectable.length > MAX_COURSE_DOCUMENTS ? "选满 24 份" : "全选"}
+          </button>
           {selected.length > 0 && <button type="button" onClick={() => onChange([])} className="text-muted hover:text-text">清空</button>}
         </div>
       </div>
@@ -73,11 +78,11 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
       )}
       <div role="group" aria-label="选择资料" className="-mx-1 mt-3 max-h-72 overflow-y-auto px-1">
         {filtered.map((document) => {
-          const usable = isUsableDocument(document);
           const checked = selected.includes(document.id);
+          const usable = canUseForCourse(document) && (!atLimit || checked);
           return (
             <label key={document.id} className={`flex min-h-11 items-center gap-3 rounded-row border px-2.5 py-2.5 text-sm transition-colors duration-150 motion-reduce:transition-none sm:min-h-10 ${usable ? "cursor-pointer hover:bg-surface" : "cursor-default opacity-60"} ${checked ? "border-accent/40 bg-surface" : "border-transparent"}`}>
-              <input type="checkbox" disabled={!usable} checked={checked} onChange={() => toggle(document.id)} className="shrink-0" />
+              <input type="checkbox" disabled={!usable && !checked} checked={checked} onChange={() => toggle(document.id)} className="shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-text" title={document.title}>{document.title}</span>
                 <span className="mt-0.5 block truncate text-[13px] text-muted">
@@ -93,6 +98,7 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
         })}
         {!filtered.length && <p className="px-2 py-8 text-center text-sm text-muted">没有匹配「{query.trim()}」的资料</p>}
       </div>
+      {atLimit && <p className="mt-2 text-[13px] text-muted">每门课程最多选择 {MAX_COURSE_DOCUMENTS} 份资料。</p>}
       {unusable > 0 && <p className="mt-2 text-[13px] text-muted">有 {unusable} 份资料还在解析或无法使用，暂不能选择。</p>}
     </section>
   );

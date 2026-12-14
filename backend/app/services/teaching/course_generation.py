@@ -9,11 +9,44 @@ from httpx import TimeoutException
 from openai import APITimeoutError
 
 from ...llm import LLMError, LLMNotConfigured
+from ...schemas.course_generation import GenerationError, LessonGeneration
 from ..platform.heavy_work import COURSE_TIMEOUT_SECONDS, COURSE_WORK, heavy_work_slot
 
 
 class CourseGenerationTimeout(TimeoutError):
     pass
+
+
+class IncompleteCourseCompletion(ValueError):
+    pass
+
+
+def lesson_generation(lesson):
+    error = GenerationError.model_validate(lesson.gen_error) if lesson.gen_error else None
+    return LessonGeneration(
+        lesson_id=lesson.id, order_index=lesson.order_index, status=lesson.gen_status,
+        attempt=lesson.gen_attempt, error=error, notice=lesson.gen_notice,
+        retryable=lesson.gen_status == "failed" and error is not None and error.retryable,
+    )
+
+
+def complete_course_text(model_factory, messages, *, json_mode: bool, max_tokens: int, timeout: float) -> str:
+    """Read completion metadata from the same provider request as the text."""
+    client = model_factory()
+    try:
+        response = client.chat_with_usage(
+            messages, json_mode=json_mode, max_tokens=max_tokens, timeout=timeout, include_finish_reason=True,
+        )
+    except (TimeoutError, TimeoutException, APITimeoutError):
+        raise
+    except Exception as exc:
+        raise LLMError("模型服务调用失败，请稍后重试") from exc
+    if response.get("finish_reason") != "stop":
+        raise IncompleteCourseCompletion("模型未完整生成")
+    content = response.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("模型返回了空内容")
+    return content
 
 
 def time_left(deadline: float) -> float:

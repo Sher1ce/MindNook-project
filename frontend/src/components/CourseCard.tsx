@@ -1,24 +1,29 @@
 import { ArrowRight, BookOpen, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
-import type { Course } from "../api/types";
+import type { Course, CourseGenerationSnapshot } from "../api/types";
 import {
   courseActionLabel, courseCompletedCount, courseGroundingLabel, courseLessonCount,
-  courseNextLessonTitle, coursePercent, formatCourseDate,
+  courseNextLessonTitle, coursePercent, formatCourseDate, isV4Course,
 } from "../utils/courses";
 import { subjectStyle } from "../utils/colors";
 import { Card } from "./Card";
 import { CourseStatusBadge } from "./CourseStatusBadge";
 import { ProgressBar } from "./ProgressBar";
+import { CourseGenerationProgress } from "./course/CourseGenerationStatus";
 
-export function CourseCard({ course, onDelete }: { course: Course; onDelete?: (course: Course) => void }) {
+export function CourseCard({ course, generation, onDelete }: { course: Course; generation?: CourseGenerationSnapshot; onDelete?: (course: Course) => void }) {
   const total = courseLessonCount(course);
   const completed = courseCompletedCount(course);
   const percent = coursePercent(course);
   const updated = formatCourseDate(course.updated_at ?? course.created_at);
   const summary = course.goal ?? course.description;
-  const nextTitle = courseNextLessonTitle(course);
+  const v4 = isV4Course(course);
+  const progress = course.progress && typeof course.progress === "object" ? course.progress : null;
+  const nextLessonId = course.next_lesson_id ?? progress?.next_lesson_id ?? progress?.next_lesson?.id;
+  const nextTitle = v4 && !generation?.lessons.some(lesson => lesson.status === "ready"
+    && lesson.lesson_id === nextLessonId) ? null : courseNextLessonTitle(course);
   const groundingLabel = courseGroundingLabel(course);
-  const actionLabel = courseActionLabel(course);
+  const actionLabel = v4 ? "查看课程" : courseActionLabel(course);
   const sourceLabel = course.source_document_ids.length > 0
     ? `${course.source_document_ids.length} 份资料`
     : groundingLabel ?? "主题路径";
@@ -43,6 +48,7 @@ export function CourseCard({ course, onDelete }: { course: Course; onDelete?: (c
         </h2>
 
         {summary && <p className="line-clamp-2 text-[13px] leading-5 text-muted">{summary}</p>}
+        {v4 && <CourseGenerationProgress counts={generation?.counts} total={total} compact />}
 
         <div className="mt-auto pt-2">
           <div className="mb-2 flex items-baseline justify-between gap-3 text-[13px]">

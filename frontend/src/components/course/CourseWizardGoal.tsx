@@ -1,29 +1,25 @@
 import { Link } from "react-router-dom";
 import {
-  DETAIL_MAX, studyIntents, TOPIC_MAX, topicSuggestions, type CourseSource,
+  DETAIL_MAX, TOPIC_MAX, topicSuggestions, type CourseSource,
 } from "../../utils/courseWizard";
 
 type Props = {
   source: CourseSource;
   topic: string;
-  intentId: string | null;
   detail: string;
-  learnerLevel: string;
   topicError: string;
   materialTitles: string[];
   libraryHref: string;
   noDocuments: boolean;
   onTopic: (value: string) => void;
-  onIntent: (id: string | null) => void;
   onDetail: (value: string) => void;
-  onLearnerLevel: (value: string) => void;
   onSubmit: () => void;
 };
 
 const chip = "min-h-9 rounded-control border px-3 text-[13px] transition-colors duration-150 motion-reduce:transition-none";
 
 export function CourseWizardGoal(props: Props) {
-  const { source, topic, intentId, detail, topicError, materialTitles, libraryHref, noDocuments } = props;
+  const { source, topic, detail, topicError, materialTitles, libraryHref, noDocuments } = props;
   const topicMode = source === "topic";
   return (
     <section aria-labelledby="wizard-goal-title">
@@ -69,37 +65,7 @@ export function CourseWizardGoal(props: Props) {
       )}
 
       <div className="mt-5">
-        <p id="wizard-intent-label" className="mb-1.5 text-[13px] font-medium text-text">学习方式 <span className="font-normal text-muted">（可选，会同时推荐学时）</span></p>
-        <div role="group" aria-labelledby="wizard-intent-label" className="flex flex-wrap gap-1.5">
-          {studyIntents.map((intent) => {
-            const active = intentId === intent.id;
-            return (
-              <button
-                key={intent.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => props.onIntent(active ? null : intent.id)}
-                className={`${chip} ${active ? "border-accent bg-surface font-medium text-text" : "border-line text-muted hover:border-control hover:text-text"}`}
-              >
-                {intent.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="mt-5">
-        <label htmlFor="wizard-level" className="mb-1.5 block text-[13px] font-medium text-text">已有基础</label>
-        <select id="wizard-level" className="w-full" value={props.learnerLevel} onChange={(event) => props.onLearnerLevel(event.target.value)}>
-          <option value="">不限</option>
-          <option>零基础</option>
-          <option>学过基础，想巩固</option>
-          <option>能做基础练习，想进阶</option>
-        </select>
-      </div>
-
-      <div className="mt-5">
-        <label htmlFor="wizard-detail" className="mb-1.5 block text-[13px] font-medium text-text">补充说明 <span className="font-normal text-muted">（可选）</span></label>
+        <label htmlFor="wizard-detail" className="mb-1.5 block text-[13px] font-medium text-text">{topicMode ? "补充说明" : "学习目标"} <span className="font-normal text-muted">（可选）</span></label>
         <textarea
           id="wizard-detail"
           rows={3}

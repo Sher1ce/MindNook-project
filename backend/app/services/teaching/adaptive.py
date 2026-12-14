@@ -60,7 +60,8 @@ def lesson_guidance(db, quiz, results) -> LessonGuidance | None:
     if len(graded) != len(results):
         return None
     assisted = next((item for item in graded if item.get("used_hint") or item.get("used_answer")
-                     or item.get("confidence_level") in {"guessed", "eliminated"}), None)
+                     or item.get("confidence_level") in {"guessed", "eliminated"}
+                     or item.get("course_feedback_eligible") is False), None)
     if assisted is not None:
         return LessonGuidance(action="worked_example", question_id=assisted["question_id"])
     action = "continue" if lesson.status == "completed" else "transfer_practice"

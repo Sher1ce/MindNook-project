@@ -70,7 +70,7 @@ class LLMClient:
         )
 
     def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
-                        max_tokens=8192, timeout=60):
+                        max_tokens=8192, timeout=60, *, include_finish_reason=False):
         """One orchestrated request, with provider usage and no hidden retries."""
         kwargs = dict(model=self.model, messages=messages, temperature=temperature,
                       max_tokens=max_tokens, timeout=timeout)
@@ -79,13 +79,13 @@ class LLMClient:
         if self.disable_thinking:
             kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         response = self.client.chat.completions.create(**kwargs)
-        content = response.choices[0].message.content
+        choice = response.choices[0]
         usage = response.usage
-        return {"content": content, "usage": {
+        return {"content": choice.message.content, "usage": {
             "prompt_tokens": usage.prompt_tokens,
             "completion_tokens": usage.completion_tokens,
             "total_tokens": usage.total_tokens,
-        } if usage else None}
+        } if usage else None, **({"finish_reason": choice.finish_reason} if include_finish_reason else {})}
 
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=8192):
         kwargs = dict(
@@ -152,20 +152,13 @@ class LLMClient:
                 stream.close()
 
 
-def _fake_course_evidence(payload, index=0):
-    sources = payload.get("sources", [])
-    if not sources:
-        return []
-    source = sources[index % len(sources)]
-    return [{"source_id": source["source_id"], "quote": " ".join(source["text"].split())[:35]}]
-
-
 class FakeLLM:
     def chat_with_usage(self, messages, json_mode=False, temperature=0.3,
-                        max_tokens=8192, timeout=60):
+                        max_tokens=8192, timeout=60, *, include_finish_reason=False):
         # 供应商边界由 chat_once 计数；usage 在测试模式下无意义。
         return {"content": self.chat(messages, json_mode=json_mode, temperature=temperature,
-                                     max_tokens=max_tokens), "usage": None}
+                                     max_tokens=max_tokens), "usage": None,
+                **({"finish_reason": "stop"} if include_finish_reason else {})}
 
     def chat_once(self, messages, json_mode=False, temperature=0.3,
                   max_tokens=2000, timeout=60):
@@ -175,6 +168,8 @@ class FakeLLM:
 
     def chat(self, messages, json_mode=False, temperature=0.3, max_tokens=8192):
         task = messages[0]["content"]
+        from .services.teaching.course_planning import fake_course_evidence
+
         if "ORCHESTRATOR_REVIEW" in task:
             return json.dumps({"conclusion": "approve", "basis": "测试模式结构化审核",
                                "issues": []}, ensure_ascii=False)
@@ -292,7 +287,7 @@ class FakeLLM:
                     ),
                     "exam_weight": weight,
                     "question_types": q_types,
-                    "evidence": _fake_course_evidence(payload, idx - 1),
+                    "evidence": fake_course_evidence(payload, idx - 1),
                     "knowledge_points": [
                         {"name": f"{heading[:16]}核心概念", "summary": f"{heading[:20]}的定义与判据", "importance": 5 if weight == "high" else 3}
                     ],
@@ -312,46 +307,14 @@ class FakeLLM:
                 "coverage_gaps": gaps,
                 "lessons": lessons,
             }, ensure_ascii=False)
-        if "任务：课程大纲" in task:
-            payload = json.loads(messages[1]["content"])
-            count = max(1, min(8, int(payload.get("lesson_count", 4))))
-            title = payload.get("title") or payload.get("goal") or "课程"
-            topics = {}
-            for source in payload.get("sources", []):
-                topics.setdefault(source["topic_id"], source)
-            general = ("基本对象", "常用记号", "定义和判定", "典型推导", "反例分析", "综合题目", "迁移应用", "独立自检")
-            lessons = []
-            for index in range(count):
-                if topics:
-                    topic_id, source = list(topics.items())[index]
-                    label = str(source.get("heading") or source["text"].splitlines()[0]).strip(" #").rstrip("。")[:36]
-                    evidence = _fake_course_evidence({"sources": [source]})
-                else:
-                    topic_id, label, evidence = None, f"{title[:24]}{general[index]}", []
-                lessons.append({"title": f"第 {index + 1} 课：{label}", "objectives": [f"说明{label}的适用条件"],
-                                "assessment_focus": label, "topic_id": topic_id, "evidence": evidence})
-            description = "（测试模式）按学习目标与先修条件规划课程。"
-            return json.dumps({"title": f"（测试）{title}课程", "description": description, "lessons": lessons},
-                              ensure_ascii=False)
-        if "任务：课时内容" in task:
-            payload = json.loads(messages[1]["content"])
-            lessons = []
-            for item in payload["lessons"]:
-                focus = item["assessment_focus"]
-                evidence = _fake_course_evidence(item)
-                claim = f'> {evidence[0]["quote"]} [L{evidence[0]["source_id"]}]' if evidence else ""
-                content = (
-                    f"# {item['title']}\n\n## 核心概念\n{claim}\n"
-                    f"[通用] 针对{focus}先列出已知条件，再逐项解释所用规则为什么适用于题面。\n\n"
-                    "## 完整示例\n[通用]\n"
-                    "输入：给定直角三角形两直角边分别为 3 和 4。\n"
-                    "步骤：确认是直角三角形，将两个直角边代入 $a^2+b^2=c^2$ 并计算平方和。\n"
-                    "结果：平方和为 25，斜边长度为 5。\n\n"
-                    "## 易错点\n仅凭题目的标题作判断会忽略条件，应先检查给定数据。\n\n"
-                    f"## 独立练习\n给定两边长为 5 和 12、夹角为 60 度的三角形，说明{focus}含有哪些适用条件。\n"
-                )
-                lessons.append({**item, "content_md": content, "evidence": evidence})
-            return json.dumps({"lessons": lessons}, ensure_ascii=False)
+        if "任务：课程大纲" in task or "任务：课时内容" in task:
+            from .services.teaching.course_planning import fake_course_response
+
+            return fake_course_response(task, messages)
+        if task.startswith("MINDNOOK_V4_LESSON"):
+            from .services.teaching.course_lesson_writer import fake_lesson_markdown
+
+            return fake_lesson_markdown(json.loads(messages[1]["content"]))
         if "任务：主讲教练" in task:
             payload = json.loads(messages[1]["content"])
             content = str(payload.get("content_md") or "").strip()

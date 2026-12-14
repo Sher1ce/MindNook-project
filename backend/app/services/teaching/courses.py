@@ -5,23 +5,24 @@
 """
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from ..platform.auth_context import current_user_id
 from ...llm import get_course_writer, get_llm
-from ...models import Chunk, Course, CourseLesson, Question, Quiz, QuizAttempt, Subject, now
+from ...models import Chunk, Course, CourseLesson, LectureBlock, Question, Quiz, QuizAttempt, Subject, now
 from ...schemas import (
     CourseDetail, CourseGenerateIn, CourseLessonOut, CourseOut, CourseProgress,
     NextLesson,
 )
+from ...schemas.course_generation import CourseLessonGenerationOut, CourseV4Detail, CourseV4Out
 from ..materials.documents import validate_documents, validate_subject
 from . import exam_mode
 from .course_evidence import (
     course_topics, grounded_reading_draft, lesson_sources, outline_sources, validate_sources,
 )
-from .course_generation import CourseGenerationTimeout, course_generation, time_left
+from .course_generation import CourseGenerationTimeout, course_generation, lesson_generation, time_left
 from .course_planning import GROUNDED_BOUNDARY, grounded_outline, lesson_count_for, write_lessons
 from .quiz import generate_questions
 from ..materials.retrieval import Hit, retrieve
@@ -209,6 +210,22 @@ def lesson_for(db: Session, course: Course, lesson_id: str) -> CourseLesson:
     return lesson
 
 
+def scoped_lesson_blocks(db: Session, course: Course, lesson: CourseLesson) -> list[LectureBlock]:
+    return list(db.scalars(select(LectureBlock).where(
+        LectureBlock.lesson_id == lesson.id, LectureBlock.course_id == course.id,
+    ).order_by(LectureBlock.order_index, LectureBlock.created_at, LectureBlock.id)))
+
+
+def require_ready(lesson: CourseLesson) -> None:
+    if lesson.gen_status != "ready":
+        raise HTTPException(409, {"code": "LESSON_NOT_READY", "lesson": lesson_generation(lesson).model_dump()})
+
+
+def require_legacy_authoring(course: Course) -> None:
+    if course.engine_version == 4:
+        raise HTTPException(409, {"code": "V4_AUTHORING_UNAVAILABLE", "message": "此操作适用于旧版课程"})
+
+
 def course_status(lessons: list[CourseLesson]) -> str:
     if lessons and all(item.status == "completed" for item in lessons):
         return "completed"
@@ -221,7 +238,7 @@ def next_lesson(lessons: list[CourseLesson]) -> CourseLesson | None:
     """优先回到进行中/需复习的课时，否则按顺序取第一课未开始的。"""
     for status in ("in_progress", "needs_review", "not_started"):
         for lesson in lessons:
-            if lesson.status == status:
+            if lesson.status == status and lesson.gen_status == "ready":
                 return lesson
     return None
 
@@ -256,7 +273,7 @@ def grounding_notice_for(mode: str | None) -> str | None:
 def _course_out(course: Course, lessons: list[CourseLesson], subject_name: str | None) -> CourseOut:
     completed = sum(1 for item in lessons if item.status == "completed")
     g_mode = getattr(course, "grounding_mode", None) or "grounded"
-    return CourseOut(
+    result = CourseOut(
         stable_version=course.stable_version, progress=compute_progress(course, lessons),
         id=course.id, title=course.title, description=course.description,
         subject_id=course.subject_id, subject_name=subject_name,
@@ -270,6 +287,10 @@ def _course_out(course: Course, lessons: list[CourseLesson], subject_name: str |
         created_at=course.created_at,
         updated_at=course.updated_at,
     )
+    if course.engine_version == 4:
+        return CourseV4Out(**result.model_dump(), engine_version=4, course_spec=course.course_spec,
+                           generation_version=course.generation_version)
+    return result
 
 
 def course_out(db: Session, course: Course, lessons: list[CourseLesson] | None = None) -> CourseOut:
@@ -283,20 +304,37 @@ def course_out(db: Session, course: Course, lessons: list[CourseLesson] | None =
 def course_detail(db: Session, course: Course) -> CourseDetail:
     lessons = course_lessons(db, course)
     current = compute_progress(course, lessons)
-    return CourseDetail(
+    model = CourseV4Detail if course.engine_version == 4 else CourseDetail
+    return model(
         **course_out(db, course, lessons).model_dump(),
-        lessons=[lesson_out(item, current) for item in lessons],
+        lessons=[lesson_out(item, current, include_generation=course.engine_version == 4) for item in lessons],
     )
 
 
-def lesson_out(lesson: CourseLesson, current: CourseProgress) -> CourseLessonOut:
+def lesson_out(lesson: CourseLesson, current: CourseProgress, *, include_generation=False) -> CourseLessonOut:
     g_mode = getattr(lesson, "grounding_mode", None) or "grounded"
-    return CourseLessonOut.model_validate(lesson).model_copy(update={
+    result = CourseLessonOut.model_validate(lesson).model_copy(update={
         "stable_version": current.stable_version, "progress": current,
         "grounding_mode": g_mode, "grounding_notice": grounding_notice_for(g_mode),
         "question_types": list(getattr(lesson, "question_types", None) or []),
         "attached_document_ids": list(getattr(lesson, "attached_document_ids", None) or []),
     })
+    if include_generation:
+        from ...schemas.course_generation import lesson_plan_chapter
+
+        return CourseLessonGenerationOut(**result.model_dump(), generation=lesson_generation(lesson),
+                                         chapter=lesson_plan_chapter(lesson.gen_plan))
+    return result
+
+
+def lesson_detail(db, course, lesson_id):
+    lesson = lesson_for(db, course, lesson_id)
+    result = lesson_out(lesson, progress(db, course), include_generation=True)
+    if course.engine_version == 4 and lesson.gen_status == "ready":
+        from .lecture_blocks import read_blocks
+
+        result.lecture_blocks = read_blocks(db, course, lesson) or None
+    return result
 
 
 def course_list(db: Session, limit: int = COURSE_LIMIT, after: str | None = None) -> list[CourseOut]:
@@ -352,7 +390,22 @@ def update_course(db: Session, course: Course, body) -> CourseOut:
     return course_out(db, course)
 
 
+def mark_course_quizzes(db, course, lesson=None):
+    """Keep pre-v4.1 practice scoped when the last lesson link is removed."""
+    if course.engine_version != 4 or (lesson is not None and not lesson.quiz_id):
+        return
+    linked = select(CourseLesson.quiz_id).where(
+        CourseLesson.user_id == course.user_id, CourseLesson.course_id == course.id,
+    )
+    if lesson is not None:
+        linked = linked.where(CourseLesson.id == lesson.id)
+    db.execute(update(Quiz).where(
+        Quiz.user_id == course.user_id, Quiz.id.in_(linked), Quiz.activity_kind.is_(None),
+    ).values(activity_kind="formative"))
+
+
 def update_lesson(db: Session, course: Course, lesson: CourseLesson, body) -> CourseLessonOut:
+    require_ready(lesson)
     changed = any(getattr(body, field) is not None and getattr(body, field) != getattr(lesson, field)
                   for field in ("title", "objectives", "content_md"))
     if body.title is not None:
@@ -366,6 +419,7 @@ def update_lesson(db: Session, course: Course, lesson: CourseLesson, body) -> Co
         lesson.content_md = body.content_md
     if changed:
         # 修改教学范围后需按新内容出题，旧卷与作答记录仍可单独访问。
+        mark_course_quizzes(db, course, lesson)
         lesson.quiz_id = None
     _touch(course)
     db.commit()
@@ -380,6 +434,7 @@ def _check_version(course: Course, expected_version: int | None) -> None:
 
 def start_lesson(db: Session, course: Course, lesson: CourseLesson,
                  expected_version: int | None = None) -> tuple[CourseLesson, CourseProgress]:
+    require_ready(lesson)
     _check_version(course, expected_version)
     lessons = course_lessons(db, course)
     if lesson.status != "not_started":
@@ -397,6 +452,7 @@ def complete_lesson(db: Session, course: Course, lesson: CourseLesson,
                     self_completed: bool = False,
                     expected_version: int | None = None) -> tuple[CourseLesson, CourseProgress]:
     """低分（<60）标记需复习；再次完成且达标后转为已完成并计入进度。"""
+    require_ready(lesson)
     _check_version(course, expected_version)
     lessons = course_lessons(db, course)
     attempt = db.scalar(select(QuizAttempt).join(Quiz).where(
@@ -420,7 +476,12 @@ def complete_lesson(db: Session, course: Course, lesson: CourseLesson,
 
 
 def progress(db: Session, course: Course) -> CourseProgress:
-    return compute_progress(course, course_lessons(db, course))
+    lessons = list(db.scalars(select(CourseLesson).where(
+        CourseLesson.course_id == course.id, CourseLesson.user_id == course.user_id,
+    ).options(load_only(
+        CourseLesson.id, CourseLesson.order_index, CourseLesson.title, CourseLesson.status, CourseLesson.gen_status,
+    )).order_by(CourseLesson.order_index, CourseLesson.created_at, CourseLesson.id)))
+    return compute_progress(course, lessons)
 
 
 def _exercise_sources(lesson: CourseLesson, hits: list[Hit]) -> list[Hit]:
@@ -440,6 +501,7 @@ def _exercise_sources(lesson: CourseLesson, hits: list[Hit]) -> list[Hit]:
 def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
                       regenerate: bool = False, expected_quiz_id: str | None = None) -> Quiz:
     """复用 quiz 服务出 4 题并保存 quiz_id；失败不留下半套题目。"""
+    require_ready(lesson)
     if lesson.quiz_id and not regenerate:
         return _lesson_quiz(db, course, lesson)
     if regenerate and (expected_quiz_id is None or expected_quiz_id != lesson.quiz_id):
@@ -449,10 +511,12 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
     title = f"{course.title} · {lesson.title} 练习"
     document_ids = [value for value in (course.source_document_ids or []) if isinstance(value, str)]
     query = " ".join([lesson.title] + [str(item) for item in (lesson.objectives or [])])
-    hits = retrieve(db, query, document_ids, k=8) if document_ids else []
+    scope = ({"strict_document_scope": True, "safe_chunks_only": True, "include_answer_keys": False,
+              "user_id": user_id, "cloud_allowed": False} if course.engine_version == 4 else {})
+    hits = retrieve(db, query, document_ids, k=8, **scope) if document_ids else []
     retrieval_fallback = not hits
     if not hits and document_ids:
-        hits = retrieve(db, "", document_ids, k=8)
+        hits = retrieve(db, "", document_ids, k=8, **scope)
     generation_sources = _exercise_sources(lesson, hits)
     if not generation_sources or (document_ids and not hits):
         raise HTTPException(422, "课程资料不可用，无法生成练习，请先重新导入资料")
@@ -463,6 +527,9 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
                "lesson_content_md": lesson.content_md,
                "retrieval_fallback": retrieval_fallback,
                "scope_instruction": "仅考查本课教学内容与目标，允许引用 sources 中的检索片段或本课讲义"}
+    if course.engine_version == 4 and lesson.gen_plan:
+        payload["lesson_topics"] = lesson.gen_plan.get("knowledge_points", [])[:8]
+        payload["scope_instruction"] += "。客观题题干自然点明所考的一个 lesson_topics 主题，避免直接给出答案。"
     _detach_hits(db, hits)
     db.commit()
     generated = generate_questions(payload, generation_sources)
@@ -490,8 +557,9 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
         if course.stable_version != version:
             raise HTTPException(409, "课程在生成期间发生变化，请重试")
         validate_sources(db, document_ids, hits, user_id)
-        quiz = Quiz(user_id=user_id, title=title,
-                    document_ids=document_ids)
+        quiz = Quiz(user_id=user_id, title=title, document_ids=document_ids)
+        if course.engine_version == 4:
+            quiz.activity_kind = "formative"
         db.add(quiz)
         db.flush()
         for ordinal, item in enumerate(generated, 1):
@@ -499,6 +567,7 @@ def generate_exercise(db: Session, course: Course, lesson: CourseLesson,
             if values["source_document_id"] == lesson.id and not document_ids:
                 values["source_document_id"] = None  # 课时讲义的临时标识不是资料库外键。
             db.add(Question(user_id=course.user_id, quiz_id=quiz.id, ordinal=ordinal, **values))
+        mark_course_quizzes(db, course, lesson)
         lesson.quiz_id = quiz.id
         _touch(course)
         db.commit()
@@ -518,6 +587,7 @@ def _lesson_quiz(db: Session, course: Course, lesson: CourseLesson) -> Quiz:
 
 def delete_course(db: Session, course: Course) -> None:
     """删除课程与课时；quiz、知识点、资料一律保留。"""
+    mark_course_quizzes(db, course)
     db.execute(delete(CourseLesson).where(
         CourseLesson.course_id == course.id, CourseLesson.user_id == course.user_id,
     ))

@@ -8,11 +8,14 @@ from contextvars import copy_context
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from ...schemas.course_planning import CourseV4Outline
 from ...schemas.teaching import CourseOutline, GeneratedCourseLessons
 from ..platform import prompts
 from .course_evidence import checked_citations, cited_lesson, teaching_terms
-from .course_generation import course_json_object, request_course_json
+from .course_generation import complete_course_text, course_json_object, request_course_json, time_left
 from .course_quality import validate_lesson, validate_objectives
+from .course_selection import LIGHTWEIGHT_LESSONS, outline_label_key, planning_view
+from .course_unit_planning import UNIT_OUTLINE_PROMPT, expand_unit_outline, fake_unit_outline, topic_cards
 
 GROUNDED_BOUNDARY = "核心论断依据所选资料，资料之外的补充标为[通用]。"
 GENERAL_BOUNDARY = "仅依据课程标题和目标使用[通用]知识，未核对教材原文。"
@@ -44,16 +47,32 @@ def _outline_evidence(raw_evidence: list[dict], candidates: list[dict]) -> list[
     return checked_citations([{"source_id": first["source_id"], "quote": quote}], candidates)
 
 
-def _outline(raw: dict, count: int, sources: list[dict]) -> CourseOutline:
-    outline = CourseOutline.model_validate(raw)
-    titles = {item.title.casefold() for item in outline.lessons}
-    if len(outline.lessons) > count or len(titles) != len(outline.lessons):
+def _outline(raw: dict, count: int, sources: list[dict], schema=CourseOutline) -> CourseOutline:
+    outline = schema.model_validate(raw)
+    title_key = outline_label_key if isinstance(outline, CourseV4Outline) else str.casefold
+    titles = {title_key(item.title) for item in outline.lessons}
+    if len(outline.lessons) > count or len(titles) != len(outline.lessons) or "" in titles:
         raise ValueError("课时超过覆盖范围或标题重复")
     topic_ids = set()
     for lesson in outline.lessons:
         validate_objectives(lesson.objectives, lesson.assessment_focus)
         if sources:
             candidates = [source for source in sources if source["topic_id"] == lesson.topic_id]
+            if isinstance(outline, CourseV4Outline):
+                if not candidates or lesson.topic_id in topic_ids:
+                    raise ValueError("课时必须对应所选资料的独立主题")
+                by_id = {source["source_id"]: source for source in candidates}
+                identifiers = lesson.source_ids or [item.get("source_id") for item in lesson.evidence]
+                if any(type(identifier) is not int or identifier not in by_id for identifier in identifiers):
+                    raise ValueError("大纲锚点必须属于选定主题")
+                # References here are retrieval anchors, not claims attributed to the source.
+                lesson.evidence = checked_citations([
+                    {"source_id": sid, "quote": " ".join(by_id[sid]["text"].split())[:120]}
+                    for sid in dict.fromkeys(identifiers or list(by_id)[:3])
+                ], candidates)
+                lesson.chapter = lesson.chapter or " ".join(candidates[0]["heading"].split())[:160] or None
+                topic_ids.add(lesson.topic_id)
+                continue
             if not candidates or lesson.topic_id in topic_ids:
                 by_id = {source["source_id"]: source for source in sources}
                 matched_src = next(
@@ -72,7 +91,7 @@ def _outline(raw: dict, count: int, sources: list[dict]) -> CourseOutline:
                 raise ValueError("每个资料主题只能独立开课一次")
             lesson.evidence = _outline_evidence(lesson.evidence, candidates)
             topic_ids.add(lesson.topic_id)
-        elif lesson.topic_id is not None or lesson.evidence:
+        elif lesson.topic_id is not None or lesson.evidence or getattr(lesson, "source_ids", []):
             raise ValueError("无资料课程不能假设教材范围")
     return outline
 
@@ -90,6 +109,92 @@ def grounded_outline(*, title, goal, learner_level, duration_hours, subject, sou
         primary=primary, recovery=recovery, deadline=deadline,
         failure="课程大纲生成失败或缺少可核对的资料证据，请重试", max_tokens=4800,
     )
+
+
+def _bounded_v4_messages(prompt, payload):
+    messages = _messages(prompt, payload)
+    # Reserve part of the input budget for corrective feedback.
+    limit = 7680
+    if len(messages[1]["content"].encode()) <= limit:
+        return messages
+    payload = json.loads(messages[1]["content"])
+    payload["introductions_for_description_only"] = []
+    cards = payload.get("topic_cards", [])
+    excerpts = [(card, 3) for card in cards] or [(source, "text") for source in payload.get("sources", [])]
+    headings = [(card, 2) for card in cards]
+    for strings, minimum in ((excerpts, 20), (headings, 12)):
+        while strings and len(_messages(prompt, payload)[1]["content"].encode()) > limit:
+            container, key = max(strings, key=lambda field: len(field[0][field[1]].encode()))
+            if len(container[key]) <= minimum:
+                strings.remove((container, key))
+                continue
+            container[key] = container[key][:max(minimum, len(container[key]) - 16)]
+    messages = _messages(prompt, payload)
+    if len(messages[1]["content"].encode()) > limit:
+        raise HTTPException(422, "建课偏好过长，请精简学习目标或备注")
+    return messages
+
+
+def outline_v4(*, title, goal, spec, subject, sources, introductions, model, deadline) -> CourseV4Outline:
+    count = spec.target_lessons
+    use_units = count > LIGHTWEIGHT_LESSONS
+    if sources:
+        count = min(count, len({source["topic_id"] for source in sources}))
+    payload = {
+        "title": title, "goal": goal, "subject": subject or "",
+        "course_spec": spec.model_dump(), "lesson_count": count,
+        "introductions_for_description_only": introductions,
+    }
+    prompt = UNIT_OUTLINE_PROMPT if use_units else prompts.COURSE_V4_OUTLINE
+    if use_units:
+        payload["topic_cards"] = topic_cards(sources)
+    else:
+        payload["sources"] = [planning_view(source) for source in sources]
+        if spec.pace == "adaptive" and sources:
+            prompt += "\n优先考虑符合学习目标的资料主题；其余主题在 coverage_gaps 中说明。"
+    messages = _bounded_v4_messages(prompt, payload)
+    max_tokens = (1100 + count * 125) if use_units else (1200 + count * 260)
+
+    def parse():
+        raw = complete_course_text(model, messages, json_mode=True, max_tokens=max_tokens,
+                                   timeout=time_left(deadline))
+        time_left(deadline)
+        if len(raw.encode()) > (18000 if use_units else 12000):
+            raise ValueError("只返回精简的备课大纲，省略讲义正文")
+        data = course_json_object(raw, allow_wrapped=True)
+        # The planner only chooses a topic. Never consume model-authored evidence
+        # or source IDs, even if an old model supplies the retired fields.
+        if use_units:
+            data = expand_unit_outline(data, count)
+        elif sources and isinstance(data.get("lessons"), list):
+            for lesson in data["lessons"]:
+                if isinstance(lesson, dict):
+                    lesson.pop("source_ids", None)
+                    lesson.pop("evidence", None)
+        plan = _outline(data, count, sources, schema=CourseV4Outline)
+        if (sources or use_units) and len(plan.lessons) < count and not plan.coverage_gaps:
+            raise ValueError("缩减课数时须说明具体的覆盖缺口，或补足独立主题")
+        if not (sources or use_units) and len(plan.lessons) != count:
+            raise ValueError("通用课程大纲课时数不符合目标")
+        if use_units and sources and not plan.coverage_gaps:
+            available = {item["document_id"] for item in sources}
+            covered = {item["document_id"] for lesson in plan.lessons for item in lesson.evidence}
+            if len(covered) < min(len(available), len(plan.lessons)):
+                raise ValueError("优先选择不同资料的主题，或说明未纳入核心资料的原因")
+        return plan
+
+    try:
+        outline = parse()
+    except ValueError as exc:
+        if time_left(deadline) < 2.0:
+            raise
+        reason = str(exc) if type(exc) is ValueError else "大纲 JSON 字段不符合约定"
+        messages.append({"role": "user", "content":
+                         f"上一版大纲未通过：{reason[:100]}。仅修正该问题并返回完整大纲。"})
+        outline = parse()
+    for lesson in outline.lessons:
+        lesson.knowledge_points = lesson.knowledge_points or [lesson.assessment_focus]
+    return outline
 
 
 def _align_verbatim_citations(content: str, evidence: list[dict], sources: list[dict]) -> tuple[str, list[dict]]:
@@ -312,3 +417,56 @@ def general_course_plan(body, *, primary, deadline):
     return {"title": title, "description": outline.description, "scope_boundary": GENERAL_BOUNDARY,
             "coverage_gaps": getattr(outline, "coverage_gaps", []), "lessons": items,
             "degraded": degraded, "partial_fallback": degraded}
+
+
+def fake_course_response(task, messages):
+    if "任务：课程大纲" in task:
+        payload = json.loads(messages[1]["content"])
+        if "topic_cards" in payload:
+            return json.dumps(fake_unit_outline(payload), ensure_ascii=False)
+        count = max(1, min(8, int(payload.get("lesson_count", 4))))
+        title = payload.get("title") or payload.get("goal") or "课程"
+        topics = {}
+        for source in payload.get("sources", []):
+            topics.setdefault(source["topic_id"], source)
+        general = ("基本对象", "常用记号", "定义和判定", "典型推导", "反例分析", "综合题目", "迁移应用", "独立自检")
+        lessons = []
+        for index in range(count):
+            if topics:
+                topic_id, source = list(topics.items())[index]
+                label = str(source.get("heading") or source["text"].splitlines()[0]).strip(" #").rstrip("。")[:36]
+                evidence = fake_course_evidence({"sources": [source]}) if "source_id" in source else []
+            else:
+                topic_id, label, evidence = None, f"{title[:24]}{general[index]}", []
+            lessons.append({"title": f"第 {index + 1} 课：{label}", "objectives": [f"说明{label}的适用条件"],
+                            "assessment_focus": label, "topic_id": topic_id, "evidence": evidence})
+        description = "（测试模式）按学习目标与先修条件规划课程。"
+        return json.dumps({"title": f"（测试）{title}课程"[:200], "description": description, "lessons": lessons},
+                          ensure_ascii=False)
+    if "任务：课时内容" in task:
+        payload = json.loads(messages[1]["content"])
+        lessons = []
+        for item in payload["lessons"]:
+            focus = item["assessment_focus"]
+            evidence = fake_course_evidence(item)
+            claim = f'> {evidence[0]["quote"]} [L{evidence[0]["source_id"]}]' if evidence else ""
+            content = (
+                f"# {item['title']}\n\n## 核心概念\n{claim}\n"
+                f"[通用] 针对{focus}先列出已知条件，再逐项解释所用规则为什么适用于题面。\n\n"
+                "## 完整示例\n[通用]\n"
+                "输入：给定直角三角形两直角边分别为 3 和 4。\n"
+                "步骤：确认是直角三角形，将两个直角边代入 $a^2+b^2=c^2$ 并计算平方和。\n"
+                "结果：平方和为 25，斜边长度为 5。\n\n"
+                "## 易错点\n仅凭题目的标题作判断会忽略条件，应先检查给定数据。\n\n"
+                f"## 独立练习\n给定两边长为 5 和 12、夹角为 60 度的三角形，说明{focus}含有哪些适用条件。\n"
+            )
+            lessons.append({**item, "content_md": content, "evidence": evidence})
+        return json.dumps({"lessons": lessons}, ensure_ascii=False)
+
+
+def fake_course_evidence(payload, index=0):
+    sources = payload.get("sources", [])
+    if not sources:
+        return []
+    source = sources[index % len(sources)]
+    return [{"source_id": source["source_id"], "quote": " ".join(source["text"].split())[:35]}]

@@ -216,7 +216,7 @@ export function useAgentChatStream({
         },
         onActions(data) {
           const items = data.items as WorkspaceAction[];
-          const navItems = items.filter((item) => item.kind !== "prompt");
+          const navItems = items.filter((item) => item.kind !== "prompt" && item.kind !== "confirm_course_spec" && item.route);
           if (navItems.length > 0 && isVisible() && !controller.signal.aborted) setTopActions(navItems);
           updateStream((currentView) => currentView ? {
             ...currentView,

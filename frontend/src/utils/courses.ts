@@ -1,7 +1,14 @@
 import type {
   Course, CourseExercise, CourseLessonState, CourseProgress, CourseStatus, CourseLesson, LessonStatus,
-  Option, Question, QuestionType, Quiz,
+  CourseLectureBlock, Option, Question, QuestionType, Quiz,
 } from "../api/types";
+import {
+  isLessonReadyForLearning,
+  normalizeCourseSpec,
+  normalizeLessonGeneration,
+} from "./courseV4";
+
+export * from "./courseV4";
 
 type Raw = Record<string, unknown>;
 const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -74,6 +81,12 @@ export function normalizeObjectives(value: unknown): string[] {
   return [];
 }
 
+function isLectureBlock(value: unknown): value is CourseLectureBlock {
+  return isRecord(value) && typeof value.id === "string" && typeof value.title === "string"
+    && typeof value.content_md === "string" && typeof value.order_index === "number" && typeof value.version === "number"
+    && ["concept_explain", "worked_example", "pitfall_warning", "micro_check"].includes(text(value.block_kind));
+}
+
 export function normalizeLesson(raw: unknown, index = 0): CourseLesson | null {
   if (!isRecord(raw)) return null;
   const id = text(raw.id) || text(raw.lesson_id);
@@ -87,11 +100,24 @@ export function normalizeLesson(raw: unknown, index = 0): CourseLesson | null {
     course_id: optionalText(raw.course_id) ?? undefined,
     order_index: order,
     title,
+    chapter: optionalText(raw.chapter),
     objectives: normalizeObjectives(raw.objectives),
     content_md: text(raw.content_md) || text(raw.content),
+    ...(Array.isArray(raw.lecture_blocks) && raw.lecture_blocks.every(isLectureBlock)
+      ? { lecture_blocks: raw.lecture_blocks } : {}),
     status: normalizeLessonStatus(raw.status),
     quiz_id: optionalText(raw.quiz_id),
     estimated_minutes: finite(raw.estimated_minutes),
+    grounding_mode: optionalText(raw.grounding_mode) ?? undefined,
+    grounding_notice: optionalText(raw.grounding_notice),
+    exam_weight: optionalText(raw.exam_weight),
+    question_types: Array.isArray(raw.question_types)
+      ? raw.question_types.filter((item): item is string => typeof item === "string" && !!item)
+      : undefined,
+    attached_document_ids: Array.isArray(raw.attached_document_ids)
+      ? raw.attached_document_ids.filter((item): item is string => typeof item === "string" && !!item)
+      : undefined,
+    generation: normalizeLessonGeneration(raw.generation),
     created_at: optionalText(raw.created_at),
   };
 }
@@ -161,6 +187,9 @@ export function normalizeCourse(raw: unknown): Course | null {
     id,
     title: optionalText(source.title) ?? "未命名课程",
     stable_version: finite(source.stable_version) ?? undefined,
+    engine_version: source.engine_version === 4 ? 4 : source.engine_version === 3 ? 3 : undefined,
+    generation_version: finite(source.generation_version) ?? undefined,
+    course_spec: normalizeCourseSpec(source.course_spec),
     description: optionalText(source.description),
     subject_id: optionalText(source.subject_id) ?? (subject ? optionalText(subject.id) : null),
     subject_name: optionalText(source.subject_name) ?? (subject ? optionalText(subject.name) : null),
@@ -293,10 +322,12 @@ export function coursePercent(course: Course): number {
 }
 
 export function nextCourseLesson(course: Course): CourseLesson | null {
-  const lessons = course.lessons ?? [];
+  const lessons = (course.lessons ?? []).filter((lesson) => isLessonReadyForLearning(course, lesson));
   if (!lessons.length) return null;
-  if (course.next_lesson_id) {
-    const preferred = lessons.find((lesson) => lesson.id === course.next_lesson_id);
+  const progress = course.progress && typeof course.progress === "object" ? course.progress : null;
+  const nextLessonId = course.next_lesson_id ?? progress?.next_lesson_id ?? progress?.next_lesson?.id;
+  if (nextLessonId) {
+    const preferred = lessons.find((lesson) => lesson.id === nextLessonId);
     if (preferred && preferred.status !== "completed") return preferred;
   }
   return lessons.find((lesson) => lesson.status === "in_progress")
@@ -368,11 +399,3 @@ export const courseStatusMeta: Record<CourseStatus, { label: string; tone: "neut
   active: { label: "进行中", tone: "warning" },
   completed: { label: "已完成", tone: "positive" },
 };
-
-export const durationOptions = [
-  { hours: 4, label: "4 小时", hint: "轻量入门，建立整体框架" },
-  { hours: 8, label: "8 小时", hint: "系统推进，兼顾理解与练习" },
-  { hours: 12, label: "12 小时", hint: "深入学习，覆盖更多细节" },
-] as const;
-
-export type CourseDuration = typeof durationOptions[number]["hours"];

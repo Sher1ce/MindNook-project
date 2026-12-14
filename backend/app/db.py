@@ -276,8 +276,46 @@ def ensure_performance_indexes() -> None:
             ))
 
 
+def migrate_course_generation(target_engine) -> None:
+    """Add v4 defaults without rewriting old lesson content or learning history."""
+    tables = {
+        "courses": {
+            "engine_version": "INTEGER NOT NULL DEFAULT 3",
+            "course_spec": "JSON",
+            "generation_version": "INTEGER NOT NULL DEFAULT 0",
+        },
+        "course_lessons": {
+            "gen_status": "TEXT NOT NULL DEFAULT 'ready'",
+            "gen_error": "JSON",
+            "gen_attempt": "INTEGER NOT NULL DEFAULT 0",
+            "gen_lease_token": "TEXT",
+            "gen_lease_expires_at": "DATETIME",
+            "gen_plan": "JSON",
+            "gen_checkpoint": "JSON",
+            "gen_notice": "TEXT",
+        },
+        "lecture_blocks": {"block_kind": "TEXT NOT NULL DEFAULT 'legacy'"},
+    }
+    with target_engine.begin() as connection:
+        if connection.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        inspector = inspect(connection)
+        for table, definitions in tables.items():
+            if table == "lecture_blocks" and not inspector.has_table(table):
+                continue
+            present = {column["name"] for column in inspector.get_columns(table)}
+            for name, definition in definitions.items():
+                if name not in present:
+                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_course_lessons_generation "
+            "ON course_lessons (gen_status, gen_lease_expires_at, order_index)"
+        )
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    migrate_course_generation(engine)
     ensure_smart_library_columns(engine)
     from .exam_migration import migrate_exam_schema
     migrate_exam_schema(engine)

@@ -16,13 +16,18 @@ import type {
 } from "../types";
 
 export class ApiError extends Error {
+  public code?: string | null;
+  public payload?: unknown;
+
   constructor(
     public detail: string,
     public status: number,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { code?: string; payload?: unknown },
   ) {
     super(detail, options);
     this.name = "ApiError";
+    this.code = options?.code;
+    this.payload = options?.payload;
   }
 }
 
@@ -63,16 +68,22 @@ async function fetchJson(path: string, init: RequestInit = {}): Promise<{ data: 
   if (!response.ok) {
     // B2 新接口的错误体为 {detail:{code,message}}；旧接口仍是 {detail:"..."}。
     let detail = `请求失败（${response.status}）`;
+    let code: string | undefined;
+    let payload: unknown;
     if (data && typeof data === "object" && "detail" in data) {
       const raw = (data as { detail: unknown }).detail;
       if (typeof raw === "string" && raw.trim()) detail = raw;
       else if (raw && typeof raw === "object") {
         const record = raw as Record<string, unknown>;
+        payload = record;
+        if (typeof record.code === "string" && record.code.trim()) code = record.code;
         if (typeof record.message === "string" && record.message.trim()) detail = record.message;
-        else if (typeof record.code === "string" && record.code.trim()) detail = `请求失败（${record.code}）`;
+        else if (code === "GENERATION_CONFLICT") detail = "课时生成状态已更新，请查看最新状态。";
+        else if (code === "LESSON_NOT_READY") detail = "本节讲义尚未生成就绪，请等待生成完成。";
+        else if (code) detail = `请求失败（${code}）`;
       }
     }
-    throw new ApiError(detail, response.status);
+    throw new ApiError(detail, response.status, { code, payload: payload ?? data });
   }
   return { data, status: response.status };
 }
