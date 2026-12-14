@@ -11,7 +11,7 @@ import { TutorActions, isTutorAnswer } from "./TutorActions";
 import { WebSources, webSearchStatus } from "./WebSources";
 import { ChatSaveActions } from "./ChatSaveActions";
 import { InChatDrillCard } from "./chat/InChatDrillCard";
-import { CanvasPreviewContext } from "./InteractiveCanvasCard";
+import { CanvasPreviewContext } from "./viz/CanvasPreviewContext";
 
 export function ChatMessageItem({
   message,

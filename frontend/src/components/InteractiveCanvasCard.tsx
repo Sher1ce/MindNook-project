@@ -1,7 +1,12 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Download, HelpCircle, Maximize2, Minimize2, RotateCcw, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { api } from "../api/client";
 import { useToast } from "./Toast";
+import { CanvasPreviewContext } from "./viz/CanvasPreviewContext";
+import {
+  isVisualizationHtml,
+  isVisualizationScript,
+} from "./viz/VisualizationHost";
 import {
   buildVizPreviewStyle,
   buildVizSdkScript,
@@ -12,11 +17,7 @@ import {
   type VizPhase,
 } from "./vizHostRuntime";
 
-export const CanvasPreviewContext = createContext<{
-  streaming?: boolean;
-  regenerate?: () => void;
-  sendFixPrompt?: (prompt: string) => void;
-}>({});
+export { CanvasPreviewContext, isVisualizationHtml, isVisualizationScript };
 
 const HTML_ELEMENTS = new Set("title style script div section article header footer main span p br hr h1 h2 h3 h4 strong em small sub sup ol ul li dl dt dd figure figcaption table thead tbody tr th td details summary label input output button select option canvas".split(" "));
 const SVG_ELEMENTS = new Set("svg title desc defs g rect circle ellipse line polyline polygon path text tspan lineargradient radialgradient stop pattern clippath mask marker use animate animatetransform animatemotion mpath".split(" "));
@@ -25,14 +26,6 @@ const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-i
 const MIN_FRAME_HEIGHT = 180;
 const MAX_FRAME_HEIGHT = 760;
 const DEFAULT_FRAME_HEIGHT = 260;
-
-export function isVisualizationHtml(source: string) {
-  return /<(?:canvas|svg|script)\b/i.test(source);
-}
-
-export function isVisualizationScript(source: string) {
-  return /\bgetContext\s*\(\s*["'](?:2d|webgl2?)["']|\brequestAnimationFrame\s*\(|createElement(?:NS)?\([^)]*["'](?:canvas|svg)["']/i.test(source);
-}
 
 function parsePreview(source: string, reduce: boolean, canvasId: string): { html: string; title: string } | null {
   const template = document.createElement("template");

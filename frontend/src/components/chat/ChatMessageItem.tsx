@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, type ComponentProps } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ChatMessageItem as MessageBody } from "../ChatMessageItem";
-import { CanvasPreviewContext } from "../InteractiveCanvasCard";
+import { CanvasPreviewContext } from "../viz/CanvasPreviewContext";
 import { type ChatMessage, type Citation } from "../../api/types";
 import { AppRouteCard, normalizeAppRoute } from "./AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./CourseLaunchCard";

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquarePlus } from "lucide-react";
 import { LayoutGroup, motion, MotionConfig } from "motion/react";
@@ -6,10 +6,11 @@ import { Outlet, useLocation } from "react-router-dom";
 import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { api } from "../api/client";
 import type { Health, TrialStatus } from "../api/types";
-import { FeedbackModal } from "./FeedbackModal";
 import { Sidebar } from "./Sidebar";
 import { RouteFallback } from "./RouteFallback";
 import { uiSpring } from "./chat/motion";
+
+const FeedbackModal = lazy(() => import("./FeedbackModal").then(({ FeedbackModal }) => ({ default: FeedbackModal })));
 
 // Sidebar owns both copies of the navigation. Anchor actions to their existing settings footers.
 function useSidebarFooters() {
@@ -187,7 +188,11 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
           </button>, footer, mobile ? "mobile-feedback" : "desktop-feedback",
         );
       })}
-      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
+      {feedbackOpen && (
+        <Suspense fallback={null}>
+          <FeedbackModal onClose={() => setFeedbackOpen(false)} />
+        </Suspense>
+      )}
       <main
         id="page-main"
         tabIndex={-1}

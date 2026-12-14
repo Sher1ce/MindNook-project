@@ -5,7 +5,7 @@ import { ApiError, api } from "../../../api/client";
 import type { SlopeTransferAttemptOut, SlopeTransferKind, SlopeTransferStartOut } from "../../../api/types";
 import { Button } from "../../Button";
 import { Card } from "../../Card";
-import { InteractiveCanvasCard } from "../../InteractiveCanvasCard";
+import { VisualizationHost } from "../VisualizationHost";
 import { MarkdownAnswer } from "../../MarkdownAnswer";
 import { useExamMode } from "../../exam/ExamMode";
 import type { VizHostInboundMessage, VizPhase } from "../runtime/protocol";
@@ -272,7 +272,8 @@ export function SlopeTransferPilotCard({ courseId }: { courseId: string }) {
                 )}
 
                 {trustedBoardSpec ? (
-                  <InteractiveCanvasCard
+                  <VisualizationHost
+                    mode="viz-html"
                     source={trustedBoardHtml}
                     phase={vizPhase}
                     onProtocolMessage={handleProtocolMessage}

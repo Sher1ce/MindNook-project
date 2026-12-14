@@ -10,8 +10,7 @@ import type { Root } from "mdast";
 import type { Citation } from "../api/types";
 import { CitationList } from "./CitationList";
 import { Modal } from "./Modal";
-import { InteractiveCanvasCard, isVisualizationHtml, isVisualizationScript } from "./InteractiveCanvasCard";
-import { VizSceneCard } from "./viz/VizSceneCard";
+import { VisualizationHost, resolveVisualizationMode } from "./viz/VisualizationHost";
 import { AppRouteCard, INTERNAL_ROUTE_SOURCE, normalizeAppRoute } from "./chat/AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./chat/CourseLaunchCard";
 
@@ -173,15 +172,9 @@ export const mermaidComponents: Components = {
     const raw = code?.type === "element"
       ? code.children.map((child) => (child.type === "text" ? child.value : "")).join("")
       : extractText(children);
-    if (language === "viz-scene") {
-      return <VizSceneCard source={raw} />;
-    }
-    if (["interactive-html", "viz-html"].includes(language)
-        || ((["html", "svg", "xml"].includes(language) || classList.includes("html") || classList.includes("svg")) && isVisualizationHtml(raw))) {
-      return <InteractiveCanvasCard source={raw} />;
-    }
-    if (["", "js", "javascript"].includes(language) && isVisualizationScript(raw)) {
-      return <InteractiveCanvasCard source={raw} rawScript />;
+    const vizMode = resolveVisualizationMode(language, classList, raw);
+    if (vizMode) {
+      return <VisualizationHost mode={vizMode} source={raw} />;
     }
     return <CodeBlock language={language} raw={raw} preProps={props} />;
   },

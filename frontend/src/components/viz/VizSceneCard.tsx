@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState } from "react";
 import { Download, Maximize2, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
-import { CanvasPreviewContext } from "../InteractiveCanvasCard";
+import { CanvasPreviewContext } from "./CanvasPreviewContext";
 import { Modal } from "../Modal";
 import { FunctionPlotViz } from "./FunctionPlotViz";
 import { MatrixAttentionViz } from "./MatrixAttentionViz";

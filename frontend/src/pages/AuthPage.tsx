@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import "../styles/landing.css";
 import { AuthModal, DesktopAuth, type AuthMode } from "../components/landing/AuthModal";
 import { LandingBentoGrid } from "../components/landing/LandingBentoGrid";
 import { LandingEngineShowcase } from "../components/landing/LandingEngineShowcase";

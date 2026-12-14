@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
 import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
-import { CommandPalette } from "./components/CommandPalette";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { RouteFallback } from "./components/RouteFallback";
@@ -10,12 +9,11 @@ import { Spinner } from "./components/Spinner";
 import { Link } from "react-router-dom";
 import { OnboardingProvider } from "./components/OnboardingGuide";
 import { useAuth } from "./contexts/AuthContext";
-import { AuthPage } from "./pages/AuthPage";
 import { r7PlanEnabled } from "./utils/r7";
 
-// 首屏（首页）保持 eager：开屏不再多发动态 chunk 请求，也不会先闪骨架。
-// 其余页面按路由拆包，由 Layout 内容列里的 <Suspense> 兜底。
-import { HomePage } from "./pages/HomePage";
+const CommandPalette = lazy(() => import("./components/CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })));
+const AuthPage = lazy(() => import("./pages/AuthPage").then(({ AuthPage }) => ({ default: AuthPage })));
+const HomePage = lazy(() => import("./pages/HomePage").then(({ HomePage }) => ({ default: HomePage })));
 
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then(({ LibraryPage }) => ({ default: LibraryPage })));
 const DocumentDetailPage = lazy(() => import("./pages/DocumentDetailPage").then(({ DocumentDetailPage }) => ({ default: DocumentDetailPage })));
@@ -97,12 +95,26 @@ export function App() {
     );
   }
   if (authEnabled && !authenticated) {
-    return <AuthPage />;
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-dvh items-center justify-center bg-canvas text-sm text-muted">
+            <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
+          </div>
+        }
+      >
+        <AuthPage />
+      </Suspense>
+    );
   }
 
   return (
     <OnboardingProvider>
-    {searchOpen && <CommandPalette focusRequest={searchFocus} showHelp={searchHelp} onClose={() => setSearchOpen(false)} />}
+    {searchOpen && (
+      <Suspense fallback={null}>
+        <CommandPalette focusRequest={searchFocus} showHelp={searchHelp} onClose={() => setSearchOpen(false)} />
+      </Suspense>
+    )}
     <Routes>
       <Route element={<Layout onSearch={openSearch} />}>
         <Route index element={<HomePage />} />

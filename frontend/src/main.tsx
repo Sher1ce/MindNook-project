@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
@@ -7,10 +8,13 @@ import { PaperCompareProvider } from "./components/PaperComparePicker";
 import { QuickAskProvider } from "./components/quickAsk/QuickAskContext";
 import { ExamModeProvider } from "./components/exam/ExamMode";
 import { QuickAskFab } from "./components/quickAsk/QuickAskFab";
-import { QuickAskPanel } from "./components/quickAsk/QuickAskPanel";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { initTheme } from "./theme";
 import "./index.css";
+
+const QuickAskPanel = lazy(() =>
+  import("./components/quickAsk/QuickAskPanel").then(({ QuickAskPanel }) => ({ default: QuickAskPanel })),
+);
 
 initTheme();
 
@@ -41,7 +45,9 @@ function AppRoot() {
           <App />
           <InstallPrompt />
           <QuickAskFab />
-          <QuickAskPanel />
+          <Suspense fallback={null}>
+            <QuickAskPanel />
+          </Suspense>
         </QuickAskProvider>
       </ExamModeProvider>
     </PaperCompareProvider>
