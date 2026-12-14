@@ -17,6 +17,12 @@ export type SubjectActions = {
   onDelete: (subject: Subject) => void;
 };
 
+export type SubjectSelection = {
+  active: boolean;
+  selectedIds: Set<string>;
+  onToggle: (id: string) => void;
+};
+
 type Props = {
   groups: SubjectGroup[];
   metrics: Record<string, SubjectMetrics>;
@@ -26,6 +32,7 @@ type Props = {
   expandedCourses: string[];
   onToggleCourses: (id: string) => void;
   actions: SubjectActions;
+  selection?: SubjectSelection;
 };
 
 const COURSE_PREVIEW_COUNT = 2;
@@ -87,13 +94,14 @@ function SubjectCourses({ subject, courses, expanded, onToggle }: {
   );
 }
 
-function SubjectCard({ subject, metrics, courses, expanded, onToggleCourses, actions }: {
+function SubjectCard({ subject, metrics, courses, expanded, onToggleCourses, actions, selection }: {
   subject: Subject;
   metrics: SubjectMetrics | undefined;
   courses: Course[];
   expanded: boolean;
   onToggleCourses: () => void;
   actions: SubjectActions;
+  selection?: SubjectSelection;
 }) {
   const navigate = useNavigate();
   const href = `/subjects/${encodeURIComponent(subject.id)}`;
@@ -102,33 +110,63 @@ function SubjectCard({ subject, metrics, courses, expanded, onToggleCourses, act
   const mastery = metrics?.mastery;
   const due = metrics?.due ?? 0;
   const activity = parseActivity(metrics?.activity);
+  const selecting = Boolean(selection?.active);
+  const selected = Boolean(selecting && selection?.selectedIds.has(subject.id));
 
   return (
     <li
       data-subject={subject.id}
       style={subjectStyle(subject.id)}
       onClick={(event) => {
+        if (selecting) {
+          if (event.target instanceof Element && event.target.closest("input[type='checkbox']")) return;
+          selection?.onToggle(subject.id);
+          return;
+        }
         if (event.target instanceof Element && event.target.closest("a, button, [role='menu'], [role='menuitem']")) return;
         navigate(href);
       }}
-      className="flex min-w-0 cursor-pointer flex-col rounded-panel border border-line bg-ground p-4 transition-[border-color,box-shadow,transform] duration-150 hover:border-accent/50 hover:shadow-sm"
+      className={clsx(
+        "flex min-w-0 cursor-pointer flex-col rounded-panel border bg-ground p-4 transition-[border-color,box-shadow,transform] duration-150",
+        selected
+          ? "border-accent bg-surface/60 shadow-sm"
+          : "border-line hover:border-accent/50 hover:shadow-sm",
+      )}
     >
       <div className="flex items-start justify-between gap-2">
-        <h3 className="m-0 min-w-0 text-[17px] font-bold leading-6">
-          <Link to={href} className="flex min-h-9 items-start gap-2 py-1.5 text-text underline-offset-4 hover:underline">
-            <span aria-hidden="true" className="subject-dot mt-2" />
-            <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={subject.name}>{subject.name}</span>
-          </Link>
+        <h3 className="m-0 min-w-0 font-sans text-[15px] font-semibold leading-6 tracking-normal">
+          {selecting ? (
+            <span className="flex min-h-9 items-start gap-2 py-1.5 text-text">
+              <span aria-hidden="true" className="subject-dot mt-2" />
+              <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={subject.name}>{subject.name}</span>
+            </span>
+          ) : (
+            <Link to={href} className="flex min-h-9 items-start gap-2 py-1.5 text-text underline-offset-4 hover:underline">
+              <span aria-hidden="true" className="subject-dot mt-2" />
+              <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={subject.name}>{subject.name}</span>
+            </Link>
+          )}
         </h3>
-        <div className="shrink-0">
-          <ActionMenu label={`${subject.name}的操作`}>
-            <button disabled={actions.busy} onClick={() => actions.onEdit(subject)}>重命名 / 编辑</button>
-            <button disabled={actions.busy || subject.document_count === 0}
-              title={subject.document_count === 0 ? "先上传资料" : undefined}
-              onClick={() => actions.onArchive(subject)}>生成学科归档</button>
-            <button disabled={actions.busy} onClick={() => actions.onHistory(subject)}>归档历史</button>
-            <button disabled={actions.busy} className="text-negative" onClick={() => actions.onDelete(subject)}>删除</button>
-          </ActionMenu>
+        <div className="shrink-0 pt-1.5">
+          {selecting ? (
+            <input
+              type="checkbox"
+              checked={selected}
+              disabled={actions.busy}
+              aria-label={`选择学科「${subject.name}」`}
+              onChange={() => selection?.onToggle(subject.id)}
+              className="h-4 w-4 cursor-pointer accent-[var(--accent)]"
+            />
+          ) : (
+            <ActionMenu label={`${subject.name}的操作`}>
+              <button disabled={actions.busy} onClick={() => actions.onEdit(subject)}>重命名 / 编辑</button>
+              <button disabled={actions.busy || subject.document_count === 0}
+                title={subject.document_count === 0 ? "先上传资料" : undefined}
+                onClick={() => actions.onArchive(subject)}>生成学科归档</button>
+              <button disabled={actions.busy} onClick={() => actions.onHistory(subject)}>归档历史</button>
+              <button disabled={actions.busy} className="text-negative" onClick={() => actions.onDelete(subject)}>删除</button>
+            </ActionMenu>
+          )}
         </div>
       </div>
       {description && (
@@ -185,7 +223,7 @@ function SubjectCard({ subject, metrics, courses, expanded, onToggleCourses, act
   );
 }
 
-export function SubjectArchiveList({ groups, metrics, courses, collapsedGroups, onToggleGroup, expandedCourses, onToggleCourses, actions }: Props) {
+export function SubjectArchiveList({ groups, metrics, courses, collapsedGroups, onToggleGroup, expandedCourses, onToggleCourses, actions, selection }: Props) {
   return (
     <section aria-label="学科分组列表" className="min-w-0">
       <ul className="space-y-5">
@@ -208,7 +246,7 @@ export function SubjectArchiveList({ groups, metrics, courses, collapsedGroups, 
                 {group.subjects.map((subject) => (
                   <SubjectCard key={subject.id} subject={subject} metrics={metrics[subject.id]}
                     courses={courses[subject.id] ?? []} expanded={expandedCourses.includes(subject.id)}
-                    onToggleCourses={() => onToggleCourses(subject.id)} actions={actions} />
+                    onToggleCourses={() => onToggleCourses(subject.id)} actions={actions} selection={selection} />
                 ))}
               </ul>
             </li>

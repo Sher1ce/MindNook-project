@@ -30,8 +30,14 @@ export function SubjectsPage() {
   const [editor, setEditor] = useState<Subject | "new" | null>(null);
   const [history, setHistory] = useState<Subject | null>(null);
   const [archiveJob, setArchiveJob] = useState<ArchiveJob | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{ kind: "archive" | "delete"; subject: Subject } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: "archive" | "delete"; subject: Subject }
+    | { kind: "batch-delete"; ids: string[] }
+    | null
+  >(null);
   const [busy, setBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [expandedCourses, setExpandedCourses] = useState<string[]>([]);
   const selectedSubject = history ?? (editor === "new" ? null : editor);
@@ -71,11 +77,51 @@ export function SubjectsPage() {
     }
   }
 
+  async function removeBatch(ids: string[]) {
+    if (!ids.length || busy) return;
+    setBusy(true);
+    try {
+      const results = await Promise.allSettled(ids.map((id) => api.deleteSubject(id)));
+      const okCount = results.filter((r) => r.status === "fulfilled").length;
+      const failCount = results.length - okCount;
+      if (okCount > 0) {
+        toast(failCount > 0 ? `已删除 ${okCount} 个学科，${failCount} 个失败` : `已删除 ${okCount} 个学科`, failCount > 0 ? "error" : "success");
+      } else {
+        toast("批量删除失败，请稍后重试", "error");
+      }
+      setSelectedIds(new Set());
+      if (okCount === results.length) setSelecting(false);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const allSubjectIds = groups.flatMap((group) => group.subjects.map((subject) => subject.id));
+
   return (
     <>
       <PageHeader
         title="学科档案"
-        primaryAction={<Button onClick={() => setEditor("new")}><Plus size={16} aria-hidden="true" />新建学科</Button>}
+        primaryAction={
+          <div className="flex flex-wrap items-center gap-2">
+            {allSubjectIds.length > 0 && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setSelecting((prev) => {
+                    if (prev) setSelectedIds(new Set());
+                    return !prev;
+                  });
+                }}
+              >
+                {selecting ? "完成" : "批量管理"}
+              </Button>
+            )}
+            <Button onClick={() => setEditor("new")}><Plus size={16} aria-hidden="true" />新建学科</Button>
+          </div>
+        }
         overflowActions={<>
           <button onClick={() => setCollapsedGroups([])}>展开全部大类</button>
           <button onClick={() => setCollapsedGroups(groups.map((group) => group.id))}>收起全部大类</button>
@@ -113,26 +159,71 @@ export function SubjectsPage() {
           action={<Button variant="secondary" onClick={() => setEditor("new")}><Plus size={16} aria-hidden="true" />新建学科</Button>}
         />
       ) : (
-        <SubjectArchiveList
-          groups={groups}
-          metrics={metrics}
-          courses={coursesBySubject}
-          collapsedGroups={collapsedGroups}
-          onToggleGroup={(id) => setCollapsedGroups((old) => toggleValue(old, id))}
-          expandedCourses={expandedCourses}
-          onToggleCourses={(id) => setExpandedCourses((old) => toggleValue(old, id))}
-          actions={{
-            busy,
-            onEdit: setEditor,
-            onHistory: setHistory,
-            onArchive: (subject) => {
-              if (subject.document_count && !busy) setConfirmAction({ kind: "archive", subject });
-            },
-            onDelete: (subject) => {
-              if (!busy) setConfirmAction({ kind: "delete", subject });
-            },
-          }}
-        />
+        <>
+          {selecting && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-panel border border-line bg-surface px-4 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setSelectedIds(new Set(allSubjectIds))}
+                  className="text-xs font-medium text-accent hover:underline"
+                >
+                  全选当前（{allSubjectIds.length}）
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || selectedIds.size === 0}
+                  onClick={() => setSelectedIds(new Set())}
+                  className="text-xs text-muted hover:text-text disabled:opacity-40"
+                >
+                  清空
+                </button>
+                <span className="num text-xs text-muted">已选 {selectedIds.size} 项</span>
+              </div>
+              <Button
+                variant="secondary"
+                className="!min-h-8 !py-1 text-xs text-negative"
+                disabled={busy || selectedIds.size === 0}
+                onClick={() => setConfirmAction({ kind: "batch-delete", ids: Array.from(selectedIds) })}
+              >
+                删除选中 ({selectedIds.size})
+              </Button>
+            </div>
+          )}
+          <SubjectArchiveList
+            groups={groups}
+            metrics={metrics}
+            courses={coursesBySubject}
+            collapsedGroups={collapsedGroups}
+            onToggleGroup={(id) => setCollapsedGroups((old) => toggleValue(old, id))}
+            expandedCourses={expandedCourses}
+            onToggleCourses={(id) => setExpandedCourses((old) => toggleValue(old, id))}
+            selection={{
+              active: selecting,
+              selectedIds,
+              onToggle: (id) => {
+                setSelectedIds((old) => {
+                  const next = new Set(old);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                });
+              },
+            }}
+            actions={{
+              busy,
+              onEdit: setEditor,
+              onHistory: setHistory,
+              onArchive: (subject) => {
+                if (subject.document_count && !busy) setConfirmAction({ kind: "archive", subject });
+              },
+              onDelete: (subject) => {
+                if (!busy) setConfirmAction({ kind: "delete", subject });
+              },
+            }}
+          />
+        </>
       )}
       {editor && (
         <SubjectModal
@@ -149,16 +240,30 @@ export function SubjectsPage() {
       )}
       {confirmAction && (
         <ConfirmActionDialog
-          title={confirmAction.kind === "archive" ? "生成学科归档" : "删除学科"}
+          title={
+            confirmAction.kind === "archive"
+              ? "生成学科归档"
+              : confirmAction.kind === "batch-delete"
+                ? `删除 ${confirmAction.ids.length} 个学科`
+                : "删除学科"
+          }
           confirmLabel={confirmAction.kind === "archive" ? "开始生成" : "确认删除"}
-          danger={confirmAction.kind === "delete"}
-          description={confirmAction.kind === "archive"
-            ? `为“${confirmAction.subject.name}”生成学科归档？预计耗时 1–3 分钟，可离开页面，任务会在后台继续。`
-            : `确定删除学科“${confirmAction.subject.name}”？资料不会被删除，将移至未分类。`}
+          danger={confirmAction.kind !== "archive"}
+          description={
+            confirmAction.kind === "archive"
+              ? `为“${confirmAction.subject.name}”生成学科归档？预计耗时 1–3 分钟，可离开页面，任务会在后台继续。`
+              : confirmAction.kind === "batch-delete"
+                ? `确定删除选中的 ${confirmAction.ids.length} 个学科？资料不会被删除，将移至未分类。`
+                : `确定删除学科“${confirmAction.subject.name}”？资料不会被删除，将移至未分类。`
+          }
           onClose={() => setConfirmAction(null)}
-          onConfirm={() => confirmAction.kind === "archive"
-            ? startArchive(confirmAction.subject)
-            : remove(confirmAction.subject)}
+          onConfirm={() =>
+            confirmAction.kind === "archive"
+              ? startArchive(confirmAction.subject)
+              : confirmAction.kind === "batch-delete"
+                ? removeBatch(confirmAction.ids)
+                : remove(confirmAction.subject)
+          }
         />
       )}
     </>
