@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, PenTool, Quote, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, PenTool, Plus, Quote, Sparkles, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Document, ResearchMode, ResponseStyle, ThoughtDetail } from "../../api/types";
 import { imageAccept } from "../../utils/imageFiles";
@@ -184,6 +184,8 @@ export function AgentComposer({
   const toast = useToast();
   const reduceMotion = useReducedMotion();
   const [dragging, setDragging] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     images,
@@ -245,8 +247,15 @@ export function AgentComposer({
     if (dropped.length > 0) addFiles(dropped);
   }
 
+  const hasAttachmentsOrContext = contextTokens.length > 0 || images.length > 0 || Boolean(quotedText.trim());
+  const mobileWidthClass = (mobileToolsOpen || hasAttachmentsOrContext || draft.trim().length >= 16)
+    ? "w-full"
+    : (focused || draft.length > 0)
+      ? "w-[94%]"
+      : "w-[84%] max-w-[330px]";
+
   return (
-    <div className="agent-composer editorial-ui relative mx-auto w-full min-w-0 max-w-3xl">
+    <div className={`agent-composer editorial-ui relative mx-auto min-w-0 max-w-3xl transition-[width,max-width] duration-200 sm:w-full sm:max-w-3xl ${mobileWidthClass}`}>
       <div
         onDragOver={(event) => {
           if (disabled) return;
@@ -258,7 +267,7 @@ export function AgentComposer({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         data-dragging={dragging}
-        className="agent-composer-shell editorial-surface min-w-0 border border-line bg-ground"
+        className={`agent-composer-shell editorial-surface min-w-0 border border-line bg-ground ${!mobileToolsOpen && !hasAttachmentsOrContext ? "rounded-[24px] sm:rounded-panel" : ""}`}
       >
         <input
           ref={fileInputRef}
@@ -352,25 +361,64 @@ export function AgentComposer({
           </div>
         )}
 
-        <textarea
-          ref={textareaRef}
-          aria-label="输入问题"
-          rows={1}
-          className="agent-composer-field peer block max-h-[200px] min-h-[28px] w-full resize-none overflow-y-auto px-3 pb-1.5 pt-2.5 text-base leading-relaxed text-text caret-accent placeholder:text-muted sm:px-4 sm:text-[15px]"
-          value={draft}
-          placeholder="问一个学习问题，或粘贴图片…"
-          onChange={(event) => onDraftChange(event.target.value)}
-          onPaste={handlePaste}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              if (sending) return;
-              event.preventDefault();
-              triggerSend();
-            }
-          }}
-        />
-        <div className="mx-2 flex items-end gap-2 px-0.5 pb-1.5 pt-1 peer-focus:[&_.agent-send-hint]:visible sm:mx-3">
-          <div className="grid min-w-0 flex-1 grid-cols-2 items-center gap-1.5 sm:flex sm:flex-wrap">
+        <div className={mobileToolsOpen ? "block" : "flex flex-wrap items-end gap-1 px-1.5 py-1 sm:block sm:p-0"}>
+          {!mobileToolsOpen && (
+            <button
+              type="button"
+              aria-label="展开工具栏"
+              aria-expanded={false}
+              disabled={disabled}
+              onClick={() => setMobileToolsOpen(true)}
+              className="editorial-press relative order-1 mb-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted hover:bg-surface hover:text-text disabled:opacity-50 sm:hidden"
+            >
+              <Plus size={18} aria-hidden="true" />
+              {hasAttachmentsOrContext && (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <textarea
+            ref={textareaRef}
+            aria-label="输入问题"
+            rows={1}
+            className={`agent-composer-field peer block max-h-[200px] min-h-[28px] resize-none overflow-y-auto text-base leading-relaxed text-text caret-accent placeholder:text-muted sm:w-full sm:px-4 sm:pb-1.5 sm:pt-2.5 sm:text-[15px] ${
+              mobileToolsOpen
+                ? "w-full px-3 pb-1.5 pt-2.5"
+                : "order-2 min-w-0 flex-1 px-1.5 py-1.5"
+            }`}
+            value={draft}
+            placeholder="问一个学习问题，或粘贴图片…"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onPaste={handlePaste}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (sending) return;
+                event.preventDefault();
+                triggerSend();
+              }
+            }}
+          />
+          <div className={`peer-focus:[&_.agent-send-hint]:visible flex items-end gap-2 sm:mx-3 sm:px-0.5 sm:pb-1.5 sm:pt-1 ${
+            mobileToolsOpen ? "mx-2 px-0.5 pb-1.5 pt-1" : "order-3 shrink-0 pb-0.5 sm:mx-3"
+          }`}>
+            <div className={mobileToolsOpen
+              ? "grid min-w-0 flex-1 grid-cols-2 items-center gap-1.5 sm:flex sm:flex-wrap"
+              : "hidden min-w-0 flex-1 items-center gap-1.5 sm:flex sm:flex-wrap"
+            }>
+              {mobileToolsOpen && (
+                <button
+                  type="button"
+                  aria-label="收起工具栏"
+                  aria-expanded={true}
+                  onClick={() => setMobileToolsOpen(false)}
+                  className="editorial-press col-span-2 inline-flex min-h-8 items-center justify-center gap-1 rounded-control bg-surface px-2 text-[12px] font-medium text-muted hover:text-text sm:hidden"
+                >
+                  <X size={13} aria-hidden="true" />
+                  <span>收起选项</span>
+                </button>
+              )}
             <DockPopover label={scope.length ? `${scope.length} 份资料` : "参考资料"} active={scope.length > 0} disabled={disabled}>
               <p className="mb-2 text-[13px] text-muted">选择参考资料范围，留空时检索全部资料。</p>
               <ScopeDocumentPicker documents={documents} value={scope} onChange={onScopeChange} disabled={disabled} />
@@ -467,6 +515,7 @@ export function AgentComposer({
               </motion.span>
             </AnimatePresence>
           </motion.button>
+        </div>
         </div>
       </div>
     </div>
