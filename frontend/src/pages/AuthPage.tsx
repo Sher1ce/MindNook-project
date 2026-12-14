@@ -7,6 +7,7 @@ import { LandingNavbar } from "../components/landing/LandingNavbar";
 import { LandingFooter, LandingPlatforms } from "../components/landing/LandingPlatforms";
 
 const desktopDownloadUrl = "/downloads/MindNook-Windows-Desktop.zip";
+const androidDownloadUrl = "/downloads/MindNook-Android.apk";
 
 function isInsideDesktopShell() {
   return Boolean((window as Window & { pywebview?: unknown }).pywebview);
@@ -39,7 +40,7 @@ export function AuthPage() {
         <LandingHero onStart={openLogin} downloadUrl={desktopDownloadUrl} />
         <LandingBentoGrid />
         <LandingEngineShowcase />
-        <LandingPlatforms onStart={openRegistration} downloadUrl={desktopDownloadUrl} />
+        <LandingPlatforms onStart={openRegistration} downloadUrl={desktopDownloadUrl} androidDownloadUrl={androidDownloadUrl} />
       </main>
       <LandingFooter />
       {mode && <AuthModal initialMode={mode} onClose={() => setMode(null)} />}

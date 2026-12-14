@@ -14,9 +14,11 @@ export function LandingFooter() {
 export function LandingPlatforms({
   onStart,
   downloadUrl,
+  androidDownloadUrl,
 }: {
   onStart: () => void;
   downloadUrl: string;
+  androidDownloadUrl: string;
 }) {
   return (
     <div className="landing-wrap landing-section">
@@ -44,8 +46,10 @@ export function LandingPlatforms({
           <article className="landing-platform">
             <Smartphone className="landing-platform-icon" size={27} strokeWidth={1.5} aria-hidden="true" />
             <h3>Android 客户端</h3>
-            <p>为移动阅读与碎片时间复习设计的客户端正在筹备。</p>
-            <span className="landing-platform-detail landing-mini-tag">即将推出</span>
+            <p>为移动阅读与碎片时间复习设计的客户端，下载 APK 即可直接安装使用。</p>
+            <a className="landing-platform-detail landing-inline-link" href={androidDownloadUrl} download>
+              <Download size={16} aria-hidden="true" /> 下载 APK
+            </a>
           </article>
         </div>
       </section>
