@@ -5,6 +5,7 @@ import {
   ChevronDown, ChevronRight, FolderPlus, MoreHorizontal, PanelLeftClose, Pencil, Plus, Trash2, Move, X,
 } from "lucide-react";
 import { assignSubjectCategory, deleteCategory, type CategoryNode, type CategorizedSubject } from "../../api/categories";
+import { api } from "../../api/client";
 import { Button } from "../Button";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { Skeleton } from "../Skeleton";
@@ -71,8 +72,16 @@ export function CategoryTreePanel({
   const [editing, setEditing] = useState<EditState>(null);
   const [moving, setMoving] = useState<CategoryNode | null>(null);
   const [assigning, setAssigning] = useState<CategorizedSubject | null>(null);
-  const [confirming, setConfirming] = useState<{ kind: "delete"; node: CategoryNode } | { kind: "unassign"; subject: CategorizedSubject } | null>(null);
+  const [confirming, setConfirming] = useState<
+    | { kind: "delete"; node: CategoryNode }
+    | { kind: "unassign"; subject: CategorizedSubject }
+    | { kind: "batch-delete-subjects"; ids: string[] }
+    | null
+  >(null);
   const [busy, setBusy] = useState(false);
+  const [managingUnassigned, setManagingUnassigned] = useState(false);
+  const [unassignedQuery, setUnassignedQuery] = useState("");
+  const [selectedUnassigned, setSelectedUnassigned] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     if (seeded.current || !categories.length) return;
@@ -159,7 +168,35 @@ export function CategoryTreePanel({
     }
   }
 
+  async function batchDeleteSubjects(ids: string[]) {
+    if (!ids.length) return;
+    setBusy(true);
+    try {
+      const results = await Promise.allSettled(ids.map((id) => api.deleteSubject(id)));
+      const okCount = results.filter((r) => r.status === "fulfilled").length;
+      const failCount = results.length - okCount;
+      if (okCount > 0) {
+        toast(failCount > 0 ? `已删除 ${okCount} 个学科，${failCount} 个失败` : `已删除 ${okCount} 个未分类学科`, failCount > 0 ? "error" : "success");
+      } else {
+        toast("删除失败，请稍后重试", "error");
+      }
+      setSelectedUnassigned(new Set());
+      if (okCount === results.length) {
+        setManagingUnassigned(false);
+      }
+      await onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const unassigned = subjects.filter((subject) => !subject.category_id);
+  const needle = unassignedQuery.trim().toLowerCase();
+  const visibleUnassigned = needle
+    ? unassigned.filter((subject) => subject.name.toLowerCase().includes(needle))
+    : unassigned;
+  const visibleSelectedCount = visibleUnassigned.filter((s) => selectedUnassigned.has(s.id)).length;
+  const allVisibleSelected = visibleUnassigned.length > 0 && visibleSelectedCount === visibleUnassigned.length;
   // 根节点要覆盖全部学科/资料；未分类学科不在任何分类的聚合计数里，单独补上。
   const totals = rootCounts(categories);
   for (const subject of unassigned) {
@@ -281,18 +318,123 @@ export function CategoryTreePanel({
             )}
             {unassigned.length > 0 && (
               <div className="mt-3 border-t border-line pt-2">
-                <p className="px-2 pb-1 text-[12px] text-muted">未分类学科（{unassigned.length}）</p>
-                {unassigned.map((subject) => (
-                  <div key={subject.id} className="flex items-center gap-2 rounded-row px-2 py-1 hover:bg-surface">
-                    <span className="subject-dot shrink-0" style={subjectStyle(subject.id)} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate text-[13px]" title={subject.name}>{subject.name}</span>
-                    <button type="button" disabled={busy} onClick={() => setAssigning(subject)}
-                      aria-label={`把「${subject.name}」移动到分类`}
-                      className="shrink-0 rounded-control px-2 py-1 text-[12px] text-accent hover:bg-ground disabled:opacity-50">
-                      归类
+                <div className="flex items-center justify-between gap-2 px-2 pb-1">
+                  <p className="text-[12px] text-muted">未分类学科（{unassigned.length}）</p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setManagingUnassigned((prev) => {
+                        if (prev) {
+                          setSelectedUnassigned(new Set());
+                          setUnassignedQuery("");
+                        }
+                        return !prev;
+                      });
+                    }}
+                    className="rounded-control px-1.5 py-0.5 text-[12px] font-medium text-accent hover:bg-surface disabled:opacity-50"
+                  >
+                    {managingUnassigned ? "完成" : "管理"}
+                  </button>
+                </div>
+
+                {(managingUnassigned || unassigned.length > 10) && (
+                  <div className="px-2 pb-1.5">
+                    <input
+                      type="search"
+                      value={unassignedQuery}
+                      onChange={(event) => setUnassignedQuery(event.target.value)}
+                      placeholder="筛选未分类学科…"
+                      aria-label="筛选未分类学科"
+                      className="h-7 w-full rounded-control border border-line bg-ground px-2 text-[12px] text-text placeholder:text-muted focus:border-accent focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {managingUnassigned && (
+                  <div className="mx-2 mb-1.5 flex items-center justify-between gap-2 rounded-row border border-line bg-surface px-2 py-1.5 text-[12px]">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-text">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        disabled={busy || visibleUnassigned.length === 0}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setSelectedUnassigned((old) => {
+                            const next = new Set(old);
+                            for (const item of visibleUnassigned) {
+                              if (checked) next.add(item.id);
+                              else next.delete(item.id);
+                            }
+                            return next;
+                          });
+                        }}
+                      />
+                      <span>全选 ({selectedUnassigned.size})</span>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busy || selectedUnassigned.size === 0}
+                      onClick={() =>
+                        setConfirming({
+                          kind: "batch-delete-subjects",
+                          ids: Array.from(selectedUnassigned),
+                        })
+                      }
+                      className="rounded-control px-2 py-0.5 font-medium text-negative hover:bg-ground disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      删除选中
                     </button>
                   </div>
-                ))}
+                )}
+
+                {visibleUnassigned.length === 0 ? (
+                  <p className="px-2 py-2 text-[12px] text-muted">没有匹配的未分类学科</p>
+                ) : (
+                  visibleUnassigned.map((subject) => {
+                    const checked = selectedUnassigned.has(subject.id);
+                    const toggleItem = () => {
+                      setSelectedUnassigned((old) => {
+                        const next = new Set(old);
+                        if (next.has(subject.id)) next.delete(subject.id);
+                        else next.add(subject.id);
+                        return next;
+                      });
+                    };
+                    return (
+                      <div
+                        key={subject.id}
+                        className={clsx(
+                          "flex items-center gap-2 rounded-row px-2 py-1 hover:bg-surface",
+                          managingUnassigned && "cursor-pointer",
+                          managingUnassigned && checked && "bg-surface",
+                        )}
+                        onClick={managingUnassigned ? toggleItem : undefined}
+                      >
+                        {managingUnassigned ? (
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={busy}
+                            aria-label={`选择「${subject.name}」`}
+                            onChange={toggleItem}
+                            onClick={(event) => event.stopPropagation()}
+                          />
+                        ) : (
+                          <span className="subject-dot shrink-0" style={subjectStyle(subject.id)} aria-hidden="true" />
+                        )}
+                        <span className="min-w-0 flex-1 truncate text-[13px]" title={subject.name}>{subject.name}</span>
+                        {!managingUnassigned && (
+                          <button type="button" disabled={busy} onClick={() => setAssigning(subject)}
+                            aria-label={`把「${subject.name}」移动到分类`}
+                            className="shrink-0 rounded-control px-2 py-1 text-[12px] text-accent hover:bg-ground disabled:opacity-50">
+                            归类
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             )}
           </>
@@ -369,13 +511,29 @@ export function CategoryTreePanel({
         <SubjectAssignDialog subject={assigning} categories={categories} onClose={() => setAssigning(null)} onSaved={onChanged} />
       )}
       {confirming && <ConfirmActionDialog
-        title={confirming.kind === "delete" ? "删除分类" : "移出分类"}
-        confirmLabel={confirming.kind === "delete" ? "确认删除" : "确认移出"}
-        description={confirming.kind === "delete"
-          ? `确定删除分类「${confirming.node.name}」？此操作无法撤销。`
-          : `确定将学科「${confirming.subject.name}」移出分类？学科及其资料将保留，可在未分类学科中找到。`}
+        title={
+          confirming.kind === "delete"
+            ? "删除分类"
+            : confirming.kind === "batch-delete-subjects"
+              ? `删除 ${confirming.ids.length} 个未分类学科`
+              : "移出分类"
+        }
+        confirmLabel={confirming.kind === "unassign" ? "确认移出" : "确认删除"}
+        description={
+          confirming.kind === "delete"
+            ? `确定删除分类「${confirming.node.name}」？此操作无法撤销。`
+            : confirming.kind === "batch-delete-subjects"
+              ? `确定删除选中的 ${confirming.ids.length} 个未分类学科？其下课程与学习记录将一并移除，此操作无法撤销。`
+              : `确定将学科「${confirming.subject.name}」移出分类？学科及其资料将保留，可在未分类学科中找到。`
+        }
         onClose={() => setConfirming(null)}
-        onConfirm={() => confirming.kind === "delete" ? remove(confirming.node) : unassign(confirming.subject)}
+        onConfirm={() =>
+          confirming.kind === "delete"
+            ? remove(confirming.node)
+            : confirming.kind === "batch-delete-subjects"
+              ? batchDeleteSubjects(confirming.ids)
+              : unassign(confirming.subject)
+        }
       />}
     </div>
   );
