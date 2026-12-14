@@ -120,16 +120,21 @@ def test_inspect_upload_page_thresholds(client, monkeypatch, pages, large, over_
     assert result["estimated_minutes"] > 0
 
 
-def test_inspect_upload_size_thresholds(client):
+def test_inspect_upload_size_thresholds(client, monkeypatch):
     for size in (10 * _MIB, 10 * _MIB + 1):
         result = client.post(_DOCUMENTS + "/inspect-upload", files={"file": ("notes.txt", b"x" * size)}).json()
         assert result["page_count"] is None
         assert result["large_warning"] is (size > 10 * _MIB)
         assert result["needs_split"] is result["exceeds_single_limit"] is False
     start, end = _pdf(1).rsplit(b"startxref", 1)
-    padding = b"%" + b"x" * (25 * _MIB - len(start) - len(end) - len(b"startxref") - 1) + b"\n"
+    maximum = 11 * _MIB
+    monkeypatch.setattr(limits, "MAX_DOCUMENT_BYTES", maximum)
+    padding = b"%" + b"x" * (maximum - len(start) - len(end) - len(b"startxref") - 1) + b"\n"
     content = start + padding + b"startxref" + end
-    assert len(content) == 25 * _MIB + 1
+    assert len(content) == maximum + 1
+    at_limit = start + padding[:-2] + b"\n" + b"startxref" + end
+    result = client.post(_DOCUMENTS + "/inspect-upload", files={"file": ("limit.pdf", at_limit)}).json()
+    assert result["needs_split"] is result["exceeds_single_limit"] is False
     response = client.post(_DOCUMENTS + "/inspect-upload", files={"file": ("large.pdf", content)})
     assert response.status_code == 200, response.text
     result = response.json()

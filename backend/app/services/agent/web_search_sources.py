@@ -17,8 +17,8 @@ class SearchError(Exception):
     pass
 
 
-class _FreeSearchError(SearchError, SearchNotConfigured):
-    """Preserve the legacy missing-Tavily exception on total provider failure."""
+class _FreeSearchError(SearchNotConfigured, SearchError):
+    """FastAPI chooses the first handler in MRO: no key and no free service means 503."""
 
 
 _PUBLIC_SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="public-search")

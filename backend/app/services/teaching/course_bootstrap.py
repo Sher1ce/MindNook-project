@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from time import monotonic
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -23,8 +24,8 @@ from ...schemas.course_bootstrap import (
     AttachMaterialIn, AttachMaterialOut, BootstrapPointOut, CourseBootstrapIn, CourseBootstrapOut,
 )
 from .course_evidence import checked_citations, cited_lesson, course_evidence, validate_sources
-from .course_generation import course_generation, course_json_object, request_course_json, time_left
-from .course_planning import GENERAL_BOUNDARY, general_course_plan
+from .course_generation import CourseGenerationTimeout, course_generation, course_json_object, request_course_json, time_left
+from .course_planning import GENERAL_BOUNDARY, general_course_plan, lesson_count_for, topic_draft
 from .courses import (
     _detach_hits,
     _existing_course,
@@ -260,7 +261,24 @@ def _bootstrap_course(db: Session, body: CourseBootstrapIn, user_id: str, doc_id
     no_material = not (toc_text or exam_text or sources)
     general_knowledge = no_material and (general or not body.isbn)
     if general_knowledge:
-        plan = _general_course_plan(body, deadline)
+        # Synchronous legacy authoring must leave room for the transaction.
+        remaining = time_left(deadline)
+        planning_deadline = deadline - min(5.0, remaining / 4)
+        if general and not from_tool:
+            # The legacy generate endpoint also waits for lesson prose.
+            planning_deadline = min(planning_deadline, monotonic() + 45.0)
+        try:
+            plan = _general_course_plan(body, planning_deadline)
+        except CourseGenerationTimeout:
+            if not general or from_tool:
+                raise
+            time_left(deadline)
+            draft = topic_draft(body.title or body.goal, lesson_count_for(body.duration_hours))
+            plan = {"title": draft.title, "description": draft.description, "coverage_gaps": draft.coverage_gaps,
+                    "degraded": True, "partial_fallback": True, "activity_only": True,
+                    "lessons": [{"title": item.title, "objectives": item.objectives,
+                                 "content_md": f"{draft.description}\n\n{item.objectives[0]}。请写下一个例子和一个疑问。"}
+                                for item in draft.lessons]}
     else:
         messages = [{"role": "system", "content": BOOTSTRAP_PROMPT},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
@@ -362,6 +380,8 @@ def _bootstrap_course(db: Session, body: CourseBootstrapIn, user_id: str, doc_id
         db.add(lesson)
         db.flush()
 
+        if plan.get("activity_only"):
+            continue
         kp_defs = item.get("knowledge_points") or [{"name": f"{l_title[:18]}核心要点", "summary": l_title, "importance": 4}]
         for kp_order, kp_def in enumerate(kp_defs):
             kp_name = str(kp_def.get("name") or l_title).strip()[:200]

@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import select
 
-from app.models import UserWord, WordReview, now
+from app.models import WordReview, now
 from app.config import get_settings
 from app.services.review import wordbook as service
 from app.services.agent import websearch
@@ -110,7 +110,13 @@ def test_lookup_offline_and_web(client, monkeypatch):
     assert client.post("/api/words/lookup", json={"word": "abandon"}).json()["web"] == []
     assert client.post("/api/words/lookup", json={"word": "zzunknownzz"}).status_code == 503
     monkeypatch.setattr(get_settings(), "tavily_api_key", "fake")
+    def unavailable(query):
+        raise websearch.SearchError("上游搜索失败")
+
+    monkeypatch.setattr(websearch, "search_web", unavailable)
+    assert client.post("/api/words/lookup", json={"word": "zzunknownzz"}).status_code == 502
     calls = []
+
     def fake(query):
         calls.append(query)
         return [{"title": "释义", "url": "https://example.org", "snippet": "解释"}]

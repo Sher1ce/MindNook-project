@@ -153,7 +153,7 @@ def source_hits(db, document):
     # Plain snapshots keep ORM/session state out of background model calls and
     # bound legacy chunks that predate the current 900-character chunker.
     hits = [Hit(SimpleNamespace(document_id=chunk.document_id, locator=chunk.locator,
-                                text=chunk.text[:per_chunk]), document.title) for chunk in chunks]
+                                heading=chunk.heading, text=chunk.text[:per_chunk]), document.title) for chunk in chunks]
     return hits, truncated
 
 

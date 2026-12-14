@@ -90,7 +90,7 @@ def find_answer_key(db, question, document_ids=None):
     if not features and not exact_route:
         return None
     best = None
-    for hit in retrieve(db, stem, document_ids, k=30):
+    for hit in retrieve(db, stem, document_ids, k=30, include_answer_keys=True):
         chunk = hit.chunk
         # Recheck ownership even when retrieval is supplied by a different backend.
         doc = db.scalar(select(Document).where(

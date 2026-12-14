@@ -18,7 +18,7 @@ from .course_evidence import (
     V4_SOURCE_LIMIT, course_topics, outline_sources, v4_documents, v4_scope_version, validate_sources,
 )
 from .course_generation import CourseGenerationTimeout, time_left
-from .course_planning import GENERAL_BOUNDARY, GROUNDED_BOUNDARY, outline_v4
+from .course_planning import GENERAL_BOUNDARY, GROUNDED_BOUNDARY, outline_v4, topic_draft
 from .course_selection import GLOBAL_TOPIC_LIMIT, LIGHTWEIGHT_LESSONS, resolve_adaptive_spec
 
 # Ten seconds is the normal latency target. Leave room for a corrective pass
@@ -27,7 +27,7 @@ OUTLINE_SECONDS = 25.0
 
 
 def _write_outline(db, body, spec, user_id, title, goal, document_ids, original_scope, outline, hits, deadline, on_write,
-                   *, candidate_count):
+                   *, candidate_count, degraded):
     db.commit()
     connection = db.connection()
     if connection.dialect.name == "sqlite":
@@ -62,7 +62,8 @@ def _write_outline(db, body, spec, user_id, title, goal, document_ids, original_
             course_spec=spec.model_dump(), title=title or outline.title, description=outline.description,
             subject_id=body.subject_id, source_document_ids=document_ids, goal=goal or None,
             total_lessons=count, status="draft", grounding_mode=mode,
-            bootstrap_meta={"scope_boundary": GROUNDED_BOUNDARY if document_ids else GENERAL_BOUNDARY,
+            bootstrap_meta={**({"degraded": True, "partial_fallback": True} if degraded else {}),
+                            "scope_boundary": GROUNDED_BOUNDARY if document_ids else GENERAL_BOUNDARY,
                             "coverage_gaps": gaps[:8], "duration_hours": spec.duration_hours,
                             "learner_level": spec.learner_level},
         )
@@ -125,12 +126,22 @@ def _plan_and_save(db, body, user_id, deadline, on_write):
     else:
         sources, hits, introductions = [], [], []
     db.commit()
-    outline = outline_v4(
-        title=title, goal=goal, spec=spec, subject=subject, sources=sources,
-        introductions=introductions, model=get_course_writer, deadline=deadline,
-    )
+    # Leave time to save a local plan if the topic planner times out.
+    planning_deadline = deadline if document_ids else deadline - min(4.0, time_left(deadline) / 4)
+    degraded = False
+    try:
+        outline = outline_v4(
+            title=title, goal=goal, spec=spec, subject=subject, sources=sources,
+            introductions=introductions, model=get_course_writer, deadline=planning_deadline,
+        )
+    except (TimeoutError, TimeoutException, APITimeoutError):
+        if document_ids:
+            raise
+        time_left(deadline)
+        outline = topic_draft(title or goal, spec.target_lessons)
+        degraded = True
     return _write_outline(db, body, spec, user_id, title, goal, document_ids, original_scope, outline, hits, deadline,
-                          on_write, candidate_count=candidate_count)
+                          on_write, candidate_count=candidate_count, degraded=degraded)
 
 
 def create_v4_detail(engine, body, deadline, *, on_write=None):

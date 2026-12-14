@@ -58,7 +58,7 @@ def test_drawn_fraction_bar_inserts_value_in_question_baseline():
 
 
 def test_regular_prose_is_not_inferred_as_fraction():
-    assert [l['text'] for l in rebuild_lines([glyph('第一行正文', 0), glyph('第二行正文', 0, 30)])] == ['第一行正文', '第二行正文']
+    assert [line['text'] for line in rebuild_lines([glyph('第一行正文', 0), glyph('第二行正文', 0, 30)])] == ['第一行正文', '第二行正文']
 
 
 @pytest.mark.parametrize('code', [0xF0F6, 0xE001, 0xF0001, 0x100001])
@@ -197,17 +197,21 @@ def test_reparse_success_exposes_quality_and_section(client, document, monkeypat
 def test_reparse_rolls_back_old_chunks_fts_and_warnings(client, document, db_session, monkeypatch, failure):
     previous = list(db_session.execute(select(Chunk.id, Chunk.text).where(Chunk.document_id == document['id'])))
     previous_fts = list(db_session.execute(text('SELECT * FROM chunk_fts')))
-    doc = db_session.get(Document, document['id']); doc.warnings = ['旧警告']; db_session.commit()
+    doc = db_session.get(Document, document['id'])
+    doc.warnings = ['旧警告']
+    db_session.commit()
     if failure == 'parse':
         monkeypatch.setattr(documents, 'parse_file', lambda *a: (_ for _ in ()).throw(ParseError('损坏')))
     else:
         from app.services.materials import curation_changes
 
-        original = curation_changes.retire_chunks
-        def fail_after_delete(session, identifier):
-            original(session, identifier)
+        # Unchanged input repairs FTS in place and skips replacement.
+        monkeypatch.setattr(documents, 'parse_file', lambda *a: [ParsedPage('更新后的文档正文', 'p.1')])
+        original = curation_changes._fts
+        def fail_after_insert(session, chunk):
+            original(session, chunk)
             raise RuntimeError('insert failure')
-        monkeypatch.setattr(curation_changes, 'retire_chunks', fail_after_delete)
+        monkeypatch.setattr(curation_changes, '_fts', fail_after_insert)
     response = client.post(f"/api/documents/{document['id']}/reparse")
     assert response.status_code == 422 and '原有片段已保留' in response.text
     db_session.expire_all()
@@ -218,7 +222,9 @@ def test_reparse_rolls_back_old_chunks_fts_and_warnings(client, document, db_ses
 
 
 def test_reparse_ownership_and_busy_state(client, document, db_session, monkeypatch):
-    doc = db_session.get(Document, document['id']); doc.status = 'processing'; db_session.commit()
+    doc = db_session.get(Document, document['id'])
+    doc.status = 'processing'
+    db_session.commit()
     assert client.post(f"/api/documents/{doc.id}/reparse").status_code == 409
     monkeypatch.setattr(get_settings(), 'default_user_id', 'other')
     assert client.post(f"/api/documents/{doc.id}/reparse").status_code == 404
@@ -228,9 +234,11 @@ def test_section_route_hits_pure_answers_before_archive(client, db_session):
     original = client.post('/api/documents/text', json={'title': '习题答案', 'text': '习题1.3\n1.取δ=min(1,2ε)\n2.下一题\n习题1.5\n1.（2）(2)/(3)'}).json()
     client.post('/api/documents/text', json={'title': '归档摘要', 'text': '第一章 1.3 节第1题的答案是什么？'*20})
     query = '第一章 1.3 节第1题的答案是什么？'
-    hits = retrieve(db_session, query, k=3)
+    assert all(h.chunk.document_id != original['id'] for h in retrieve(db_session, query, k=3))
+    hits = retrieve(db_session, query, k=3, include_answer_keys=True)
     assert hits[0].chunk.document_id == original['id'] and hits[0].chunk.section_id == '1.3'
-    assert all(h.chunk.section_id == '1.5' for h in retrieve(db_session, '答案', section_filter='1.5'))
+    filtered = retrieve(db_session, '答案', section_filter='1.5', include_answer_keys=True)
+    assert filtered and all(h.chunk.section_id == '1.5' for h in filtered)
     result = find_answer_key(db_session, query, [original['id']])
     assert result and '取δ=min' in result['quote'] and '下一题' not in result['quote']
 
@@ -251,7 +259,8 @@ def test_new_columns_migration_is_repeatable(client):
         connection.execute(text('ALTER TABLE chunks DROP COLUMN section_id'))
         connection.execute(text('ALTER TABLE chunks DROP COLUMN source'))
         connection.execute(text('ALTER TABLE documents DROP COLUMN warnings'))
-    db.init_db(); db.init_db()
+    db.init_db()
+    db.init_db()
     with db.engine.connect() as connection:
         assert {'source', 'section_id'} <= {r[1] for r in connection.execute(text('PRAGMA table_info(chunks)'))}
         assert 'warnings' in {r[1] for r in connection.execute(text('PRAGMA table_info(documents)'))}

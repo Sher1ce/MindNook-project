@@ -12,7 +12,7 @@ from ...schemas.course_planning import CourseV4Outline
 from ...schemas.teaching import CourseOutline, GeneratedCourseLessons
 from ..platform import prompts
 from .course_evidence import checked_citations, cited_lesson, teaching_terms
-from .course_generation import complete_course_text, course_json_object, request_course_json, time_left
+from .course_generation import CourseGenerationTimeout, complete_course_text, course_json_object, request_course_json, time_left
 from .course_quality import validate_lesson, validate_objectives
 from .course_selection import LIGHTWEIGHT_LESSONS, outline_label_key, planning_view
 from .course_unit_planning import UNIT_OUTLINE_PROMPT, expand_unit_outline, fake_unit_outline, topic_cards
@@ -133,6 +133,28 @@ def _bounded_v4_messages(prompt, payload):
     if len(messages[1]["content"].encode()) > limit:
         raise HTTPException(422, "建课偏好过长，请精简学习目标或备注")
     return messages
+
+
+def topic_draft(topic: str, count: int) -> CourseV4Outline:
+    """Plan learning activities only. No claims about the topic or invented references."""
+    stages = (
+        "识别核心概念", "说明前置条件", "区分相近概念", "写出关键定义",
+        "解释基本原理", "描述概念间的关系", "判断必要条件", "构造简单示例",
+        "分析典型示例", "写出操作步骤", "解释关键步骤", "检查中间结果",
+        "判断适用范围", "分析边界条件", "构造反例", "比较两种方法",
+        "识别常见错误", "改写错误示例", "设计自测问题", "验证解题过程",
+        "选择应用场景", "设计实践任务", "评估实践结果", "归纳迁移方法",
+    )
+    topic = " ".join(topic.split())[:200]
+    lessons = []
+    for i in range(count):
+        stage = stages[round(i * (len(stages) - 1) / (count - 1))]
+        focus = f"{topic[:24]} · {stage}"
+        lessons.append({"title": focus, "objectives": [f"围绕「{topic[:100]}」{stage}"],
+                        "assessment_focus": focus, "knowledge_points": [focus]})
+    notice = "[通用] 大纲生成超时，已按学习目标提供学习步骤草稿，尚未核对教材。"
+    return _outline({"title": topic, "description": notice, "coverage_gaps": [notice],
+                     "lessons": lessons}, count, [], schema=CourseV4Outline)
 
 
 def outline_v4(*, title, goal, spec, subject, sources, introductions, model, deadline) -> CourseV4Outline:
@@ -409,8 +431,8 @@ def general_course_plan(body, *, primary, deadline):
                                             "importance": 3}]}
                      for item, planned in zip(generated, outline.lessons, strict=True)]
             degraded = False
-        except HTTPException as exc:
-            if exc.status_code not in {502, 503}:
+        except (HTTPException, CourseGenerationTimeout) as exc:
+            if isinstance(exc, HTTPException) and exc.status_code not in {502, 503}:
                 raise
             items = [_draft(item.title, item.objectives) for item in outline.lessons]
             degraded = True
