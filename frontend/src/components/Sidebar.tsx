@@ -81,7 +81,8 @@ type NavigationProps = {
 function Navigation({
   health, checked: _checked, collapsed = false, onToggleCollapse, onSearch, mobile = false, onNavigate, closeButton,
 }: NavigationProps & { mobile?: boolean; onNavigate?: () => void; closeButton?: ReactNode }) {
-  const { pathname, search } = useLocation();
+  const routerLocation = useLocation();
+  const { pathname, search } = routerLocation;
   const navigate = useNavigate();
   const toast = useToast();
   const { authEnabled, user, quota, logout } = useAuth();
@@ -453,7 +454,20 @@ function Navigation({
           </details>
         )}
         <div className={slim ? "space-y-0.5" : "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1"}>
-          <NavLink to="/settings" state={{ backgroundLocation: location }} title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
+          <NavLink
+            to="/settings"
+            state={{
+              backgroundLocation: {
+                pathname: routerLocation.pathname,
+                search: routerLocation.search,
+                hash: routerLocation.hash,
+              },
+            }}
+            title="设置"
+            aria-label="设置"
+            className={linkClass}
+            onClick={onNavigate}
+          >
             <Settings size={15} className="shrink-0" aria-hidden="true" />
             <span className={labelClass}>设置</span>
           </NavLink>
