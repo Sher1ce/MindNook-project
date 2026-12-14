@@ -142,7 +142,7 @@ def _stream_reply(stream, deadline, on_delta=None, *, allow_tools=True):
             choice = event.choices[0]
             parts = choice.delta.tool_calls or ()
             tool_frame = bool(parts) or choice.finish_reason == "tool_calls"
-            if tool_frame and (not allow_tools or text_started):
+            if tool_frame and not allow_tools:
                 raise LLMError("正文回复中出现了意外的工具调用")
             if choice.delta.content and not (tool_frame or calls):
                 content = choice.delta.content

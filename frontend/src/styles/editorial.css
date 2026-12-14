@@ -116,15 +116,17 @@ html { -webkit-tap-highlight-color: transparent; }
 .agent-user-bubble { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .agent-thinking-live[data-shimmer] { position: relative; }
+  .agent-thinking-live[data-shimmer] { position: relative; display: inline-block; }
   .agent-thinking-live[data-shimmer]::after {
     content: attr(data-shimmer) / "";
     position: absolute;
     inset: 0;
     overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
     color: transparent;
     background: linear-gradient(105deg, transparent 5%, var(--accent), transparent 95%);
+    -webkit-background-clip: text;
     background-clip: text;
     pointer-events: none;
     animation: agent-thinking-shimmer 1.6s var(--ease-out) infinite alternate;

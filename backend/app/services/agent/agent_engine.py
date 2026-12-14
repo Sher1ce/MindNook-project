@@ -20,7 +20,10 @@ from .ai_contract import (
     CODE_FORBIDDEN, CODE_INVALID_ARGS, COURSE_CREATE_TOOL_TIMEOUT_SECONDS, DEFAULT_TOOL_TIMEOUT_SECONDS,
     STATUS_OK, STATUS_UNAVAILABLE, ToolBudget, error_envelope, result_envelope, utc_now_iso,
 )
-from .agent_stream import ask_model, final_chunks, planning_reply, remaining
+from .agent_stream import (
+    ask_model, bind_citations as _bind_citations, final_chunks, follow_up_tools,
+    planning_reply, remaining, visible_citations as _visible_citations,
+)
 from .ai_tool_router import select_tool_labels
 from .chat_context import CHAT_INTENT_RULES
 from .course_intent import CourseTurn, is_defaults_confirmation
@@ -219,35 +222,7 @@ def _fit_trace(base, exchanges) -> list[dict] | None:
     return messages
 
 
-def _bind_citations(result: dict, indices: dict, next_index: int) -> int:
-    # Only called on the built-in search_chunks projection. IDs and locators come from its DB rows.
-    for item in (result.get("data") or {}).get("items", []):
-        doc_id, locator = item.get("doc_id"), item.get("locator")
-        if not (isinstance(doc_id, str) and doc_id and isinstance(locator, str) and locator.strip()):
-            continue
-        key = (doc_id, locator, item["text"][:200])
-        if key not in indices:
-            indices[key] = next_index
-            next_index += 1
-        item["citation_index"] = indices[key]
-    return next_index
 
-
-def _visible_citations(messages: list[dict], initial_count: int) -> dict:
-    citations = {}
-    chunk_calls = {call["id"] for message in messages for call in message.get("tool_calls", [])
-                   if call["function"]["name"] == "search_chunks"}
-    for message in messages:
-        if message["role"] == "tool" and message["tool_call_id"] in chunk_calls:
-            data = json.loads(message["content"]).get("data")
-            if not isinstance(data, dict):
-                continue
-            for item in data.get("items", []):
-                index = item.get("citation_index") if isinstance(item, dict) else None
-                if isinstance(index, int) and index > initial_count:
-                    citations[index] = {"index": index, "document_id": item["doc_id"], "locator": item["locator"],
-                                        "document_title": item["title"], "quote": item["text"][:200]}
-    return citations
 
 
 def _run_batch(requests, pending, deadline, *, budget, user_id, factory, scope, config=None, on_stage=None, course_turn=None):
@@ -428,20 +403,35 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                            _visible_citations(transcript, initial_count), degraded_reason,
                            tuple(emitted_drills), tuple(emitted_actions), metadata, web_sources)
 
-    has_action_tools = bool(allowed & {
-        "create_study_course", "save_text_to_library", "update_course_outline",
-        "upsert_lesson_content", "workspace_write", "save_note_or_card_draft",
-    })
+    has_action_tools = bool(allowed & {"create_study_course", "save_text_to_library", "update_course_outline",
+                                       "upsert_lesson_content", "workspace_write", "save_note_or_card_draft"})
     can_stream = stream and not need_ocr and not restricted and not has_action_tools and supports_delta_streaming(chat)
+
+    def follow_up_after_preamble(calls):
+        nonlocal next_index
+        box = [next_index]
+        def run_b(rq, pd):
+            return _run_batch(rq, pd, planning_deadline, budget=budget, user_id=user_id, factory=factory,
+                              scope=scope, config=harness_config, course_turn=CourseTurn(question or "", session_id))
+        def ask_f(tr):
+            return ask(tr, deadline, final_temperature, allow_tools=False, incremental=True)
+        yield from follow_up_tools(
+            calls, valid_id=_TOOL_ID.fullmatch, valid_name=_TOOL_NAME.fullmatch, cap=cap,
+            make_request=lambda c: _request(c, allowed), pending_result=_pending_result, fit_trace=_fit_trace,
+            base=base, exchanges=exchanges, run_batch=run_b, guard_output=lambda: exam_guard.guard_output(db),
+            trace=trace, indices=indices, next_index_box=box, bind_citations=_bind_citations,
+            math_status=math_status, ask_follow=ask_f, check_viz=check_viz, consolidate=consolidate,
+        )
+        next_index = box[0]
+
     course_time_reserved = False
     for step in range(1, settings.agent_max_steps + 1):
-        yield stage("agent_plan", "正在理解请求…" if step == 1 else "正在处理工具结果…",
-                    current=step, total=settings.agent_max_steps)
+        yield stage("agent_plan", "正在理解请求…" if step == 1 else "正在处理工具结果…", current=step, total=settings.agent_max_steps)
         exam_guard.guard_output(db)
         try:
             if step == 1 and can_stream:
                 answer = ask(transcript, planning_deadline, tool_temperature, incremental=True)
-                reply, chunks = planning_reply(answer, check_viz, guard_output, consolidate)
+                reply, chunks = planning_reply(answer, check_viz, guard_output, consolidate, on_tool_calls=follow_up_after_preamble)
                 if chunks is not None:
                     return finish(chunks)
             else:

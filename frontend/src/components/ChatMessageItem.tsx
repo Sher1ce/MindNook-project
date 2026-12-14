@@ -169,7 +169,7 @@ export function ChatMessageItem({
   return (
     <div className="chat-message editorial-ui w-full min-w-0" id={`chat-message-${message.id}`}>
       <div className="editorial-enter w-full min-w-0 max-w-[68ch] py-3 text-[15px] [overflow-wrap:anywhere]">
-        <p className="mb-2 font-display text-xl leading-tight tracking-tight text-text">MindNook</p>
+        <p className="mb-2 font-sans text-base font-semibold tracking-normal text-text">MindNook</p>
         <ThinkingTrace message={message} streaming={streaming} activeStage={activeStage} detail={thoughtDetail} />
         {message.content && (
           <div className={"min-w-0 [&_.markdown:not(.markdown-tutor)]:text-[15px] [&_.markdown:not(.markdown-tutor)]:leading-[1.65]"
@@ -400,14 +400,19 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   const summaryText = `${message.stream_error ? "生成已中断" : hasElapsed ? `用时 ${(elapsed / 1000).toFixed(1)} 秒` : "已思考"} · ${toolCount} 项工具`;
   const liveText = activeStage ? stageText(activeStage) : "正在准备回答…";
   const label = (
-    <span role={streaming ? "status" : undefined} data-shimmer={streaming ? liveText : undefined}
-      className="agent-thinking-live inline-flex min-w-0 items-center gap-1.5 truncate tabular-nums">
+    <span role={streaming ? "status" : undefined}
+      className="inline-flex min-w-0 items-center gap-1.5 truncate tabular-nums">
       {streaming && (
         <span className="claude-pulse-dots shrink-0" aria-hidden="true">
           <span /><span /><span />
         </span>
       )}
-      <span className="truncate">{streaming ? liveText : summaryText}</span>
+      <span
+        data-shimmer={streaming ? liveText : undefined}
+        className={streaming ? "agent-thinking-live truncate" : "truncate"}
+      >
+        {streaming ? liveText : summaryText}
+      </span>
       {streaming && liveSec > 0 && <span className="shrink-0 text-xs text-muted">{liveSec}秒</span>}
       {seal && <span className={`shrink-0 font-medium ${seal.className}`}>· {seal.label}</span>}
     </span>
