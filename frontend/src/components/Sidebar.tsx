@@ -429,8 +429,12 @@ function Navigation({
           }}>
             <summary title={accountName} aria-label={`${accountName}，账号选项${dailyQuota ? `，今日对话 ${dailyQuota}` : ""}`}
               className={`${linkClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-active text-[11px] font-semibold text-accent" aria-hidden="true">
-                {Array.from(accountName.trim())[0]?.toLocaleUpperCase()}
+              <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-full bg-active text-[11px] font-semibold text-accent" aria-hidden="true">
+                {user.avatar_url ? (
+                  <img src={user.avatar_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  Array.from(accountName.trim())[0]?.toLocaleUpperCase()
+                )}
               </span>
               {!slim && <>
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text">{accountName}</span>
@@ -449,7 +453,7 @@ function Navigation({
           </details>
         )}
         <div className={slim ? "space-y-0.5" : "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1"}>
-          <NavLink to="/settings" title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
+          <NavLink to="/settings" state={{ backgroundLocation: location }} title="设置" aria-label="设置" className={linkClass} onClick={onNavigate}>
             <Settings size={15} className="shrink-0" aria-hidden="true" />
             <span className={labelClass}>设置</span>
           </NavLink>

@@ -431,8 +431,83 @@ def effective_web_limit() -> int | None:
 
 def account_payload(account: AuthAccount) -> dict:
     return {name: getattr(account, name) for name in (
-        "user_id", "username", "display_name", "role", "is_active", "created_at", "last_login_at",
+        "user_id", "username", "display_name", "avatar_url", "role", "is_active", "created_at", "last_login_at",
     )}
+
+
+_AVATAR_NAME = re.compile(r"[a-zA-Z0-9_-]+\.(png|jpg|webp)")
+_MAX_AVATAR_BYTES = 2 * 1024 * 1024
+
+
+def avatar_dir() -> Path:
+    directory = (ROOT_DIR / "data" / "avatars").resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _detect_avatar_ext(raw: bytes) -> str | None:
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _remove_avatar_file(avatar_url: str | None) -> None:
+    if not avatar_url:
+        return
+    name = avatar_url.rsplit("/", 1)[-1]
+    if not _AVATAR_NAME.fullmatch(name):
+        return
+    target = (avatar_dir() / name).resolve()
+    if target.parent == avatar_dir() and target.is_file():
+        target.unlink(missing_ok=True)
+
+
+def save_user_avatar(db: Session, raw: bytes) -> AuthAccount:
+    if not raw:
+        raise HTTPException(400, "请选择头像图片")
+    if len(raw) > _MAX_AVATAR_BYTES:
+        raise HTTPException(400, "头像图片不能超过 2 MB")
+    ext = _detect_avatar_ext(raw)
+    if ext is None:
+        raise HTTPException(400, "仅支持 PNG、JPG 或 WEBP 格式的头像图片")
+    account = db.get(AuthAccount, current_user_id())
+    if account is None or not account.is_active:
+        raise HTTPException(401, "请先登录")
+    filename = f"{account.user_id}_{secrets.token_hex(6)}.{ext}"
+    target = avatar_dir() / filename
+    with NamedTemporaryFile(dir=avatar_dir(), prefix=".avatar-", delete=False) as handle:
+        temp = Path(handle.name)
+        handle.write(raw)
+    temp.replace(target)
+    old_url = account.avatar_url
+    account.avatar_url = f"/api/auth/avatar/{filename}"
+    db.commit()
+    _remove_avatar_file(old_url)
+    return account
+
+
+def delete_user_avatar(db: Session) -> AuthAccount:
+    account = db.get(AuthAccount, current_user_id())
+    if account is None or not account.is_active:
+        raise HTTPException(401, "请先登录")
+    old_url = account.avatar_url
+    account.avatar_url = None
+    db.commit()
+    _remove_avatar_file(old_url)
+    return account
+
+
+def resolve_avatar_file(filename: str) -> Path:
+    if not _AVATAR_NAME.fullmatch(filename):
+        raise HTTPException(404, "头像不存在")
+    target = (avatar_dir() / filename).resolve()
+    if target.parent != avatar_dir() or not target.is_file():
+        raise HTTPException(404, "头像不存在")
+    return target
 
 
 def quota_payload(account: AuthAccount, usage: dict[str, int]) -> dict:

@@ -20,6 +20,7 @@ interface AuthStore {
   isAdmin: boolean;
   refresh: () => Promise<void>;
   setFromSession: (status: AuthStatus) => void;
+  updateUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
 }
 
@@ -33,6 +34,7 @@ const FALLBACK_AUTH: AuthStore = {
   isAdmin: true,
   refresh: async () => undefined,
   setFromSession: () => undefined,
+  updateUser: () => undefined,
   logout: async () => undefined,
 };
 
@@ -81,6 +83,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, []);
 
+  const updateUser = useCallback((nextUser: AuthUser) => {
+    setStatus((prev) => ({ ...prev, user: nextUser }));
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.authLogout();
@@ -108,9 +114,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: !authEnabled || user?.role === "admin",
       refresh,
       setFromSession,
+      updateUser,
       logout,
     };
-  }, [loading, statusError, status, refresh, setFromSession, logout]);
+  }, [loading, statusError, status, refresh, setFromSession, updateUser, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

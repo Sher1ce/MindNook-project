@@ -16,7 +16,7 @@ const QUOTE_CATEGORIES: { value: QuoteCategoryFilter; label: string; hint: strin
   { value: "reflection", label: "只反思", hint: "适合复盘与慢下来的时候" },
 ];
 
-export function QuotePreferencesPanel() {
+export function QuotePreferencesPanel({ standalone = false }: { standalone?: boolean }) {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -58,7 +58,7 @@ export function QuotePreferencesPanel() {
   }
 
   return (
-    <div className="mt-6 border-t border-line pt-5">
+    <div className={standalone ? "" : "mt-6 border-t border-line pt-5"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-text">每日名言</h3>
@@ -118,7 +118,7 @@ export function QuotePreferencesPanel() {
   );
 }
 
-export function SkinPicker() {
+export function SkinPicker({ includeQuotes = true }: { includeQuotes?: boolean }) {
   const [current, setCurrent] = useState<ThemeId>(() => resolveTheme());
   const [statusText, setStatusText] = useState("");
 
@@ -190,7 +190,7 @@ export function SkinPicker() {
           {statusText}
         </p>
       )}
-      <QuotePreferencesPanel />
+      {includeQuotes && <QuotePreferencesPanel />}
     </div>
   );
 }

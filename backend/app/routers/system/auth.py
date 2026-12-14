@@ -2,7 +2,8 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -91,6 +92,28 @@ def password(body: PasswordIn, response: Response, db: Db):
     auth_service.change_password(db, body.old_password, body.new_password)
     auth_service.clear_session_cookie(response)
     return OK()
+
+
+@router.post("/avatar")
+async def upload_avatar(db: Db, file: UploadFile = File(...)):
+    auth_service.require_cloud()
+    raw = await file.read(2 * 1024 * 1024 + 1)
+    account = auth_service.save_user_avatar(db, raw)
+    return auth_service.account_payload(account)
+
+
+@router.delete("/avatar")
+def remove_avatar(db: Db):
+    auth_service.require_cloud()
+    account = auth_service.delete_user_avatar(db)
+    return auth_service.account_payload(account)
+
+
+@router.get("/avatar/{filename}")
+def get_avatar(filename: str):
+    auth_service.require_cloud()
+    path = auth_service.resolve_avatar_file(filename)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/invites", dependencies=[Depends(_admin)])

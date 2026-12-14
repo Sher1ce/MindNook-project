@@ -5,6 +5,7 @@ import type {
   AuthInvite,
   AuthInviteCreateIn,
   AuthStatus,
+  AuthUser,
   AuthUserPatchIn,
 } from "../types";
 import { id, json, remove, request } from "./core";
@@ -18,6 +19,12 @@ export const authApi = {
   authLogout: () => request<{ ok: boolean }>("/auth/logout", json("POST")),
   authChangePassword: (body: { old_password: string; new_password: string }) =>
     request<{ ok: boolean }>("/auth/password", json("POST", body)),
+  authUploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<AuthUser>("/auth/avatar", { method: "POST", body: form });
+  },
+  authDeleteAvatar: () => request<AuthUser>("/auth/avatar", { method: "DELETE" }),
   authAdminOverview: () => request<AdminOverview>("/auth/admin/overview"),
   authListInvites: () => request<AuthInvite[]>("/auth/invites"),
   authCreateInvite: (body: AuthInviteCreateIn) =>

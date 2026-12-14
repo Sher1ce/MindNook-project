@@ -9,7 +9,13 @@ import { LLM_PRESETS, PersonalLLMConfigPanel } from "./PersonalLLMConfigPanel";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
 
-export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
+export function LLMConfigPanel({
+  onSaved,
+  section = "all",
+}: {
+  onSaved?: () => void;
+  section?: "all" | "model" | "extensions";
+}) {
   const toast = useToast();
   const { authEnabled, isAdmin } = useAuth();
   const fastModelId = useId();
@@ -90,6 +96,8 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   }
 
   const isSiteShared = authEnabled && isAdmin;
+  const showModel = section === "all" || section === "model";
+  const showExtensions = section === "all" || section === "extensions";
 
   if (!loading && config && config.can_edit === false) {
     return <PersonalLLMConfigPanel onSaved={onSaved} />;
@@ -132,6 +140,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       ) : (
         <>
 
+      {showModel && (
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted">快速预设</span>
         {LLM_PRESETS.map((preset) => (
@@ -150,8 +159,11 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
           </button>
         ))}
       </div>
+      )}
 
       <div className="divide-y divide-line border-t border-b border-line">
+        {showModel && (
+          <>
         <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">
           <div>
             <div className="text-sm font-medium text-text">主模型 API 密钥</div>
@@ -223,7 +235,11 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             </p>
           </div>
         </div>
+          </>
+        )}
 
+        {showExtensions && (
+          <>
         <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-start">
           <div className="text-sm font-medium text-text">单密钥多模态识图</div>
           <label className="flex items-start gap-2.5 text-sm">
@@ -258,18 +274,23 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             </span>
           </label>
         )}
+          </>
+        )}
       </div>
 
+      {showExtensions && (
       <div>
-        <button
-          type="button"
-          onClick={() => setShowAdvanced((prev) => !prev)}
-          className="text-xs font-medium text-accent hover:underline"
-        >
-          {showAdvanced ? "收起可选扩展（联网搜索与存储目录）" : "展开可选扩展（联网搜索 Tavily 与存储目录）"}
-        </button>
+        {section === "all" && (
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((prev) => !prev)}
+            className="text-xs font-medium text-accent hover:underline"
+          >
+            {showAdvanced ? "收起可选扩展（联网搜索与存储目录）" : "展开可选扩展（联网搜索 Tavily 与存储目录）"}
+          </button>
+        )}
 
-        {showAdvanced && (
+        {(showAdvanced || section === "extensions") && (
           <div className="mt-3 space-y-3 rounded-row border border-line bg-surface p-3.5 text-sm">
             <label className="block">
               <span className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-text">
@@ -318,12 +339,13 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
           </div>
         )}
       </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <Button busy={saving} disabled={loading || loadFailed || !config} className="min-h-11 sm:min-h-9" onClick={() => void handleSave()}>
           保存并立即生效
         </Button>
-        {config?.configured && (
+        {showModel && config?.configured && (
           <Button variant="secondary" busy={saving} disabled={loading || loadFailed} className="min-h-11 sm:min-h-9" onClick={() => setConfirmClear("api")}>
             清除已存密钥
           </Button>

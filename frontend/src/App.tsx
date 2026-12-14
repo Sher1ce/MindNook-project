@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
-import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation, useSearchParams, type Location } from "react-router-dom";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { RouteFallback } from "./components/RouteFallback";
@@ -41,6 +41,8 @@ const NoteDetailPage = lazy(() => import("./pages/NoteDetailPage").then(({ NoteD
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage").then(({ MemoriesPage }) => ({ default: MemoriesPage })));
 
 export function App() {
+  const location = useLocation();
+  const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation;
   const { loading, statusError, authEnabled, authenticated, refresh } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
@@ -115,7 +117,7 @@ export function App() {
         <CommandPalette focusRequest={searchFocus} showHelp={searchHelp} onClose={() => setSearchOpen(false)} />
       </Suspense>
     )}
-    <Routes>
+    <Routes location={backgroundLocation ?? location}>
       <Route element={<Layout onSearch={openSearch} />}>
         <Route index element={<HomePage />} />
         <Route path="library" element={<LibraryPage />} />
@@ -173,6 +175,18 @@ export function App() {
         }
       />
     </Routes>
+    {backgroundLocation && (
+      <Routes>
+        <Route
+          path="/settings"
+          element={
+            <Suspense fallback={null}>
+              <SettingsPage />
+            </Suspense>
+          }
+        />
+      </Routes>
+    )}
     </OnboardingProvider>
   );
 }

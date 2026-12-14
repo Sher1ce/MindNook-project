@@ -529,6 +529,12 @@ def init_db() -> None:
     except SQLAlchemyError:
         logging.getLogger(__name__).warning("B2 错题/计划迁移失败，请检查数据库", exc_info=True)
     ensure_wisdom_schema(engine)
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+        if inspector.has_table("auth_accounts") and "avatar_url" not in {
+            column["name"] for column in inspector.get_columns("auth_accounts")
+        }:
+            connection.execute(text("ALTER TABLE auth_accounts ADD COLUMN avatar_url VARCHAR(300)"))
     with SessionLocal() as session:
         user_id = get_settings().default_user_id
         if session.get(User, user_id) is None:
