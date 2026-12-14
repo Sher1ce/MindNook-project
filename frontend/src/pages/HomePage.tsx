@@ -25,6 +25,7 @@ export function HomePage() {
   const [statsChecked, setStatsChecked] = useState(false);
   const [knowledgeCount, setKnowledgeCount] = useState<number | null>(null);
   const [wordbookStats, setWordbookStats] = useState<WordbookStats | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [subjectCount, setSubjectCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,9 +36,10 @@ export function HomePage() {
 
   const loadHome = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     setStreakInfo(touchToday());
     setXp(readTodayXp());
-    const [docsRes, subjectsRes, coursesRes, statsRes, kpRes, wbRes] = await Promise.allSettled([
+    const results = await Promise.allSettled([
       api.listDocuments(),
       api.listSubjects(),
       api.courses(),
@@ -45,12 +47,14 @@ export function HomePage() {
       api.listKnowledgePoints(),
       api.wordbookStats(),
     ]);
+    const [docsRes, subjectsRes, coursesRes, statsRes, kpRes, wbRes] = results;
     if (docsRes.status === "fulfilled") setDocuments(docsRes.value);
     if (subjectsRes.status === "fulfilled") setSubjectCount(subjectsRes.value.length);
     if (coursesRes.status === "fulfilled") setCourses(coursesRes.value);
     if (statsRes.status === "fulfilled") setStats(statsRes.value);
     if (kpRes.status === "fulfilled") setKnowledgeCount(kpRes.value.length);
     if (wbRes.status === "fulfilled") setWordbookStats(wbRes.value);
+    if (results.some((r) => r.status === "rejected")) setLoadError(true);
     setStatsChecked(true);
     setLoading(false);
   }, []);
@@ -80,6 +84,19 @@ export function HomePage() {
         </h2>
         <p className="mt-1 text-[13px] leading-relaxed text-muted">接续课程，查看今天的练习与进度。</p>
       </header>
+
+      {loadError && (
+        <div role="alert" className="flex items-center justify-between gap-2 rounded-row border border-warning/40 bg-surface px-3 py-2 text-[13px] text-text">
+          <span>部分学情数据加载失败，当前展示可能不完整。</span>
+          <button
+            type="button"
+            onClick={() => void loadHome()}
+            className="editorial-press shrink-0 font-medium text-accent hover:underline"
+          >
+            重新加载
+          </button>
+        </div>
+      )}
 
       <OnboardingGuide
         documentCount={stats?.documents ?? null}

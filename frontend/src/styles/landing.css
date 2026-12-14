@@ -1,14 +1,14 @@
 .landing {
   --landing-width: 72rem;
   --landing-gutter: clamp(1rem, 4vw, 3.25rem);
-  --landing-display: "Instrument Serif", "Songti SC", "SimSun", "Noto Serif SC", serif;
+  --landing-display: var(--font-display);
   --landing-console: #181715;
   --landing-console-well: #211f1c;
   --landing-console-line: #3b3732;
   --landing-console-text: #f1eee7;
   --landing-console-muted: #b4ada2;
   --landing-console-accent: #a8d1bc;
-  min-height: 100dvh;
+  min-height: 100svh;
   background: var(--canvas);
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -452,6 +452,20 @@ html:has(.landing-auth-dialog[open]) { overflow: hidden; }
   .landing #capabilities, .landing #react-engine, .landing #platforms { scroll-margin-top: 2rem; }
   .landing-workbench { transform: none; }
   .landing-workbench-panel:not([hidden]) { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .landing-auth-dialog {
+    margin: max(.75rem, env(safe-area-inset-top, 0px)) auto auto;
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px));
+    scroll-padding-block: 1rem;
+  }
+  .landing-auth-card { padding: .95rem 1rem; }
+  .landing-auth-card :is(h1, h2) { margin-top: .3rem; font-size: 1.45rem; }
+  .landing-auth-subtitle { margin-top: .15rem; font-size: .875rem; }
+  .landing-auth-modes { margin-block: .6rem; }
+  .landing-auth-modes button { min-height: 2.35rem; }
+  .landing-auth-fields { gap: .45rem; }
+  .landing-auth-fields input { min-height: 2.55rem; }
+  .landing-auth-submit { margin-top: .7rem; }
+  .landing-auth-privacy { margin-top: .55rem; padding-top: .5rem; font-size: .75rem; }
   .landing-preview-aside { border-inline-start: 0; border-top: 1px solid var(--landing-console-line); }
   .landing-feature { grid-column: span 6; }
   .landing-engine-grid { grid-template-columns: minmax(0, 1fr); }

@@ -79,10 +79,10 @@ export function AgentWelcomeHero() {
     <div className="editorial-enter mx-auto max-w-2xl">
       <div className="text-center">
         <img src="/icon.svg" alt="" aria-hidden="true" width={36} height={36} className="mx-auto mb-3 rounded-control" />
-        <h2 className="font-display text-3xl leading-tight tracking-[-0.02em] text-text sm:text-4xl">{timeGreeting()}，想学点什么？</h2>
+        <h2 className="font-sans text-2xl font-semibold leading-tight tracking-[-0.015em] text-text sm:text-3xl">{timeGreeting()}，想学点什么？</h2>
         {quoteEnabled && todayQuote?.quote && (
           <div className="mt-2 inline-flex max-w-full items-center gap-0.5 text-[13px] text-muted">
-            <p className="min-w-0 truncate" title={`“${todayQuote.quote.text}” — ${todayQuote.quote.author}`}>
+            <p className="min-w-0 line-clamp-2 text-balance" title={`“${todayQuote.quote.text}” — ${todayQuote.quote.author}`}>
               “{todayQuote.quote.text}” — {todayQuote.quote.author}
             </p>
             <button

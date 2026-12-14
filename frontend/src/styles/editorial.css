@@ -96,7 +96,7 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 .agent-composer-shell {
   border-radius: calc(var(--radius-panel) + 6px);
-  transition-property: none;
+  transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
 }
 .agent-composer-shell:is(:focus-within, [data-dragging="true"]) {
   border-color: color-mix(in srgb, var(--accent) 50%, transparent);
@@ -110,7 +110,7 @@ html { -webkit-tap-highlight-color: transparent; }
   width: min(100cqw, 19rem);
   max-height: min(50dvh, 18rem);
   overflow-y: auto;
-  transition-property: none;
+  transform-origin: var(--popover-origin-x, 24px) bottom;
 }
 
 .agent-user-bubble { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }

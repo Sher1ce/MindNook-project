@@ -222,6 +222,7 @@ export function AgentWorkspace({
                       defaultSubjectId={defaultSubjectId}
                       question={message.role === "assistant" ? previousUserContent(displayedMessages, index) : undefined}
                       actionsDisabled={chat.locked || chat.sending}
+                      onRetry={message.stream_error ? chat.retryTurn : undefined}
                       actions={turnActions}
                       index={index}
                       canRecall={!chat.locked && latestUser === message && (!chat.stream || message === chat.stream.user)}
@@ -306,7 +307,7 @@ export function AgentWorkspace({
               onDraftChange={chat.setDraft}
               onSend={(payload) => void chat.send(payload)}
               quotedText={quotedText}
-              onClearQuote={() => setQuotedText("")}
+              onClearQuote={() => setQuotes((old) => old[sessionId] === quotedText ? { ...old, [sessionId]: "" } : old)}
               sending={chat.sending}
               disabled={chat.locked || chat.messageLoading || chat.messageError}
               onCancel={() => chat.cancelStream(sessionId)}

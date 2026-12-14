@@ -191,14 +191,14 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
       <main
         id="page-main"
         tabIndex={-1}
-        className={`min-h-[calc(100dvh-48px)] min-w-0 bg-canvas transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:min-h-screen ${
+        className={`min-h-[calc(100dvh-var(--mobile-header-height))] min-w-0 bg-canvas transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:min-h-dvh ${
           sidebarCollapsed ? "md:pl-14" : "md:pl-56"
         }`}
       >
         <div
           className={
             isFullBleed
-              ? "flex h-[calc(100dvh-48px)] w-full min-w-0 flex-col overflow-hidden md:h-dvh"
+              ? "flex h-[calc(100dvh-var(--mobile-header-height))] w-full min-w-0 flex-col overflow-hidden md:h-dvh"
               : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
           }
         >

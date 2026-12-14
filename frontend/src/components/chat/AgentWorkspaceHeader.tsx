@@ -123,8 +123,8 @@ export function AgentWorkspaceHeader({
     <>
       <header className="relative z-10 flex min-h-12 shrink-0 items-center justify-between gap-1.5 px-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
-          <h1 className="shrink-0 font-sans text-[13px] text-muted">学习工作台</h1>
-          <span aria-hidden="true" className="shrink-0 text-[13px] text-muted">/</span>
+          <h1 className="hidden shrink-0 font-sans text-[13px] text-muted sm:inline">学习工作台</h1>
+          <span aria-hidden="true" className="hidden shrink-0 text-[13px] text-muted sm:inline">/</span>
           <div className="group/session flex min-w-0 items-center">
             <button
               type="button"

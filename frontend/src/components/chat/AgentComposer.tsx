@@ -16,7 +16,7 @@ interface AgentComposerProps {
   textareaRef: RefObject<HTMLTextAreaElement>;
   draft: string;
   onDraftChange: (value: string) => void;
-  onSend: (payload?: { images?: string[]; quote?: string }) => void;
+  onSend: (payload?: { images?: string[]; quote?: string; onCommitted?: () => void }) => void;
   quotedText?: string;
   onClearQuote?: () => void;
   sending: boolean;
@@ -231,12 +231,15 @@ export function AgentComposer({
     const imageUrls = buildImageDataUrls();
     const quote = quotedText.trim();
     if (!draft.trim() && imageUrls.length === 0 && !quote) return;
+    const sent = images.filter((item) => item.status === "ready").map((item) => item.id);
     onSend({
+      onCommitted: () => {
+        clearImages(sent);
+        if (quote) onClearQuote?.();
+      },
       ...(imageUrls.length > 0 ? { images: imageUrls } : {}),
       ...(quote ? { quote } : {}),
     });
-    clearImages();
-    onClearQuote?.();
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {

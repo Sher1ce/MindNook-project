@@ -104,6 +104,7 @@ export interface ChatContext {
 }
 
 export interface SendMessageInput {
+  client_turn_id?: string;
   content: string;
   document_ids: string[];
   web_search?: WebSearchMode;
@@ -114,6 +115,7 @@ export interface SendMessageInput {
 }
 
 export interface LegacySendMessageInput {
+  client_turn_id?: string;
   content: string;
   document_ids: string[];
   web_search?: LegacyWebSearchMode;
@@ -159,6 +161,7 @@ export interface DrillGrade {
 }
 
 export interface ChatMessage {
+  client_turn_id?: string | null;
   saved_targets?: ("note" | "knowledge_point")[];
   id: string;
   session_id: string;

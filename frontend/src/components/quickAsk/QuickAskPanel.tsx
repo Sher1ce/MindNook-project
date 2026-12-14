@@ -147,7 +147,7 @@ export function QuickAskPanel() {
               <h2 id={titleId} className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-2xl leading-tight tracking-tight">
                 <Sparkles size={17} aria-hidden="true" className="shrink-0 text-accent" />
                 问 AI
-                <kbd className="tabular-nums hidden rounded-row border border-line px-1.5 font-sans text-[13px] tracking-normal text-muted md:inline">Ctrl K</kbd>
+                <kbd className="tabular-nums hidden rounded-row border border-line px-1.5 font-sans text-[13px] tracking-normal text-muted md:inline">Ctrl J</kbd>
               </h2>
               <p className="mt-1 text-[13px] leading-relaxed text-muted">基于当前页面快速提问（已接入智慧库）</p>
             </div>

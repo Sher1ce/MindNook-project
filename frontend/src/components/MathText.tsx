@@ -8,7 +8,7 @@ import remarkMath from "remark-math";
  */
 export function MathText({ content, className }: { content: string; className?: string }) {
   return (
-    <span className={`whitespace-pre-wrap ${className ?? ""}`.trim()}>
+    <span className={`inline-block max-w-full min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] ${className ?? ""}`.trim()}>
       <ReactMarkdown
         remarkPlugins={[remarkMath]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore", trust: false, maxExpand: 1000, maxSize: 20 }]]}

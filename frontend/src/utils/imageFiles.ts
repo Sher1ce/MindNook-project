@@ -1,3 +1,4 @@
+export const MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024;
 export const imageAccept = "image/png,image/jpeg,image/webp,image/bmp";
 export function isSupportedImage(file: File) {
   return imageAccept.split(",").includes(file.type) || (!file.type && /\.(png|jpe?g|webp|bmp)$/i.test(file.name));

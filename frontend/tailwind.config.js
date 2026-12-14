@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  future: { hoverOnlyWhenSupported: true },
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
@@ -11,11 +12,12 @@ export default {
         positive: "var(--positive)", negative: "var(--negative)", warning: "var(--warning)",
       },
       borderRadius: { panel: "var(--radius-panel)", control: "var(--radius-control)", row: "var(--radius-row)", card: "var(--radius-panel)" },
-      boxShadow: { float: "var(--shadow-float)", card: "none", toast: "var(--shadow-float)" },
+      boxShadow: { float: "var(--shadow-float)", card: "var(--shadow-card)", toast: "var(--shadow-float)" },
       fontFamily: {
         sans: "var(--font-sans)",
         serif: "var(--font-display)",
         display: "var(--font-display)",
+        mono: "var(--font-code)",
       },
       transitionTimingFunction: { out: "cubic-bezier(.23,1,.32,1)", inout: "cubic-bezier(.77,0,.175,1)" },
       keyframes: {

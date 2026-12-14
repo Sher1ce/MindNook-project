@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Generator
 from contextlib import closing
 from contextvars import Context
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import anyio
-from fastapi import Request
+from fastapi import HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -253,13 +254,56 @@ def strip_invalid_citations(content: str, available: dict, sources: list[dict], 
     return CitationFilter(set(available), web, response_style).filter(content)
 
 
+def turn_digest(body: ChatMessageCreate | ChatStreamCreate) -> str | None:
+    if not body.client_turn_id:
+        return None
+    # Both transports can submit the same turn. Hash each attachment separately to bound allocations.
+    data = body.model_dump(mode="json", exclude={"images", "web_search"})
+    data["images"] = [hashlib.sha256(image.encode()).hexdigest() for image in body.images]
+    data["web_enabled"] = body.web_search != "off"
+    data["explicit_scope"] = "document_ids" in body.model_fields_set
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def saved_turn(db: Session, session: ChatSession, turn_id: str | None, digest: str | None):
+    if not turn_id:
+        return None
+    rows = db.scalars(select(ChatMessage).where(
+        ChatMessage.session_id == session.id, ChatMessage.user_id == session.user_id,
+        ChatMessage.client_turn_id == turn_id,
+    )).all()
+    if not rows:
+        return None
+    pair = {row.role: row for row in rows}
+    if set(pair) != {"user", "assistant"} or pair["user"].turn_digest != digest:
+        raise HTTPException(409, "本轮消息与已保存的记录不一致，请刷新对话。")
+    return pair["user"], pair["assistant"]
+
+
+def replay_events(user: ChatMessage, assistant: ChatMessage, title: str):
+    turn = {"client_turn_id": user.client_turn_id}
+    yield _sse("delta", {**turn, "text": assistant.content})
+    yield _sse("citations", {**turn, "citations": assistant.citations, "web_citations": assistant.web_citations})
+    for name, items in (("drills", assistant.agent_drills_json), ("actions", assistant.agent_actions_json)):
+        if items:
+            yield _sse(name, {**turn, "message_id": assistant.id,
+                              "items": items.get("items", []) if isinstance(items, dict) else items})
+    yield _sse("done", {**turn, "message_id": assistant.id, "user_message_id": user.id, "session_title": title})
+
+
 def stream_events(
     bind, plan: research.Plan, question: str, active_ctx, user_id: str, *,
-    emit, guard_output, owned, update_title, bind_artifacts, clock, logger,
+    emit, guard_output, owned, update_title, bind_artifacts, clock, logger, turn_id=None, digest=None,
 ) -> Generator[str, None, None]:
     from . import research
 
     session_id = plan.session_id
+    if turn_id:
+        output = emit
+
+        def emit(event, data):
+            return output(event, {**data, "client_turn_id": turn_id})
+
     # FastAPI releases the request's session before streaming begins.
     with Session(bind, expire_on_commit=False) as stream_db:
         try:
@@ -315,6 +359,8 @@ def stream_events(
                 # SSE meta 提供细分原因，消息历史使用既有响应枚举。
                 web_search_skipped_reason="off" if plan.skip_reason == "not_needed" else plan.skip_reason,
             )
+            user.client_turn_id = assistant.client_turn_id = turn_id
+            user.turn_digest = digest
             stream_db.add_all([user, assistant])
             stream_db.flush()
             drills, actions = bind_artifacts(stream_db, session.user_id, assistant, plan)

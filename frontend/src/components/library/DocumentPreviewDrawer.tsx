@@ -51,6 +51,10 @@ export function DocumentPreviewDrawer({
 
   const requestClose = useCallback(() => {
     if (closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+      return;
+    }
     setClosing(true);
     window.setTimeout(() => {
       setClosing(false);

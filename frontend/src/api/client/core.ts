@@ -375,7 +375,7 @@ export async function streamMessage(
     throw new StreamUnsupportedError();
   }
 
-  return consumeEventStream(response, handlers, signal);
+  return consumeEventStream(response, handlers, signal, { turnId: body.client_turn_id });
 }
 
 /** 课程 tutor 与对话共用同一套 SSE 事件解析。 */
@@ -383,7 +383,7 @@ export async function consumeEventStream(
   response: Response,
   handlers: ChatStreamHandlers,
   signal?: AbortSignal,
-  options: { requireMessageId?: boolean; allowEofWithContent?: boolean } = {},
+  options: { turnId?: string; requireMessageId?: boolean; allowEofWithContent?: boolean } = {},
 ): Promise<ChatStreamResult> {
   const requireMessageId = options.requireMessageId ?? true;
   if (!response.body) throw new StreamUnsupportedError();
@@ -412,6 +412,9 @@ export async function consumeEventStream(
     dataLines = [];
     if (!hasData && type === "message") return;
     const data = raw.trim() ? parseJsonObject(raw) : {};
+    if (options.turnId && data.client_turn_id != null && data.client_turn_id !== options.turnId) {
+      throw new ApiError("收到其他轮次的回答，请刷新对话。", 409);
+    }
     switch (type) {
       case "stage": {
         const stage: ResearchStage = {

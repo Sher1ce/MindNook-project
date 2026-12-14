@@ -1,7 +1,7 @@
 """chat: SQLAlchemy models; declarations preserved from models.py."""
 
 from datetime import datetime
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, Created, Identity, Owned, now
 
@@ -20,9 +20,12 @@ class ChatSession(Identity, Owned, Created, Base):
 
 class ChatMessage(Identity, Owned, Created, Base):
     __tablename__ = "chat_messages"
+    __table_args__ = (Index("uq_chat_turn_role", "session_id", "client_turn_id", "role", unique=True),)
     session_id: Mapped[str] = mapped_column(
         ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
     )
+    client_turn_id: Mapped[str | None] = mapped_column(String(64))
+    turn_digest: Mapped[str | None] = mapped_column(String(64))
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
     images_json: Mapped[list | None] = mapped_column(JSON)

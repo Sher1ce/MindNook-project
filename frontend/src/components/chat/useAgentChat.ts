@@ -161,7 +161,7 @@ export function useAgentChat() {
     }
   }, [updateUsage]);
 
-  const { sending, stream, activeSessionIds, send, cancelStream, disposeStream } = useAgentChatStream({
+  const { sending, stream, activeSessionIds, send, retryTurn, reconcileTurns, forgetTurns, cancelStream, disposeStream } = useAgentChatStream({
     current, scope, answerMode, webMode, responseStyle, draft, busy, messageLoading, messageError,
     followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef,
     setActiveWisdom, setActiveDiagnosis, setTopActions,
@@ -234,21 +234,23 @@ export function useAgentChat() {
       ]);
       if (sequence === switching.current) {
         const saved = data.filter(Boolean).map(normalizeMessage);
+        reconcileTurns(session.id, saved);
         const applyRefresh = () => {
           setSessionMessages(session.id, (old) => {
             // A send or edit after this request started takes precedence over the snapshot.
             if (sequence !== switching.current || (cached && old !== cached)) return old;
-            const savedIds = new Set(saved.map((item) => item.id));
-            const localById = new Map(old.map((item) => [item.id, item]));
+            const key = (item: ChatMessage) => item.client_turn_id ? item.role + ":" + item.client_turn_id : item.id;
+            const savedIds = new Set(saved.map(key));
+            const localById = new Map(old.map((item) => [key(item), item]));
             const next = [
               ...saved.map((item) => {
-                const local = localById.get(item.id);
+                const local = localById.get(key(item));
                 if (!local) return item;
                 const merged = { ...item, stages: local.stages ?? item.stages, trace_elapsed_ms: local.trace_elapsed_ms };
                 const keys = Object.keys({ ...local, ...merged }) as (keyof ChatMessage)[];
                 return keys.every((key) => JSON.stringify(local[key]) === JSON.stringify(merged[key])) ? local : merged;
               }),
-              ...old.filter((item) => !savedIds.has(item.id) && /^(user|assistant)-\d+-/.test(item.id)),
+              ...old.filter((item) => !savedIds.has(key(item)) && /^(user|assistant)-\d+-/.test(item.id)),
             ];
             return next.length === old.length && next.every((item, index) => item === old[index]) ? old : next;
           });
@@ -265,7 +267,7 @@ export function useAgentChat() {
     } finally {
       if (!cached && sequence === switching.current) setMessageLoading(false);
     }
-  }, [setSessionMessages, toast]);
+  }, [reconcileTurns, setSessionMessages, toast]);
 
   const [searchParams] = useSearchParams();
   const { key: locationKey } = useLocation();
@@ -411,6 +413,7 @@ export function useAgentChat() {
     try {
       cancelStream(session.id, false);
       await api.deleteSession(session.id);
+      forgetTurns(session.id);
       draftsRef.current.delete(session.id);
       setMessageHistory(({ [session.id]: _removed, ...rest }) => rest);
       const list = sessions.filter((item) => item.id !== session.id);
@@ -447,6 +450,7 @@ export function useAgentChat() {
           ? { ...session, message_count: Math.max(0, session.message_count - result.deleted_count) }
           : session));
       }
+      forgetTurns(sessionId, messages.slice(targetIndex));
       setSessionMessages(sessionId, (old) => old.slice(0, targetIndex));
       if (currentIdRef.current === sessionId) {
         setActiveWisdom(null);
@@ -478,17 +482,17 @@ export function useAgentChat() {
   async function editMessage(message: ChatMessage, nextContent: string) {
     const trimmed = nextContent.trim();
     if (!current || !trimmed || busy || sending || messageLoading || messageEditLock.current) return;
-    if (await truncateFromMessage(message, current.id)) {
-      if (currentIdRef.current === current.id) await send({ content: trimmed });
-      else setSessionDraft(current.id, trimmed);
-    }
+    if (!messages.some((item) => item.id === message.id && item.role === "user")) return;
+    toast("编辑后的文字将作为新一轮发送，原消息和后续对话都会保留。", "success");
+    await send({ content: trimmed, edited: true });
   }
 
   const locked = busy || loading;
   const exhausted = !unlimitedUsage && usage.used >= usage.limit;
 
   return {
-    sessions, current, messages, documents, scope, setScope,
+    sessions, current, documents, scope, setScope,
+    messages: stream ? messages.filter((item) => item.client_turn_id !== stream.user.client_turn_id) : messages,
     answerMode, changeMode, webMode, changeWebMode, usage, exhausted, unlimitedUsage,
     responseStyle, thoughtDetail,
     changeResponseStyle: (value: ResponseStyle) => { setResponseStyle(value); savePreference("chat_response_style", value); },
@@ -500,7 +504,7 @@ export function useAgentChat() {
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, scrollContentRef, textarea,
     initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,
-    recallMessage, editMessage,
+    recallMessage, editMessage, retryTurn,
     documentImported, handleScroll, resumeFollow,
   };
 }

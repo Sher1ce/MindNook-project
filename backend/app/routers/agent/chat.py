@@ -150,6 +150,12 @@ def _update_early_title(db: Session, session: ChatSession, question: str, answer
 @router.post("/sessions/{session_id}/messages", response_model=ChatOut)
 def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
+    digest = chat_helpers.turn_digest(body)
+    saved = chat_helpers.saved_turn(db, session, body.client_turn_id, digest)
+    if saved:
+        guard_output(db)
+        identifiers, _ = chat_helpers.document_scope(body, session)
+        return chat_helpers.chat_out(*saved, research.resolve_mode(body.mode, identifiers), None, {})
     active_ctx = body.context or body.page_context
     context_block, _ = resolve_context(db, active_ctx)
     identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
@@ -185,6 +191,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
                                 citations=citations, web_citations=web_citations, **web_status)
         _update_early_title(db, session, body.content, content, None)
+        user.client_turn_id = assistant.client_turn_id = body.client_turn_id
+        user.turn_digest = digest
         db.add_all([user, assistant])
         session.updated_at = now()
         db.commit()
@@ -291,6 +299,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                             tool_trace=list(agent.tool_trace) if agent else [], **web_status)
     _update_early_title(db, session, body.content, content, None if agent and agent.verify_first else llm)
     research.guard_chat_persist(db)
+    user.client_turn_id = assistant.client_turn_id = body.client_turn_id
+    user.turn_digest = digest
     db.add_all([user, assistant])
     db.flush()
     _bind_assistant_artifacts(db, session.user_id, assistant, plan)
@@ -303,6 +313,12 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
 def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db: Session = Depends(get_db)):
     """研究助理流式回答：stage/delta/citations/drills/actions/meta/done/error 事件。"""
     session = owned(db, ChatSession, session_id)
+    digest = chat_helpers.turn_digest(body)
+    saved = chat_helpers.saved_turn(db, session, body.client_turn_id, digest)
+    if saved:
+        guard_output(db)
+        events = list(chat_helpers.replay_events(*saved, session.title))
+        return StreamingResponse(iter(events), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
     active_ctx = body.context or body.page_context
     context_block, context_used = resolve_context(db, active_ctx)
     identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
@@ -326,7 +342,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     events = chat_helpers.stream_events(
         bind, plan, body.content, active_ctx, user_id, emit=_sse, guard_output=guard_output,
         owned=owned, update_title=_update_early_title, bind_artifacts=_bind_assistant_artifacts,
-        clock=now, logger=logger,
+        clock=now, logger=logger, turn_id=body.client_turn_id, digest=digest,
     )
     return StreamingResponse(
         chat_helpers.connected_events(request, context, events), media_type="text/event-stream",

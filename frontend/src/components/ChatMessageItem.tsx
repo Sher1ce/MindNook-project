@@ -26,6 +26,7 @@ export function ChatMessageItem({
   onOpenCitation,
   thoughtDetail = "standard",
   onEditMessage,
+  onRetry,
   defaultSubjectId,
 }: {
   message: ChatMessage;
@@ -39,6 +40,7 @@ export function ChatMessageItem({
   onRecall?: (messageId: string) => void;
   onOpenCitation?: (citation?: Citation) => void;
   thoughtDetail?: ThoughtDetail;
+  onRetry?: (turnId: string) => void;
   onEditMessage?: (message: ChatMessage, nextContent: string) => void;
   defaultSubjectId?: string;
 }) {
@@ -236,15 +238,20 @@ export function ChatMessageItem({
         )}
         {message.stream_error && (
           <p role="alert" className="mt-3 rounded-row bg-canvas px-3 py-2 text-[13px] text-negative">
-            回答中断：{message.stream_error}（已保留上面的内容）
+            回答中断：{message.stream_error}{message.content.trim() ? "（已保留上面的内容）" : ""}
+            {onRetry && message.client_turn_id && (
+              <button type="button" disabled={actionsDisabled} onClick={() => onRetry(message.client_turn_id!)}>
+                重试本轮
+              </button>
+            )}
           </p>
         )}
         {!onOpenCitation && <WebSources citations={message.web_citations} onImported={onImported} />}
         {!onOpenCitation && status && <p role="status" className="mt-3 text-[13px] text-muted">{status}</p>}
         <IngestSuggestions suggestions={message.suggest_ingest} onImported={onImported} />
-        {!streaming && !message.stream_error && message.content.trim() && (
+        {!streaming && message.content.trim() && (
           <>
-            <ChatSaveActions message={message} defaultSubjectId={defaultSubjectId} disabled={actionsDisabled} />
+            {!message.stream_error && <ChatSaveActions message={message} defaultSubjectId={defaultSubjectId} disabled={actionsDisabled} />}
             <ReplyActions key={message.id} message={message} />
           </>
         )}
@@ -313,7 +320,7 @@ function ReplyActions({ message }: { message: ChatMessage }) {
       }}>
         <CopyIcon size={15} className={copied ? "text-accent" : undefined} aria-hidden="true" />
       </button>
-      {replyFeedback.map(({ value, label, Icon }) => (
+      {!message.stream_error && replyFeedback.map(({ value, label, Icon }) => (
         <button key={value} type="button" className={iconButton} aria-label={label} title={label} aria-pressed={vote === value}
           onClick={() => {
             const selected = vote !== value;

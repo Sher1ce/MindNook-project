@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
-  Archive, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
-  FolderOpen, GraduationCap, Home, Layers, LogOut, Menu, MessageSquare, Package,
-  PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, Trash2, Wrench, X,
+  Archive, ArchiveRestore, BookMarked, Brain, ChevronDown, ClipboardList, FileText, Flame,
+  FolderOpen, GraduationCap, Home, Layers, LogOut, Menu, MessageSquare, MoreHorizontal, Package,
+  PanelLeftClose, PanelLeftOpen, Pencil, Pin, Plus, Search, Settings, Trash2, Wrench, X,
 } from "lucide-react";
+import { SessionContextMenu, useSessionPrefs, type SessionMenuState } from "./sidebar/SessionContextMenu";
 import { api } from "../api/client";
 import type { ChatSession, Health } from "../api/types";
 import { useAuth } from "../contexts/AuthContext";
@@ -98,6 +99,9 @@ function Navigation({
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const { archivedSet, pinnedSet, toggleArchive: toggleArchiveSession, togglePin: togglePinSession } = useSessionPrefs(user?.user_id || "local");
+  const [showArchived, setShowArchived] = useState(false);
+  const [contextMenu, setContextMenu] = useState<SessionMenuState | null>(null);
   const version = health?.version || "";
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
@@ -108,7 +112,7 @@ function Navigation({
 
   const loadRecentSessions = useCallback(() => {
     void api.sessions()
-      .then((list) => setRecentSessions(list.filter((s) => s.title !== "快捷提问").slice(0, 6)))
+      .then((list) => setRecentSessions(list.filter((s) => s.title !== "快捷提问")))
       .catch(() => undefined);
   }, []);
 
@@ -126,7 +130,7 @@ function Navigation({
     setCreatingSession(true);
     try {
       const created = await api.createSession();
-      setRecentSessions((old) => [created, ...old.filter((s) => s.id !== created.id)].slice(0, 6));
+      setRecentSessions((old) => [created, ...old.filter((s) => s.id !== created.id)]);
       setOpenGroups((old) => ({ ...old, recent: true }));
       window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "sidebar" } }));
       onNavigate?.();
@@ -213,15 +217,23 @@ function Navigation({
               <span>最近对话</span>
               <ChevronDown size={12} aria-hidden="true" className={`${groupChevron} ${openGroups.recent !== false ? "" : "-rotate-90"}`} />
             </button>
-            <div hidden={openGroups.recent === false} className="sidebar-group-content max-h-48 space-y-0.5 overflow-y-auto overscroll-contain pl-2">
-              {recentSessions.map((session) => {
+            <div hidden={openGroups.recent === false} className="sidebar-group-content max-h-64 space-y-0.5 overflow-y-auto overscroll-contain pl-2">
+              {recentSessions
+                .filter((s) => !archivedSet.has(s.id))
+                .sort((a, b) => Number(pinnedSet.has(b.id)) - Number(pinnedSet.has(a.id)))
+                .map((session) => {
                 const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
                 const isEditing = editingSessionId === session.id;
+                const isPinned = pinnedSet.has(session.id);
                 const relTime = formatRelativeTime(session.updated_at || session.created_at);
                 return (
                   <div
                     key={session.id}
                     data-selected={active || undefined}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setContextMenu({ session, x: e.clientX, y: e.clientY });
+                    }}
                     className={`sidebar-session group/session flex items-center rounded-row border pr-1 ${
                       active
                         ? "border-transparent bg-active font-medium text-text"
@@ -231,6 +243,7 @@ function Navigation({
                     {isEditing ? (
                       <input
                         type="text"
+                        aria-label="编辑会话标题"
                         value={editingTitle}
                         autoFocus
                         maxLength={60}
@@ -253,7 +266,9 @@ function Navigation({
                           title={session.title}
                           className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-inherit"
                         >
-                          <MessageSquare size={14} className={`shrink-0 ${active ? "text-accent" : "opacity-75"}`} aria-hidden="true" />
+                          {isPinned
+                            ? <Pin size={13} className="shrink-0 text-accent" aria-hidden="true" />
+                            : <MessageSquare size={14} className={`shrink-0 ${active ? "text-accent" : "opacity-75"}`} aria-hidden="true" />}
                           <span className="truncate">{session.title}</span>
                         </button>
                         {relTime && (
@@ -264,24 +279,33 @@ function Navigation({
                         <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
                           <button
                             type="button"
-                            aria-label={`重命名会话 ${session.title}`}
-                            title="重命名会话"
-                            onClick={() => {
-                              setEditingSessionId(session.id);
-                              setEditingTitle(session.title);
-                            }}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
+                            aria-label={isPinned ? `取消置顶 ${session.title}` : `置顶 ${session.title}`}
+                            title={isPinned ? "取消置顶" : "置顶"}
+                            onClick={() => togglePinSession(session.id)}
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors hover:text-text ${isPinned ? "text-accent" : "text-muted"}`}
                           >
-                            <Pencil size={11} />
+                            <Pin size={11} />
                           </button>
                           <button
                             type="button"
-                            aria-label={`删除会话 ${session.title}`}
-                            title="删除会话"
-                            onClick={() => setDeletingSession(session)}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-negative"
+                            aria-label={`归档会话 ${session.title}`}
+                            title="归档会话"
+                            onClick={() => toggleArchiveSession(session.id)}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
                           >
-                            <Trash2 size={12} />
+                            <Archive size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`更多操作 ${session.title}`}
+                            title="更多操作（右键）"
+                            onClick={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setContextMenu({ session, x: rect.left, y: rect.bottom + 4 });
+                            }}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
+                          >
+                            <MoreHorizontal size={12} />
                           </button>
                         </div>
                       </>
@@ -289,6 +313,57 @@ function Navigation({
                   </div>
                 );
               })}
+              {recentSessions.some((s) => archivedSet.has(s.id)) && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    aria-expanded={showArchived}
+                    onClick={() => setShowArchived((v) => !v)}
+                    className="flex h-7 w-full items-center justify-between rounded-row px-2.5 text-[12px] text-muted hover:text-text"
+                  >
+                    <span>已归档（{recentSessions.filter((s) => archivedSet.has(s.id)).length}）</span>
+                    <ChevronDown size={11} className={showArchived ? "" : "-rotate-90"} aria-hidden="true" />
+                  </button>
+                  {showArchived && (
+                    <div className="mt-0.5 space-y-0.5">
+                      {recentSessions.filter((s) => archivedSet.has(s.id)).map((session) => (
+                        <div key={session.id} className="group/session flex items-center rounded-row pr-1 text-muted hover:bg-active/60 hover:text-text">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onNavigate?.();
+                              navigate(`/?session=${encodeURIComponent(session.id)}`);
+                            }}
+                            title={session.title}
+                            className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[12px]"
+                          >
+                            <Archive size={12} className="shrink-0 opacity-70" aria-hidden="true" />
+                            <span className="truncate">{session.title}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`取消归档 ${session.title}`}
+                            title="移出归档"
+                            onClick={() => toggleArchiveSession(session.id)}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-text"
+                          >
+                            <ArchiveRestore size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`删除会话 ${session.title}`}
+                            title="删除会话"
+                            onClick={() => setDeletingSession(session)}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-negative"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -382,6 +457,21 @@ function Navigation({
         </div>
       </div>
 
+      {contextMenu && (
+        <SessionContextMenu
+          menu={contextMenu}
+          pinned={pinnedSet.has(contextMenu.session.id)}
+          archived={archivedSet.has(contextMenu.session.id)}
+          onClose={() => setContextMenu(null)}
+          onPin={() => togglePinSession(contextMenu.session.id)}
+          onRename={() => {
+            setEditingSessionId(contextMenu.session.id);
+            setEditingTitle(contextMenu.session.title);
+          }}
+          onArchive={() => toggleArchiveSession(contextMenu.session.id)}
+          onDelete={() => setDeletingSession(contextMenu.session)}
+        />
+      )}
       {deletingSession && (
         <ConfirmActionDialog
           title="删除会话"

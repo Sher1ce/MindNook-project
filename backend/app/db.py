@@ -387,6 +387,8 @@ def init_db() -> None:
         ("chat_messages", "tool_trace", "JSON NOT NULL DEFAULT '[]'"),
         ("chat_messages", "page_context_json", "JSON"),
         ("chat_messages", "images_json", "JSON"),
+        ("chat_messages", "client_turn_id", "VARCHAR(64)"),
+        ("chat_messages", "turn_digest", "VARCHAR(64)"),
         ("courses", "request_id", "VARCHAR(200)"),
         ("courses", "stable_version", "INTEGER NOT NULL DEFAULT 1"),
         ("courses", "grounding_mode", "VARCHAR(30) NOT NULL DEFAULT 'grounded'"),
@@ -430,11 +432,18 @@ def init_db() -> None:
                 if table == "chunks" and column == "section_id":
                     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_chunks_section_id ON chunks (section_id)"))
         except SQLAlchemyError:
+            if table == "chat_messages" and column in {"client_turn_id", "turn_digest"}:
+                raise
             if (table == "subjects" and column == "category_id") or (table == "mistake_states" and column == "error_tag"):
                 raise  # S2 / B3 cannot safely serve partially upgraded schema.
             logging.getLogger(__name__).warning(
                 "知识点迁移失败：%s.%s，请检查数据库", table, column, exc_info=True
             )
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_turn_role "
+            "ON chat_messages(session_id, client_turn_id, role)"
+        ))
     migrate_b1_schema(engine)
     ensure_document_upload_hash(engine)
     # 列迁移完成后再补性能索引，避免引用尚未补上的 understanding_status 等列。

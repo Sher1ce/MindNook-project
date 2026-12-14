@@ -357,6 +357,7 @@ ResponseStyle = Literal["auto", "concise", "detailed", "visual"]
 
 
 class MessageIn(BaseModel):
+    client_turn_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
     web_search: Literal["off", "fallback"] = "off"
@@ -366,6 +367,7 @@ class MessageIn(BaseModel):
 
 
 class StreamMessageIn(BaseModel):
+    client_turn_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     """研究助理流式请求；默认 auto，显式 off 时绝不联网。"""
 
     content: Nonempty
@@ -426,6 +428,7 @@ class ChatToolTrace(Output):
 
 
 class MessageOut(WebSearchStatus):
+    client_turn_id: str | None = None
     saved_targets: list[Literal["note", "knowledge_point"]] = Field(default_factory=list)
     id: str
     session_id: str

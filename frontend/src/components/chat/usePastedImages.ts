@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from "react";
-import { imageFileError } from "../../utils/imageFiles";
+import { imageFileError, MAX_CHAT_IMAGE_BYTES } from "../../utils/imageFiles";
 import { useToast } from "../Toast";
 
 export interface PastedImageItem {
@@ -20,11 +20,28 @@ const EXT_BY_MIME: Record<string, string> = {
   "image/bmp": ".bmp",
 };
 
-function readFileAsDataUrl(file: File): Promise<string> {
+// Reserve slots across successive drops and session switches.
+const waiting: Array<() => void> = [];
+let readers = 0;
+async function readFileAsDataUrl(file: File): Promise<string> {
+  if (readers >= 2) await new Promise<void>((resume) => waiting.push(resume));
+  else readers++;
+  try {
+    return await encodeFile(file);
+  } finally {
+    const resume = waiting.shift();
+    if (resume) resume();
+    else readers--;
+  }
+}
+
+function encodeFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
-    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("读取图片失败"));
+    };
     reader.readAsDataURL(file);
   });
 }
@@ -112,6 +129,12 @@ export function usePastedImages(maxImages = MAX_PASTED_IMAGES, draftKey = "") {
       const accepted = valid.slice(0, remaining);
       if (valid.length > remaining) toast(`单次最多附加 ${maxImages} 张图片，已截取前 ${remaining} 张`);
 
+      const attached = draftsRef.current.get(draftKey) ?? [];
+      const bytes = [...attached.map((item) => item.file), ...accepted].reduce((sum, file) => sum + file.size, 0);
+      if (bytes > MAX_CHAT_IMAGE_BYTES) {
+        toast("单次图片合计不能超过 20 MiB，请减少图片后重试");
+        return;
+      }
       const created: PastedImageItem[] = accepted.map((file) => {
         const previewUrl = URL.createObjectURL(file);
         urlsRef.current.add(previewUrl);
@@ -153,13 +176,14 @@ export function usePastedImages(maxImages = MAX_PASTED_IMAGES, draftKey = "") {
     });
   }, [setImages]);
 
-  const clearImages = useCallback(() => {
+  const clearImages = useCallback((sent: string[]) => {
     setImages((prev) => {
       for (const item of prev) {
+        if (!sent.includes(item.id)) continue;
         URL.revokeObjectURL(item.previewUrl);
         urlsRef.current.delete(item.previewUrl);
       }
-      return [];
+      return prev.filter((item) => !sent.includes(item.id));
     });
   }, [setImages]);
 

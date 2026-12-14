@@ -26,10 +26,10 @@ export const chatApi = {
   }) => request<{ draft_id: string; kind: "note" | "card"; status: "draft" }>(
     "/chat/sessions/drafts/save", json("POST", body),
   ),
-  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext, signal?: AbortSignal, response_style?: ResponseStyle, images?: string[]) =>
+  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext, signal?: AbortSignal, response_style?: ResponseStyle, images?: string[], client_turn_id?: string) =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
-      { ...json("POST", { content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}), ...(context ? { context } : {}), ...(response_style ? { response_style } : {}), ...(images?.length ? { images } : {}) } satisfies LegacySendMessageInput), signal },
+      { ...json("POST", { client_turn_id, content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}), ...(context ? { context } : {}), ...(response_style ? { response_style } : {}), ...(images?.length ? { images } : {}) } satisfies LegacySendMessageInput), signal },
     ),
   webUsage: () => request<{ usage_today: number; usage_limit: number | null }>("/research/web-usage"),
   researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),

@@ -24,6 +24,28 @@ import {
   type StreamView,
 } from "./agentChatHelpers";
 
+interface SendOptions {
+  content?: string;
+  mode?: ResearchMode;
+  images?: string[];
+  quote?: string;
+  edited?: boolean;
+  onCommitted?: () => void;
+}
+
+interface PendingTurn {
+  id: string;
+  sessionId: string;
+  content: string;
+  images: string[];
+  documentIds: string[];
+  webSearch: ReturnType<typeof webSearchValue>;
+  selectedMode: ResearchMode;
+  style: ResponseStyle;
+  draftText?: string;
+  onCommitted?: () => void;
+}
+
 interface AgentChatStreamOptions {
   current: ChatSession | null;
   scope: string[];
@@ -59,6 +81,29 @@ export function useAgentChatStream({
 }: AgentChatStreamOptions) {
   const [views, setViews] = useState<ReadonlyMap<string, StreamView>>(() => new Map());
   const activeRef = useRef(new Map<string, { controller: AbortController; view: StreamView; frame: number | null }>());
+  const pending = useRef(new Map<string, PendingTurn>());
+  const acknowledge = useCallback((turn: PendingTurn) => {
+    if (!pending.current.delete(turn.id)) return;
+    if (turn.draftText !== undefined) {
+      setSessionDraft(turn.sessionId, (old) => old === turn.draftText ? "" : old);
+    }
+    turn.onCommitted?.();
+  }, [setSessionDraft]);
+
+  const reconcileTurns = useCallback((id: string, saved: ChatMessage[]) => {
+    for (const item of saved) {
+      const turn = item.client_turn_id && pending.current.get(item.client_turn_id);
+      if (turn && turn.sessionId === id && item.role === "assistant") acknowledge(turn);
+    }
+  }, [acknowledge]);
+
+  const forgetTurns = useCallback((id: string, removed?: ChatMessage[]) => {
+    const ids = removed && new Set(removed.map((message) => message.client_turn_id));
+    for (const [key, turn] of pending.current) {
+      if (turn.sessionId === id && (!ids || ids.has(key))) pending.current.delete(key);
+    }
+  }, []);
+
   const publish = useCallback((sessionId: string, view: StreamView | null) => {
     setViews((old) => {
       const next = new Map(old);
@@ -78,17 +123,17 @@ export function useAgentChatStream({
   const cancelStream = useCallback((sessionId: string, preserve = true) => {
     const active = activeRef.current.get(sessionId);
     if (!active) return;
+    if (!preserve && active.view.user.client_turn_id) pending.current.delete(active.view.user.client_turn_id);
     active.controller.abort();
     remove(sessionId);
-    if (preserve) {
-      const { user, assistant } = active.view;
-      if (assistant.content.trim()) {
-        setSessionMessages(sessionId, (old) => [...old, user, { ...assistant, stream_error: "已停止生成" }]);
-      } else {
-        setSessionDraft(sessionId, (old) => old.trim() ? old : user.content);
-      }
+    const { user, assistant } = active.view;
+    if (preserve && pending.current.has(user.client_turn_id!)) {
+      setSessionMessages(sessionId, (old) => [
+        ...old.filter((item) => item.client_turn_id !== user.client_turn_id),
+        user, { ...assistant, stream_error: "已停止生成" },
+      ]);
     }
-  }, [remove, setSessionDraft, setSessionMessages]);
+  }, [remove, setSessionMessages]);
 
   const disposeStream = useCallback(() => {
     for (const active of activeRef.current.values()) {
@@ -102,21 +147,43 @@ export function useAgentChatStream({
   const stream = views.get(sessionId) ?? null;
   const sending = views.has(sessionId);
 
-  async function send(options: { content?: string; mode?: ResearchMode; images?: string[]; quote?: string } = {}) {
-    const images = (options.images ?? []).filter(Boolean);
-    const content = formatOutgoingChatContent((options.content ?? draft).trim(), (options.quote ?? "").trim(), images.length);
-    if (!current || !content || busy || messageLoading || messageError) return;
+  function retryTurn(id: string) {
+    const turn = pending.current.get(id);
+    if (turn && current?.id === turn.sessionId) void send({}, turn);
+  }
+
+  async function send(options: SendOptions = {}, retry?: PendingTurn) {
+    if (!current || busy || messageLoading || messageError || activeRef.current.has(current.id)) return;
     const sessionId = current.id;
-    if (activeRef.current.has(sessionId)) return;
-    const documentIds = scope;
-    const webSearch = webSearchValue(webMode);
-    const selectedMode = options.mode ?? answerMode;
+    const images = retry?.images ?? (options.images ?? []).filter(Boolean);
+    const content = retry?.content ?? formatOutgoingChatContent(
+      (options.content ?? draft).trim(), (options.quote ?? "").trim(), images.length,
+    );
+    if (!content) return;
+    const previous = retry ?? [...pending.current.values()].find((item) =>
+      item.sessionId === sessionId && item.content === content && item.images.length === images.length &&
+      item.style === responseStyle && item.selectedMode === (options.mode ?? answerMode) &&
+      item.webSearch === webSearchValue(webMode) && item.documentIds.length === scope.length &&
+      item.documentIds.every((id, i) => id === scope[i]) &&
+      item.images.every((image, i) => image === images[i]));
+    const turn: PendingTurn = previous ? {
+      ...previous,
+      ...(options.onCommitted ? { onCommitted: options.onCommitted, draftText: draft } : {}),
+    } : {
+      id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join(""),
+      sessionId, images, content, documentIds: scope, webSearch: webSearchValue(webMode),
+      selectedMode: options.mode ?? answerMode, style: responseStyle,
+      draftText: options.content === undefined ? draft : options.edited && !draft ? content : undefined,
+      onCommitted: options.onCommitted,
+    };
+    pending.current.set(turn.id, turn);
+    const { documentIds, webSearch, selectedMode, style } = turn;
     const usedMode = effectiveChatMode(selectedMode, documentIds.length);
-    const fromDraft = options.content === undefined;
     const { user, assistant } = buildPendingTurn(sessionId, content, usedMode, images);
+    user.client_turn_id = assistant.client_turn_id = turn.id;
     setActiveWisdom(null);
     setTopActions([]);
-    if (fromDraft) setSessionDraft(sessionId, "");
+    if (options.edited && !draft) setSessionDraft(sessionId, content);
     followRef.current = true;
     const controller = new AbortController();
     const started = performance.now();
@@ -146,9 +213,10 @@ export function useAgentChatStream({
         ...(options.error ? { stream_error: options.error } : {}),
       };
       setSessionMessages(sessionId, (old) => [
-        ...old.filter((item) => item.id !== user.id && item.id !== assistant.id), user, assistant,
+        ...old.filter((item) => item.client_turn_id !== turn.id && item.id !== user.id && item.id !== assistant.id), user, assistant,
       ]);
       if (!options.error) {
+        acknowledge(turn);
         setSessions((old) => old.map((session) => (
           session.id === sessionId ? { ...session, message_count: session.message_count + 2 } : session
         )));
@@ -161,7 +229,8 @@ export function useAgentChatStream({
         document_ids: documentIds,
         web_search: webSearch,
         mode: selectedMode,
-        response_style: responseStyle,
+        response_style: style,
+        client_turn_id: turn.id,
         ...(images.length > 0 ? { images } : {}),
       }, {
         onStage(event) {
@@ -248,14 +317,12 @@ export function useAgentChatStream({
         } else {
           notifySessionsChanged();
         }
-      } else if (currentView.assistant.content.trim()) {
-        toast("流式连接中断，回答可能不完整。");
-        finalizeStream(currentView, { messageId: result.message_id, error: "流式连接中断，回答可能不完整。" });
       } else {
-        throw new ApiError("流式连接中断，未收到回答内容，请重试。", 200);
+        throw new ApiError("流式连接中断，请重试本轮。", 200);
       }
     } catch (error) {
       if (controller.signal.aborted) return;
+      let failure = error;
       if (error instanceof StreamUnsupportedError) {
         updateStream((currentView) => currentView ? {
           ...currentView,
@@ -263,12 +330,13 @@ export function useAgentChatStream({
           activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
         } : currentView);
         try {
-          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, responseStyle, images);
+          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, style, images, turn.id);
           if (controller.signal.aborted) return;
+          acknowledge(turn);
           const assistantMessage = normalizeFallbackAssistant(result, usedMode);
           const userMessage = normalizeMessage(result.user_message);
           setSessionMessages(sessionId, (old) => [
-            ...old.filter((item) => item.id !== userMessage.id && item.id !== assistantMessage.id), userMessage, assistantMessage,
+            ...old.filter((item) => item.client_turn_id !== turn.id && item.id !== userMessage.id && item.id !== assistantMessage.id), userMessage, assistantMessage,
           ]);
           if (isVisible() && result.wisdom && typeof result.wisdom === "object") {
             const normalized = normalizeWisdomEvent(result.wisdom as unknown as Record<string, unknown>);
@@ -282,19 +350,13 @@ export function useAgentChatStream({
           return;
         } catch (fallbackError) {
           if (controller.signal.aborted) return;
-          if (fromDraft) setSessionDraft(sessionId, (old) => old.trim() ? old : (options.content ?? draft));
-          toast(fallbackError);
-          return;
+          failure = fallbackError;
         }
       }
-      const detail = error instanceof Error ? error.message : "回答生成失败，请稍后重试。";
-      toast(error);
-      const currentView = active.view;
-      if (currentView && (currentView.assistant.content.trim() || (currentView.assistant.citations?.length ?? 0) > 0)) {
-        finalizeStream(currentView, { error: detail });
-      } else {
-        if (fromDraft) setSessionDraft(sessionId, (old) => old.trim() ? old : (options.content ?? draft));
-      }
+      if (!pending.current.has(turn.id)) return;
+      const detail = failure instanceof Error ? failure.message : "回答生成失败，请稍后重试。";
+      toast("发送未确认，已保留本轮内容，可点击「重试本轮」。");
+      finalizeStream(active.view, { error: detail });
     } finally {
       if (activeRef.current.get(sessionId) === active) remove(sessionId);
       void refreshUsage();
@@ -303,5 +365,5 @@ export function useAgentChatStream({
     }
   }
 
-  return { sending, stream, activeSessionIds: [...views.keys()], send, cancelStream, disposeStream };
+  return { sending, stream, activeSessionIds: [...views.keys()], send, retryTurn, reconcileTurns, forgetTurns, cancelStream, disposeStream };
 }

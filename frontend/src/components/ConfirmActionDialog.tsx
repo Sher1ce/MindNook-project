@@ -30,12 +30,23 @@ export function ConfirmActionDialog({ title, description, confirmLabel = "确认
     }
   }
   return <Modal compact title={title} onClose={() => !busy && onClose()}>
-    <div className="space-y-4 text-sm">
+    <div
+      className="space-y-4 text-sm"
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !busy) {
+          const isCancel = event.target instanceof HTMLButtonElement && event.target.textContent?.trim() === "取消";
+          if (!isCancel) {
+            event.preventDefault();
+            void confirm();
+          }
+        }
+      }}
+    >
       <div className="break-words leading-6 text-muted">{description}</div>
       {error && <p role="alert" className="break-words text-negative">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button autoFocus variant="secondary" disabled={busy} onClick={onClose}>取消</Button>
-        <Button variant={danger ? "danger" : "primary"} busy={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+        <Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button>
+        <Button autoFocus variant={danger ? "danger" : "primary"} busy={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
       </div>
     </div>
   </Modal>;
