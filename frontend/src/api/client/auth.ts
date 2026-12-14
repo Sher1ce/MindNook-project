@@ -25,6 +25,8 @@ export const authApi = {
     return request<AuthUser>("/auth/avatar", { method: "POST", body: form });
   },
   authDeleteAvatar: () => request<AuthUser>("/auth/avatar", { method: "DELETE" }),
+  authUpdateProfile: (body: { username?: string; display_name?: string }) =>
+    request<AuthUser>("/auth/profile", json("PATCH", body)),
   authAdminOverview: () => request<AdminOverview>("/auth/admin/overview"),
   authListInvites: () => request<AuthInvite[]>("/auth/invites"),
   authCreateInvite: (body: AuthInviteCreateIn) =>

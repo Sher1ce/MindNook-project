@@ -501,6 +501,26 @@ def delete_user_avatar(db: Session) -> AuthAccount:
     return account
 
 
+def update_profile(db: Session, *, username: str | None = None, display_name: str | None = None) -> AuthAccount:
+    account = db.get(AuthAccount, current_user_id())
+    if account is None or not account.is_active:
+        raise HTTPException(401, "请先登录")
+    if username is not None:
+        normalized = _username(username)
+        if normalized != account.username:
+            exists = db.scalar(select(AuthAccount.user_id).where(AuthAccount.username == normalized))
+            if exists is not None:
+                raise HTTPException(409, "用户名已被使用")
+            account.username = normalized
+    if display_name is not None:
+        cleaned = display_name.strip()
+        if not cleaned:
+            raise HTTPException(400, "显示昵称不能为空")
+        account.display_name = cleaned
+    db.commit()
+    return account
+
+
 def resolve_avatar_file(filename: str) -> Path:
     if not _AVATAR_NAME.fullmatch(filename):
         raise HTTPException(404, "头像不存在")

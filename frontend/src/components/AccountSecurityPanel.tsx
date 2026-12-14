@@ -14,6 +14,10 @@ export function AccountSecurityPanel({
   const { user, quota, refresh, updateUser, logout } = useAuth();
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileUsername, setProfileUsername] = useState(user?.username ?? "");
+  const [profileDisplayName, setProfileDisplayName] = useState(user?.display_name ?? "");
+  const [profileSaving, setProfileSaving] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -62,6 +66,35 @@ export function AccountSecurityPanel({
       toast(error);
     } finally {
       setAvatarBusy(false);
+    }
+  }
+
+  async function handleSaveProfile(event: FormEvent) {
+    event.preventDefault();
+    if (profileSaving || !user) return;
+    const nextUsername = profileUsername.trim().toLowerCase();
+    const nextDisplayName = profileDisplayName.trim();
+    if (!nextUsername || !/^[a-z0-9_-]{3,32}$/.test(nextUsername)) {
+      toast("用户名须为 3–32 位英文字母、数字、下划线或连字符", "error");
+      return;
+    }
+    if (!nextDisplayName) {
+      toast("显示昵称不能为空", "error");
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const nextUser = await api.authUpdateProfile({
+        username: nextUsername,
+        display_name: nextDisplayName,
+      });
+      updateUser(nextUser);
+      setEditingProfile(false);
+      toast("账号资料已更新", "success");
+    } catch (error) {
+      toast(error);
+    } finally {
+      setProfileSaving(false);
     }
   }
 
@@ -151,20 +184,81 @@ export function AccountSecurityPanel({
             </Button>
           </div>
 
-          <dl className="max-w-lg divide-y divide-line border-b border-line text-sm">
-            <div className="flex items-center justify-between gap-3 py-2.5">
-              <dt className="font-medium text-text">用户名</dt>
-              <dd className="text-muted">{user.username}</dd>
+          <div className="max-w-lg space-y-3 border-b border-line pb-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-text">基本信息</h3>
+              {!editingProfile && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-8 px-2.5 text-xs"
+                  onClick={() => {
+                    setProfileUsername(user.username);
+                    setProfileDisplayName(user.display_name || user.username);
+                    setEditingProfile(true);
+                  }}
+                >
+                  修改账号
+                </Button>
+              )}
             </div>
-            <div className="flex items-center justify-between gap-3 py-2.5">
-              <dt className="font-medium text-text">显示昵称</dt>
-              <dd className="text-muted">{user.display_name || user.username}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-2.5">
-              <dt className="font-medium text-text">账号角色</dt>
-              <dd className="text-muted">{user.role === "admin" ? "管理员（无每日额度限制）" : "内测成员"}</dd>
-            </div>
-          </dl>
+
+            {editingProfile ? (
+              <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-3 rounded-row border border-line bg-surface/50 p-3.5 text-sm">
+                <label className="block text-xs">
+                  <span className="mb-1 block font-medium text-text">用户名（登录账号，3–32 位字母/数字/_/-）</span>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    disabled={profileSaving}
+                    value={profileUsername}
+                    onChange={(e) => setProfileUsername(e.target.value)}
+                    className="h-9 w-full text-sm"
+                  />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-1 block font-medium text-text">显示昵称</span>
+                  <input
+                    type="text"
+                    maxLength={64}
+                    disabled={profileSaving}
+                    value={profileDisplayName}
+                    onChange={(e) => setProfileDisplayName(e.target.value)}
+                    className="h-9 w-full text-sm"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button type="submit" busy={profileSaving} className="h-8 px-3 text-xs">
+                    保存修改
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={profileSaving}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => setEditingProfile(false)}
+                  >
+                    取消
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <dl className="divide-y divide-line border-t border-line text-sm">
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="font-medium text-text">用户名</dt>
+                  <dd className="text-muted">{user.username}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="font-medium text-text">显示昵称</dt>
+                  <dd className="text-muted">{user.display_name || user.username}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="font-medium text-text">账号角色</dt>
+                  <dd className="text-muted">{user.role === "admin" ? "管理员（无每日额度限制）" : "内测成员"}</dd>
+                </div>
+              </dl>
+            )}
+          </div>
         </>
       )}
 

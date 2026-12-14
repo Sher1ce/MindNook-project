@@ -36,6 +36,13 @@ class PasswordIn(BaseModel):
     new_password: str = Field(max_length=1024)
 
 
+class ProfilePatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    display_name: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class InviteIn(BaseModel):
     code: str | None = Field(default=None, max_length=64)
     label: str = Field(default="", max_length=100)
@@ -106,6 +113,13 @@ async def upload_avatar(db: Db, file: UploadFile = File(...)):
 def remove_avatar(db: Db):
     auth_service.require_cloud()
     account = auth_service.delete_user_avatar(db)
+    return auth_service.account_payload(account)
+
+
+@router.patch("/profile")
+def update_profile(body: ProfilePatchIn, db: Db):
+    auth_service.require_cloud()
+    account = auth_service.update_profile(db, username=body.username, display_name=body.display_name)
     return auth_service.account_payload(account)
 
 
