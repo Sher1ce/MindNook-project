@@ -12,7 +12,7 @@ export function writingBandColor(band: string) {
 }
 export function WritingReport({ report }: { report: Report }) {
   const task = report.task;
-  return <article className="space-y-6 rounded-panel border border-line bg-white p-5 sm:p-6" aria-label="批改报告">
+  return <article className="space-y-6 rounded-panel border border-line bg-ground p-5 sm:p-6" aria-label="批改报告">
     <header>
       <div className="flex flex-wrap items-center gap-4"><p><strong className="num text-[32px] font-normal text-text">{report.score}</strong><span className="num ml-2 text-muted">/ {report.max_score}</span></p><span className={`rounded-full px-3 py-1 text-sm font-medium ${writingBandColor(report.band)}`}>{writingBandLabel(report.band)}</span></div>
       <p className="mt-3 text-sm text-muted">{report.band_desc}</p>

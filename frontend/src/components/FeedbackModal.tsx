@@ -41,7 +41,14 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title="提交反馈" onClose={() => { if (!lock.current) onClose(); }} compact>
-      <form className="space-y-4" onSubmit={submit} onPaste={sending ? undefined : handlePaste}>
+      <form
+        className="space-y-4"
+        onSubmit={submit}
+        onPaste={(event) => {
+          event.stopPropagation();
+          if (!sending) handlePaste(event);
+        }}
+      >
         <label className="block space-y-1 text-sm text-text">
           <span>反馈类别</span>
           <select value={category} onChange={(event) => setCategory(event.target.value as typeof category)}

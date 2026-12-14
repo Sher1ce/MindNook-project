@@ -93,7 +93,15 @@ function NavigationIndicator({ links }: { links: HTMLAnchorElement[] }) {
 }
 
 export function Layout({ onSearch }: { onSearch: () => void }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  useEffect(() => {
+    if (pathname.startsWith("/settings")) return;
+    try {
+      sessionStorage.setItem("mindnook.last_workspace_path", `${pathname}${search}`);
+    } catch {
+      // ignore storage errors
+    }
+  }, [pathname, search]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const footers = useSidebarFooters();
   useSidebarStreamIndicators();
@@ -191,7 +199,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
           className={
             isFullBleed
               ? "flex h-[calc(100dvh-48px)] w-full min-w-0 flex-col overflow-hidden md:h-dvh"
-              : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,64px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
+              : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
           }
         >
           {Boolean(trial?.expires_at) && (

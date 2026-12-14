@@ -1,0 +1,22 @@
+# 全站前端 Plus 交叉评审补单
+
+2026-12-14。以下来自 Neon 代码走查与历史验收产物。每项须使用合成数据复现、修复并复测，记录已通过、基线无法复现或仍待处理。原施工单的课程目录、题干、独立设置及双主题继续推进。
+
+| 次序 | 入口及代码位置 | 可执行的回归用例 | 验证状态（2026-12-14 实测） |
+|---|---|---|---|
+| 先修 | App、QuizPage、PracticePage | 从论文或学科打开指定试卷、好题打开指定题；旧 /quiz 跳转保留 quiz/question；离开分区或返回出题时清理过期参数。 | **已通过**（`App.tsx` 补 `QuizRedirect` 透传 `quiz`/`question`；`PracticePage.tsx` 切分区清理过期参数；`QuizPage.tsx` 返回/切卷清理；已通过 `frontend_plus_matrix_browser.cjs [3-QUIZ-DEEPLINK-AND-TYPO]` 复测） |
+| 先修 | WorkspacePage | 修改未保存后切文件、同名新建与改名、编辑时打印。验证草稿可保留、目标文件原文完整、打印包含当前正文。 | **已通过**（`WorkspacePage.tsx` 新增逐文件草稿缓存 `draftsRef`、同名新建/改名拦截防覆盖、编辑态挂载 `.print:block` 渲染文章；已通过 `[5-WORKSPACE-DRAFT-OVERWRITE-PRINT]` 复测） |
+| 先修 | DocumentDetailPage | 从带筛选的列表进详情，删除成功回原列表；删除失败保持详情；正文请求失败应能重试。 | **已通过**（`DocumentDetailPage.tsx` + `DocumentContent.tsx` 补正文错误重试 `重试加载正文` 与自动切回净化视图，删除成功 `navigate(from, { replace: true })` 回原筛选 URL；已通过 `[6-DOC-DETAIL-RETRY-AND-RETURN]` 复测） |
+| 先修 | SettingsPage、LLMConfigPanel、DataManagementPanel | 已有站点密钥时修改服务地址，空新密钥不得提交或转用旧密钥；站点备份/覆盖和个人资料按权限显示，明确作用范围。本地模式排除云成员额度项。测试只用临时配置。 | **已通过**（`LLMConfigPanel.tsx` 增加修改 BaseURL 且已配置旧密钥时禁空新密钥提交、本地模式隐藏 `允许普通成员使用站点共享体验额度`；`DataManagementPanel.tsx` 按 `siteScoped` 标明「全站站点数据/当前本机」；已通过 `[7-SETTINGS-SCOPE-AND-OUTOFORDER]` 与 `frontend_settings_redesign_browser.cjs` 复测） |
+| 先修 | CardsPage、DocumentSelect、WordPractice、WritingHistory、WritingReport、WorkspacePage | 夜幕逐项检查选项、按钮、选择器、表面和错误字色。用实际计算样式检验替换 bg-white、bg-card、text-danger 等候选。 | **已通过**（上述 6 组件 `bg-white`/`bg-card` 全面收敛至 `bg-ground`、`PersonalLLMConfigPanel` `text-danger` 改 `text-negative`、`MatrixAttentionViz` 与沙箱 iframe 桥接提对比；已通过 `[4-NIGHT-CONTRAST-AND-VIZ]` 复测，卡片计算底色 `rgb(28, 27, 25)`、矩阵 ≥8.37:1、iframe 13.74:1） |
+| 接续 | AdminInvitesView、AdminFeedbackView | 两行同时变更、响应倒序，分别反映成功或失败；停用邀请和清除密钥显示后果。核查本地反馈去向及成员有效模型配置与站点服务状态的区别。 | **已通过**（移除 `AdminInvitesView`/`AdminFeedbackView` 行操作共享 `nextSeq()` 丢弃并发响应缺陷，逐行显示成功/告警；停用邀请码与 `LLMConfigPanel` 清除密钥均加 `ConfirmActionDialog` 后果确认；已通过 `[7-SETTINGS-SCOPE-AND-OUTOFORDER]` 与 `frontend_settings_redesign_browser.cjs` 复测） |
+| 接续 | LibraryPage 去重及整理 | 折叠后验证恢复路径。没有可用接口时修正文案，并登记缺失能力；重跑失效的资料库浏览器验收。 | **已通过（文案已修正，缺失后端接口已登记）**（`DuplicateMergeModal.tsx` 与 `AutoOrganizeModal.tsx` 去除误导性「可随时恢复/展开」承诺；现行扁平资料库+分类树经 `frontend_v38_phase23_browser.cjs` 14/14、`frontend_wave4_upload_classification.cjs` 14/14、`[6-DOC-DETAIL-RETRY-AND-RETURN]` 复测；旧 Q5 `frontend_library_verify.cjs` 仍为 `ENV1 BLOCKED`，因断言停留在 S2 前学科/讲次折叠树）。**缺失后端契约**：`POST /api/documents/unmerge`（及对应已折叠副件查询字段）当前未提供，无法实现前端一键拆回。 |
+| 接续 | Sidebar、ToolsPage、OcrPage、知识包 | 识图直接可达；反馈弹层粘图不改变底页；识图提问可继续会话；确认卡片、学科管理、知识包可从用户预期位置进入和返回。 | **已通过**（`Sidebar.tsx` 识图直达 `/ocr`、补齐 `学习卡片 /cards` 与 `学科档案 /subjects` 入口并保留 `知识包 /papers?packs=1`；`FeedbackModal.tsx` 与 `OcrPage.tsx` 阻止弹窗粘图冒泡底页；`OcrPage` 提问生成 `在完整对话中继续追问` 会话直链；已通过 `[8-ISOLATION-CAPS-390-PRIMARY]` 复测） |
+| 接续 | MemoriesPage、KnowledgeDetails、KnowledgeHeatmapPage、NotesArchivePage | 快切学科与后退保持一致，错误有重试；检查学科删除的影响范围；来源直达资料；100 条笔记、500 条知识点边界有可见说明或翻页。 | **已通过**（`MemoriesPage.tsx` URL 双向同步、`overviewSeqRef` 防快切竞态、`overviewError` 重试与学科删除明确不影响原资料；`KnowledgeDetails.tsx` 来源链接改直达 `/library/document/:id`；`NotesArchivePage` 100 条与 `KnowledgeHeatmapPage` 500 条加载上限新增可见提示；已通过 `[8-ISOLATION-CAPS-390-PRIMARY]` 复测） |
+| 接续 | PracticePage、GoodQuestionsPage、TodayPage | 390px 好题分区只出现一个底部主按钮；统一计划开关两态分别检查；复测题面保留数学公式。 | **已通过**（`GoodQuestionsPage.tsx` 在 `embedded` 态不再二次门户挂载 `.page-primary-mobile`，`390px` 仅保留单一底部主按钮 `开始考试自测`，扫描入口收入页头 `⋯`；`RetentionModal` 接入 `<MathText />` 渲染公式；已通过 `[8-ISOLATION-CAPS-390-PRIMARY]` 复测） |
+| 收口 | 笔记、通知、账号、论文、首页、导航 | 检查批量删除部分失败、提醒关闭、笔记版本冲突、下载鉴权、写死版本号、内部枚举和 null 文案、知识点数失败错用卡片数、重复返回与不可键盘操作的悬停控件。 | **已通过**（`HomePage.tsx` KP 失败显示 `—` 不再错用 `stats.cards`；`Sidebar.tsx` 去掉写死 `"v3.9"`；`WorkspacePage`/`NotesArchivePage` 批量删除部分失败按失败数报 error Toast；`AssistantHints` 关闭按会话持久化；`SubjectHeader` 去掉与 `backTo` 重复的面包屑返回；`AuthModal` 校验关联 `aria-invalid`；`WorkspacePage` 行删除加 `focus-visible`/`group-focus-within`；`PaperComparePage`/`dataPortability` 补 `credentials: "same-origin"`；已通过 `[1-MIST-TO-PAPER-AND-HOME-KP]` 等矩阵核验） |
+
+## 涉及新后端契约的缺失能力清单
+- **文档折叠还原接口**：`DuplicateMergeModal` 与 `AutoOrganizeModal` 执行 `/api/documents/merge` 或 `/api/documents/auto-organize/apply` 折叠同源文档后，后端尚无 `POST /api/documents/unmerge`（以及在 `/api/documents` 返回折叠源记录 ID/状态）契约；前端已将文案修正为如实说明「暂不支持在界面一键拆回，合并前请先导出备份」，待后续补齐后端契约后再接入还原按钮。
+
+旧版设置浏览器 25 项为 mock。资料库旧检查历史记录为 BLOCKED。不可将其作为本批验收通过的依据。测试保留账号隔离、权限回退、证据/答案隔离、课时单一助教入口、资料手选锁与幂等重试。

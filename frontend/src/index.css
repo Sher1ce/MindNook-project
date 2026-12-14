@@ -20,8 +20,9 @@
 :root {
   --ground: #ffffff; --canvas: #faf9f5; --surface: #f4f1ea;
   --border: #e7e3da; --rule: #ede9e1; --control-border: #d8d1c5;
-  --text: #141413; --muted: #69665e; --accent: #af4e2d; --accent-ink: #ffffff;
+  --text: #141413; --muted: #69665e; --accent: #a64625; --accent-ink: #ffffff;
   --active: #ece7dc;
+  --mobile-bottom-nav-height: 0px;
   --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
   --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
   --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
@@ -34,6 +35,7 @@
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-display: "Instrument Serif", "Songti SC", "SimSun", "Noto Serif SC", serif;
   --font-mono: var(--font-sans);
+  --font-code: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 12px; --radius-control: 8px; --radius-row: 8px;
   --shadow-card: 0 1px 2px rgba(20,20,19,.045), 0 3px 8px rgba(20,20,19,.025);
   --shadow-float: 0 0 0 1px rgba(20,20,19,.04), 0 6px 18px rgba(20,20,19,.09), 0 1px 3px rgba(20,20,19,.06);
@@ -55,36 +57,14 @@
   --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
 }
 
-/* 晴日 B-lite：明亮浅底 + 饱和主色 + 大圆角 + 无衬线标题 */
-:root:is([data-theme="sunny"], [data-theme="night"], [data-theme="mist"], [data-theme="cartoon"]) {
-  --shadow-card: 0 1px 2px rgba(20,24,18,.03);
-  --shadow-float: 0 8px 24px rgba(20,20,19,.10), 0 2px 6px rgba(20,20,19,.06);
-}
-:root[data-theme="sunny"] {
-  --ground: #ffffff; --canvas: #eff8ff; --surface: #f6fbff;
-  --border: #dbe7f5; --rule: #e8f1fa; --control-border: #c7d8ec;
-  --text: #0f2536; --muted: #46617c; --accent: #0b63c4; --accent-ink: #ffffff;
-  --active: #d9ecff;
-  --status-positive: #14804a; --status-negative: #c0342c; --status-warning: #a25c07;
-  --status-corrected: #0b63c4;
-  --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  --radius-panel: 24px; --radius-row: 14px;
-  /* 晴日：明快圆润的彩色插画，描边稍厚。 */
-  --illus-outline: #0b3b5c; --illus-paper: #ffffff; --illus-shine: #ffffff;
-  --illus-green: #16a34a; --illus-yellow: #f5b400; --illus-orange: #fb923c;
-  --illus-red: #ef4444; --illus-blue: #1cb0f6; --illus-purple: #8b5cf6;
-  --illus-cream: #fff3c4;
-  --illus-scale: 1;
-  --illus-stroke-strong: 4; --illus-stroke-main: 3.6; --illus-stroke-line: 2.4; --illus-stroke-detail: 1.8;
-  --illus-glow: none;
-}
-
 /* 夜幕：暖黑画布 + 陶烬橙强调 + 锐利小圆角 + 等宽数字 */
 :root[data-theme="night"] {
+  --shadow-card: 0 1px 2px rgba(20,24,18,.03);
+  --shadow-float: 0 8px 24px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.28);
   color-scheme: dark;
   --ground: #1c1b19; --canvas: #141413; --surface: #252421;
   --border: #2c2b27; --rule: #23221f; --control-border: #3c3a34;
-  --text: #f3f1eb; --muted: #9f9b92; --accent: #d97757; --accent-ink: #141413;
+  --text: #f3f1eb; --muted: #a8a39a; --accent: #dd7f60; --accent-ink: #141413;
   --active: #2e2c28;
   --status-positive: #67d7a3; --status-negative: #ffa1a1; --status-warning: #f0c879;
   --status-corrected: #96c7ff;
@@ -92,12 +72,12 @@
   --mastery-3-ink: #6ce1ae; --mastery-4-ink: #83d08e; --mastery-5-ink: #f0c879;
   --border-strong: var(--control-border);
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
+  --font-mono: var(--font-code);
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
   --sidebar: #161514; --sidebar-border: #252420;
-  --sidebar-text: #f3f1eb; --sidebar-muted: #9f9b92;
+  --sidebar-text: #f3f1eb; --sidebar-muted: #a8a39a;
   --sidebar-active: #262522; --sidebar-active-text: #ffffff;
-  --sidebar-accent: #d97757;
+  --sidebar-accent: #dd7f60;
   /* 夜幕：极简线性插画 + 微弱发光；填色透明，只留线。 */
   --illus-outline: #7db8ff; --illus-paper: transparent; --illus-shine: #d8ecff;
   --illus-green: transparent; --illus-yellow: transparent; --illus-orange: transparent;
@@ -106,49 +86,6 @@
   --illus-scale: .9;
   --illus-stroke-strong: 2.4; --illus-stroke-main: 2; --illus-stroke-line: 1.4; --illus-stroke-detail: 1.1;
   --illus-glow: drop-shadow(0 0 5px rgba(125, 184, 255, .45));
-}
-
-/* 薄雾：冷灰/浅青，柔和 */
-:root[data-theme="mist"] {
-  --ground: #fbfcfd; --canvas: #eef1f3; --surface: #f5f7f8;
-  --border: #dde3e7; --rule: #e9edf0; --control-border: #cdd5da;
-  --text: #1c2a30; --muted: #54656e; --accent: #2e6e72; --accent-ink: #ffffff;
-  --active: #e7eef0;
-  --status-positive: #2f7d4f; --status-negative: #ab4a4a; --status-warning: #8a6a24;
-  --status-corrected: #2e6e72;
-  --radius-panel: 16px; --radius-row: 8px;
-  /* 薄雾：低饱和、细线的插画。 */
-  --illus-outline: #52646d; --illus-paper: #fbfcfd; --illus-shine: #ffffff;
-  --illus-green: #7f978a; --illus-yellow: #c9ad70; --illus-orange: #b58a6d;
-  --illus-red: #a97070; --illus-blue: #6f8898; --illus-purple: #80748f;
-  --illus-cream: #f1efe6;
-  --illus-scale: .92;
-  --illus-stroke-strong: 2; --illus-stroke-main: 1.7; --illus-stroke-line: 1.2; --illus-stroke-detail: .9;
-  --illus-glow: none;
-}
-
-/* 森系绿（cartoon ID 向后兼容）：柔绿画布 + 暖白卡片 + 森林绿主色 + 成熟软件圆角尺度 */
-:root[data-theme="cartoon"] {
-  --ground: #fcfdf8; --canvas: #eff5e7; --surface: #f4f8ee;
-  --border: #d5e2c6; --rule: #e4edd8; --control-border: #bdcfa8;
-  --text: #1f241b; --muted: #515f47; --accent: #14801b; --accent-ink: #ffffff;
-  --active: #e2f0d4;
-  --status-positive: #237a2c; --status-negative: #c0392b; --status-warning: #9a6a10;
-  /* 蓝色压深到 #1f63b8 —— 徽章浅底上文字对比度 5.07:1，达 WCAG AA。 */
-  --status-corrected: #1f63b8;
-  --subject-blue: #2f7fe8; --subject-purple: #8b5cf6; --subject-teal: #10a394;
-  --subject-ochre: #f0a202; --subject-rose: #f25c8a; --subject-slate: #4d6f8f;
-  --border-strong: #9eb887; --ring-track: #dcebc4; --star: #ffc800;
-  /* 自绘 SVG 插画调色板：细描边 + 温和填色，与柔绿基调一致。 */
-  --illus-outline: #2e3a28; --illus-paper: #ffffff; --illus-shine: #ffffff;
-  --illus-green: #2c9e38; --illus-yellow: #eab308; --illus-orange: #ea8c25;
-  --illus-red: #dc4a4a; --illus-blue: #2589bd; --illus-purple: #8b5cf6;
-  --illus-cream: #f8f4e3; --xp-ink: #3d2b00;
-  --illus-scale: 1;
-  --illus-stroke-strong: 2.8; --illus-stroke-main: 2.2; --illus-stroke-line: 1.5; --illus-stroke-detail: 1.1;
-  --illus-glow: none;
-  --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  --radius-panel: 16px; --radius-row: 10px;
 }
 
 @layer base {
@@ -186,9 +123,10 @@
   .num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
   .markdown { @apply break-words text-sm leading-7 text-text; }
   .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote { @apply my-3; }
-  .markdown pre { @apply overflow-x-auto rounded-row bg-text p-4 text-ground; }
-  .markdown code { @apply rounded bg-surface px-1 py-0.5 text-[13px]; }
-  .markdown pre code { @apply bg-transparent p-0 text-inherit; }
+  .markdown pre { @apply overflow-x-auto rounded-row bg-text p-4 text-ground; font-family: var(--font-code); }
+  .markdown code { @apply rounded bg-surface px-1 py-0.5 text-[13px]; font-family: var(--font-code); }
+  .markdown pre code { @apply bg-transparent p-0 text-inherit; font-family: inherit; }
+  code, kbd, samp, pre { font-family: var(--font-code); }
   .markdown ul { @apply list-disc pl-6; }
   .markdown ol { @apply list-decimal pl-6; }
   .markdown a { @apply text-accent underline underline-offset-2; }
@@ -242,7 +180,7 @@
   .subject-dot { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--subject-color, var(--muted)); }
   .knowledge-card { position: relative; overflow: hidden; }
   .knowledge-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--subject-color, var(--muted)); }
-  .importance-block { background: color-mix(in srgb, var(--subject-color, var(--muted)) var(--importance-strength), white); }
+  .importance-block { background: color-mix(in srgb, var(--subject-color, var(--muted)) var(--importance-strength), var(--ground)); }
   .word-level { display: inline-flex; align-items: center; gap: 8px; color: var(--word-level-color, var(--muted)); }
   .word-level::before { content: ""; width: 24px; height: 4px; border-radius: 2px; background: currentColor; }
   .word-level-cet4 { --word-level-color: var(--subject-blue); }
@@ -250,14 +188,10 @@
   .word-practice-card { transition: transform 300ms var(--ease-out); }
   .word-practice-card[data-raised="true"] { transform: translateY(-4px); box-shadow: var(--shadow-float); }
   /* 卡通游戏化：进度条圆角 + 高光、金色奖励徽章（仅 cartoon 渲染对应元素）。 */
-  .cartoon-progress { height: 10px; background: color-mix(in srgb, var(--subject-color, var(--accent)) 16%, white); }
+  .cartoon-progress { height: 10px; background: color-mix(in srgb, var(--subject-color, var(--accent)) 16%, var(--ground)); }
   .cartoon-progress > div { position: relative; background: var(--subject-color, var(--accent)); }
   .cartoon-progress > div::after { content: ""; position: absolute; left: 6px; right: 6px; top: 2px; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, .48); }
   .cartoon-medal { background: var(--star); color: var(--xp-ink); border: 2px solid var(--illus-outline); }
-  /* 森系绿徽章保持与全站一致的细描边与清晰字重。 */
-  :root[data-theme="cartoon"] .mastery-badge { border-width: 1px; font-weight: 600; }
-  :root[data-theme="cartoon"] .mistake-status-badge { border-width: 1px; font-weight: 600; }
-  :root[data-theme="cartoon"] .mastery-calibration { border-width: 1px; }
 }
 
 /* 跨皮肤插画：所有皮肤共用同一套 SVG，只换 CSS 变量（颜色 / 描边粗细 / 尺寸 / 发光）。 */
@@ -336,16 +270,8 @@
   .quote-copy:hover .quote-text { color: color-mix(in srgb, var(--text) 88%, var(--accent)); }
 }
 
-:root[data-theme="cartoon"] .quote-strip {
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent) 4%, var(--ground));
-}
-:root[data-theme="cartoon"] .quote-strip::before,
-:root[data-theme="cartoon"] .quote-strip::after { opacity: .18; }
-:root[data-theme="cartoon"] .quote-text { font-weight: 600; }
 :root[data-theme="night"] .quote-thought { border-left-color: var(--control-border); }
-:root[data-theme="paper"] .quote-text,
-:root[data-theme="mist"] .quote-text { font-style: normal; }
+:root[data-theme="paper"] .quote-text { font-style: normal; }
 
 @layer utilities {
   .text-sm { font-size: var(--fs-body); line-height: 1.5rem; }
@@ -447,29 +373,6 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   animation-delay: calc(var(--i, 0) * 35ms);
 }
 
-/* 森系绿按钮：柔和圆润胶囊 + 1px 协调描边，去掉粗黑框与硬糖果感。 */
-:root[data-theme="cartoon"] .button-primary,
-:root[data-theme="cartoon"] .button-secondary {
-  height: auto;
-  min-height: 44px;
-  min-width: 44px;
-  border: 1px solid var(--control-border);
-  padding-left: 18px;
-  padding-right: 18px;
-  font-weight: 600;
-}
-:root[data-theme="cartoon"] .button-primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
-:root[data-theme="cartoon"] .button-secondary { background: var(--ground); }
-:root[data-theme="cartoon"] .button-primary:active:not(:disabled),
-:root[data-theme="cartoon"] .button-secondary:active:not(:disabled) { transform: scale(.98); }
-:root[data-theme="cartoon"] .b-card-hover,
-:root[data-theme="cartoon"] .card-interactive { transition: transform 180ms var(--ease-out), border-color 150ms ease; }
-@media (hover: hover) and (pointer: fine) {
-  :root[data-theme="cartoon"] .b-card-hover:hover,
-  :root[data-theme="cartoon"] .card-interactive:hover { transform: translateY(-2px); }
-}
-:root[data-theme="cartoon"] .animate-ring-fill { animation-duration: 1.3s; }
-
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -494,7 +397,7 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 /* 深色侧栏（night 主题）：仅桌面侧栏换肤，移动端抽屉保持浅色 */
 /* Keep this outside the base layer so outline-none utilities on inputs cannot
    erase the keyboard indicator. Also covers summary and focusable regions. */
-:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
 :focus:not(:focus-visible) { outline: none !important; }
 .agent-composer-field,
 .agent-composer-field:focus,
@@ -514,13 +417,6 @@ aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { ba
 .nav-link[aria-current="page"] > svg { color: var(--nav-active-icon, var(--accent)); }
 .nav-link[aria-current="page"]:not(:has(> .navigation-indicator)),
 .navigation-indicator { background: var(--nav-active-surface, var(--active)); }
-:root[data-theme="cartoon"] .nav-link {
-  --nav-active-surface: var(--accent);
-  --nav-active-ink: var(--accent-ink);
-  --nav-active-icon: var(--accent-ink);
-}
-:root[data-theme="cartoon"] .sidebar-session[data-selected] { background: var(--accent); color: var(--accent-ink); }
-:root[data-theme="cartoon"] .sidebar-session[data-selected] :is(svg, .sidebar-session-time) { color: var(--accent-ink); }
 @media (prefers-reduced-motion: no-preference) {
   .sidebar-group-content:not([hidden]) { animation: editorial-enter 180ms var(--ease-out) backwards; }
 }

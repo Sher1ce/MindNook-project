@@ -48,7 +48,7 @@ export function ImportanceBlocks({ value }: { value: number }) {
       <span className="text-[13px] text-muted">重要度</span>
       <span
         className="cartoon-pop inline-flex items-center gap-1.5 rounded-full px-2.5 py-1"
-        style={{ background: "color-mix(in srgb, var(--star, #ffca3a) 24%, white)" }}
+        style={{ background: "color-mix(in srgb, var(--star, #ffca3a) 24%, var(--ground))" }}
       >
         <span className="flex items-center gap-0.5" aria-hidden="true">
           {Array.from({ length: 5 }, (_, index) => (
@@ -151,7 +151,7 @@ export function KnowledgeDetails({ id, onClose, onReviewed, onDeleted }: {
       <MarkdownAnswer content={detail.detail || "暂无完整解析"} />
       <section>
         <h3 className="mb-2 font-semibold">来源资料</h3>
-        {detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-accent underline" to={`/library?subject=${encodeURIComponent(detail.subject_id ?? "none")}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-muted">暂无来源资料</p>}
+        {detail.documents.length ? <ul className="space-y-2">{detail.documents.map((doc) => <li key={doc.id}><Link className="text-sm text-accent underline" to={`/library/document/${encodeURIComponent(doc.id)}`}>{doc.title}</Link></li>)}</ul> : <p className="text-sm text-muted">暂无来源资料</p>}
       </section>
       <section><h3 className="mb-2 font-semibold">关联错题</h3>{detail.questions.length ? <ul className="space-y-3">{detail.questions.map((question) => <li key={question.id} className="rounded-lg bg-canvas p-3"><p className="whitespace-pre-wrap break-words text-sm">{question.stem}</p><p className="num mt-1 text-[13px] text-negative">错 {question.wrong_count} 次</p></li>)}</ul> : <p className="text-sm text-muted">暂无关联错题</p>}</section>
       {onReviewed ? <div className="space-y-3"><Button busy={saving} className="w-full min-h-12 text-[15px] font-semibold" onClick={() => void reviewed()}>学会啦，下一张 <ArrowRight size={16} aria-hidden="true" /></Button>{saveError && <p role="alert" className="text-sm text-negative">{saveError}</p>}</div> : <Link to="/review" className="button-primary inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-control px-4 text-[15px] font-semibold">去复习 <ArrowRight size={16} aria-hidden="true" /></Link>}

@@ -30,6 +30,7 @@ function AuthCard({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [invalidField, setInvalidField] = useState<"invite" | "username" | "password" | "confirm" | null>(null);
   const isRegister = mode === "register";
   const Heading = onClose ? "h2" : "h1";
 
@@ -37,6 +38,7 @@ function AuthCard({
     if (next === mode) return;
     setMode(next);
     setError("");
+    setInvalidField(null);
     setShowPassword(false);
   }
 
@@ -44,15 +46,16 @@ function AuthCard({
     event.preventDefault();
     if (busy) return;
     setError("");
+    setInvalidField(null);
     const cleanUser = username.trim();
     const cleanInvite = inviteCode.trim();
-    if (!cleanUser) return setError("请输入用户名");
-    if (!password) return setError("请输入密码");
+    if (!cleanUser) { setInvalidField("username"); return setError("请输入用户名"); }
+    if (!password) { setInvalidField("password"); return setError("请输入密码"); }
     if (isRegister) {
-      if (!cleanInvite) return setError("请输入邀请码");
-      if (!/^[a-z0-9_-]{3,32}$/i.test(cleanUser)) return setError("用户名须为 3–32 位字母、数字、下划线或连字符");
-      if (Array.from(password).length < 8) return setError("密码长度至少为 8 位");
-      if (password !== confirmation) return setError("两次输入的密码不一致");
+      if (!cleanInvite) { setInvalidField("invite"); return setError("请输入邀请码"); }
+      if (!/^[a-z0-9_-]{3,32}$/i.test(cleanUser)) { setInvalidField("username"); return setError("用户名须为 3–32 位字母、数字、下划线或连字符"); }
+      if (Array.from(password).length < 8) { setInvalidField("password"); return setError("密码长度至少为 8 位"); }
+      if (password !== confirmation) { setInvalidField("confirm"); return setError("两次输入的密码不一致"); }
     }
 
     setBusy(true);
@@ -105,7 +108,11 @@ function AuthCard({
                 autoCapitalize="none"
                 spellCheck={false}
                 value={inviteCode}
-                onChange={(event) => setInviteCode(event.target.value)}
+                aria-invalid={invalidField === "invite" || undefined}
+                onChange={(event) => {
+                  setInviteCode(event.target.value);
+                  if (invalidField === "invite") setInvalidField(null);
+                }}
                 placeholder="管理员发放的邀请码"
               />
             </label>
@@ -117,7 +124,11 @@ function AuthCard({
               autoCapitalize="none"
               spellCheck={false}
               value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              aria-invalid={invalidField === "username" || undefined}
+              onChange={(event) => {
+                setUsername(event.target.value);
+                if (invalidField === "username") setInvalidField(null);
+              }}
               placeholder={isRegister ? "3–32 位字母、数字、下划线或连字符" : "请输入用户名"}
             />
           </label>
@@ -140,7 +151,11 @@ function AuthCard({
                 type={showPassword ? "text" : "password"}
                 autoComplete={isRegister ? "new-password" : "current-password"}
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                aria-invalid={invalidField === "password" || undefined}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  if (invalidField === "password") setInvalidField(null);
+                }}
                 placeholder={isRegister ? "至少 8 位字符" : "请输入密码"}
               />
               <button
@@ -160,7 +175,11 @@ function AuthCard({
                 type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
+                aria-invalid={invalidField === "confirm" || undefined}
+                onChange={(event) => {
+                  setConfirmation(event.target.value);
+                  if (invalidField === "confirm") setInvalidField(null);
+                }}
                 placeholder="再次输入密码"
               />
             </label>

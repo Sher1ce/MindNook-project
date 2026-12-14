@@ -132,7 +132,7 @@ export function InstallPrompt() {
         <Button variant="secondary" busy={installing} onClick={() => void install()}>安装到桌面</Button>
       </div>, footer)}
     {waiting && createPortal(
-      <div role="status" aria-live="polite" className="fixed bottom-[calc(var(--mobile-bottom-nav-height,64px)+24px+env(safe-area-inset-bottom))] right-4 z-50 max-w-[calc(100vw-32px)] rounded-row border border-line bg-ground p-4 text-sm text-text shadow-float md:bottom-5">
+      <div role="status" aria-live="polite" className="fixed bottom-[calc(var(--mobile-bottom-nav-height,0px)+24px+env(safe-area-inset-bottom))] right-4 z-50 max-w-[calc(100vw-32px)] rounded-row border border-line bg-ground p-4 text-sm text-text shadow-float md:bottom-5">
         <Button variant="secondary" busy={refreshing} onClick={() => {
           setRefreshing(true);
           refreshRequested.current = true;

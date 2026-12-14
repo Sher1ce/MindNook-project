@@ -115,7 +115,7 @@ export function ExamSession({ quiz, estimate, onError, onRunningChange, onSealed
       <div className="space-y-4">
         {questions.map((q) => (
           <Card key={q.id} id={`question-${q.id}`} className="scroll-mt-44 md:scroll-mt-36" onFocusCapture={() => onFocusQuestion?.(q.id)} onClick={() => onFocusQuestion?.(q.id)}>
-            <h2 className="num mb-4 min-w-0 break-words font-medium leading-7">{q.ordinal}. <MathText content={q.stem} /></h2>
+            <h2 className="mb-4 min-w-0 max-w-[68ch] break-words font-sans text-[15px] font-medium leading-relaxed text-text"><span className="num text-muted">{q.ordinal}. </span><MathText content={q.stem} /></h2>
             <QuestionInput
               type={(q.type as string) === "fill_blank" ? "short_answer" : (q.type as InputType)}
               options={q.options}

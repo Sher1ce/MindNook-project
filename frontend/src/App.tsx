@@ -1,8 +1,9 @@
-import { lazy, useCallback, useLayoutEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
 import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 import { CommandPalette } from "./components/CommandPalette";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
+import { RouteFallback } from "./components/RouteFallback";
 import { EmptyState } from "./components/EmptyState";
 import { Button } from "./components/Button";
 import { Spinner } from "./components/Spinner";
@@ -130,11 +131,10 @@ export function App() {
         <Route path="memories" element={<MemoriesPage />} />
         <Route path="wisdom" element={<MemoriesPage />} />
         <Route path="workspace" element={<Navigate to="/notes/archive?tab=workspace" replace />} />
-        <Route path="settings" element={<SettingsPage />} />
         {/* 旧路径保留可用：统一落到练习页对应 Tab，避免两套入口各写一遍页面。
-            R7：/today 直达今日分区；/review 的 item / subject_id 深链参数完整保留。 */}
+            R7：/today 直达今日分区；/quiz 保留 quiz / question 参数；/review 保留 item / subject_id 参数。 */}
         <Route path="today" element={<Navigate to={r7PlanEnabled ? "/practice?tab=today" : "/practice"} replace />} />
-        <Route path="quiz" element={<Navigate to="/practice?tab=quiz" replace />} />
+        <Route path="quiz" element={<QuizRedirect />} />
         <Route path="review" element={<ReviewRedirect />} />
         <Route path="good-questions" element={<Navigate to="/practice?tab=good-questions" replace />} />
         <Route path="cram" element={<Navigate to="/practice?tab=cram" replace />} />
@@ -152,9 +152,28 @@ export function App() {
           }
         />
       </Route>
+      <Route
+        path="/settings"
+        element={
+          <Suspense fallback={<RouteFallback />}>
+            <SettingsPage />
+          </Suspense>
+        }
+      />
     </Routes>
     </OnboardingProvider>
   );
+}
+
+/** /quiz 旧深链：quiz / question 查询参数完整带到练习页出题分区。 */
+function QuizRedirect() {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams({ tab: "quiz" });
+  const quiz = params.get("quiz");
+  const question = params.get("question");
+  if (quiz) next.set("quiz", quiz);
+  if (question) next.set("question", question);
+  return <Navigate to={`/practice?${next.toString()}`} replace />;
 }
 
 /** /review 旧深链：item / subject_id 查询参数完整带到练习页错题分区。 */

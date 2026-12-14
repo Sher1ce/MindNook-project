@@ -1,33 +1,34 @@
 # MindNook Design System (`DESIGN.md`)
 
-> **Visual Direction**: Anthropic / Claude-inspired Warm Academic Editorial UI — tactile rice-paper warmth, crisp serif display headlines, restrained ink hierarchy, deep forest moss-green authority (`#2f5d50`), and effortless micro-interactions.
+> **Visual Direction**: Anthropic / Claude-inspired Warm Academic Editorial UI — tactile rice-paper warmth (`paper` 纸墨) paired with warm obsidian dark mode (`night` 夜幕), crisp serif display headlines, restrained ink hierarchy, terracotta burnt-orange primary CTA, and effortless micro-interactions.
 
 ---
 
-## 1. Core Tokens (`paper` Default Theme)
+## 1. Core Tokens (`paper` Default & `night` Dark)
 
-| Token | Value | Role |
-| :--- | :--- | :--- |
-| `--canvas` | `#faf9f5` | Warm rice-paper app canvas |
-| `--ground` | `#ffffff` | Primary card & panel surface |
-| `--surface` | `#f5f0e8` | Secondary inset surface, pills, hover wells |
-| `--active` | `#efe9de` | Active tab/row highlight |
-| `--border` | `#e6dfd8` | Hairline structural border |
-| `--rule` | `#ebe6df` | Subtle internal divider |
-| `--control-border` | `#d8cfc4` | Form input & secondary button border |
-| `--text` | `#141413` | Deep charcoal primary ink |
-| `--muted` | `#6c6a64` | Secondary descriptive ink |
-| `--accent` | `#2f5d50` | MindNook deep moss-green primary CTA & active accent |
-| `--accent-ink` | `#ffffff` | Text on `--accent` |
+| Token | `paper` Value | `night` Value | Role |
+| :--- | :--- | :--- | :--- |
+| `--canvas` | `#faf9f5` | `#141413` | App canvas |
+| `--ground` | `#ffffff` | `#1c1b19` | Primary card & panel surface |
+| `--surface` | `#f4f1ea` | `#252421` | Secondary inset surface, pills, hover wells |
+| `--active` | `#ece7dc` | `#2e2c28` | Active tab/row highlight |
+| `--border` | `#e7e3da` | `#2c2b27` | Hairline structural border |
+| `--rule` | `#ede9e1` | `#23221f` | Subtle internal divider |
+| `--control-border` | `#d8d1c5` | `#3c3a34` | Form input & secondary button border |
+| `--text` | `#141413` | `#f3f1eb` | Primary ink |
+| `--muted` | `#69665e` | `#a8a39a` | Secondary descriptive ink |
+| `--accent` | `#a64625` | `#dd7f60` | Terracotta burnt-orange primary CTA & active accent (>= 4.5:1 on surfaces & active pills) |
+| `--accent-ink` | `#ffffff` | `#141413` | Text on `--accent` |
 
-- **5-Theme Compatibility**: All 5 themes (`paper`, `sunny`, `night`, `mist`, `cartoon`) must continue working via CSS custom properties (`--ground`, `--canvas`, `--surface`, `--border`, `--rule`, `--control-border`, `--text`, `--muted`, `--accent`, `--accent-ink`, `--active`). Never hardcode raw hex colors in TSX components.
+- **2-Theme Public Policy & Legacy Migration**: Only `paper` (纸墨) and `night` (夜幕) are publicly exposed in UI and `THEMES`. Legacy stored IDs (`mist`, `sunny`, `cartoon`) must migrate silently without pre-render splash flicker to `paper`. All components and embedded visualization iframes must consume CSS custom properties (`--ground`, `--canvas`, `--surface`, `--border`, `--rule`, `--control-border`, `--text`, `--muted`, `--accent`, `--accent-ink`, `--active`). Never hardcode `bg-white` or raw hex colors in TSX components.
 
 ---
 
 ## 2. Typography & Hierarchy
 
-- **Display / Headlines**: `var(--font-display)` (`"Instrument Serif", "Songti SC", "Noto Serif SC", serif`) with tight tracking (`-0.02em`), relaxed leading (`1.15–1.25`), and restrained weight (`400–600`).
-- **Body / UI Controls**: `var(--font-sans)` (`"Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif`) at `14px–15px` (`line-height: 1.55–1.65`).
+- **Display / Headlines**: `var(--font-display)` (`"Instrument Serif", "Songti SC", "SimSun", "Noto Serif SC", serif`) on `paper` and `var(--font-sans)` on `night`; page titles use tight tracking (`-0.02em`), relaxed leading (`1.15–1.25`). Question stems (`QuizPage`, `ExamSession`, `LessonQuiz`, `GoodQuestionsPage`) keep semantic heading roles (`<h2>`/`<h3>`) but render in `var(--font-sans)` (`max-w-[68ch]`) for bilingual & command readability.
+- **Body / UI Controls / Inline Code**: `var(--font-sans)` at `14px–15px` (`line-height: 1.55–1.65`); `code`/`pre` always use monospace (`var(--font-code)`) across both themes.
+- **Standalone Settings Workspace**: `/settings` renders as an independent workspace outside `<Layout>`'s app sidebar with a `"返回工作区"` navigation link, compact section directory (`204px`), and responsive `390px` drill-back (`"返回设置目录"`).
 - **Numeric Precision**: All KPIs, counts, quotas, and timestamps use `font-variant-numeric: tabular-nums`.
 - **Editorial Reading Width**: Long AI responses and prose blocks cap comfortably (`max-w-[68ch]` / `max-w-3xl`) for effortless scanning.
 

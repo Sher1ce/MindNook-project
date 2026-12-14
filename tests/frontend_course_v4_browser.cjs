@@ -161,7 +161,16 @@ async function fillSpec(region) {
   await region.getByRole('combobox', { name: '讲授风格', exact: true }).selectOption('__custom__');
   await region.getByLabel('自定义讲授风格').fill('示例后讲定义');
   await region.getByLabel('课程节奏').selectOption('custom');
-  await region.getByLabel('目标课时数（4–8）').fill('5');
+  const lessonCount = region.getByLabel('目标课时数（3–24）');
+  await lessonCount.fill('2');
+  assert.equal(await lessonCount.evaluate(el => !el.checkValidity() && el.validity.rangeUnderflow), true);
+  await lessonCount.fill('25');
+  assert.equal(await lessonCount.evaluate(el => !el.checkValidity() && el.validity.rangeOverflow), true);
+  await lessonCount.fill('3');
+  assert.equal(await lessonCount.evaluate(el => el.checkValidity()), true);
+  await lessonCount.fill('24');
+  assert.equal(await lessonCount.evaluate(el => el.checkValidity()), true);
+  await lessonCount.fill('5');
   await region.getByLabel('预计总学时（1–40）').fill('3');
   await region.getByLabel(/重点标签/).fill('符号、应用');
   await region.getByLabel('其他偏好').fill('练习从具体例子开始');
@@ -176,7 +185,7 @@ async function fillSpec(region) {
   let browser;
   try {
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'msedge' } : {}) });
-    for (const theme of ['paper', 'night', 'mist']) {
+    for (const theme of ['paper', 'night']) {
       const model = fixture();
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
       await context.route('**/*', route => model.intercept(route, base));

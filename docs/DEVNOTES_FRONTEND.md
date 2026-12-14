@@ -54,3 +54,13 @@ npm run preview
 - 全局 body 添加 antialiased，WebKit 滚动条宽高 6px、滑块 slate-300；侧栏当前项增加左侧 2px 靛蓝边条、indigo-50 背景和 indigo-700 文字；所有页面标题统一 text-2xl font-semibold tracking-tight，副标题保留 text-sm text-slate-500；按钮统一键盘焦点 ring-2、ring-indigo-500、ring-offset-2。
 - 最终验证：在 frontend 目录执行 `npx tsc --noEmit`，退出码 0；执行 `npm run build`，退出码 0，Vite 6.0.5 转换 1854 个模块，构建耗时 3.65s。已更新忽略目录内的 `frontend/dist/index.html`；产物 HTML 0.39 kB、CSS 22.62 kB、JS 387.22 kB。`git diff --check` 通过；未进行浏览器或后端联调。
 - 源码修改限于 `frontend/src/`，本文仅追加记录；未修改后端或 API 契约，保留工作区原有 samples 改动，未执行 git commit。
+
+## 2026-12-14 · 全站前端 Plus（双主题收敛 + 课程目录/题干/独立设置 + Neon 交叉评审修复）
+
+- **主题与渲染层**：公开主题正式收敛至 `paper`（纸墨）与 `night`（夜幕）；`index.html`、`src/theme.ts` 与 `useCartoonTheme.ts` 实现旧 `mist` / `sunny` / `cartoon` 在本机无闪烁自动迁移至 `paper`，并统一 `--font-code` 等宽变量、`--accent` 对比度（`#a64625` / `#dd7f60`）、`viz/runtime/style.ts` 夜间暗化规则与 `focus-visible` 2px 焦点轮廓；清除 `CardsPage`、`DocumentSelect`、`WordPractice`、`WritingHistory`、`WritingReport`、`WorkspacePage` 与 `KnowledgeDetails` 的硬编码白底及未定义 `bg-card`/`text-danger`。
+- **四大优先改造**：
+  1. `CourseLessonDirectory` 展示真实 `objectives`、去重同一时长、突出「当前可读」、弱化章节内排队徽章并保留失败原因与重试。
+  2. `MathText`、`LessonQuiz`、`QuizPage`、`ExamSession`、`ExamResultSummary`、`GoodQuestionsPage`、`QuestionInput` 保留题干 heading 语义并切换为 `--font-sans` 与 `max-w-[68ch]`，内联命令强制等宽并保留空格，长选项正文对齐。
+  3. `/settings` 迁出 `<Layout>` 为独立工作区，提供「返回工作区」及 `390px` 返目录；`AccountSecurityPanel` 默认折叠改密区；`SkinPicker` 改为双主题且不重复「仅此设备」提示；`LLMConfigPanel` 与 `DataManagementPanel` 补充服务地址更换空密钥拦截、本地/全站范围隔离。
+- **Neon 交叉评审回归与收口**：修复 `/quiz` 重定向丢参数、`WorkspacePage` 切文件丢草稿/同名覆盖/编辑态空白打印、`DocumentDetailPage` 删除回跳原筛选/正文错误重试、`AdminInvitesView`/`AdminFeedbackView` 并发响应丢弃与缺二次确认、`FeedbackModal` 粘图冒泡至 `OcrPage`、`OcrPage` 提问缺少续聊跳转、`MemoriesPage` 竞态、`KnowledgeDetails` 来源直达文档、`NotesArchivePage`/`KnowledgeHeatmapPage` 100/500 上限提示、`GoodQuestionsPage` 390px 重复主按钮、`HomePage` 知识点降级错用卡片数、`Sidebar` 写死版本号及无键盘删除触发等缺陷。
+- **文档与测试同步**：同步 `DESIGN.md`、`docs/design/DESIGN-SYSTEM.md`、`docs/design/frontend-plus-2026-12-14.md`、`docs/design/frontend-plus-neon-review.md`，更新直接受影响前端测试并新增 `tests/frontend_plus_matrix_browser.cjs`，通过 `verify_gate.py --frontend`（注：`post_codex_gate.py` 已在仓史中更名为 `scripts/verify_gate.py`）。

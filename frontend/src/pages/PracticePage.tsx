@@ -12,6 +12,7 @@ import { CramPage } from "./CramPage";
 import { LearningSuggestionCard } from "../components/LearningSuggestionCard";
 import { DailyPlanPanel } from "../components/DailyPlanPanel";
 import { Button } from "../components/Button";
+import { MathText } from "../components/MathText";
 import { Modal } from "../components/Modal";
 import { api } from "../api/client";
 import type { RetentionAnswer, RetentionDueItem, RetentionSummary } from "../api/types";
@@ -171,7 +172,7 @@ function RetentionModal({ summary, onClose, onAnswered }: {
                 <li key={item.event_id} className="py-4">
                   <p className="break-words text-sm font-medium text-text">
                     <span className="num mr-2 text-muted">{index + 1}.</span>
-                    <span className="whitespace-pre-wrap">{item.question}</span>
+                    <MathText content={item.question} />
                   </p>
                   <p className="mt-1 text-xs text-muted">到期时间 {formatDue(item.due_at)}</p>
                   {result ? (
@@ -232,7 +233,7 @@ function RetentionModal({ summary, onClose, onAnswered }: {
           <ul className="mt-2 space-y-1">
             {summary.failed_recent.map((item) => (
               <li key={item.event_id} className="break-words text-sm text-muted">
-                {item.question}
+                <MathText content={item.question} />
                 {item.due_at && <span className="ml-2 text-xs">原定 {formatDue(item.due_at)}</span>}
               </li>
             ))}
@@ -318,7 +319,19 @@ function PracticeSubnav({ tab, onSelect }: { tab: string; onSelect: (value: stri
 export function R7PracticePage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "review";
-  const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
+  const select = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", value);
+    if (value !== "quiz") {
+      next.delete("quiz");
+      next.delete("question");
+    }
+    if (value !== "review") {
+      next.delete("item");
+      next.delete("subject_id");
+    }
+    setParams(next);
+  };
   return <DailyPlanProvider>
     <PlanModeSync tab={tab} />
     <PracticeNavigation tab={tab} onSelect={select} />
@@ -339,7 +352,19 @@ export function R7PracticePage() {
 export function LegacyPracticePage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "review";
-  const select = (value: string) => { const next = new URLSearchParams(params); next.set("tab", value); setParams(next); };
+  const select = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", value);
+    if (value !== "quiz") {
+      next.delete("quiz");
+      next.delete("question");
+    }
+    if (value !== "review") {
+      next.delete("item");
+      next.delete("subject_id");
+    }
+    setParams(next);
+  };
   return <>
     <PracticeNavigation tab={tab} onSelect={select} />
     <div id="practice-content" className="min-w-0">

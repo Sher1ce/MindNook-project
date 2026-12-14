@@ -84,7 +84,7 @@ function drawPosterPng(poster: CheckinPoster): string | null {
   ctx.fillStyle = "#515f47";
   ctx.font = "600 22px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   ctx.fillText("近 7 天节奏", 104, 680);
-  const days = poster.calendar.slice(-7);
+  const days = (poster.calendar ?? []).slice(-7);
   days.forEach((day, i) => {
     const x = 104 + i * 108;
     const y = 706;
@@ -176,7 +176,7 @@ export function CheckinCard({
   const activeDays = summary?.total_active_days ?? fallbackWeekDays;
   const todayDone = summary?.today_checked_in ?? xp > 0;
   const xpPct = Math.min(100, Math.round((xp / Math.max(1, xpGoal)) * 100));
-  const recentDays = summary?.calendar.slice(-7) ?? [];
+  const recentDays = summary?.calendar?.slice(-7) ?? [];
 
   return (
     <section className="border-b border-line/70 pb-4">
@@ -293,11 +293,11 @@ export function CheckinCard({
                   </div>
                 </div>
 
-                {poster.subject_breakdown.length > 0 && (
+                {(poster.subject_breakdown?.length ?? 0) > 0 && (
                   <div className="mt-4 space-y-1.5">
                     <p className="text-[11px] font-medium text-muted">本周投入学科</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {poster.subject_breakdown.slice(0, 5).map((sub) => (
+                      {(poster.subject_breakdown ?? []).slice(0, 5).map((sub) => (
                         <span
                           key={sub.subject_id}
                           className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2.5 py-0.5 text-xs text-text"

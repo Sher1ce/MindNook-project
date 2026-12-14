@@ -93,7 +93,9 @@ function PaperCompareResult() {
     if (!comparison || busy) return;
     setBusy(format);
     try {
-      const response = await fetch(`/api/papers/comparisons/${encodeURIComponent(comparison.id)}/export?format=${format}`);
+      const response = await fetch(`/api/papers/comparisons/${encodeURIComponent(comparison.id)}/export?format=${format}`, {
+        credentials: "same-origin",
+      });
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { detail?: unknown } | null;
         throw new Error(typeof data?.detail === "string" ? data.detail : "导出失败，请稍后重试。");

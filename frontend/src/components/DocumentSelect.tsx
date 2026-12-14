@@ -73,7 +73,7 @@ export function DocumentSelect({
           if (!open) setSearch("");
           setOpen(!open);
         }}
-        className="active:scale-[0.98] disabled:active:scale-100 flex h-9 w-full items-center justify-between gap-3 rounded-lg border border-control bg-white px-3 text-left transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-control disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-60"
+        className="active:scale-[0.98] disabled:active:scale-100 flex h-9 w-full items-center justify-between gap-3 rounded-lg border border-control bg-ground px-3 text-left transition-[transform,background-color,border-color,color] duration-150 ease-out hover:border-control disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-60"
       >
         <span className="num" id={`${id}-value`}>{value.length ? `已选 ${value.length} 份` : `全部资料（${documents.length} 份）`}</span>
         <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform duration-150 ease-out ${expanded ? "rotate-180" : ""}`} />
@@ -84,9 +84,9 @@ export function DocumentSelect({
           role="dialog"
           aria-labelledby={`${id}-label`}
           aria-describedby={`${id}-hint`}
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg bg-white shadow-float"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-ground shadow-float"
         >
-          <div className="sticky top-0 z-10 border-b border-line bg-white p-3">
+          <div className="sticky top-0 z-10 border-b border-line bg-ground p-3">
             <input
               ref={searchRef}
               type="search"
@@ -127,7 +127,7 @@ export function DocumentSelect({
             ))}
             {!filtered.length && <p className="num px-2 py-4 text-center text-muted">{documents.length ? "没有匹配的资料" : "暂无资料"}</p>}
           </div>
-          <p id={`${id}-hint`} className="sticky bottom-0 border-t border-line bg-white px-3 py-2 text-[13px] text-muted">不选 = 全库检索</p>
+          <p id={`${id}-hint`} className="sticky bottom-0 border-t border-line bg-ground px-3 py-2 text-[13px] text-muted">不选 = 全库检索</p>
         </div>
       )}
     </div>

@@ -11,6 +11,7 @@ export function AccountSecurityPanel() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
+  const [passwordExpanded, setPasswordExpanded] = useState(false);
 
   if (!user) return null;
 
@@ -56,7 +57,7 @@ export function AccountSecurityPanel() {
         </Button>
       </div>
 
-      <dl className="divide-y divide-line border-t border-b border-line text-sm">
+      <dl className="max-w-lg divide-y divide-line border-t border-b border-line text-sm">
         <div className="flex items-center justify-between gap-3 py-2.5">
           <dt className="font-medium text-text">用户名</dt>
           <dd className="text-muted">{user.username}</dd>
@@ -87,47 +88,67 @@ export function AccountSecurityPanel() {
         )}
       </dl>
 
-      <form onSubmit={(event) => void handleChangePassword(event)} className="space-y-4">
-        <h3 className="text-sm font-semibold text-text">修改登录密码</h3>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="block text-xs">
-            <span className="mb-1 block font-medium text-text">原密码</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              disabled={saving}
-              value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
-              className="w-full"
-            />
-          </label>
-          <label className="block text-xs">
-            <span className="mb-1 block font-medium text-text">新密码（至少 8 位）</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              disabled={saving}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full"
-            />
-          </label>
-          <label className="block text-xs">
-            <span className="mb-1 block font-medium text-text">确认新密码</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              disabled={saving}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full"
-            />
-          </label>
+      <div className="max-w-lg space-y-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-text">修改登录密码</h3>
+            <p className="mt-0.5 text-xs text-muted">修改成功后需使用新密码重新登录。</p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-expanded={passwordExpanded}
+            aria-controls="account-password-form"
+            className="min-h-11 sm:min-h-9"
+            onClick={() => setPasswordExpanded((prev) => !prev)}
+          >
+            {passwordExpanded ? "收起" : "展开修改"}
+          </Button>
         </div>
-        <Button type="submit" busy={saving} className="min-h-11 sm:min-h-9">
-          更新密码并重新登录
-        </Button>
-      </form>
+
+        {passwordExpanded && (
+          <form id="account-password-form" onSubmit={(event) => void handleChangePassword(event)} className="space-y-3 pt-1">
+            <div className="grid max-w-md gap-3">
+              <label className="block text-xs">
+                <span className="mb-1 block font-medium text-text">原密码</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  disabled={saving}
+                  value={oldPassword}
+                  onChange={(e) => setOldPassword(e.target.value)}
+                  className="w-full"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="mb-1 block font-medium text-text">新密码（至少 8 位）</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  disabled={saving}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="mb-1 block font-medium text-text">确认新密码</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  disabled={saving}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full"
+                />
+              </label>
+            </div>
+            <Button type="submit" busy={saving} className="min-h-11 sm:min-h-9">
+              更新密码并重新登录
+            </Button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

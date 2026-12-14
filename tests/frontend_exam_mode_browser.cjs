@@ -42,6 +42,12 @@ const ref = 'sha256:' + 'a'.repeat(64);
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     const reply = json => route.fulfill({ json });
+    if (url.pathname === '/api/auth/status') return reply({ auth_enabled: false, authenticated: false, user: null, quota: null });
+    if (url.pathname === '/api/system/trial-status') return reply({ active: false });
+    if (url.pathname === '/api/quizzes/attempts/active') return reply(null);
+    if (/^\/api\/quizzes\/[^/]+\/estimate$/.test(url.pathname)) {
+      return route.fulfill({ status: 404, json: { detail: 'exam mode disabled in client-only browser test' } });
+    }
     if (url.pathname === '/api/quizzes') return reply([summary]);
     if (url.pathname === '/api/quizzes/quiz1' && route.request().method() === 'GET') return reply(quiz);
     if (url.pathname === '/api/quizzes/quiz1/submit') return reply(submission);

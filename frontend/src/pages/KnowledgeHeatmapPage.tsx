@@ -144,6 +144,12 @@ export function KnowledgeHeatmapPage() {
           <section aria-labelledby="mastery-total-title" className="border-b border-line py-4">
             <h2 id="mastery-total-title" className="mb-2 text-sm font-semibold text-text">总览{subjectFilter && <span className="ml-2 font-normal text-muted">全部学科</span>}</h2>
             <MasteryTotals summary={overview.summary} weakPending={weak?.pending_learn_count ?? 0} />
+            {points.length >= 500 && (
+              <p role="status" className="mt-3 rounded-row border border-line bg-surface px-3 py-2 text-xs text-muted">
+                当前图谱/明细按单次上限加载前 500 个知识点；如需按页查看全部知识点，请前往{" "}
+                <Link to="/knowledge" className="font-medium text-accent underline">管理知识点</Link>。
+              </p>
+            )}
           </section>
 
           <div id="mastery-view" role="tabpanel" aria-labelledby={`mastery-tab-${view}`} className="min-w-0 pt-4">

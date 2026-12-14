@@ -29,17 +29,34 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
   const [renameTarget, setRenameTarget] = useState("");
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const openRevision = useRef(0);
+  const draftsRef = useRef<Record<string, string>>({});
+  const selectedRef = useRef<string | null>(null);
+  const contentRef = useRef("");
+  const dirtyRef = useRef(false);
+  selectedRef.current = selected;
+  contentRef.current = content;
+  dirtyRef.current = dirty;
   const binary = selected !== null && isBinaryDocument(selected);
 
   const openFile = useCallback(async (path: string | null, revision = ++openRevision.current) => {
+    const prevPath = selectedRef.current;
+    if (prevPath && prevPath !== path) {
+      if (dirtyRef.current) draftsRef.current[prevPath] = contentRef.current;
+      else delete draftsRef.current[prevPath];
+    }
     try {
       const doc = path && !isBinaryDocument(path) ? await api.workspaceRead(path) : null;
       if (revision !== openRevision.current) return;
-      setSelected(doc?.path ?? path);
-      setContent(doc?.content ?? "");
-      setDirty(false);
+      const nextPath = doc?.path ?? path;
+      const hasDraft = Boolean(nextPath && Object.prototype.hasOwnProperty.call(draftsRef.current, nextPath));
+      setSelected(nextPath);
+      setContent(hasDraft && nextPath ? draftsRef.current[nextPath] : (doc?.content ?? ""));
+      setDirty(hasDraft);
       setRenaming(false);
       if (path && isBinaryDocument(path)) setMode("preview");
+      if (hasDraft && nextPath) {
+        toast(`已恢复「${nextPath}」的未保存草稿。`);
+      }
     } catch (err) {
       if (revision === openRevision.current) toast(err);
     }
@@ -71,6 +88,7 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
     setSaving(true);
     try {
       await api.workspaceWrite(selected, content);
+      delete draftsRef.current[selected];
       setDirty(false);
       toast("已保存至受控学习工作区。", "success");
     } catch (err) {
@@ -92,10 +110,15 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
     const target = raw
       ? (/\.(md|txt|json|html)$/i.test(raw) ? raw : `${raw}.md`)
       : nextUntitledPath();
+    if (files.includes(target)) {
+      toast(`工作区已存在「${target}」，未覆盖原文件。`, "error");
+      return;
+    }
     const heading = target.split("/").pop()?.replace(/\.(md|txt|json|html)$/i, "") || "新笔记";
     const initial = `# ${heading}\n\n`;
     try {
       await api.workspaceWrite(target, initial);
+      delete draftsRef.current[target];
       setNewPath("");
       setRenaming(false);
       setMode("edit");
@@ -115,9 +138,16 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
       return;
     }
     const nextPath = /\.(md|txt|json|html)$/i.test(raw) ? raw : `${raw}.md`;
+    if (nextPath !== selected && files.includes(nextPath)) {
+      toast(`目标文件「${nextPath}」已存在，已取消重命名以免覆盖。`, "error");
+      return;
+    }
     setSaving(true);
     try {
       await api.workspaceWrite(nextPath, content);
+      delete draftsRef.current[selected];
+      delete draftsRef.current[nextPath];
+      setDirty(false);
       if (nextPath !== selected) {
         await api.workspaceDelete(selected);
       }
@@ -161,7 +191,12 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
     try {
       const results = await Promise.allSettled(targets.map((p) => api.workspaceDelete(p)));
       const okCount = results.filter((r) => r.status === "fulfilled").length;
-      toast(`已将 ${okCount} 个文件移入回收站（.trash）。`, "success");
+      const failCount = results.length - okCount;
+      if (failCount > 0) {
+        toast(`已移入回收站 ${okCount} 个，${failCount} 个删除失败，请重试。`, "error");
+      } else {
+        toast(`已将 ${okCount} 个文件移入回收站（.trash）。`, "success");
+      }
       setSelectedPaths(new Set());
       setSelecting(false);
       await loadFiles(selected && !targets.includes(selected) ? selected : undefined);
@@ -212,7 +247,7 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
       )}
 
       <div className="grid gap-4 lg:grid-cols-[270px_1fr] print:block">
-        <aside className="space-y-3 rounded-card border border-line bg-card p-3.5 print:hidden">
+        <aside className="space-y-3 rounded-panel border border-line bg-ground p-3.5 print:hidden">
           <div className="flex items-center justify-between gap-2 rounded-row bg-ground/70 px-2.5 py-1.5 text-xs text-muted">
             <div className="flex items-center gap-1.5">
               <FolderLock size={14} className="shrink-0 text-accent" />
@@ -302,7 +337,7 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
                   type="button"
                   aria-label={`删除 ${file}`}
                   onClick={() => setDeleting(file)}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative group-hover:opacity-100"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-negative focus:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
                 >
                   <Trash2 size={12} />
                 </button>
@@ -311,7 +346,7 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
           </div>
         </aside>
 
-        <section className="min-h-[520px] min-w-0 rounded-card border border-line bg-card p-5 print:border-0 print:bg-white print:p-0 print:shadow-none">
+        <section className="min-h-[520px] min-w-0 rounded-panel border border-line bg-ground p-5 print:border-0 print:bg-white print:p-0 print:shadow-none">
           {!selected ? (
             <div className="flex h-full min-h-[420px] flex-col items-center justify-center gap-3 text-center text-sm text-muted">
               <p>选择左侧笔记查看或编辑，支持直接排版打印。</p>
@@ -434,15 +469,25 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
               </div>
 
               {mode === "edit" ? (
-                <textarea
-                  ref={editorRef}
-                  value={content}
-                  onChange={(e) => {
-                    setContent(e.target.value);
-                    setDirty(true);
-                  }}
-                  className="min-h-[440px] w-full resize-y rounded-control border border-line bg-surface p-3.5 font-mono text-sm leading-6 text-text focus:border-accent focus:outline-none print:hidden"
-                />
+                <>
+                  <textarea
+                    ref={editorRef}
+                    aria-label="编辑工作区笔记正文"
+                    value={content}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setContent(nextVal);
+                      setDirty(true);
+                      if (selected) draftsRef.current[selected] = nextVal;
+                    }}
+                    className="min-h-[440px] w-full resize-y rounded-control border border-line bg-surface p-3.5 font-mono text-sm leading-6 text-text focus:border-accent focus:outline-none print:hidden"
+                  />
+                  {/\.html$/i.test(selected) ? null : (
+                    <article className="hidden print:block prose max-w-none leading-7 text-text">
+                      <MarkdownAnswer content={content} />
+                    </article>
+                  )}
+                </>
               ) : /\.html$/i.test(selected) ? (
                 <InteractiveCanvasCard source={content} />
               ) : (

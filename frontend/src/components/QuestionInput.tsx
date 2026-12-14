@@ -1,6 +1,7 @@
 import { Check, X } from "lucide-react";
 import type { Option, QuestionType } from "../api/types";
 import { useId } from "react";
+import { MathText } from "./MathText";
 
 export interface QuestionInputFeedback {
   selected: string;
@@ -188,7 +189,14 @@ export function QuestionInput({
               onChange={() => handleSelect(o.key)}
               className="mt-1 shrink-0"
             />
-            <span className="min-w-0 whitespace-pre-wrap break-words">{isTrueFalse ? o.text : `${o.key}. ${o.text}`}</span>
+            {isTrueFalse ? (
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed"><MathText content={o.text} /></span>
+            ) : (
+              <span className="flex min-w-0 flex-1 items-baseline gap-1.5 leading-relaxed">
+                <span className="num shrink-0 font-medium text-muted">{o.key}. </span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words"><MathText content={o.text} /></span>
+              </span>
+            )}
           </label>
         );
       })}

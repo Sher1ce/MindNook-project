@@ -138,7 +138,7 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       </header>
       {loadFailed && (
         <div className="flex flex-wrap items-center gap-3">
-          <p role="alert" className="text-sm text-danger">个人配置加载失败，请重试。</p>
+          <p role="alert" className="text-sm text-negative">个人配置加载失败，请重试。</p>
           <Button variant="secondary" onClick={() => { setLoadFailed(false); setAttempt(attempt + 1); }}>重试</Button>
         </div>
       )}

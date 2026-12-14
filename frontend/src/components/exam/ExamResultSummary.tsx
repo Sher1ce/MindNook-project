@@ -98,8 +98,8 @@ export function ExamResultList({ progress, questions, answers }: { progress: Exa
         return (
           <details key={`${progress.attempt_id}-${item.question_id}`} id={`question-${item.question_id}`} open={needsLook} className="group rounded-panel border border-line bg-ground">
             <summary className="flex min-h-[48px] cursor-pointer list-none items-start justify-between gap-3 px-4 py-3">
-              <span className="num min-w-0 break-words text-sm font-medium leading-7">
-                {q ? <>{q.ordinal}. <MathText content={q.stem} /></> : `第 ${index + 1} 题`}
+              <span className="min-w-0 max-w-[68ch] break-words font-sans text-sm font-medium leading-relaxed text-text">
+                {q ? <><span className="num text-muted">{q.ordinal}. </span><MathText content={q.stem} /></> : `第 ${index + 1} 题`}
               </span>
               {badge && <span className={`mt-1 h-fit shrink-0 rounded-row px-2 py-0.5 text-[12px] ${badge.className}`}>{badge.text}</span>}
             </summary>

@@ -507,7 +507,7 @@ export function LessonPage() {
           <div
             role="region"
             aria-label="课时进度操作"
-            className="lesson-sticky-actions sticky bottom-[calc(var(--mobile-bottom-nav-height,64px)+8px+env(safe-area-inset-bottom))] z-20 rounded-panel border border-line bg-ground/95 px-3.5 py-2.5 shadow-float backdrop-blur-sm sm:px-4 sm:py-3 md:bottom-4"
+            className="lesson-sticky-actions sticky bottom-[calc(var(--mobile-bottom-nav-height,0px)+8px+env(safe-area-inset-bottom))] z-20 rounded-panel border border-line bg-ground/95 px-3.5 py-2.5 shadow-float backdrop-blur-sm sm:px-4 sm:py-3 md:bottom-4"
           >
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <div className="min-w-0">

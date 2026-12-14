@@ -112,18 +112,17 @@ export function MatrixAttentionViz({ scene }: { scene: MatrixAttentionScene }) {
                   </td>
                   {scene.tokens.map((_, j) => {
                     const w = weights[i]?.[j] ?? 0;
-                    const pct = Math.round(w * 82);
-                    const highContrast = w >= 0.62;
+                    const pct = Math.round(w * 52);
                     return (
                       <td
                         key={`c-${i}-${j}`}
                         title={`α(${qTok}, ${scene.tokens[j]}) = ${(w * 100).toFixed(1)}%`}
                         style={{
                           backgroundColor: `color-mix(in srgb, var(--accent) ${pct}%, var(--surface))`,
-                          color: highContrast ? "var(--accent-ink)" : "var(--text)",
+                          color: "var(--text)",
                         }}
                         className={`rounded px-1.5 py-1 font-mono tabular-nums transition-colors ${
-                          isRowActive ? "ring-1 ring-accent/45" : "opacity-85"
+                          isRowActive ? "ring-1 ring-accent/45" : "opacity-90"
                         }`}
                       >
                         {(w * 100).toFixed(0)}%

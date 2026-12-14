@@ -4,6 +4,7 @@ import type { LLMConfig } from "../api/types";
 import { useAuth } from "../contexts/AuthContext";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { LLM_PRESETS, PersonalLLMConfigPanel } from "./PersonalLLMConfigPanel";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
@@ -26,6 +27,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const [allowSharedFallback, setAllowSharedFallback] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(true);
   const [tavilyKey, setTavilyKey] = useState("");
+  const [confirmClear, setConfirmClear] = useState<"api" | "tavily" | null>(null);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -51,12 +53,18 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   }, [loadConfig]);
 
   async function handleSave(options?: { clearApiKey?: boolean; clearTavilyKey?: boolean }) {
+    const nextBaseUrl = baseUrl.trim() || "https://api.deepseek.com";
+    const baseUrlChanged = Boolean(config) && nextBaseUrl !== config?.base_url;
+    if (!options?.clearApiKey && !options?.clearTavilyKey && baseUrlChanged && config?.configured && !apiKey.trim()) {
+      toast("更改接口地址时，请填写新地址对应的主模型 API 密钥（留空不会沿用旧密钥）。", "error");
+      return;
+    }
     setSaving(true);
     try {
       const updated = await api.updateLLMConfig({
         api_key: options?.clearApiKey ? null : apiKey.trim() || null,
         clear_api_key: Boolean(options?.clearApiKey),
-        base_url: baseUrl.trim() || "https://api.deepseek.com",
+        base_url: nextBaseUrl,
         model: model.trim() || "deepseek-chat",
         fast_model: fastModel.trim(),
         vision_enabled: visionEnabled,
@@ -231,23 +239,25 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
             </span>
           </label>
         </div>
-        <label className="flex items-start gap-2.5 py-3.5">
-          <input
-            type="checkbox"
-            role="switch"
-            className="mt-1"
-            checked={allowSharedFallback}
-            disabled={loading || saving}
-            aria-describedby={fallbackHintId}
-            onChange={(event) => setAllowSharedFallback(event.target.checked)}
-          />
-          <span>
-            <span className="block text-sm font-medium text-text">允许普通成员使用站点共享体验额度</span>
-            <span id={fallbackHintId} className="mt-1 block text-sm text-muted">
-              关闭后，未配置个人密钥的普通成员将无法消耗你的共享额度
+        {isSiteShared && (
+          <label className="flex items-start gap-2.5 py-3.5">
+            <input
+              type="checkbox"
+              role="switch"
+              className="mt-1"
+              checked={allowSharedFallback}
+              disabled={loading || saving}
+              aria-describedby={fallbackHintId}
+              onChange={(event) => setAllowSharedFallback(event.target.checked)}
+            />
+            <span>
+              <span className="block text-sm font-medium text-text">允许普通成员使用站点共享体验额度</span>
+              <span id={fallbackHintId} className="mt-1 block text-sm text-muted">
+                关闭后，未配置个人密钥的普通成员将无法消耗你的共享额度
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
       </div>
 
       <div>
@@ -286,7 +296,7 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                   className="h-9 min-w-[220px] flex-1 text-sm"
                 />
                 {config?.tavily_configured && (
-                  <Button variant="secondary" busy={saving} onClick={() => void handleSave({ clearTavilyKey: true })}>
+                  <Button variant="secondary" busy={saving} onClick={() => setConfirmClear("tavily")}>
                     清除搜索密钥
                   </Button>
                 )}
@@ -314,11 +324,26 @@ export function LLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
           保存并立即生效
         </Button>
         {config?.configured && (
-          <Button variant="secondary" busy={saving} disabled={loading || loadFailed} className="min-h-11 sm:min-h-9" onClick={() => void handleSave({ clearApiKey: true })}>
+          <Button variant="secondary" busy={saving} disabled={loading || loadFailed} className="min-h-11 sm:min-h-9" onClick={() => setConfirmClear("api")}>
             清除已存密钥
           </Button>
         )}
       </div>
+      {confirmClear && (
+        <ConfirmActionDialog
+          title={confirmClear === "api" ? "清除主模型密钥？" : "清除联网搜索密钥？"}
+          confirmLabel="确认清除"
+          description={
+            confirmClear === "api"
+              ? isSiteShared
+                ? "清除后全站共享 AI 能力将暂停，未单独配置个人密钥的成员将无法继续对话和出题，直到重新填写站点密钥。"
+                : "清除后本机 AI 教学、识图与记忆整理功能将无法调用模型，直到重新配置密钥。"
+              : "清除后全站/本机 Tavily 联网检索将不可用，仅可使用本地资料库内容，不影响离线教学。"
+          }
+          onConfirm={() => handleSave(confirmClear === "api" ? { clearApiKey: true } : { clearTavilyKey: true })}
+          onClose={() => setConfirmClear(null)}
+        />
+      )}
         </>
       )}
     </div>

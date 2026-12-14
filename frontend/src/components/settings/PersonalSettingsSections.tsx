@@ -5,7 +5,6 @@ import type { Health, QuoteCategoryFilter, QuotePreferences } from "../../api/ty
 import { useAuth } from "../../contexts/AuthContext";
 import { THEMES, resolveTheme, setTheme, type ThemeId } from "../../theme";
 import { readWebUsage } from "../../utils/research";
-import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { EmptyState } from "../EmptyState";
 import { Skeleton } from "../Skeleton";
@@ -126,7 +125,7 @@ export function SkinPicker() {
   function selectTheme(id: ThemeId, name: string) {
     setTheme(id);
     setCurrent(id);
-    setStatusText(`已切换为「${name}」（仅此设备生效）`);
+    setStatusText(`已切换为「${name}」`);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -145,14 +144,11 @@ export function SkinPicker() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-text">外观与皮肤</h2>
-          <p className="mt-1 text-xs text-muted">切换后即时生效，仅保存在当前设备（不随账号跨端同步）。</p>
-        </div>
-        <Badge tone="neutral">仅此设备</Badge>
+      <div>
+        <h2 className="text-base font-semibold text-text">外观与皮肤</h2>
+        <p className="mt-1 text-xs text-muted">切换后仅保存在当前设备；名言等其余设置仍随账号保存。</p>
       </div>
-      <div role="radiogroup" aria-label="皮肤选择" className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+      <div role="radiogroup" aria-label="皮肤选择" className="mt-4 grid max-w-lg grid-cols-2 gap-3">
         {THEMES.map((theme, index) => {
           const active = theme.id === current;
           return (
@@ -318,7 +314,7 @@ export function ServiceStatusSection() {
       {loading && !health ? (
         <div className="mt-3"><Skeleton rows={2} /></div>
       ) : health ? (
-        <dl className="mt-3 divide-y divide-line border-t border-b border-line text-sm">
+        <dl className="mt-3 max-w-xl divide-y divide-line border-t border-b border-line text-sm">
           {[
             ["语言模型", `${health.llm.configured ? "已配置" : "未配置"} · ${health.llm.model || "未指定"}`],
             ["资料检索", `${health.embeddings.mode === "hybrid" ? "混合检索" : "全文检索"} · ${health.embeddings.model}`],

@@ -110,6 +110,7 @@ export function NotesArchivePage() {
   const [workspaceMounted, setWorkspaceMounted] = useState(tab === "workspace");
   useEffect(() => { if (tab === "workspace") setWorkspaceMounted(true); }, [tab]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [notesTotal, setNotesTotal] = useState<number | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,6 +134,7 @@ export function NotesArchivePage() {
       .then(([page, nextSubjects, nextCourses]) => {
         if (!live) return;
         setNotes(page.items);
+        setNotesTotal(typeof page.total === "number" ? page.total : null);
         setSubjects(nextSubjects);
         setCourses(nextCourses);
       })
@@ -245,7 +247,12 @@ export function NotesArchivePage() {
               void Promise.allSettled(targets.map((id) => api.deleteNote(id)))
                 .then((results) => {
                   const okCount = results.filter((r) => r.status === "fulfilled").length;
-                  toast(`已删除 ${okCount} 份笔记`, "success");
+                  const failCount = results.length - okCount;
+                  if (failCount > 0) {
+                    toast(`已删除 ${okCount} 份，${failCount} 份删除失败，请重试。`, "error");
+                  } else {
+                    toast(`已删除 ${okCount} 份笔记`, "success");
+                  }
                   setSelectedIds(new Set());
                   setSelecting(false);
                   setRetry((value) => value + 1);
@@ -258,6 +265,11 @@ export function NotesArchivePage() {
         </div>
       )}
 
+      {!loading && !error && (notes.length >= 100 || (notesTotal !== null && notesTotal > notes.length)) && (
+        <p role="status" className="mb-3 rounded-row border border-line bg-surface px-3 py-2 text-xs text-muted">
+          当前仅显示最近 {notes.length} 份笔记{notesTotal !== null ? `（共 ${notesTotal} 份）` : "（已达单次加载上限 100 条）"}，可使用搜索与筛选查看特定记录。
+        </p>
+      )}
       {loading ? (
         <Skeleton rows={4} />
       ) : error ? (

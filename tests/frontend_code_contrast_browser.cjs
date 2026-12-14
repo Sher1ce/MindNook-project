@@ -55,7 +55,7 @@ async function main() {
       return route.fulfill({ json: responses[url.pathname] ?? [] });
     });
     for (const [route, theme] of [
-      ...['paper', 'sunny', 'mist', 'cartoon', 'night'].map(theme => ['/chat?session=sample&', theme]),
+      ...['paper', 'night'].map(theme => ['/chat?session=sample&', theme]),
       ['/courses/c/lessons/l?', 'paper'],
     ]) {
       await page.goto(`${base}${route}theme=${theme}`);

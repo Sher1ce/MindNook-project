@@ -1,5 +1,5 @@
 'use strict';
-// Wave4 Step1 首页 QuickReviewCard 浏览器验收（390px、paper/night/mist 三主题、开测/提交/失败重试）
+// Wave4 Step1 首页 QuickReviewCard (LoopCard + LoopFocusDrawer) 浏览器验收（390px、paper/night 双公开主题、开测/提交/失败重试）
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
@@ -27,7 +27,7 @@ const QUICK_ITEMS = [
 
 const QUESTION = {
   review_id: 'rev-101',
-  stem: '计算极限：$\\lim_{x \\to 0} \\frac{\\sin(2x)}{x} = ?$ 请从下方选项中选择或输入答案。',
+  stem: '计算极限：$\\lim_{x \\to 0} \\frac{\\sin(2x)}{x} = ?$ 请从下方选项中选择答案。',
   options: [
     { key: 'A', text: '1' },
     { key: 'B', text: '2' },
@@ -83,7 +83,7 @@ const QUESTION = {
         body: JSON.stringify(payload),
       });
       if (p === '/api/auth/status') return reply({ auth_enabled: false, authenticated: false, user: null, quota: null });
-      if (p === '/api/health') return reply({ status: 'ok', version: '3.6', llm_mode: 'fake' });
+      if (p === '/api/health') return reply({ status: 'ok', version: '4.1', llm_mode: 'fake' });
       if (p === '/api/system/trial-status') return reply({ active: false });
       if (p === '/api/today/quick-review') {
         if (mock.listMode === 'fail') return reply({ detail: 'mock list fail' }, 500);
@@ -98,9 +98,10 @@ const QUESTION = {
         const body = route.request().postDataJSON();
         attemptRequests.push(body);
         if (mock.submitMode === 'fail') return reply({ detail: 'mock submit fail' }, 500);
+        const ok = mock.submitMode !== 'wrong';
         return reply({
-          id: 'att-1', review_id: 'rev-101', correct: mock.submitMode !== 'wrong',
-          quality: mock.submitMode !== 'wrong' ? 5 : 1,
+          id: 'att-1', review_id: 'rev-101', correct: ok,
+          quality: ok ? 5 : 1, interval_days: ok ? 3 : 1, status: ok ? 'learning' : 'relearning',
         });
       }
       if (p === '/api/chat/sessions') {
@@ -122,17 +123,24 @@ const QUESTION = {
       return reply([]);
     });
 
-    // 1. 390px + 三主题验收（列表态）
+    const reviewSection = page.locator('section[aria-label="今日复习"]');
+    const drawer = page.locator('section[role="dialog"][aria-label="今日 3 分钟复习"]');
+
+    // 1. 390px + 双公开主题验收（先点复习入口展开列表态）
     const themeSnapshots = {};
-    for (const theme of ['paper', 'night', 'mist']) {
+    for (const theme of ['paper', 'night']) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${base}/?theme=${theme}`);
-      await page.waitForSelector('section h2:has-text("今日 3 分钟复习")');
-      await page.waitForSelector('button:has-text("1 分钟快测")');
+      await reviewSection.waitFor();
+      const entryBtn = reviewSection.locator('button:has-text("今日复习 ·")');
+      await entryBtn.waitFor();
+      await reviewSection.locator('button[aria-label="1 分钟快测"]').waitFor();
+      await entryBtn.click();
+      await reviewSection.locator('text=每题约 1 分钟').waitFor();
       await page.waitForTimeout(200);
 
       const listLayout = await page.evaluate(() => {
-        const card = [...document.querySelectorAll('section')].find((s) => s.innerText.includes('今日 3 分钟复习'));
+        const card = document.querySelector('section[aria-label="今日复习"] div[id]:not([hidden]) > div');
         const composer = document.querySelector('textarea[placeholder*="问"], textarea[aria-label*="输入"], form textarea');
         const cs = card ? getComputedStyle(card) : null;
         const bodyCs = getComputedStyle(document.body);
@@ -154,51 +162,52 @@ const QUESTION = {
       });
       themeSnapshots[theme] = listLayout;
       await page.screenshot({ path: path.join(shotsDir, `qr-390-${theme}-list.png`) });
-      assert(`390-${theme}-THEME`, `${theme} 主题 390px 列表无横向溢出且主题生效`,
+      assert(`390-${theme}-THEME`, `${theme} 主题 390px 展开列表无横向溢出且主题生效`,
         listLayout.theme === theme && !listLayout.overflowX && !listLayout.cardClipped && listLayout.composerVisible,
         JSON.stringify(listLayout));
     }
 
     const distinctBgs = new Set(Object.values(themeSnapshots).map((s) => s.cardBg));
-    assert('3-THEMES-DISTINCT', 'paper / night / mist 三主题背景色互不相同', distinctBgs.size === 3,
+    assert('2-THEMES-DISTINCT', 'paper / night 双主题背景色互不相同', distinctBgs.size === 2,
       Object.entries(themeSnapshots).map(([k, v]) => `${k}=${v.cardBg}`).join(', '));
 
-    // 2. 390px 开测 -> 点选选项 -> 提交失败 -> 重试提交（验证幂等键不变）-> 成功
+    // 2. 390px 点击入口开测 -> 进入底部抽屉 -> 点选选项 -> 提交失败 -> 重试提交（验证幂等键不变）-> 成功
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/?theme=paper`);
-    await page.waitForSelector('button:has-text("1 分钟快测")');
-    await page.locator('button:has-text("1 分钟快测")').first().click();
-    await page.waitForSelector('button:has-text("提交快测")');
-    await page.waitForTimeout(200);
+    await reviewSection.locator('button[aria-label="1 分钟快测"]').click();
+    await drawer.locator('h2:has-text("今日 3 分钟复习")').waitFor();
+    await drawer.locator('button:has-text("提交快测")').waitFor();
+    await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(shotsDir, 'qr-390-paper-question.png') });
 
     const qLayout390 = await page.evaluate(() => {
-      const card = [...document.querySelectorAll('section')].find((s) => s.innerText.includes('今日 3 分钟复习'));
-      const submitBtn = [...document.querySelectorAll('button')].find((b) => b.innerText.includes('提交快测'));
+      const card = document.querySelector('section[role="dialog"][aria-label="今日 3 分钟复习"]');
+      const submitBtn = card ? [...card.querySelectorAll('button')].find((b) => b.innerText.includes('提交快测')) : null;
       const cardRect = card?.getBoundingClientRect();
       const submitRect = submitBtn?.getBoundingClientRect();
       return {
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
         cardHeight: cardRect ? Math.round(cardRect.height) : 0,
-        cardScrollHeight: card?.scrollHeight ?? 0,
         submitVisibleInCard: Boolean(cardRect && submitRect && submitRect.bottom <= cardRect.bottom + 2),
         submitDisabledInitially: submitBtn?.disabled ?? false,
       };
     });
-    assert('390-QUESTION-LAYOUT', '390px 开测后无横向溢出、初始空答案禁用提交、提交按钮首屏可见',
+    assert('390-QUESTION-LAYOUT', '390px 开测抽屉无横向溢出、初始空答案禁用提交、提交按钮抽屉内可见',
       !qLayout390.overflowX && qLayout390.submitDisabledInitially && qLayout390.submitVisibleInCard,
       JSON.stringify(qLayout390));
 
-    // 2b. 点选选项 B 同步到输入框，模拟提交失败，检查告警与重试按钮可见
-    await page.locator('section button:has-text("B. 2")').click();
-    const answerBox = page.locator('section textarea').first();
-    assert('OPTION-CLICK-SYNC', '点选选项同步填入答案框', (await answerBox.inputValue()) === 'B');
+    // 2b. 点选选项 B（radio 选中并启用提交），模拟提交失败，检查告警与重试按钮可见
+    const optionB = drawer.locator('button[role="radio"]:has-text("B. 2")');
+    await optionB.click();
+    const submitBtn = drawer.locator('button:has-text("提交快测")');
+    assert('OPTION-CLICK-SYNC', '点选选项后 radio 选中且启用提交按钮',
+      (await optionB.getAttribute('aria-checked')) === 'true' && !(await submitBtn.isDisabled()));
 
     mock.submitMode = 'fail';
-    await page.locator('button:has-text("提交快测")').click();
-    await page.waitForSelector('[role="alert"]');
+    await submitBtn.click();
+    await drawer.locator('[role="alert"]').waitFor();
     const failCheck = await page.evaluate(() => {
-      const card = [...document.querySelectorAll('section')].find((s) => s.innerText.includes('今日 3 分钟复习'));
+      const card = document.querySelector('section[role="dialog"][aria-label="今日 3 分钟复习"]');
       const alert = card?.querySelector('[role="alert"]');
       const cardRect = card?.getBoundingClientRect();
       const alertRect = alert?.getBoundingClientRect();
@@ -208,13 +217,14 @@ const QUESTION = {
       };
     });
     await page.screenshot({ path: path.join(shotsDir, 'qr-390-submit-fail.png') });
-    assert('SUBMIT-FAIL-ALERT', '提交失败在可视区内展示告警与「重试提交」且保留答案',
-      failCheck.text.includes('提交失败') && failCheck.text.includes('重试提交') && failCheck.alertVisibleInCard && (await answerBox.inputValue()) === 'B',
+    assert('SUBMIT-FAIL-ALERT', '提交失败在抽屉可视区内展示告警与「重试提交」且保留选项',
+      failCheck.text.includes('提交失败') && failCheck.text.includes('重试提交') && failCheck.alertVisibleInCard
+      && (await optionB.getAttribute('aria-checked')) === 'true',
       JSON.stringify(failCheck));
 
     mock.submitMode = 'ok';
-    await page.locator('[role="alert"] button:has-text("重试提交")').click();
-    await page.waitForSelector('section [role="status"]:has-text("回答正确")');
+    await drawer.locator('[role="alert"] button:has-text("重试提交")').click();
+    await drawer.locator('[role="status"]:has-text("回答正确")').waitFor();
     await page.screenshot({ path: path.join(shotsDir, 'qr-390-submit-ok.png') });
     const sameIdemKey = attemptRequests.length === 2
       && Boolean(attemptRequests[0].idempotency_key)
@@ -222,51 +232,55 @@ const QUESTION = {
     assert('SUBMIT-RETRY-IDEM', '点击「重试提交」成功且复用同一 idempotency_key', sameIdemKey,
       JSON.stringify(attemptRequests));
 
-    // 2c. 返回复习列表 -> 开测第二题答错 -> 显示「还需巩固」
-    await page.locator('button:has-text("返回复习列表")').click();
-    await page.waitForSelector('button:has-text("1 分钟快测")');
+    // 2c. 返回复习列表 -> 展开列表与其他项 -> 开测第二题答错 -> 显示「还需巩固」
+    await drawer.locator('button:has-text("返回复习列表")').click();
+    await drawer.waitFor({ state: 'hidden' });
+    await reviewSection.locator('button:has-text("今日复习 ·")').click();
+    await reviewSection.locator('button:has-text("另外 2 项待复习")').click();
     mock.submitMode = 'wrong';
-    await page.locator('button:has-text("1 分钟快测")').nth(1).click();
-    await page.waitForSelector('button:has-text("提交快测")');
-    await page.locator('section button:has-text("A. 1")').click();
-    await page.locator('button:has-text("提交快测")').click();
-    await page.waitForSelector('section [role="status"]:has-text("还需巩固")');
+    await reviewSection.locator('li button:has-text("1 分钟快测")').first().click();
+    await drawer.locator('button:has-text("提交快测")').waitFor();
+    await drawer.locator('button[role="radio"]:has-text("A. 1")').click();
+    await drawer.locator('button:has-text("提交快测")').click();
+    await drawer.locator('[role="status"]:has-text("还需巩固")').waitFor();
     assert('SUBMIT-WRONG-FEEDBACK', '答错时展示「还需巩固」反馈并记录作答', true);
 
     // 3. 开测失败 -> 刷新列表恢复
-    await page.locator('button:has-text("返回复习列表")').click();
-    await page.waitForSelector('button:has-text("1 分钟快测")');
+    await drawer.locator('button:has-text("返回复习列表")').click();
+    await drawer.waitFor({ state: 'hidden' });
     mock.startMode = 'fail';
-    await page.locator('button:has-text("1 分钟快测")').first().click();
-    await page.waitForSelector('[role="alert"]');
-    const startFailText = await page.locator('[role="alert"]').innerText();
+    await reviewSection.locator('button:has-text("1 分钟快测")').first().click();
+    await reviewSection.locator('[role="alert"]').waitFor();
+    const startFailText = await reviewSection.locator('[role="alert"]').innerText();
     assert('START-FAIL-ALERT', '开测失败展示错误提示与刷新列表入口',
       startFailText.includes('暂时无法开测') && startFailText.includes('刷新列表'), startFailText);
 
     mock.startMode = 'ok';
-    await page.locator('[role="alert"] button:has-text("刷新列表")').click();
+    await reviewSection.locator('[role="alert"] button:has-text("刷新列表")').click();
     await page.waitForTimeout(200);
-    assert('START-FAIL-RECOVER', '点击刷新列表后恢复列表且清除告警', (await page.locator('[role="alert"]').count()) === 0);
+    assert('START-FAIL-RECOVER', '点击刷新列表后恢复列表且清除告警', (await reviewSection.locator('[role="alert"]').count()) === 0);
 
     // 4. 列表加载失败 -> 刷新列表恢复；空列表提示
     mock.listMode = 'fail';
-    await page.goto(`${base}/?theme=mist`);
-    await page.waitForSelector('[role="alert"]');
-    const listFailText = await page.locator('[role="alert"]').innerText();
+    await page.goto(`${base}/?theme=paper`);
+    await reviewSection.locator('[role="alert"]').waitFor();
+    const listFailText = await reviewSection.locator('[role="alert"]').innerText();
     mock.listMode = 'empty';
-    await page.locator('[role="alert"] button:has-text("刷新列表")').click();
-    await page.waitForSelector('section:has-text("今天暂无到期题目或薄弱知识点")');
-    assert('LIST-FAIL-AND-EMPTY', '列表加载失败可刷新恢复，空列表提示正确',
+    await reviewSection.locator('[role="alert"] button:has-text("刷新列表")').click();
+    await reviewSection.locator('button:has-text("今日复习 · 暂无到期")').waitFor();
+    await reviewSection.locator('button:has-text("今日复习 · 暂无到期")').click();
+    await reviewSection.locator('text=今天暂无到期题目或薄弱知识点').waitFor();
+    assert('LIST-FAIL-AND-EMPTY', '列表加载失败可刷新恢复，空列表展开提示正确',
       listFailText.includes('复习列表加载失败'), listFailText);
 
-    // 5. 1280px desktop night & mist check with question open
+    // 5. 1280px desktop night & paper check with question open
     mock.listMode = 'items';
-    for (const theme of ['night', 'mist']) {
+    for (const theme of ['night', 'paper']) {
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.goto(`${base}/?theme=${theme}`);
-      await page.waitForSelector('button:has-text("1 分钟快测")');
-      await page.locator('button:has-text("1 分钟快测")').first().click();
-      await page.waitForSelector('button:has-text("提交快测")');
+      await reviewSection.locator('button[aria-label="1 分钟快测"]').click();
+      await reviewSection.locator('h2:has-text("今日 3 分钟复习")').waitFor();
+      await reviewSection.locator('button:has-text("提交快测")').waitFor();
       await page.screenshot({ path: path.join(shotsDir, `qr-1280-${theme}-question.png`) });
       const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       assert(`1280-${theme.toUpperCase()}`, `1280px ${theme} 主题题面态无横向溢出`, !desktopOverflow);

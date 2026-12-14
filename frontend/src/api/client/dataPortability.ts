@@ -57,7 +57,7 @@ export const dataPortabilityApi = {
   exportData: async (): Promise<{ blob: Blob; filename: string }> => {
     let response: Response;
     try {
-      response = await fetch("/api/data/export", { method: "POST" });
+      response = await fetch("/api/data/export", { method: "POST", credentials: "same-origin" });
     } catch (cause) {
       throw new ApiError("无法连接后端，请检查服务是否已启动。", 0, { cause });
     }

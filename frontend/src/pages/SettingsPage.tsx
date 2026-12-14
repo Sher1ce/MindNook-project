@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { useSearchParams } from "react-router-dom";
+import { motion, MotionConfig, useReducedMotion } from "motion/react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { AccountSecurityPanel } from "../components/AccountSecurityPanel";
 import { AdminCloudPanel, type AdminTab } from "../components/AdminCloudPanel";
 import { DataManagementPanel } from "../components/DataManagementPanel";
@@ -31,11 +31,29 @@ function isAdminTab(tab: SettingsTab): tab is AdminTab {
   return tab === "overview" || tab === "members" || tab === "invites" || tab === "feedback";
 }
 
+function readWorkspaceReturnPath(state: unknown): string {
+  const fromState = typeof state === "object" && state !== null && "from" in state ? String((state as { from?: unknown }).from ?? "") : "";
+  if (fromState.startsWith("/") && !fromState.startsWith("//") && !fromState.startsWith("/settings")) {
+    return fromState;
+  }
+  try {
+    const stored = sessionStorage.getItem("mindnook.last_workspace_path") ?? "";
+    if (stored.startsWith("/") && !stored.startsWith("//") && !stored.startsWith("/settings")) {
+      return stored;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return "/";
+}
+
 export function SettingsPage() {
   const toast = useToast();
+  const location = useLocation();
   const reduceMotion = useReducedMotion();
   const { loading: authLoading, authEnabled, isAdmin, refresh } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const returnPath = useMemo(() => readWorkspaceReturnPath(location.state), [location.state]);
   const [mobile, setMobile] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
   );
@@ -117,10 +135,15 @@ export function SettingsPage() {
 
   if (authLoading) {
     return (
-      <>
-        <PageHeader title="设置" description="正在确认账号与访问权限…" />
-        <Skeleton rows={3} />
-      </>
+      <MotionConfig reducedMotion="user">
+        <a href="#page-main" className="skip-link">跳到主要内容</a>
+        <main id="page-main" tabIndex={-1} className="min-h-dvh bg-canvas px-4 py-5 md:px-8 md:py-7">
+          <div className="mx-auto w-full max-w-[1040px]">
+            <PageHeader title="设置" description="正在确认账号与访问权限…" />
+            <Skeleton rows={3} />
+          </div>
+        </main>
+      </MotionConfig>
     );
   }
 
@@ -187,79 +210,95 @@ export function SettingsPage() {
   );
 
   return (
-    <>
-      <PageHeader
-        title="设置"
-        description={canManageSite ? "管理个人账号与偏好，或进入站点管理处理成员与邀请。" : "管理个人账号、模型密钥、外观与学习偏好。"}
-      />
+    <MotionConfig reducedMotion="user">
+      <a href="#page-main" className="skip-link">跳到主要内容</a>
+      <main id="page-main" tabIndex={-1} className="min-h-dvh bg-canvas px-4 py-5 md:px-8 md:py-7">
+        <div className="mx-auto w-full max-w-[1040px]">
+          <PageHeader
+            title="设置"
+            description={canManageSite ? "管理个人账号与偏好，或进入站点管理处理成员与邀请。" : "管理个人账号、模型密钥、外观与学习偏好。"}
+            primaryAction={
+              <Link
+                to={returnPath}
+                className="button-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3 text-sm font-medium sm:min-h-9"
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+                返回工作区
+              </Link>
+            }
+          />
 
-      {showMobileList ? (
-        <nav aria-label="设置分类" className="rounded-panel border border-line bg-ground p-3">
-          {navGroups}
-        </nav>
-      ) : (
-        <div className="grid gap-5 md:grid-cols-[216px_minmax(0,1fr)]">
-          {!mobile && (
-            <nav aria-label="设置分类" className="min-w-0">
+          {showMobileList ? (
+            <nav aria-label="设置分类" className="rounded-panel border border-line bg-ground p-3">
               {navGroups}
             </nav>
-          )}
+          ) : (
+            <div className="grid gap-5 md:grid-cols-[204px_minmax(0,1fr)]">
+              {!mobile && (
+                <nav aria-label="设置分类" className="min-w-0">
+                  {navGroups}
+                </nav>
+              )}
 
-          <div className="min-w-0 space-y-3">
-            {mobile && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={backToDirectory}
-                  className="button-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3 text-sm font-medium"
+              <div className="min-w-0 space-y-3">
+                {mobile && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={backToDirectory}
+                      className="button-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3 text-sm font-medium"
+                    >
+                      <ArrowLeft size={16} aria-hidden="true" />
+                      返回设置目录
+                    </button>
+                    <span className="text-sm font-semibold text-text">
+                      {activeItem?.group === "admin" ? `站点管理 · ${activeItem.label}` : activeItem?.label}
+                    </span>
+                  </div>
+                )}
+
+                <motion.div
+                  key={activeSection}
+                  initial={reduceMotion ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.14 }}
+                  className={`min-w-0 rounded-panel border border-line bg-ground p-4 sm:p-6 ${
+                    isAdminTab(activeSection) ? "max-w-4xl" : "max-w-2xl"
+                  }`}
                 >
-                  <ArrowLeft size={16} aria-hidden="true" />
-                  返回设置目录
-                </button>
-                <span className="text-sm font-semibold text-text">
-                  {activeItem?.group === "admin" ? `站点管理 · ${activeItem.label}` : activeItem?.label}
-                </span>
+                  {isAdminTab(activeSection) && canManageSite && (
+                    <AdminCloudPanel
+                      tab={activeSection}
+                      onNavigate={(nextTab) => selectSection(nextTab)}
+                      onForbidden={handleAdminForbidden}
+                    />
+                  )}
+
+                  {activeSection === "account" && authEnabled && <AccountSecurityPanel />}
+
+                  {activeSection === "llm" && <LLMConfigPanel />}
+
+                  {activeSection === "appearance" && <SkinPicker />}
+
+                  {activeSection === "learning" && (
+                    <div className="space-y-6">
+                      <LearnerProfilePanel />
+                      <AssistantSettingsSection />
+                    </div>
+                  )}
+
+                  {activeSection === "data" && (
+                    <div className="space-y-6">
+                      <ServiceStatusSection />
+                      {(!authEnabled || isAdmin) && <DataManagementPanel siteScoped={authEnabled && isAdmin} />}
+                    </div>
+                  )}
+                </motion.div>
               </div>
-            )}
-
-            <motion.div
-              key={activeSection}
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: reduceMotion ? 0 : 0.14 }}
-              className="min-w-0 rounded-panel border border-line bg-ground p-4 sm:p-6"
-            >
-              {isAdminTab(activeSection) && canManageSite && (
-                <AdminCloudPanel
-                  tab={activeSection}
-                  onNavigate={(nextTab) => selectSection(nextTab)}
-                  onForbidden={handleAdminForbidden}
-                />
-              )}
-
-              {activeSection === "account" && authEnabled && <AccountSecurityPanel />}
-
-              {activeSection === "llm" && <LLMConfigPanel />}
-
-              {activeSection === "appearance" && <SkinPicker />}
-
-              {activeSection === "learning" && (
-                <div className="space-y-6">
-                  <LearnerProfilePanel />
-                  <AssistantSettingsSection />
-                </div>
-              )}
-
-              {activeSection === "data" && (
-                <div className="space-y-6">
-                  <ServiceStatusSection />
-                  {(!authEnabled || isAdmin) && <DataManagementPanel />}
-                </div>
-              )}
-            </motion.div>
-          </div>
+            </div>
+          )}
         </div>
-      )}
-    </>
+      </main>
+    </MotionConfig>
   );
 }

@@ -2,37 +2,37 @@
 'use strict';
 
 const PLAN = [
-  { id: 'ENV1', name: 'dist 晚于 Q5 交付源文件且含 Q5 组件标记' },
+  { id: 'ENV1', name: 'dist 晚于资料库交付源文件且含现行组件标记' },
   { id: 'ENV2', name: '临时 preview 端口，不与 8000 同源' },
   { id: 'ENV3', name: '全部业务请求被 mock 拦截，外部请求为 0' },
   { id: 'ENV4', name: '页面脚本错误与控制台错误为 0' },
-  { id: 'A1', name: '不存在资料卡片网格，存在分组容器' },
-  { id: 'A2', name: '分组层级：学科 → 讲次 → 资料' },
-  { id: 'A3', name: '同讲多份折叠为一行且可展开/收起' },
-  { id: 'A4', name: '单份讲次直接成行；无章节按 lesson 兜底/未分讲次' },
+  { id: 'A1', name: '无卡片网格，存在扁平资料列表与左侧分类树' },
+  { id: 'A2', name: '分类树筛选生效且可返回全部资料' },
+  { id: 'A3', name: '点击资料行打开右侧预览抽屉并含详情入口' },
+  { id: 'A4', name: '扁平列表展示元数据与解析失败/警告/可合并徽章' },
   { id: 'B1', name: '状态筛选生效且写入 URL' },
   { id: 'B2', name: '类型筛选生效并与状态共存于 URL' },
-  { id: 'B3', name: '5 类异常筛选齐全；异常筛选取并集且空结果态正确' },
+  { id: 'B3', name: '5 类异常筛选齐全；异常筛选生效且空结果态正确' },
   { id: 'B4', name: '排序生效（按片段数）且写入/移除 URL' },
   { id: 'B5', name: '清空筛选恢复全量并移除 URL 参数' },
   { id: 'C1', name: '详情独立路由 /library/document/:id 可直接打开' },
   { id: 'C2', name: '旧 ?document= 自动重定向到详情路由' },
-  { id: 'C3', name: '筛选状态经详情返回后复原' },
-  { id: 'D1', name: '多选后出现批量操作条（已选数量与四个动作）' },
+  { id: 'C3', name: '筛选状态经预览抽屉→详情返回后复原' },
+  { id: 'D1', name: '多选后出现批量操作条（已选数量与五个动作）' },
   { id: 'D2', name: '批量删除弹二次确认（份数/不可撤销）' },
   { id: 'D3', name: '批量移动弹目标对话框且未选学科不能确认' },
   { id: 'D4', name: '取消确认期间不发出删除/移动请求' },
-  { id: 'E1', name: '390px 无横向溢出且筛选栏/分组不越界' },
-  { id: 'E2', name: '五皮肤 data-theme 生效且无硬编码色' },
+  { id: 'E1', name: '390px 无横向溢出且工具栏/列表不越界' },
+  { id: 'E2', name: '双公开主题(paper/night)生效且无硬编码色' },
   { id: 'F1', name: '5 张证据截图落盘' },
 ];
 
 const NOW = Date.now();
 const hoursAgo = (hours) => new Date(NOW - hours * 3_600_000).toISOString();
-const THEMES = ['paper', 'sunny', 'night', 'mist', 'cartoon'];
+const THEMES = ['paper', 'night'];
 const SHOTS = [
   'library-verify-1280-paper.png',
-  'library-verify-1280-lecture-expanded.png',
+  'library-verify-1280-preview-drawer.png',
   'library-verify-1280-filters.png',
   'library-verify-document-detail.png',
   'library-verify-390-paper.png',
@@ -102,7 +102,98 @@ function detailOf(doc) {
   return { ...doc, preview: `preview of ${doc.title}` };
 }
 
+function handleMockApi(route, base, requests, externalRequests) {
+  const request = route.request();
+  const method = request.method();
+  const url = new URL(request.url());
+  if (url.origin !== base) {
+    externalRequests.push(url.href);
+    return route.abort();
+  }
+  if (!url.pathname.startsWith('/api/')) return route.continue();
+  requests.push({ method, url: `${url.pathname}${url.search}` });
+  const reply = (payload) => route.fulfill({ json: payload });
+  const endpoint = url.pathname;
+
+  if (endpoint === '/api/auth/status') return reply({ auth_enabled: false, authenticated: false, user: null, quota: null });
+  if (endpoint === '/api/system/trial-status') return reply({ active: false });
+  if (endpoint === '/api/subjects') return reply(subjects);
+  if (endpoint === '/api/categories/tree') return reply({ items: categories, total: categories.length });
+  if (endpoint === '/api/stats') return reply(stats);
+  if (endpoint === '/api/wordbook/stats') return reply(wordbookStats);
+  if (endpoint === '/api/knowledge-points') return reply(knowledgePoints);
+  if (endpoint === '/api/courses') return reply(courses);
+  if (endpoint === '/api/today') return reply(todaySummary);
+  if (endpoint === '/api/learning/plan') return reply(plan);
+  if (endpoint === '/api/quotes/today') return reply(quote);
+  if (endpoint === '/api/health') return reply({ status: 'ok', version: '4.1', llm_mode: 'fake' });
+  if (endpoint === '/api/documents/scopes') return reply([]);
+  const contentMatch = endpoint.match(/^\/api\/documents\/([^/]+)\/content$/);
+  if (contentMatch) {
+    const doc = documents.find((item) => item.id === decodeURIComponent(contentMatch[1]));
+    return doc
+      ? reply({ document_id: doc.id, text: `正文预览：${doc.title}`, text_clean: `正文预览：${doc.title}`, truncated: false })
+      : route.fulfill({ status: 404, json: { detail: '资料不存在' } });
+  }
+  const weakPagesMatch = endpoint.match(/^\/api\/documents\/([^/]+)\/weak-pages$/);
+  if (weakPagesMatch) return reply({ weak_pages: [], warnings: [] });
+  const profileMatch = endpoint.match(/^\/api\/documents\/([^/]+)\/profile$/);
+  if (profileMatch) {
+    return reply({ document_id: decodeURIComponent(profileMatch[1]), role: 'unknown', stage: 'unknown', user_note: '', intent_source: null, source_revision: 1 });
+  }
+  const detailMatch = endpoint.match(/^\/api\/documents\/([^/]+)$/);
+  if (detailMatch) {
+    const doc = documents.find((item) => item.id === decodeURIComponent(detailMatch[1]));
+    return doc ? reply(detailOf(doc)) : route.fulfill({ status: 404, json: { detail: '资料不存在' } });
+  }
+  if (endpoint === '/api/documents') {
+    const subjectParam = url.searchParams.get('subject_id');
+    return reply(subjectParam ? documents.filter((doc) => doc.subject_id === subjectParam) : documents);
+  }
+  return reply([]);
+}
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+function walkFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const target = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkFiles(target, out);
+    else out.push(target);
+  }
+  return out;
+}
+
+function checkBuildFreshness(frontend) {
+  const distIndex = path.join(frontend, 'dist/index.html');
+  const featureSourceFiles = [
+    'src/pages/LibraryPage.tsx', 'src/components/library/DocumentGroupList.tsx',
+    'src/components/library/DocumentFilterBar.tsx', 'src/components/library/DocumentPreviewDrawer.tsx',
+    'src/components/library/BulkActionBar.tsx', 'src/components/library/BulkMoveDialog.tsx',
+    'src/utils/documentGroups.ts', 'src/App.tsx',
+  ].map((file) => path.join(frontend, file));
+  const allSourceFiles = [
+    ...walkFiles(path.join(frontend, 'src')),
+    path.join(frontend, 'index.html'), path.join(frontend, 'vite.config.ts'),
+    path.join(frontend, 'tailwind.config.js'), path.join(frontend, 'postcss.config.js'),
+  ].filter((file) => fs.existsSync(file));
+  const featureNewestMs = Math.max(...featureSourceFiles.filter((file) => fs.existsSync(file)).map((file) => fs.statSync(file).mtimeMs));
+  const allNewestMs = Math.max(...allSourceFiles.map((file) => fs.statSync(file).mtimeMs));
+  const distMs = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
+  const bundleFiles = fs.existsSync(path.join(frontend, 'dist/assets'))
+    ? walkFiles(path.join(frontend, 'dist/assets')).filter((file) => file.endsWith('.js')) : [];
+  const bundleText = bundleFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
+  const bundleMarkers = ['资料库工具栏', '按类型筛选', 'library/document', '批量操作'];
+  const bundleHasMarkers = bundleMarkers.every((marker) => bundleText.includes(marker));
+  return {
+    distMs, featureNewestMs, allNewestMs, sourceFileCount: allSourceFiles.length,
+    bundleMarkers, bundleHasMarkers,
+    ok: Boolean(distMs) && distMs >= featureNewestMs && bundleHasMarkers,
+  };
+}
+
 module.exports = {
   PLAN, THEMES, SHOTS, subjects, categories, documents, knowledgePoints, courses,
-  stats, wordbookStats, todaySummary, plan, quote, sourceFileNames, detailOf,
+  stats, wordbookStats, todaySummary, plan, quote, sourceFileNames, detailOf, handleMockApi, checkBuildFreshness,
 };

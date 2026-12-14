@@ -69,15 +69,12 @@ export function AdminFeedbackView({ onForbidden }: AdminFeedbackViewProps) {
       delete next[item.id];
       return next;
     });
-    const seq = nextSeq();
     const nextStatus: FeedbackStatus = item.status === "open" ? "resolved" : "open";
     try {
       const updated = await api.updateFeedbackStatus(item.id, nextStatus);
-      if (!isCurrent(seq)) return;
       setItems((prev) => (prev ? prev.map((row) => (row.id === updated.id ? updated : row)) : prev));
       toast(updated.status === "resolved" ? "反馈已标记为已解决" : "反馈已重新打开", "success");
     } catch (cause) {
-      if (!isCurrent(seq)) return;
       if (isForbiddenError(cause)) {
         handleForbidden();
         return;

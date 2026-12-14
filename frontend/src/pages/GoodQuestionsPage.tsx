@@ -72,9 +72,10 @@ export function GoodQuestionsPage({ embedded = false }: { embedded?: boolean }) 
 
   return <>
     {!embedded && <Link to="/review" className="mb-4 inline-flex min-h-11 items-center text-sm text-accent underline">返回错题本</Link>}
-    <PageHeader level={embedded ? "h2" : "h1"} title="好题库" description="根据答案、解析、考点覆盖与作答证据，自动建议值得保留的题目" primaryAction={
-      <Button busy={busy} disabled={loading} onClick={() => void scan()}>手动扫描</Button>
-    } />
+    <PageHeader level={embedded ? "h2" : "h1"} title="好题库" description="根据答案、解析、考点覆盖与作答证据，自动建议值得保留的题目"
+      primaryAction={!embedded ? <Button busy={busy} disabled={loading} onClick={() => void scan()}>手动扫描</Button> : undefined}
+      secondaryActions={embedded ? <Button variant="secondary" busy={busy} disabled={loading} onClick={() => void scan()}>手动扫描</Button> : undefined}
+    />
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
       <nav aria-label="好题分类" className="flex flex-wrap gap-2">
         {categories.map(tab => <Button key={tab.value} variant="secondary" aria-pressed={category === tab.value}
@@ -107,7 +108,7 @@ export function GoodQuestionsPage({ embedded = false }: { embedded?: boolean }) 
               <span>{categories.find(tab => tab.value === item.category)?.label} · {subjects.find(s => s.id === item.subject_id)?.name ?? "未指定学科"}</span>
               <span>{item.status === "accepted" ? "已采纳" : "待采纳"} · 综合分 {item.score.toFixed(2)}</span>
             </div>
-            <h2 className="break-words text-lg font-medium"><MathText content={item.stem} /></h2>
+            <h2 className="max-w-[68ch] break-words font-sans text-[15px] font-medium leading-relaxed text-text"><MathText content={item.stem} /></h2>
             <p className="whitespace-pre-wrap break-words text-sm text-muted">{item.reason}</p>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <span className="text-xs text-muted">判定版本 {item.version}</span>

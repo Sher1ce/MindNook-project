@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { api } from "../api/client";
 import type { BackupEntry, DataCounts, DataImportResult, ExportInfo, ImportPrecheck } from "../api/types";
+import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
@@ -90,7 +91,7 @@ function BackupRow({ entry, onRestore }: { entry: BackupEntry; onRestore: () => 
   );
 }
 
-export function DataManagementPanel() {
+export function DataManagementPanel({ siteScoped = false }: { siteScoped?: boolean } = {}) {
   const toast = useToast();
   const [info, setInfo] = useState<ExportInfo | null>(null);
   const [infoLoading, setInfoLoading] = useState(true);
@@ -227,8 +228,17 @@ export function DataManagementPanel() {
     <Card className="mb-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <h2 className="font-semibold">数据管理</h2>
-          <p className="mt-1 text-[13px] leading-5 text-muted">导出、导入与备份恢复；所有操作均在本机完成。</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">数据管理</h2>
+            <Badge tone={siteScoped ? "warning" : "neutral"}>
+              {siteScoped ? "全站站点数据" : "当前本机"}
+            </Badge>
+          </div>
+          <p className="mt-1 text-[13px] leading-5 text-muted">
+            {siteScoped
+              ? "导出、导入与备份恢复作用于全站共享数据库与全站成员资料，导入/恢复将覆盖全站数据，请谨慎操作。"
+              : "导出、导入与备份恢复；所有操作均在本机完成。"}
+          </p>
         </div>
         <Button variant="secondary" busy={infoLoading || backupsLoading} onClick={loadAll}>刷新</Button>
       </div>
@@ -358,7 +368,7 @@ export function DataManagementPanel() {
           confirmLabel="确认导入"
           description={
             <>
-              将用备份包「{file.name}」（{precheck.app_version}，{countsText(precheck.counts)}）覆盖当前全部数据。
+              将用备份包「{file.name}」（{precheck.app_version}，{countsText(precheck.counts)}）覆盖{siteScoped ? "全站" : "当前"}全部数据。
               <br />
               {BACKUP_HINT}。
             </>
@@ -374,7 +384,7 @@ export function DataManagementPanel() {
           description={
             <>
               将从备份「{restoreTarget.name}」（{formatTime(restoreTarget.created_at)} · {formatBytes(restoreTarget.size)}
-              {restoreTarget.app_version ? ` · ${restoreTarget.app_version}` : ""}）恢复，覆盖当前全部数据。
+              {restoreTarget.app_version ? ` · ${restoreTarget.app_version}` : ""}）恢复，覆盖{siteScoped ? "全站" : "当前"}全部数据。
               <br />
               {BACKUP_HINT}。
             </>

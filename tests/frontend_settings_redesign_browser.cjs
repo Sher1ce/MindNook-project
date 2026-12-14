@@ -203,9 +203,15 @@ function makeState() {
     st.adminApiCalls = [];
     await page.goto(`${base}/settings`);
     await page.getByRole('heading', { name: '账号与用量' }).waitFor();
-    check('1-ADMIN-DEFAULT-PERSONAL', '管理员默认落点个人设置「账号与用量」且零后台请求',
-      st.adminApiCalls.length === 0 && (await page.locator('nav[aria-label="设置分类"]').innerText()).includes('站点管理'),
-      `adminCalls=${st.adminApiCalls.length}`);
+    const noAppSidebar = (await page.locator('aside[aria-label="应用侧栏"]').count()) === 0;
+    const hasBackWorkspace = (await page.getByRole('link', { name: '返回工作区' }).count()) > 0;
+    const pwdBtn = page.getByRole('button', { name: /展开修改|收起/ });
+    const pwdCollapsedByDefault = (await pwdBtn.getAttribute('aria-expanded')) === 'false';
+    await pwdBtn.click();
+    const pwdExpandedOnClick = (await page.locator('#account-password-form').count()) === 1;
+    check('1-ADMIN-DEFAULT-PERSONAL', '独立设置工作区(无应用侧栏+返回工作区)、默认落点「账号与用量」、密码区默认折叠且零后台请求',
+      noAppSidebar && hasBackWorkspace && pwdCollapsedByDefault && pwdExpandedOnClick && st.adminApiCalls.length === 0 && (await page.locator('nav[aria-label="设置分类"]').innerText()).includes('站点管理'),
+      `adminCalls=${st.adminApiCalls.length}, noSidebar=${noAppSidebar}, back=${hasBackWorkspace}, pwdCollapsed=${pwdCollapsedByDefault}`);
 
     // 2. Non-admin direct admin URL fallback + zero admin requests
     st.mode = 'member';
@@ -291,13 +297,17 @@ function makeState() {
     const firstInviteRow = page.locator('main ul > li').first();
     const revokeBtn = firstInviteRow.locator('button', { hasText: '停用' });
     await revokeBtn.click();
+    await page.getByRole('dialog').waitFor();
+    const confirmRevokeBtn = page.getByRole('dialog').getByRole('button', { name: '确认停用' });
+    await confirmRevokeBtn.click();
     for (let i = 0; i < 80 && !releaseRevoke; i += 1) await page.waitForTimeout(25);
     assert.ok(releaseRevoke, 'revoke request should start');
-    await revokeBtn.click({ force: true });
-    check('6-INVITE-ROW-LOCK', '邀请码停用行级锁阻止重复提交且确认前不改状态',
+    await confirmRevokeBtn.click({ force: true });
+    check('6-INVITE-ROW-LOCK', '邀请码停用二次确认与行级锁阻止重复提交且完成前不改状态',
       st.deleteInviteCalls === 1 && (await firstInviteRow.innerText()).includes('有效'));
     releaseRevoke();
     st.holdRevoke = null;
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
     await firstInviteRow.getByText('已停用').waitFor();
 
     // 7. Members: filter, raw quota fail disables save, retry enables, default->null, save fail preserves input, delete
@@ -407,7 +417,7 @@ function makeState() {
     await page.keyboard.press('ArrowRight');
     const nightSelected = await radios.nth(1).getAttribute('aria-checked');
     const themeResults = [];
-    for (const [idx, tid] of [[0, 'paper'], [1, 'night'], [2, 'mist']]) {
+    for (const [idx, tid] of [[0, 'paper'], [1, 'night']]) {
       await radios.nth(idx).click();
       await page.waitForTimeout(160);
       const info = await page.evaluate(() => {
@@ -420,21 +430,21 @@ function makeState() {
       themeResults.push({ tid, ratio: Number(contrast(info.fg, info.bg).toFixed(2)), actual: info.theme });
     }
     const mainText = await page.locator('main').innerText();
-    const hasOnlyDevice = mainText.includes('仅此设备');
-    check('10-THREE-THEMES-AND-KB', '三套公开主题(纸墨/夜幕/薄雾)键盘切换、仅此设备标注与文本对比度 >=4.5',
-      radioCount === 3 && nightSelected === 'true' && themeResults.every((t) => t.actual === t.tid && t.ratio >= 4.5) && hasOnlyDevice,
+    const hasOnlyDevice = mainText.includes('当前设备');
+    check('10-TWO-THEMES-AND-KB', '双公开主题(纸墨/夜幕)键盘切换、仅当前设备说明与文本对比度 >=4.5',
+      radioCount === 2 && nightSelected === 'true' && themeResults.every((t) => t.actual === t.tid && t.ratio >= 4.5) && hasOnlyDevice,
       JSON.stringify({ radioCount, nightSelected, hasOnlyDevice, themeResults }));
 
-    // Legacy localStorage theme fallback (sunny / cartoon -> paper)
+    // Legacy localStorage theme fallback (mist / sunny / cartoon -> paper)
     const fallbacks = [];
-    for (const legacy of ['sunny', 'cartoon']) {
+    for (const legacy of ['mist', 'sunny', 'cartoon']) {
       await page.evaluate((v) => localStorage.setItem('ui_theme', v), legacy);
       await page.reload();
       await page.getByRole('heading', { name: '外观与皮肤' }).waitFor();
-      fallbacks.push(await page.evaluate(() => document.documentElement.dataset.theme));
+      fallbacks.push(await page.evaluate(() => ({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem('ui_theme') })));
     }
-    check('10-LEGACY-THEME-FALLBACK', '旧标识 sunny 与 cartoon 在 localStorage 中回退到 paper',
-      fallbacks.every((t) => t === 'paper'), JSON.stringify(fallbacks));
+    check('10-LEGACY-THEME-FALLBACK', '旧标识 mist / sunny / cartoon 在 localStorage 中无闪烁迁回 paper',
+      fallbacks.every((t) => t.theme === 'paper' && t.stored === 'paper'), JSON.stringify(fallbacks));
 
     await page.screenshot({ path: path.join(outDir, 'settings-390-paper.png'), fullPage: true });
     check('10-ZERO-PAGEERRORS', '全程无未捕获 pageerror', pageErrors.length === 0, pageErrors.join('; '));

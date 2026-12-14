@@ -152,7 +152,7 @@ export function AutoOrganizeModal({
           <>
             <section className="space-y-2">
               <h3 className="text-xs font-semibold text-text">
-                1. 同内容 / 多格式可逆合并（{preview.duplicate_groups.length} 组）
+                1. 同内容 / 多格式合并（{preview.duplicate_groups.length} 组）
               </h3>
               {preview.duplicate_groups.length === 0 ? (
                 <p className="rounded-row border border-line bg-surface px-3 py-2 text-xs text-muted">
@@ -175,7 +175,7 @@ export function AutoOrganizeModal({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="font-medium text-text">保留主文档：{primary?.title ?? group.recommended_primary_id}</div>
-                          <div className="mt-0.5 text-muted">折叠并入：{dupNames.join("、")}（可随时展开）</div>
+                          <div className="mt-0.5 text-muted">折叠并入：{dupNames.join("、")}（合并切片至主版本，暂不支持界面拆回）</div>
                         </div>
                       </label>
                     );

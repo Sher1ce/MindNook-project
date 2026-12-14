@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Eraser, Link2, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api/client";
@@ -29,6 +29,8 @@ export function MemoriesPage() {
 
   const [overview, setOverview] = useState<WisdomOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [overviewError, setOverviewError] = useState("");
+  const overviewSeqRef = useRef(0);
   const [rebuilding, setRebuilding] = useState(false);
   const [recomputingLinks, setRecomputingLinks] = useState(false);
   const [pruningEmpty, setPruningEmpty] = useState(false);
@@ -51,9 +53,12 @@ export function MemoriesPage() {
   }, []);
 
   const loadOverview = useCallback(async (targetSubjectId?: string) => {
+    const seq = ++overviewSeqRef.current;
     setLoadingOverview(true);
+    setOverviewError("");
     try {
       const data = await api.wisdomOverview(targetSubjectId || undefined);
+      if (seq !== overviewSeqRef.current) return;
       setOverview(data);
       if (!targetSubjectId && data.subject_id) {
         setSubjectId((prev) => prev || data.subject_id || "");
@@ -63,11 +68,20 @@ export function MemoriesPage() {
         return data.nodes[0]?.id ?? null;
       });
     } catch (error) {
+      if (seq !== overviewSeqRef.current) return;
+      setOverviewError(error instanceof Error && error.message.trim() ? error.message : "学科脉络加载失败，请重试。");
       toast(error);
     } finally {
-      setLoadingOverview(false);
+      if (seq === overviewSeqRef.current) setLoadingOverview(false);
     }
   }, [toast]);
+
+  useEffect(() => {
+    const urlTab: WisdomViewTab = searchParams.get("tab") === "memories" ? "memories" : "spine";
+    const urlSubject = searchParams.get("subject_id") ?? "";
+    setViewTab((prev) => (prev === urlTab ? prev : urlTab));
+    setSubjectId((prev) => (prev === urlSubject ? prev : urlSubject));
+  }, [searchParams]);
 
   useEffect(() => {
     void loadSubjects();
@@ -203,7 +217,7 @@ export function MemoriesPage() {
   async function handleDeleteSubject() {
     if (!effectiveSubjectId) return;
     const currentName = subjectOptions.find((s) => s.id === effectiveSubjectId)?.name ?? "该学科";
-    if (!window.confirm(`确定从智慧库和学科列表删除「${currentName}」吗？（不会删除已上传的原始资料文件）`)) return;
+    if (!window.confirm(`确定删除学科「${currentName}」及该学科记录吗？（原资料文件不会被删除，将移入未分类）`)) return;
     setDeletingSubject(true);
     try {
       await api.deleteSubject(effectiveSubjectId);
@@ -347,7 +361,7 @@ export function MemoriesPage() {
 
       <p className="text-xs text-muted">
         由 AI 自动读写并注入每轮对话的长期认知记忆；可在此透明检视或手动纠偏（纯文本档案同步镜像至{" "}
-        <Link to="/workspace" className="text-accent underline underline-offset-2">
+        <Link to="/notes/archive?tab=workspace" className="text-accent underline underline-offset-2">
           学习工作区 · 记忆档案/长期学习记忆.md
         </Link>
         ）。
@@ -362,6 +376,11 @@ export function MemoriesPage() {
             <div className="min-w-0 flex-1">
               <Skeleton rows={6} />
             </div>
+          </div>
+        ) : overviewError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
+            <span className="min-w-0 break-words">{overviewError}</span>
+            <Button variant="secondary" onClick={() => void loadOverview(subjectId)}>重新加载</Button>
           </div>
         ) : (
           <div className="flex flex-col items-start gap-5 lg:flex-row">

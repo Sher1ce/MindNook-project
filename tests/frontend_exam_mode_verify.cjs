@@ -111,8 +111,11 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('A2', '建议时长选项（含建议+分钟/秒）', /建议/.test(entry) && /分钟|秒/.test(entry), entry.slice(0, 60));
     ok('A3', '自定义时长选项', /自定义时长/.test(entry), '');
     ok('A4', '严格限时选项', /严格限时/.test(entry), '');
+    const preExamMarker = await evaluate(`!!document.querySelector('[data-exam-mode="active"]')`);
+    const preChat = await api('/api/chat/sessions');
+    ok('A5', '开考前不计时且问答未锁定', !preExamMarker && preChat.status === 200, `marker=${preExamMarker} chat=${preChat.status}`);
 
-    // ===== 阶段 B：服务端开考 + 考试态 UI =====
+    // ===== 阶段 B：服务端开考 + 考试态 UI + 真实后端锁校验 =====
     const start = await api(`/api/quizzes/${qid}/attempts/start`, { method: 'POST', body: JSON.stringify({ mode: 'strict', time_limit_seconds: 600 }) });
     ok('B0', '服务端开考 200', start.status === 200 || start.status === 201, `status=${start.status}`);
     await cdp('Page.navigate', { url }); await sleep(3500);
@@ -123,6 +126,15 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('B1b', '粘性倒计时可见（mm:ss / h:mm:ss）', /\d{1,3}:\d{2}/.test(run), (run.match(/\d{1,3}:\d{2}/) || [''])[0]);
     ok('B2', '问答被锁定', /测验进行中|已锁定|锁定问答/.test(run), '');
     ok('B3', '题号导航标记未答', await evaluate(`!!document.querySelector('[aria-label*="未答"]')`), '');
+    const lockChat = await api('/api/chat/sessions');
+    const lockCourse = await api('/api/courses/generate', {
+      method: 'POST',
+      body: JSON.stringify({ engine_version: 4, title: '考试期建课校验', goal: '验证考试锁', document_ids: [] }),
+    });
+    ok('B2b', '真实后端锁定问答与建课（409 EXAM_ACTIVE）',
+      lockChat.status === 409 && lockChat.json?.detail?.code === 'EXAM_ACTIVE'
+      && lockCourse.status === 409 && lockCourse.json?.detail?.code === 'EXAM_ACTIVE',
+      `chat=${lockChat.status}/${lockChat.json?.detail?.code} course=${lockCourse.status}/${lockCourse.json?.detail?.code}`);
     if (!entered) {
       rec('B4', '未进入考试态 → 后续 D/E 段不执行', true, 'skipped', false, 'sentinels');
       await shot('running');
@@ -143,11 +155,18 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('C2', '服务端返回进行中 attempt（attempt_id 或 id）', draft.status === 200 && !!draftId, `status=${draft.status} keys=${Object.keys(draft.json || {}).join(',')}`);
     await shot('reload');
 
-    // ===== 阶段 D：提前部分交卷（有未答题）=====
-    await clickText('交卷'); await sleep(3500);
-    const result = await body();
+    // ===== 阶段 D：提前部分交卷（有未答题，走 ConfirmActionDialog 二次确认）=====
+    await clickText('交卷');
+    await waitForText(/确认交卷/, 5000);
+    const confirmed = await evaluate(`(() => { const btn=[...document.querySelectorAll('dialog[open] button')].find(n=>(n.textContent||'').trim()==='确认交卷'); if(!btn) return false; btn.click(); return true; })()`);
+    ok('D0', '未答完交卷弹出二次确认并确认提交', confirmed, '');
+    const result = await waitForText(/已交卷|时间到/, 8000);
     ok('D1', '交卷后出现结果', /已交卷|时间到/.test(result), result.slice(0, 60));
     ok('D2', '未作答题显示为「未作答」而非错误/0分', /未作答/.test(result) && !/错误\s*[2-9]/.test(result), result.slice(0, 120));
+    const postChat = await api('/api/chat/sessions');
+    const postActive = await api('/api/quizzes/attempts/active');
+    ok('D3', '交卷后真实后端解除锁定且无进行中考试', postChat.status === 200 && postActive.status === 200 && postActive.json === null,
+      `chat=${postChat.status} active=${postActive.status}/${JSON.stringify(postActive.json)}`);
     await shot('result');
 
     // ===== 阶段 E：显式揭示才显示解析 =====
@@ -155,8 +174,8 @@ const clickText = t => evaluate(`(() => { const el=[...document.querySelectorAll
     ok('E2a', '揭示按钮存在', await clickText('查看参考答案与解析'), '');
     await sleep(1500);
     await evaluate(`(() => { [...document.querySelectorAll('details:not([open]) > summary')].forEach(n=>n.click()); return true; })()`);
-    const revealed = await waitForText(/参考答案|解析/, 8000);
-    ok('E2', '点击后显示参考答案与解析', /参考答案|解析/.test(revealed), revealed.slice(-160));
+    const revealed = await waitForText(/基础加法/, 8000);
+    ok('E2', '点击后显示参考答案与解析', /参考答案|解析/.test(revealed) && /基础加法/.test(revealed), revealed.slice(-160));
     await shot('revealed');
 
     // ===== 阶段 F：390px 无横向溢出 =====

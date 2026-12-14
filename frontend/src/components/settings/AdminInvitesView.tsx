@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { AuthInvite } from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
+import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { EmptyState } from "../EmptyState";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
@@ -22,6 +23,8 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
   const [revealedCodes, setRevealedCodes] = useState<Set<string>>(() => new Set());
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [pendingCodes, setPendingCodes] = useState<Set<string>>(() => new Set());
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [confirmRevoke, setConfirmRevoke] = useState<AuthInvite | null>(null);
   const locksRef = useRef(new Set<string>());
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -124,21 +127,26 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
     if (locksRef.current.has(code)) return;
     locksRef.current.add(code);
     setPendingCodes((prev) => new Set(prev).add(code));
-    const seq = nextSeq();
+    setRowErrors((prev) => {
+      if (!(code in prev)) return prev;
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
     try {
       await api.authRevokeInvite(code);
-      if (!isCurrent(seq)) return;
       setInvites((prev) =>
         prev ? prev.map((item) => (item.code === code ? { ...item, is_active: false } : item)) : prev,
       );
-      toast("邀请码已停用", "success");
+      toast("邀请码已停用，将不再接受新成员使用。", "success");
     } catch (cause) {
-      if (!isCurrent(seq)) return;
       if (isForbiddenError(cause)) {
         handleForbidden();
         return;
       }
-      toast(cause);
+      const message = errorMessage(cause, "停用邀请码失败，请重试。");
+      setRowErrors((prev) => ({ ...prev, [code]: message }));
+      toast(message, "error");
     } finally {
       locksRef.current.delete(code);
       setPendingCodes((prev) => {
@@ -262,12 +270,17 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
                       variant="secondary"
                       busy={rowBusy}
                       className="min-h-11 px-2.5 text-xs sm:min-h-8"
-                      onClick={() => void handleRevoke(invite.code)}
+                      onClick={() => setConfirmRevoke(invite)}
                     >
                       停用
                     </Button>
                   )}
                 </div>
+                {rowErrors[invite.code] && (
+                  <p role="alert" className="basis-full text-xs text-negative">
+                    {rowErrors[invite.code]}
+                  </p>
+                )}
               </li>
             );
           })}
@@ -351,6 +364,20 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
             </div>
           </form>
         </AdminDrawer>
+      )}
+      {confirmRevoke && (
+        <ConfirmActionDialog
+          title="停用邀请码？"
+          confirmLabel="确认停用"
+          description={
+            <>
+              停用后，新用户将无法再凭邀请码「{maskInviteCode(confirmRevoke.code)}」
+              {confirmRevoke.label ? `（${confirmRevoke.label}）` : ""} 注册；已加入的成员账号不受影响，操作不可撤销。
+            </>
+          }
+          onConfirm={() => handleRevoke(confirmRevoke.code)}
+          onClose={() => setConfirmRevoke(null)}
+        />
       )}
     </div>
   );

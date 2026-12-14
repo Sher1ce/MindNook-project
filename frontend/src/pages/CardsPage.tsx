@@ -156,7 +156,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
                   aria-label={`删除卡片 ${card.front}`}
                   disabled={busy}
                   onClick={() => setConfirmDelete(card)}
-                  className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-white p-2 text-muted opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
+                  className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-ground p-2 text-muted opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -169,7 +169,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
                   <div className={`flip-inner relative grid min-h-[280px] ${back ? "flipped" : ""}`}>
                     <div
                       aria-hidden={back}
-                      className={`flip-face col-start-1 row-start-1 flex flex-col rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control ${back ? "absolute inset-0 overflow-hidden" : ""}`}
+                      className={`flip-face col-start-1 row-start-1 flex flex-col rounded-panel border border-line bg-ground p-6 transition-colors group-hover:border-control ${back ? "absolute inset-0 overflow-hidden" : ""}`}
                     >
                       <p className="mb-4 text-[13px] text-muted">问题</p>
                       <p className="flex flex-1 items-center justify-center whitespace-pre-wrap break-words text-center font-medium">{card.front}</p>
@@ -180,7 +180,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
                     </div>
                     <div
                       aria-hidden={!back}
-                      className={`flip-face flip-back col-start-1 row-start-1 rounded-panel border border-line bg-white p-6 transition-colors group-hover:border-control ${back ? "" : "absolute inset-0 overflow-hidden"}`}
+                      className={`flip-face flip-back col-start-1 row-start-1 rounded-panel border border-line bg-ground p-6 transition-colors group-hover:border-control ${back ? "max-h-[420px] overflow-y-auto" : "absolute inset-0 overflow-hidden"}`}
                     >
                       <p className="mb-4 text-[13px] text-muted">答案</p>
                       <p className="whitespace-pre-wrap break-words text-sm leading-7">{card.back}</p>

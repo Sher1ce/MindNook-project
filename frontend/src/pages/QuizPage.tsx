@@ -22,9 +22,16 @@ import { QuizGenerationForm, type QuizDifficulty } from "../components/quiz/Quiz
 
 export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; subjectId?: string } = {}) {
   const toast = useToast();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const requestedQuiz = params.get("quiz");
   const requestedQuestion = params.get("question");
+  const clearQuizParams = useCallback(() => {
+    if (!params.has("quiz") && !params.has("question")) return;
+    const next = new URLSearchParams(params);
+    next.delete("quiz");
+    next.delete("question");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [scope, setScope] = useState<string[]>([]);
   const [count, setCount] = useState("10");
@@ -149,6 +156,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       setQuiz(data);
       setResult(null);
       setAnswers({});
+      clearQuizParams();
       await loadHistory();
     } catch (error) {
       toast(error);
@@ -160,6 +168,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
     setQuiz(null);
     setResult(null);
     setAnswers({});
+    clearQuizParams();
   }
   async function loadQuizByKey(key: string) {
     setBusy(true);
@@ -168,6 +177,12 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       setQuiz(data);
       setResult(data.last_attempt ?? null);
       setAnswers(data.last_attempt?.answers ?? {});
+      if (params.get("quiz") !== key || params.has("question")) {
+        const next = new URLSearchParams(params);
+        next.set("quiz", key);
+        next.delete("question");
+        setParams(next, { replace: true });
+      }
     } catch (error) {
       toast(error);
       throw error;
@@ -281,8 +296,9 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
               return (
                 <Card key={q.id} id={`question-${q.id}`} onFocusCapture={() => setFocusedQuestion(q.id)} onClick={() => setFocusedQuestion(q.id)}>
                   <div className="mb-4 flex justify-between gap-2">
-                    <h2 className="num min-w-0 break-words font-medium">
-                      {q.ordinal}. <MathText content={q.stem} />
+                    <h2 className="min-w-0 max-w-[68ch] break-words font-sans text-[15px] font-medium leading-relaxed text-text">
+                      <span className="num text-muted">{q.ordinal}. </span>
+                      <MathText content={q.stem} />
                     </h2>
                     <span className={`h-fit shrink-0 rounded-row px-2 py-1 text-[13px] ${item?.grading_status === "pending" ? "badge-warning" : item?.correct ? "badge-positive" : item ? "badge-negative" : ""}`}>
                       {item ? (item.grading_status === "pending" ? "待人工" : item.correct ? "✓ 正确" : "✕ 错误") : ""}

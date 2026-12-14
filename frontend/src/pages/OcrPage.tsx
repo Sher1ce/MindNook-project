@@ -41,6 +41,7 @@ export function OcrPage() {
   const [classifiedDocument, setClassifiedDocument] = useState<Document | null>(null);
   const [answer, setAnswer] = useState<ChatMessage | null>(null);
   const [askedQuestion, setAskedQuestion] = useState("");
+  const [askSessionId, setAskSessionId] = useState<string | null>(null);
   const locked = busy !== null;
   const contextSubject = classifiedDocument?.subject_id || questionSubjectId || subjectId;
   useQuickAskRegister(contextSubject ? { subject_id: contextSubject, label: subjects.find((item) => item.id === contextSubject)?.name } : null);
@@ -78,6 +79,7 @@ export function OcrPage() {
     setOcrFailed(false);
     setAnswer(null);
     setAskedQuestion("");
+    setAskSessionId(null);
     setSaved(false);
     setClassifiedDocument(null);
     setRetry((value) => value + 1);
@@ -85,6 +87,7 @@ export function OcrPage() {
 
   useEffect(() => {
     function paste(event: ClipboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
       const files = Array.from(event.clipboardData?.files ?? []);
       const image = files.find((item) => item.type.startsWith("image/"));
       if (image && !operation.current) {
@@ -149,6 +152,7 @@ export function OcrPage() {
       } else {
         const session = await api.createSession([document.id], file.name);
         if (!alive.current) return;
+        setAskSessionId(session.id);
         const result = await api.send(session.id, content, [document.id]);
         if (alive.current) setAnswer(result.assistant_message);
       }
@@ -314,7 +318,20 @@ export function OcrPage() {
         {(busy === "ask" || answer) && <section aria-labelledby="ocr-answer-title" className="min-w-0 border-t border-line pt-4">
           <h2 id="ocr-answer-title" className="mb-2 text-base font-semibold">回答</h2>
           <p className="mb-4 whitespace-pre-wrap break-words text-sm text-muted">{askedQuestion}</p>
-          {busy === "ask" ? <p role="status" className="text-sm text-muted"><Spinner /> 正在保存图片并生成回答…</p> : answer && <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />}
+          {busy === "ask" ? (
+            <p role="status" className="text-sm text-muted"><Spinner /> 正在保存图片并生成回答…</p>
+          ) : answer && (
+            <>
+              <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />
+              {askSessionId && (
+                <p className="mt-3">
+                  <Link to={`/?session=${encodeURIComponent(askSessionId)}`} className="inline-flex min-h-9 items-center text-sm font-medium text-accent underline">
+                    在完整对话中继续追问 →
+                  </Link>
+                </p>
+              )}
+            </>
+          )}
         </section>}
       </div>
     </>

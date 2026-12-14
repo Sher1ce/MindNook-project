@@ -9,10 +9,29 @@ import { actionLink, takeHints } from "../../utils/assistantView";
  * 首页主动提醒（Q9）：非模态卡片，最多 3 条，每条「现在处理 / 稍后」。
  * 每次进入首页只取一次（不轮询）；设置里关掉开关后连请求都不发。
  */
+const DISMISSED_HINTS_KEY = "mindnook.dismissed_hints.v1";
+
+function loadDismissedHints(): string[] {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(DISMISSED_HINTS_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export function AssistantHints() {
   const [hints, setHints] = useState<AssistantHint[]>([]);
-  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>(loadDismissedHints);
   const [ready, setReady] = useState(false);
+
+  const dismissHint = (key: string) => {
+    setDismissed((old) => {
+      const next = old.includes(key) ? old : [...old, key];
+      try { sessionStorage.setItem(DISMISSED_HINTS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   useEffect(() => {
     let live = true;
@@ -61,7 +80,7 @@ export function AssistantHints() {
                     现在处理
                   </Link>
                 )}
-                <button type="button" onClick={() => setDismissed((old) => [...old, key])}
+                <button type="button" onClick={() => dismissHint(key)}
                   className="inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-[13px] text-muted hover:bg-surface">
                   <X size={14} aria-hidden="true" />稍后
                 </button>

@@ -1,6 +1,5 @@
 // Domain: assets - subject detail views and resource state.
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
 import type { SubjectData } from "./useSubjectData";
@@ -56,7 +55,6 @@ export function SubjectHeader({ subject, documents, knowledge, courses, due, upl
           "导入这门学科的资料，逐步建立知识点与课程。"
         }
         backTo="/subjects"
-        breadcrumbs={<Link to="/subjects" className="text-accent">学科档案</Link>}
         primaryAction={uploadButton}
         overflowActions={<>
           <Button variant="ghost" disabled={!!busy || documents.loading} onClick={generateKnowledge}>生成知识点</Button>

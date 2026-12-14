@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FileWarning } from "lucide-react";
 import {
   DEFAULT_VISIBLE_BLOCKS, highlightUnknown, initialTab, splitBlocks, UNKNOWN_MARK, visibleBlocks,
 } from "../../utils/documentHealth";
 import { MarkdownAnswer } from "../MarkdownAnswer";
+import { Button } from "../Button";
 import { Skeleton } from "../Skeleton";
 
 /** 原文只读展示：保留换行，⟦?⟧ 用警告色标出来（不渲染 Markdown，避免"原文"被二次加工）。 */
@@ -34,16 +35,22 @@ function RawBlocks({ blocks }: { blocks: string[] }) {
  * 后端还没有净化正文时，切到「净化后」显示明确占位，而不是空白。
  */
 export function DocumentContent({
-  text, cleanText, loading, truncated,
+  text, cleanText, loading, truncated, error, onRetry,
 }: {
   text: string;
   cleanText: string | null;
   loading: boolean;
   truncated: boolean;
+  error?: string;
+  onRetry?: () => void;
 }) {
   const [tab, setTab] = useState<"clean" | "raw">(() => initialTab(Boolean(cleanText)));
   const [visible, setVisible] = useState(DEFAULT_VISIBLE_BLOCKS);
+  const userPickedTab = useRef(false);
   const hasClean = Boolean(cleanText);
+  useEffect(() => {
+    if (!userPickedTab.current && hasClean) setTab("clean");
+  }, [hasClean]);
 
   const blocks = useMemo(() => splitBlocks(tab === "clean" ? (cleanText ?? "") : text), [tab, cleanText, text]);
   const { shown, remaining } = visibleBlocks(blocks, visible);
@@ -58,7 +65,7 @@ export function DocumentContent({
             type="button"
             role="tab"
             aria-selected={tab === "clean"}
-            onClick={() => { setTab("clean"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
+            onClick={() => { userPickedTab.current = true; setTab("clean"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
             className={`inline-flex min-h-9 items-center rounded-control border px-3 text-[13px] ${tab === "clean" ? "border-accent bg-active text-text" : "border-line bg-ground text-muted hover:border-control"}`}
           >
             净化后
@@ -67,7 +74,7 @@ export function DocumentContent({
             type="button"
             role="tab"
             aria-selected={tab === "raw"}
-            onClick={() => { setTab("raw"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
+            onClick={() => { userPickedTab.current = true; setTab("raw"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
             className={`inline-flex min-h-9 items-center rounded-control border px-3 text-[13px] ${tab === "raw" ? "border-accent bg-active text-text" : "border-line bg-ground text-muted hover:border-control"}`}
           >
             原文
@@ -85,6 +92,11 @@ export function DocumentContent({
       <div className="mt-3">
         {loading ? (
           <div role="status" aria-label="正在加载正文"><Skeleton rows={4} /></div>
+        ) : error ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-negative/40 bg-surface px-4 py-3 text-sm text-negative">
+            <span className="min-w-0 break-words">{error}</span>
+            {onRetry && <Button variant="secondary" onClick={onRetry}>重试加载正文</Button>}
+          </div>
         ) : tab === "clean" && !hasClean ? (
           <div className="flex items-start gap-2 rounded-row bg-surface px-4 py-3 text-[13px] leading-6 text-muted">
             <FileWarning size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />

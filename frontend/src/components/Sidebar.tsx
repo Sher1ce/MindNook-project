@@ -37,6 +37,7 @@ const navGroups: NavGroup[] = [
       { to: "/courses", label: "课程学习", Icon: GraduationCap, match: (p) => p === "/courses" || p.startsWith("/courses/") },
       { to: "/practice", label: "巩固自测", Icon: ClipboardList },
       { to: "/english", label: "单词作文", Icon: BookMarked },
+      { to: "/cards", label: "学习卡片", Icon: Layers },
     ],
   },
   {
@@ -45,6 +46,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: "/knowledge/heatmap", label: "掌握热力图", Icon: Flame },
       { to: "/memories", label: "智慧库", Icon: Brain, match: (p) => p === "/memories" || p === "/wisdom" },
+      { to: "/subjects", label: "学科档案", Icon: FolderOpen, match: (p) => p === "/subjects" || p.startsWith("/subjects/") },
       { to: "/notes/archive", label: "笔记与收藏", Icon: Archive, match: (p) => p === "/notes/archive" || p === "/workspace" },
       { to: "/library", label: "资料库", Icon: FolderOpen },
     ],
@@ -53,7 +55,7 @@ const navGroups: NavGroup[] = [
     key: "tools",
     label: "工具与研究",
     items: [
-      { to: "/tools", label: "识图", Icon: Wrench },
+      { to: "/ocr", label: "识图", Icon: Wrench, match: (p) => p === "/ocr" || p === "/tools" },
       { to: "/papers", label: "论文分析", Icon: FileText, match: (p, s) => p === "/papers" && new URLSearchParams(s).get("packs") !== "1" },
       { to: "/papers/compare", label: "多篇对比", Icon: Layers },
       { to: "/papers?packs=1", label: "知识包", Icon: Package, match: (p, s) => p === "/papers" && new URLSearchParams(s).get("packs") === "1" },
@@ -96,7 +98,7 @@ function Navigation({
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
-  const version = !health?.version || health.version.startsWith("Beta") ? "v3.9" : health.version;
+  const version = health?.version || "";
   const slim = !mobile && collapsed;
   const linkClass = `nav-link flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border-2 border-transparent text-sm transition-[background-color,border-color,color] duration-150`;
   const labelClass = slim ? "hidden" : "inline";
@@ -376,7 +378,7 @@ function Navigation({
             <Settings size={15} className="shrink-0" aria-hidden="true" />
             <span className={labelClass}>设置</span>
           </NavLink>
-          {!slim && <span className="num max-w-12 truncate text-[11px] text-muted" title={version}>{version}</span>}
+          {!slim && version && <span className="num max-w-20 truncate text-[11px] text-muted" title={version}>{version}</span>}
         </div>
       </div>
 

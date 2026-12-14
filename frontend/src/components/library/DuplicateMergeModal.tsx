@@ -40,7 +40,7 @@ export function DuplicateMergeModal({
     setMergingIdx(clusterIndex);
     try {
       await api.mergeDocuments({ primary_id: primaryId, duplicate_ids: duplicateIds });
-      toast(`已折叠 ${duplicateIds.length} 份同源资料（原件已保留可随时恢复）`, "success");
+      toast(`已折叠 ${duplicateIds.length} 份重复资料（已归并至主版本；暂不支持在界面一键拆回）`, "success");
       await onMerged();
       loadCandidates();
     } catch (error) {
@@ -56,7 +56,7 @@ export function DuplicateMergeModal({
     <Modal title="跨格式重复资料自检与折叠" onClose={onClose}>
       <div className="space-y-4">
         <p className="text-sm text-muted">
-          系统按正文指纹与切片覆盖度跨格式（图片转写、PDF、Word、文本）自动检测同源资料。折叠后主列表只保留主版本，原件与历史引用全部安全保留。
+          系统按正文指纹与切片覆盖度跨格式（图片转写、PDF、Word、文本）自动检测同源资料。合并折叠后主列表仅保留主版本并合并切片引用；当前版本暂不支持在界面一键拆回，如需保留独立副本请先导出备份。
         </p>
         {loading ? (
           <p className="flex items-center gap-2 py-4 text-sm text-muted"><Spinner />正在比对资料正文相似度…</p>

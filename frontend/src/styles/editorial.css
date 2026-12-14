@@ -88,19 +88,11 @@ html { -webkit-tap-highlight-color: transparent; }
   background: color-mix(in srgb, var(--ground) 88%, transparent);
   backdrop-filter: blur(8px);
 }
-:root[data-theme="cartoon"] .agent-scroll-bottom {
-  background: var(--ground);
-  backdrop-filter: none;
-}
 .agent-composer { container-type: inline-size; }
 @media (min-width: 768px) {
   @container (min-width: 39rem) {
     .agent-composer .agent-send-hint { display: block; }
   }
-}
-:root[data-theme="cartoon"] .agent-context-active {
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 .agent-composer-shell {
   border-radius: calc(var(--radius-panel) + 6px);
@@ -122,10 +114,6 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 .agent-user-bubble { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }
-:root[data-theme="cartoon"] .agent-user-bubble {
-  border: 1px solid var(--border);
-  background-color: var(--surface);
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-thinking-live[data-shimmer] { position: relative; }

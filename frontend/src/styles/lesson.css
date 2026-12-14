@@ -33,6 +33,7 @@
 :root[data-theme="night"] .markdown code {
   background: color-mix(in srgb, var(--active) 85%, #000000);
   color: var(--text);
+  font-family: var(--font-code);
 }
 
 .markdown-lesson {
@@ -121,7 +122,7 @@
 
 @media (max-width: 767px) {
   body:has(.lesson-sticky-actions) button[aria-controls="quick-ask-panel"] {
-    bottom: calc(var(--mobile-bottom-nav-height, 64px) + 124px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--mobile-bottom-nav-height, 0px) + 72px + env(safe-area-inset-bottom, 0px));
   }
 }
 

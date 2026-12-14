@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, FolderInput, Link2, RefreshCw, Trash2 } from "lucide-react";
 import { api, documentContent } from "../api/client";
 import { categoryTree, type CategorizedSubject, type CategoryNode } from "../api/categories";
@@ -23,6 +23,7 @@ import { linkedKnowledgePoints } from "../utils/documentHealth";
 export function DocumentDetailPage() {
   const { documentId = "" } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const toast = useToast();
   // 从列表点进来时带 from（含 q/tag/状态/异常/学科），返回原样复原筛选。
   const from = typeof (location.state as { from?: unknown } | null)?.from === "string"
@@ -34,6 +35,8 @@ export function DocumentDetailPage() {
   const [retry, setRetry] = useState(0);
   const [content, setContent] = useState<{ text: string; cleanText: string | null; truncated: boolean } | null>(null);
   const [contentLoading, setContentLoading] = useState(true);
+  const [contentError, setContentError] = useState("");
+  const [contentRetry, setContentRetry] = useState(0);
   const [points, setPoints] = useState<KnowledgePoint[]>([]);
   const [duplicates, setDuplicates] = useState<Set<string>>(() => new Set());
   const [subjects, setSubjects] = useState<CategorizedSubject[]>([]);
@@ -54,16 +57,20 @@ export function DocumentDetailPage() {
   useEffect(() => {
     let live = true;
     setContentLoading(true);
+    setContentError("");
     setContent(null);
     void documentContent(documentId)
       .then((data) => {
         if (!live) return;
         setContent({ text: data.text ?? "", cleanText: data.text_clean ?? null, truncated: Boolean(data.truncated) });
       })
-      .catch(() => { if (live) setContent({ text: "", cleanText: null, truncated: false }); })
+      .catch((cause: unknown) => {
+        if (!live) return;
+        setContentError(cause instanceof Error && cause.message.trim() ? cause.message : "资料正文加载失败，请重试。");
+      })
       .finally(() => { if (live) setContentLoading(false); });
     return () => { live = false; };
-  }, [documentId, retry]);
+  }, [documentId, retry, contentRetry]);
 
   // 疑似重复 / 未关联知识点由现有列表接口推导，不新增后端字段。
   useEffect(() => {
@@ -140,6 +147,8 @@ export function DocumentDetailPage() {
             cleanText={content?.cleanText ?? null}
             loading={contentLoading}
             truncated={Boolean(content?.truncated)}
+            error={contentError}
+            onRetry={() => setContentRetry((value) => value + 1)}
           />
 
           {document.error && (
@@ -189,7 +198,7 @@ export function DocumentDetailPage() {
         <DocumentDeleteDialog
           document={document}
           onClose={() => setDialog(null)}
-          onDeleted={async () => { setDialog(null); setRetry((value) => value + 1); }}
+          onDeleted={() => { navigate(from, { replace: true }); }}
         />
       )}
       {dialog === "knowledge" && document && (

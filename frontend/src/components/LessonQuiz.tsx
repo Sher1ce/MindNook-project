@@ -113,8 +113,8 @@ export function LessonQuiz({
                 className={`rounded-row border p-4 transition-colors duration-150 motion-reduce:transition-none ${focused ? "border-accent bg-surface/40" : "border-line"}`}
               >
                 <div className="mb-3 flex items-start justify-between gap-3">
-                  <h3 className="min-w-0 break-words text-sm font-medium">
-                    <span className="num">{question.ordinal}. </span>
+                  <h3 className="min-w-0 max-w-[68ch] break-words font-sans text-[15px] font-medium leading-relaxed text-text">
+                    <span className="num text-muted">{question.ordinal}. </span>
                     <MathText content={question.stem} />
                   </h3>
                   {item && <span className="shrink-0"><Badge tone={item.grading_status === "pending" ? "warning" : item.correct ? "positive" : "negative"}>{item.grading_status === "pending" ? "待人工" : item.correct ? "正确" : "错误"}</Badge></span>}

@@ -179,7 +179,7 @@ export function HomePage() {
               <BookOpen size={12} aria-hidden="true" />
               <span className="text-[12px]">知识点</span>
             </div>
-            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{knowledgeCount ?? stats?.cards ?? 0}</p>
+            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{knowledgeCount !== null ? knowledgeCount : "—"}</p>
           </Link>
           <Link to="/english" className={statLinkClass}>
             <div className="inline-flex items-center justify-center gap-1 text-muted">

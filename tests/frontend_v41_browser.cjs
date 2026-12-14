@@ -284,7 +284,7 @@ async function testLesson(page, base, model, theme) {
   let browser;
   try {
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'msedge' } : {}) });
-    for (const theme of ['paper', 'night', 'mist']) {
+    for (const theme of ['paper', 'night']) {
       const model = fixture(base);
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
       await context.addInitScript(value => localStorage.setItem('ui_theme', value), theme);

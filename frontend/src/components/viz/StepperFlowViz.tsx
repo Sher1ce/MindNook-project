@@ -101,7 +101,17 @@ export function StepperFlowViz({ scene }: { scene: StepperFlowScene }) {
       </div>
 
       <div className="rounded-lg border border-line bg-surface/50 p-3">
-        <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${Math.min(scene.nodes.length, 4)}, minmax(0, 1fr))` }}>
+        <div
+          className={`grid gap-2.5 ${
+            scene.nodes.length <= 1
+              ? "grid-cols-1"
+              : scene.nodes.length === 2
+                ? "grid-cols-2"
+                : scene.nodes.length === 3
+                  ? "grid-cols-2 sm:grid-cols-3"
+                  : "grid-cols-2 sm:grid-cols-4"
+          }`}
+        >
           {scene.nodes.map((node) => {
             const isActive = activeSet.has(node.id);
             const isSender = step?.edge?.from === node.id;
