@@ -7,6 +7,8 @@ from threading import Lock
 
 from PIL import Image, ImageOps
 
+from ..platform.heavy_work import PDF_WORK, guard_heavy_work
+
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
@@ -60,8 +62,9 @@ def preprocess_image(path: Path, max_dim: int = 2200, *, force_png: bool = False
                 if image is not None:
                     directory = stack.enter_context(TemporaryDirectory(prefix="ocr-preprocessed-"))
                     processed = Path(directory) / "image.png"
-                    image.info.clear()
-                    image.save(processed, "PNG")
+                    with image:
+                        image.info.clear()
+                        image.save(processed, "PNG")
         except (OSError, ValueError, Image.DecompressionBombError) as exc:
             raise OcrError("图片预处理失败，请检查图片是否损坏") from exc
         yield processed
@@ -92,6 +95,7 @@ def ocr_available() -> bool:
         return False
 
 
+@guard_heavy_work(PDF_WORK)
 def extract_items(path: Path) -> list[dict]:
     try:
         result, _ = _get_engine()(str(path))
@@ -102,6 +106,8 @@ def extract_items(path: Path) -> list[dict]:
                 items.append({"box": [[float(x), float(y)] for x, y in box],
                               "text": text, "score": float(score)})
         return items
+    except (MemoryError, TimeoutError):
+        raise
     except Exception as exc:
         raise OcrError(f"图片识别失败：{exc}") from exc
 
@@ -120,6 +126,8 @@ def extract_lines(path: Path) -> list[str]:
     try:
         return build_layout(extract_items(path), *image_size(path))["lines"]
     except OcrError:
+        raise
+    except (MemoryError, TimeoutError):
         raise
     except Exception as exc:
         raise OcrError(f"图片识别失败：{exc}") from exc

@@ -2,7 +2,7 @@ import { CreateChapter } from "../components/ChapterControls";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Search, Plus, ChevronRight, SlidersHorizontal, UploadCloud } from "lucide-react";
+import { Search, Plus, ChevronRight, ListOrdered, SlidersHorizontal, UploadCloud } from "lucide-react";
 import { api } from "../api/client";
 import type { Document, Chapter, Course, DocumentScope, KnowledgePoint } from "../api/types";
 import type { CategorizedSubject } from "../api/categories";
@@ -17,6 +17,7 @@ import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
 import { DocumentAssistantModal } from "../components/library/DocumentAssistantModal";
 import { DuplicateMergeModal } from "../components/library/DuplicateMergeModal";
 import { LargeUploadDialog } from "../components/library/LargeUploadDialog";
+import { ParseQueueModal } from "../components/library/ParseQueueModal";
 import { AutoOrganizeModal } from "../components/library/AutoOrganizeModal";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
@@ -84,6 +85,7 @@ export function LibraryPage() {
   const [previewing, setPreviewing] = useState<Document | null>(null);
   const [deduping, setDeduping] = useState(false);
   const [autoOrganizing, setAutoOrganizing] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [bulkMoving, setBulkMoving] = useState(false);
@@ -270,7 +272,14 @@ export function LibraryPage() {
       <PageHeader
         title="资料库"
         description={`${scopeLabel} · ${visibleDocs.length} 份`}
-        primaryAction={<Button disabled={busy} onClick={() => fileRef.current?.click()}><Plus size={15} /> 上传资料</Button>}
+        primaryAction={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" disabled={busy} onClick={() => setQueueOpen(true)}>
+              <ListOrdered size={15} aria-hidden="true" />解析队列
+            </Button>
+            <Button disabled={busy} onClick={() => fileRef.current?.click()}><Plus size={15} /> 上传资料</Button>
+          </div>
+        }
         overflowActions={<>
           <button disabled={busy} onClick={() => setAutoOrganizing(true)}>一键智能整理</button>
           <button disabled={busy} onClick={() => setDeduping(true)}>智能去重</button>
@@ -499,6 +508,7 @@ export function LibraryPage() {
       {assisting && <DocumentAssistantModal document={assisting} onClose={() => setAssisting(null)} onApplied={async () => { refresh(); await loadSubjects(); }} />}
       {deduping && <DuplicateMergeModal subjectId={subjectId} documents={documents} onClose={() => setDeduping(false)} onMerged={async () => { refresh(); await loadSubjects(); }} />}
       {autoOrganizing && <AutoOrganizeModal subjectId={subjectId} subjectName={activeSubject?.name} documents={documents} onClose={() => setAutoOrganizing(false)} onApplied={async () => { setAutoOrganizing(false); refresh(); await loadSubjects(); }} />}
+      {queueOpen && <ParseQueueModal onClose={() => setQueueOpen(false)} onChanged={async () => { refresh(); await loadSubjects(); }} />}
       {largeUploadPrompt && <LargeUploadDialog inspection={largeUploadPrompt.inspection} onChoose={largeUploadPrompt.resolve} />}
     </>
   );

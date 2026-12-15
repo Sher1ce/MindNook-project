@@ -1,5 +1,5 @@
-from contextlib import nullcontext
-from io import BytesIO
+from contextlib import contextmanager, nullcontext
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from time import perf_counter
 from mimetypes import guess_type
@@ -76,10 +76,9 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
     image = ocr.is_image(filename)
     if not image and suffix not in {".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm"}:
         raise HTTPException(422, "仅支持 PDF、DOCX、PPTX、Markdown、TXT 和 HTML 文件")
-    # Limit synchronous PDF work before copying the spooled upload into memory.
     slot = heavy_work_slot(PDF_WORK) if suffix == ".pdf" and not background else nullcontext()
-    with slot:
-        document = _ingest_upload(db, file, filename, suffix, image=image, tags=tags, subject_id=subject_id,
+    with _stage_upload(file, ocr.MAX_IMAGE_BYTES if image else limits.MAX_DOCUMENT_BYTES, image=image) as path, slot:
+        document = _ingest_upload(db, path, filename, suffix, image=image, tags=tags, subject_id=subject_id,
                                   chapter_id=chapter_id, auto_classify=auto_classify, background=background,
                                   ai_enhance=ai_enhance)
     if background:
@@ -87,22 +86,32 @@ def upload_document(file: UploadFile = File(...), tags: str = Form(""),
     return document_ingest.ingestion_out(db, document)
 
 
-def _read_large_upload(file: UploadFile) -> bytes:
-    content = file.file.read(limits.MAX_SPLIT_UPLOAD_BYTES + 1)
-    if len(content) > limits.MAX_SPLIT_UPLOAD_BYTES:
-        raise HTTPException(413, "文件超过 50MB，请先拆分或压缩后上传")
-    return content
+@contextmanager
+def _stage_upload(file: UploadFile, limit: int, *, image: bool = False):
+    with TemporaryDirectory(prefix="study-upload-") as directory:
+        path = Path(directory) / "upload"
+        size = 0
+        with path.open("wb") as target:
+            while block := file.file.read(256 * 1024):
+                size += len(block)
+                if size > limit:
+                    if image:
+                        raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
+                    raise HTTPException(413, f"文件超过 {limit // 1048576}MB，请拆分或压缩后上传")
+                target.write(block)
+        yield path
 
 
 @router.post("/inspect-upload", response_model=DocumentUploadInspectionOut)
 def inspect_upload(file: UploadFile = File(...)):
     filename = (file.filename or "上传文件").replace("\\", "/").rsplit("/", 1)[-1]
     if Path(filename).suffix.lower() != ".pdf":
-        return pdf_split.inspect_upload_size(filename, len(_read_large_upload(file)))
+        with _stage_upload(file, limits.MAX_SPLIT_UPLOAD_BYTES) as path:
+            return pdf_split.inspect_upload_size(filename, path.stat().st_size)
     try:
-        with heavy_work_slot(PDF_WORK):
+        with _stage_upload(file, limits.MAX_SPLIT_UPLOAD_BYTES) as path, heavy_work_slot(PDF_WORK):
             return pdf_split.inspect_pdf_upload(
-                _read_large_upload(file), filename, limits.MAX_DOCUMENT_BYTES, limits.MAX_PDF_PAGES,
+                path, filename, limits.MAX_DOCUMENT_BYTES, limits.MAX_PDF_PAGES,
             )
     except pdf_split.PdfUploadError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -117,9 +126,9 @@ def upload_split_document(file: UploadFile = File(...), tags: str = Form(""),
     if Path(filename).suffix.lower() != ".pdf":
         raise HTTPException(422, "仅支持 PDF 文件拆卷上传")
     try:
-        with heavy_work_slot(PDF_WORK):
+        with _stage_upload(file, limits.MAX_SPLIT_UPLOAD_BYTES) as path, heavy_work_slot(PDF_WORK):
             documents, total_pages = document_ingest.save_split_upload(
-                db, _read_large_upload(file), filename, tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
+                db, path, filename, tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
                 subject_id=subject_id, chapter_id=chapter_id, auto_classify=auto_classify,
             )
     except pdf_split.PdfUploadError as exc:
@@ -130,16 +139,12 @@ def upload_split_document(file: UploadFile = File(...), tags: str = Form(""),
     return {"parts": service.documents_out(db, documents), "total_pages": total_pages, "split_count": len(documents)}
 
 
-def _ingest_upload(db: Session, file: UploadFile, filename: str, suffix: str, *, image: bool, tags: str,
+def _ingest_upload(db: Session, content: Path, filename: str, suffix: str, *, image: bool, tags: str,
                    subject_id: str | None, chapter_id: str | None, auto_classify: bool | None,
                    background: bool, ai_enhance: bool) -> Document:
-    content = file.file.read((ocr.MAX_IMAGE_BYTES if image else limits.MAX_DOCUMENT_BYTES) + 1)
-    if image and len(content) > ocr.MAX_IMAGE_BYTES:
-        raise HTTPException(413, "图片超过 10MB，请压缩后再上传")
-    limits.check_bytes(len(content))
     if suffix == ".pptx":
         try:
-            parse_pptx(BytesIO(content))
+            parse_pptx(content, validate_only=True)
         except ParseError as exc:
             raise HTTPException(400, str(exc)) from exc
     if image:
@@ -171,6 +176,47 @@ def ingest_text(body: TextIn, db: Session = Depends(get_db)):
     document.ingest_classification_mode = document_ingest.classification_mode(document, body.auto_classify)
     saved = service.save_and_index(db, document, body.text.encode("utf-8"), ".txt", deduplicate=True)
     return document_ingest.ingestion_out(db, saved)
+
+
+class QueueSelection(BaseModel):
+    document_ids: list[str] = Field(min_length=1, max_length=100)
+
+    def unique_ids(self):
+        if len(set(self.document_ids)) != len(self.document_ids):
+            raise HTTPException(422, "请勿重复选择文档")
+        return self.document_ids
+
+
+class MergeSelection(QueueSelection):
+    title: str = Field("合并文档", min_length=1, max_length=150)
+
+
+@router.get("/parse-queue")
+def parse_queue(db: Session = Depends(get_db)):
+    return document_ingest.queue_snapshot(db, current_user_id())
+
+
+@router.post("/parse-queue/reorder")
+def reorder_queue(body: QueueSelection, db: Session = Depends(get_db)):
+    document_ingest.reorder_queue(db, current_user_id(), body.unique_ids())
+    return parse_queue(db)
+
+
+@router.post("/parse-queue/batch-delete")
+def batch_delete(body: QueueSelection, db: Session = Depends(get_db)):
+    document_ingest.delete_queued_documents(db, body.unique_ids())
+    return {"deleted_ids": body.document_ids}
+
+
+@router.post("/merge-parse", response_model=DocumentOut)
+def merge_parse(body: MergeSelection, db: Session = Depends(get_db)):
+    if len(body.document_ids) < 2:
+        raise HTTPException(422, "请选择至少两份文档")
+    try:
+        document = document_ingest.merge_uploads(db, body.unique_ids(), body.title)
+    except pdf_split.PdfUploadError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return service.document_out(db, document)
 
 
 @router.get("/scopes")
@@ -408,10 +454,13 @@ def reindex_document(document_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{document_id}/reparse", response_model=DocumentOut)
-def reparse_document(document_id: str, db: Session = Depends(get_db)):
+def reparse_document(document_id: str, background: bool = False, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
     if document.status == "processing":
         raise HTTPException(409, "文档正在处理中，请稍后重试")
+    if background:
+        document_ingest.queue_reparse(db, document)
+        return service.document_out(db, document)
     document = service.index_document(db, document)
     if document.error:
         raise HTTPException(422, document.error + "；原有片段已保留")
@@ -439,6 +488,5 @@ def get_summary(document_id: str, db: Session = Depends(get_db)):
 @router.delete("/{document_id}", response_model=OK)
 def delete_document(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
-    from ...services.materials.document_deletion import delete_records
-    delete_records(db, [document])
+    document_ingest.delete_queued_documents(db, [document.id])
     return OK()

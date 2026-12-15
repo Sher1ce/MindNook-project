@@ -199,7 +199,9 @@ def recover_page(page, lines, quality, ai_enhance: bool = False):
     try:
         with TemporaryDirectory(prefix='study-pdf-') as directory:
             with RENDER_LOCK:
-                rendered = page.to_image(resolution=200).original
+                longest = max(getattr(page, "width", 0), getattr(page, "height", 0), 1)
+                dpi = min(200, 72 * 2400 / longest)
+                rendered = page.to_image(resolution=dpi).original
                 try:
                     path = Path(directory) / 'page.png'
                     rendered.save(path)
@@ -224,5 +226,7 @@ def recover_page(page, lines, quality, ai_enhance: bool = False):
         warnings = [warning for warning in warnings if not warning.startswith('解析质量警告：')]
         warnings.extend(final['warnings'])
         return merged, warnings, 'ocr_fallback'
+    except (MemoryError, TimeoutError):
+        raise
     except Exception:
         return lines, warnings + ['解析质量警告：OCR 兜底失败，已保留版面文本与符号占位，请核对原 PDF'], 'pdf_layout'

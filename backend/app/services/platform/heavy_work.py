@@ -2,7 +2,8 @@
 
 from contextlib import contextmanager
 from functools import wraps
-from threading import BoundedSemaphore, local
+from os import getenv
+from threading import Lock, local
 
 from fastapi import HTTPException
 
@@ -12,7 +13,9 @@ MATH_WORK = "数学验算"
 COURSE_TIMEOUT_SECONDS = 120.0
 RETRY_AFTER_SECONDS = 2
 
-_slots = BoundedSemaphore(1)
+OCR_CONCURRENCY = max(1, min(4, int(getenv("OCR_CONCURRENCY", "1"))))
+_lock = Lock()
+_active: list[str] = []
 _owner = local()
 
 
@@ -31,14 +34,17 @@ def heavy_work_slot(operation: str, *, reentrant: bool = True):
             raise HeavyWorkBusy(operation)
         yield
         return
-    if not _slots.acquire(blocking=False):
-        raise HeavyWorkBusy(operation)
+    with _lock:
+        if _active and (operation != PDF_WORK or _active[0] != PDF_WORK or len(_active) >= OCR_CONCURRENCY):
+            raise HeavyWorkBusy(operation)
+        _active.append(operation)
     _owner.active = True
     try:
         yield
     finally:
         del _owner.active
-        _slots.release()
+        with _lock:
+            _active.remove(operation)
 
 
 def guard_heavy_work(operation: str):

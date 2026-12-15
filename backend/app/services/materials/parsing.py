@@ -14,6 +14,7 @@ from docx import Document
 import pdfplumber
 import trafilatura
 from pdfminer.pdfpage import PDFPage
+from pdfminer.pdfdocument import PDFPasswordIncorrect
 
 from . import ocr, ocr_layout
 from ..platform import limits
@@ -22,6 +23,30 @@ from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, guard_heavy_work
 
 class ParseError(Exception):
     pass
+
+
+def check_parse_memory():
+    """Reserve 256 MiB for the next page and native OCR in cgroup v2."""
+    try:
+        root = Path("/sys/fs/cgroup")
+        ceiling = int((root / "memory.max").read_text())
+        stats = dict(line.split() for line in (root / "memory.stat").read_text().splitlines())
+        if int(stats["anon"]) + 256 * 1024**2 >= ceiling:
+            raise MemoryError
+    except (OSError, KeyError, ValueError):
+        pass
+
+
+def parse_failure(exc: Exception) -> str:
+    if isinstance(exc, MemoryError):
+        return "解析触发内存保护，请压缩图片或拆卷后重试"
+    if isinstance(exc, TimeoutError):
+        return "OCR 识别超时，请拆分扫描页后重试"
+    if isinstance(exc, PDFPasswordIncorrect):
+        return "PDF 已加密，请解除密码保护后重新上传"
+    if isinstance(exc, (ParseError, limits.ResourceLimitError)):
+        return str(exc)
+    return "文档索引失败，请检查文件后重试"
 
 
 @dataclass
@@ -145,13 +170,16 @@ def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
         with path.open("rb") as stream:
             for index, _ in enumerate(PDFPage.get_pages(stream), 1):
                 if index > limits.MAX_PDF_PAGES:
-                    raise ParseError("PDF 页数超过处理上限，请拆分后重试")
+                    raise ParseError(f"PDF 页数超过处理上限（{limits.MAX_PDF_PAGES} 页），请拆卷上传")
         with pdfplumber.open(str(path)) as pdf:
+            if hasattr(pdf, 'doc'):
+                pdf.doc.caching = False
             ocr_pages_used = 0
             ai_pages_used = 0
             ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
             ocr_enabled = bool(get_settings().pdf_ocr_fallback)
             for index, page in enumerate(pdf.pages, 1):
+                check_parse_memory()
                 lines = rebuild_lines(page.chars, page.edges)
                 image_count = len(getattr(page, "images", []) or [])
                 quality = inspect_page(page.chars, lines, image_count)
@@ -178,10 +206,18 @@ def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
                     warnings.append("解析质量警告：该页未提取到文字")
                 pages.append(ParsedPage(text, f"p.{index}",
                                         [f"p.{index}：{warning}" for warning in warnings], source))
+                if hasattr(page, "close"):
+                    page.close()
+                del lines, quality
+        # Avoid a second full layout pass on large scans.
+        if path.stat().st_size > 10 * 1024 * 1024 or len(pages) > 60:
+            native_indices.clear()
         for index, markdown in _native_markdown(path, native_indices).items():
             pages[index].text = markdown
             pages[index].source = "pdf_markdown"
-    except Exception as exc:  # 加密 / 损坏 / 不支持的 PDF
+    except (PDFPasswordIncorrect, MemoryError, TimeoutError, ParseError, limits.ResourceLimitError) as exc:
+        raise ParseError(parse_failure(exc)) from exc
+    except Exception as exc:
         raise ParseError(f"PDF 解析失败：{exc}") from exc
     return pages if any(page.text or page.source == "ocr_pending" for page in pages) else []
 
@@ -307,7 +343,7 @@ def _pptx_image_text(archive: ZipFile, entry: ZipInfo, deadline: float) -> str:
         return ""
 
 
-def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
+def parse_pptx(source: Path | BytesIO, *, validate_only: bool = False) -> list[ParsedPage]:
     try:
         with ZipFile(source) as archive:
             entries = archive.infolist()
@@ -330,7 +366,7 @@ def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
                 rels = _pptx_xml(archive, rels_path).findall("{*}Relationship") if rels_path in names else None
                 notes_path = _pptx_notes_path(rels, number, names)
                 notes = _pptx_lines(_pptx_xml(archive, notes_path), notes=True) if notes_path in names else []
-                if rels and sum(len("".join(line.split())) for line in lines) < 12:
+                if not validate_only and rels and sum(len("".join(line.split())) for line in lines) < 12:
                     for image in _pptx_images(archive, rels, names):
                         if ocr_images_used >= ocr_image_limit or time.monotonic() >= ocr_deadline:
                             break
@@ -341,7 +377,7 @@ def parse_pptx(source: Path | BytesIO) -> list[ParsedPage]:
                     lines.extend(["", "备注", *notes])
                 if lines:
                     pages.append(ParsedPage("\n".join(lines).strip(), f"第{number}页", source="pptx"))
-            if not pages:
+            if not pages and not (validate_only and slides):
                 raise ParseError("PPTX 未提取到可用的幻灯片文字，请检查文件")
             return pages
     except (BadZipFile, ET.ParseError, OSError, RuntimeError, ValueError, zlib.error) as exc:
@@ -402,6 +438,8 @@ def parse_file(path: Path, source_type: str, ai_enhance: bool = False) -> list[P
         if source_type in {"md", "txt", "text", "pack"}:
             return parse_text(text)
         raise ParseError(f"暂不支持的文件类型：{source_type}")
+    except (MemoryError, TimeoutError) as exc:
+        raise ParseError(parse_failure(exc)) from exc
     except (HeavyWorkBusy, ParseError):
         raise
     except Exception as exc:

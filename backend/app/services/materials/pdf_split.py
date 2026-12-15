@@ -28,10 +28,15 @@ class PdfPart(NamedTuple):
 
 
 @contextmanager
-def _open_pdf(content: bytes) -> Iterator[pymupdf.Document]:
+def _open_pdf(content: bytes | Path) -> Iterator[pymupdf.Document]:
     with RENDER_LOCK:
+        if isinstance(content, Path):
+            with content.open("rb") as source:
+                if b"%PDF-" not in source.read(1024):
+                    raise PdfUploadError("无法读取 PDF，请检查文件是否损坏")
         try:
-            pdf = pymupdf.open(stream=content, filetype="pdf")
+            pdf = (pymupdf.open(str(content), filetype="pdf") if isinstance(content, Path)
+                   else pymupdf.open(stream=content, filetype="pdf"))
         except (RuntimeError, ValueError) as exc:
             raise PdfUploadError("无法读取 PDF，请检查文件是否损坏") from exc
         with pdf:
@@ -48,13 +53,14 @@ def inspect_upload_size(filename: str, size_bytes: int) -> dict:
             "warning": "文件超过 10MB，处理可能需要较长时间" if large_warning else None}
 
 
-def inspect_pdf_upload(content: bytes, filename: str, max_single_bytes: int, max_single_pages: int) -> dict:
+def inspect_pdf_upload(content: bytes | Path, filename: str, max_single_bytes: int, max_single_pages: int) -> dict:
     with _open_pdf(content) as pdf:
         page_count = pdf.page_count
-    result = inspect_upload_size(filename, len(content))
-    over_size = len(content) > max_single_bytes
+    size = content.stat().st_size if isinstance(content, Path) else len(content)
+    result = inspect_upload_size(filename, size)
+    over_size = size > max_single_bytes
     needs_split = page_count > _LARGE_PAGES or over_size
-    recommended_parts = max(ceil(page_count / _DEFAULT_PART_PAGES), ceil(len(content) / max_single_bytes))
+    recommended_parts = max(ceil(page_count / _DEFAULT_PART_PAGES), ceil(size / max_single_bytes))
     exceeds_limit = over_size or page_count > max_single_pages
     warning = ""
     if page_count > _MAX_TOTAL_PAGES:
@@ -81,7 +87,7 @@ def _serialize_part(pdf: pymupdf.Document, filename: str, start: int, stop: int)
         raise PdfUploadError("PDF 拆卷失败，请检查原文件是否损坏") from exc
 
 
-def split_pdf_bytes(content: bytes, filename: str, pages_per_part: int = _DEFAULT_PART_PAGES,
+def split_pdf_bytes(content: bytes | Path, filename: str, pages_per_part: int = _DEFAULT_PART_PAGES,
                     max_total_pages: int = _MAX_TOTAL_PAGES) -> Iterator[PdfPart]:
     """Yield each volume's bytes once so callers can stage large split jobs on disk."""
     if pages_per_part < 1 or max_total_pages < 1:
@@ -107,3 +113,13 @@ def split_pdf_bytes(content: bytes, filename: str, pages_per_part: int = _DEFAUL
             yield PdfPart(name, data, stop - start)
             del data
             start, part_number = stop, part_number + 1
+
+
+def merge_files(paths: list[Path], output: Path):
+    with RENDER_LOCK, pymupdf.open() as result:
+        for path in paths:
+            with _open_pdf(path) as source:
+                if result.page_count + source.page_count > limits.MAX_PDF_PAGES:
+                    raise PdfUploadError(f"合并后超过 {limits.MAX_PDF_PAGES} 页，请减少所选文件")
+                result.insert_pdf(source)
+        result.save(str(output), no_new_id=True)

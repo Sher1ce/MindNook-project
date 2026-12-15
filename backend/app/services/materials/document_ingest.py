@@ -19,18 +19,18 @@ from ...models import Chapter, Document, KnowledgePoint, Subject, now
 from ...models.auth_models import AuthAccount
 from ..knowledge.knowledge import link_document
 from ..platform.auth_context import bind_user_context, bound_user_id
-from ..platform.heavy_work import HeavyWorkBusy, RETRY_AFTER_SECONDS
+from ..platform.heavy_work import HeavyWorkBusy, OCR_CONCURRENCY, RETRY_AFTER_SECONDS
 from ..platform.user_llm_secrets import bind_worker_llm_context
 from . import documents, pdf_split
 from .classify import candidate_catalog, classification_out, classify
 from .document_scope import scopes_for_documents
 
 logger = logging.getLogger(__name__)
-_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="doc-ingest")
+_EXECUTOR = ThreadPoolExecutor(max_workers=OCR_CONCURRENCY, thread_name_prefix="doc-ingest")
 _PENDING: dict[str, Context | None] = {}
 _QUEUE_LOCK = Lock()
 _paused = False
-_draining = False
+_running: set[str] = set()
 _retry_at = 0.0
 _LOCAL_TYPES = {"pdf", "text", "txt", "md", "docx"}
 
@@ -43,7 +43,7 @@ def classification_mode(document: Document, requested: bool | None) -> str | Non
     return None
 
 
-def save_split_upload(session, content: bytes, filename: str, *, tags: list[str], subject_id: str | None,
+def save_split_upload(session, content: bytes | Path, filename: str, *, tags: list[str], subject_id: str | None,
                       chapter_id: str | None, auto_classify: bool | None) -> tuple[list[Document], int]:
     """Stage all volumes before taking the database write lock, then save them as one batch."""
     staged = []
@@ -68,7 +68,7 @@ def save_split_upload(session, content: bytes, filename: str, *, tags: list[str]
                     document.ingest_classification_mode = classification_mode(document, auto_classify)
                     created.append(document)
                     saved.append(documents.save_for_background_index(
-                        session, document, path.read_bytes(), ".pdf", commit=False,
+                        session, document, path, ".pdf", commit=False,
                     ))
         except Exception:
             for document in created:
@@ -215,46 +215,45 @@ def _run_background_index(document_id: str, ai_enhance: bool = False) -> bool:
                 document = session.get(Document, document_id)
                 if document is not None and document.status == "processing":
                     document.status = "failed"
-                    document.error = "后台文档索引失败，请重试"
+                    document.error = documents.parse_failure(exc)
                     document.updated_at = now()
                     session.commit()
     return True
 
 
-def _drain_background_index() -> None:
-    global _draining, _retry_at
-    while True:
-        with _QUEUE_LOCK:
-            if _paused or not _PENDING:
-                _draining = False
-                return
-            identifier = next(iter(_PENDING))
-            context = _PENDING[identifier]
-        try:
-            finished = (_run_background_index(identifier) if context is None else
-                        context.run(_run_background_index, identifier, True))
-        except Exception:
-            logger.exception("background_index_dispatch_failed document_id=%s", identifier)
-            finished = False
-        with _QUEUE_LOCK:
-            if finished:
-                _PENDING.pop(identifier)
-            else:
-                _retry_at = monotonic() + RETRY_AFTER_SECONDS
-                _draining = False
-                return
+def _dispatch(identifier, context):
+    global _retry_at
+    try:
+        finished = (_run_background_index(identifier) if context is None else
+                    context.run(_run_background_index, identifier, True))
+    except Exception:
+        logger.exception("background_index_dispatch_failed document_id=%s", identifier)
+        finished = False
+    with _QUEUE_LOCK:
+        _running.remove(identifier)
+        if finished:
+            _PENDING.pop(identifier, None)
+        else:
+            _retry_at = monotonic() + RETRY_AFTER_SECONDS
+    _schedule_background_index()
 
 
 def _schedule_background_index() -> None:
-    global _draining
     with _QUEUE_LOCK:
-        if not _paused and _PENDING and not _draining and monotonic() >= _retry_at:
-            _draining = True
+        if _paused or monotonic() < _retry_at:
+            return
+        for identifier, context in _PENDING.items():
+            if len(_running) >= OCR_CONCURRENCY:
+                break
+            if identifier in _running:
+                continue
+            _running.add(identifier)
             try:
-                _EXECUTOR.submit(_drain_background_index)
+                _EXECUTOR.submit(_dispatch, identifier, context)
             except RuntimeError:
-                _draining = False
+                _running.remove(identifier)
                 logger.exception("background_index_executor_unavailable")
+                break
 
 
 def enqueue_background_index(document_id: str, *, ai_enhance: bool = False) -> None:
@@ -294,3 +293,118 @@ def recover_processing_documents() -> int:
     for identifier in identifiers:
         enqueue_background_index(identifier)
     return len(identifiers)
+
+
+def queue_snapshot(session, user_id):
+    from sqlalchemy.orm import load_only
+
+    query = select(Document).options(load_only(
+        Document.id, Document.user_id, Document.title, Document.filename, Document.file_path,
+        Document.status, Document.error, Document.updated_at,
+    )).where(Document.user_id == user_id, Document.superseded_by.is_(None))
+    with _QUEUE_LOCK:
+        waiting = [key for key in _PENDING if key not in _running]
+        active = _running.copy()
+    recent = query.order_by(Document.updated_at.desc(), Document.id)
+    rows = list(session.scalars(recent.where(or_(Document.status.in_(("processing", "failed")),
+                                                Document.error.is_not(None)))))
+    rows.extend(session.scalars(recent.where(Document.status == "ready", Document.error.is_(None)).limit(50)))
+    owned = {row.id for row in rows}
+    positions = {key: n for n, key in enumerate((key for key in waiting if key in owned), 1)}
+    items = []
+    for row in rows:
+        path = documents._stored_upload_path(row)
+        try:
+            size = path.stat().st_size if path else None
+        except OSError:
+            size = None
+        position = positions.get(row.id)
+        status = "failed" if row.error else row.status
+        if position or row.id in active:
+            status = "queued" if position else "processing"
+        items.append(dict(document_id=row.id, title=row.title, filename=row.filename,
+                          size_bytes=size, status=status, position=position,
+                          error=row.error, updated_at=row.updated_at))
+    items.sort(key=lambda item: (0 if item["status"] == "processing" else 1 if item["position"] else 2,
+                                 item["position"] or 0))
+    return {"items": items, "concurrency": OCR_CONCURRENCY}
+
+
+def reorder_queue(session, user_id, identifiers):
+    with _QUEUE_LOCK:
+        owned = set(session.scalars(select(Document.id).where(
+            Document.user_id == user_id, Document.status == "processing")))
+        waiting = [key for key in _PENDING if key in owned and key not in _running]
+        selected = set(identifiers)
+        if not selected.issubset(waiting):
+            raise HTTPException(409, "队列已变化，请刷新后重试")
+        order = iter(identifiers + [key for key in waiting if key not in selected])
+        slots = set(waiting)
+        keys = [next(order) if key in slots else key for key in _PENDING]
+        reordered = {key: _PENDING[key] for key in keys}
+        _PENDING.clear()
+        _PENDING.update(reordered)
+
+
+def delete_queued_documents(session, identifiers):
+    from .document_deletion import delete_records
+
+    with _QUEUE_LOCK:
+        records = [documents.owned(session, Document, key) for key in identifiers]
+        if any(row.id in _running or (row.status == "processing" and row.id not in _PENDING)
+               for row in records):
+            raise HTTPException(409, "正在解析的文档无法删除，请稍后重试")
+        delete_records(session, records)
+        for key in identifiers:
+            _PENDING.pop(key, None)
+
+
+def merge_uploads(session, identifiers, title):
+    from shutil import copyfileobj
+    from ..platform import limits
+    from ..platform.heavy_work import PDF_WORK, heavy_work_slot
+
+    rows = [documents.owned(session, Document, key) for key in identifiers]
+    types = {row.source_type for row in rows}
+    if types == {"pdf"}:
+        suffix = ".pdf"
+    elif types <= {"txt", "md", "text"}:
+        suffix = ".md"
+    else:
+        raise HTTPException(422, "请选择同组 PDF 或纯文本、Markdown 文件")
+    paths = [documents._stored_upload_path(row) for row in rows]
+    if None in paths:
+        raise HTTPException(422, "部分原文件缺失，请重新上传")
+    limits.check_bytes(sum(path.stat().st_size for path in paths))
+    with TemporaryDirectory(prefix="study-merge-") as directory:
+        output = Path(directory) / ("merged" + suffix)
+        if suffix == ".pdf":
+            with heavy_work_slot(PDF_WORK):
+                pdf_split.merge_files(paths, output)
+        else:
+            with output.open("wb") as target:
+                for row, path in zip(rows, paths):
+                    target.write(f"\n\n# {row.title}\n\n".encode())
+                    with path.open("rb") as source:
+                        copyfileobj(source, target, 256 * 1024)
+        document = documents.new_document(session, title=title, filename=title + suffix,
+                                          source_type=suffix[1:])
+        saved = documents.save_for_background_index(session, document, output, suffix)
+    if saved.status == "processing":
+        enqueue_background_index(saved.id)
+    return saved
+
+
+def queue_reparse(session, document):
+    with _QUEUE_LOCK:
+        if document.id in _PENDING:
+            raise HTTPException(409, "文档正在处理中，请稍后重试")
+        with documents.document_write(session):
+            session.refresh(document, with_for_update=True)
+            if document.status == "processing":
+                raise HTTPException(409, "文档正在处理中，请稍后重试")
+            document.status = "processing"
+            document.error = None
+            document.updated_at = now()
+        _PENDING[document.id] = None
+    _schedule_background_index()

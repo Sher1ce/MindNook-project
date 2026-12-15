@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { ApiError, checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, Question, Subject, UploadInspectResult, UploadSplitResult } from "../types";
+import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, ParseQueueOut, Question, Subject, UploadInspectResult, UploadSplitResult } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -156,6 +156,15 @@ export const documentsApi = {
     request<Document>(`/documents/${id(key)}`, json("PATCH", { ...body, ...(subjectId === undefined ? {} : { subject_id: subjectId }) })),
   reindex: (key: string) => request<Document>(`/documents/${id(key)}/reindex`, json("POST")).then(checkDocumentImport),
   reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
+  reparseBackground: (key: string) =>
+    request<Document>(`/documents/${id(key)}/reparse?background=true`, json("POST")).then(checkDocumentImport),
+  parseQueue: () => request<ParseQueueOut>("/documents/parse-queue"),
+  reorderParseQueue: (documentIds: string[]) =>
+    request<ParseQueueOut>("/documents/parse-queue/reorder", json("POST", { document_ids: documentIds })),
+  batchDeleteParseQueue: (documentIds: string[]) =>
+    request<{ deleted_ids: string[] }>("/documents/parse-queue/batch-delete", json("POST", { document_ids: documentIds })),
+  mergeParseDocuments: (documentIds: string[], title: string) =>
+    request<Document>("/documents/merge-parse", json("POST", { document_ids: documentIds, title })).then(checkDocumentImport),
   documentWeakPages: (documentId: string) =>
     request<{ document_id: string; weak_pages: number[]; warnings: string[] }>(`/documents/${id(documentId)}/weak-pages`),
   documentPageImageBlob,

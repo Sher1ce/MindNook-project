@@ -167,6 +167,24 @@ export interface DocumentScope {
 
 export type OcrMode = "fast" | "vision";
 
+export type ParseQueueStatus = "queued" | "processing" | "failed" | "ready";
+
+export interface ParseQueueItem {
+  document_id: string;
+  title: string;
+  filename: string | null;
+  size_bytes: number | null;
+  status: ParseQueueStatus;
+  position: number | null;
+  error: string | null;
+  updated_at: string;
+}
+
+export interface ParseQueueOut {
+  concurrency: number;
+  items: ParseQueueItem[];
+}
+
 export interface OcrCapabilities {
   vision_available: boolean;
   vision_model: string | null;

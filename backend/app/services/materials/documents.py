@@ -4,6 +4,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import file_digest, sha256
 from pathlib import Path
+from shutil import copyfileobj
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, text
@@ -19,14 +20,14 @@ from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, heavy_work_slot
 from . import embeddings, text_clean
 from ..platform.limits import check_bytes
 from .chunking import chunk_pages
-from .parsing import ParsedPage, ParseError, parse_file
+from .parsing import ParsedPage, ParseError, parse_failure, parse_file
 from .pdf_quality import filter_actionable_warnings, summarize_document_warnings
 
 STORAGE_ROOT = ROOT_DIR
 
 logger = logging.getLogger(__name__)
 ANSWER_ROLES = ("answer", "answers", "answer_key", "answer-key", "solution", "solutions")
-_PDF_TYPES = {"pdf", "arxiv"}
+_PDF_TYPES = {"pdf", "arxiv", "image", "pptx"}
 ANSWER_NAME = re.compile(r"答案|解答|answer[\s_-]*key|solutions?\s*(?:\.|$)", re.I)
 ANSWER_HEADING = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:(?:参考|标准)?答案(?:与解析)?|习题解答|解答|解析|answer[\s_-]*key|solutions?|rubric)"
@@ -301,6 +302,8 @@ def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
     clean_pages, clean_stats = text_clean.clean_pages(pages)
     pieces = chunk_pages(clean_pages)
     if not pieces:
+        if any(page.source == "ocr_pending" for page in pages):
+            raise ParseError("OCR 超时或达到识别页数上限，请拆卷后重试")
         raise ParseError("未提取到有效文字")
     vectors = embeddings.embed([piece.text for piece in pieces]) or []
     if vectors and len(vectors) != len(pieces):
@@ -328,6 +331,8 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
     identifier = document.id
     owner = document.user_id
     previous_status = document.status
+    if previous_status == "processing" and document.char_count:
+        previous_status = "ready"
     try:
         upload_hash = document.upload_hash
         if prepared is None:
@@ -341,7 +346,8 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
         if commit and session.get_bind().dialect.name == "sqlite":
             session.execute(text("BEGIN IMMEDIATE"))
         document = owned_document(session, owner, identifier, lock=True)
-        previous_status = document.status
+        if document.status != "processing":
+            previous_status = document.status
         changed = _replace_live_chunks(session, document, pieces, vectors, replace=replace)
         # 清洗结果与片段同事务落库：老数据 content_clean 为空时，上面的 raw_pages
         # 已回退原始层重新解析，因此升级后首次重索引即可补齐。
@@ -373,7 +379,7 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
         document = owned_document(session, owner, identifier)
         # 替换片段和 FTS 的事务已回滚，保留仍可用的旧索引与状态。
         document.status = previous_status if previous_status == "ready" else "failed"
-        document.error = str(exc) if isinstance(exc, ParseError) else "文档索引失败，请检查文件后重试"
+        document.error = parse_failure(exc)
         document.updated_at = now()
         session.commit()
     return document
@@ -478,8 +484,9 @@ def new_document(session: Session, *, title: str, source_type: str,
     return document
 
 
-def _persist_upload_file(session: Session, document: Document, content: bytes, suffix: str, *, commit: bool) -> bool:
-    check_bytes(len(content))
+def _persist_upload_file(session: Session, document: Document, content: bytes | Path, suffix: str, *, commit: bool) -> bool:
+    size = content.stat().st_size if isinstance(content, Path) else len(content)
+    check_bytes(size)
     relative = Path("data") / "uploads"
     cloud = get_settings().auth_enabled
     if cloud:
@@ -496,7 +503,11 @@ def _persist_upload_file(session: Session, document: Document, content: bytes, s
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb" if cloud else "wb") as handle:
             created = True
-            handle.write(content)
+            if isinstance(content, Path):
+                with content.open("rb") as source:
+                    copyfileobj(source, handle, 256 * 1024)
+            else:
+                handle.write(content)
         document.file_path = relative.as_posix()
         session.add(document)
         if commit:
@@ -533,10 +544,11 @@ def _same_upload(document: Document, size: int, digest: str) -> bool:
         return False
 
 
-def _save_upload(session: Session, document: Document, content: bytes, suffix: str, *, commit: bool = True) -> Document:
+def _save_upload(session: Session, document: Document, content: bytes | Path, suffix: str, *, commit: bool = True) -> Document:
     """Reserve a raw upload once per owner, even while its index is being prepared."""
-    check_bytes(len(content))
-    document.upload_hash = sha256(content).hexdigest()
+    size = content.stat().st_size if isinstance(content, Path) else len(content)
+    check_bytes(size)
+    document.upload_hash = _hash_file(content) if isinstance(content, Path) else sha256(content).hexdigest()
     with (document_write(session) if commit else nullcontext()):
         matches = session.scalars(select(Document).where(
             Document.user_id == document.user_id,
@@ -545,7 +557,7 @@ def _save_upload(session: Session, document: Document, content: bytes, suffix: s
             Document.file_path.is_not(None),
         ).order_by(Document.status.desc(), Document.upload_hash.desc(), Document.created_at, Document.id))
         for match in matches:
-            if not _same_upload(match, len(content), document.upload_hash):
+            if not _same_upload(match, size, document.upload_hash):
                 continue
             if ((document.subject_id and match.subject_id != document.subject_id)
                     or (document.chapter_id and match.chapter_id != document.chapter_id)
@@ -558,7 +570,7 @@ def _save_upload(session: Session, document: Document, content: bytes, suffix: s
     return document
 
 
-def save_and_index(session: Session, document: Document, content: bytes, suffix: str,
+def save_and_index(session: Session, document: Document, content: bytes | Path, suffix: str,
                    *, commit: bool = True, prepared=None, ai_enhance: bool = False,
                    deduplicate: bool = False) -> Document:
     slot = heavy_work_slot(PDF_WORK) if prepared is None and document.source_type in _PDF_TYPES else nullcontext()
@@ -575,7 +587,7 @@ def save_and_index(session: Session, document: Document, content: bytes, suffix:
         return index_document(session, document, commit=commit, prepared=prepared, ai_enhance=ai_enhance)
 
 
-def save_for_background_index(session: Session, document: Document, content: bytes, suffix: str,
+def save_for_background_index(session: Session, document: Document, content: bytes | Path, suffix: str,
                               *, commit: bool = True) -> Document:
     """落盘文件并将文档标记为 processing，立即返回供后台串行线程池解析。"""
     document.status = "processing"
