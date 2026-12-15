@@ -392,6 +392,8 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/knowledge/memory_bank.py` | 知 | service | 四层分层记忆库（core/subject/chapter/event）、初学宽容探索基线与复练水位覆盖、跨章错因上浮沉淀、会话归档、query_learner_memory 工具及防蒙对自我评述诊断 |
 | `backend/app/services/knowledge/memory_bank_ops.py` | 知 | service | 记忆库查询分页、复练水位更新及错因归纳辅助函数（从 memory_bank.py 拆分） |
 | `backend/app/services/knowledge/memory_lifecycle.py` | 知 | service | 核心偏好冲突覆盖（superseded）、急诊 TTL 统一到期降级与正式掌握后错因自动解消 |
+| `backend/app/services/knowledge/memory_merge.py` | 知 | service | 按用户合并活动记忆并保留来源 |
+| `backend/app/services/knowledge/memory_portrait.py` | 知 | service | 学习画像统计、模型补充与对话证据 |
 | `backend/app/services/knowledge/memory_self_manage.py` | 知 | service | 记忆候选合并决策、矛盾识别与遗忘曲线唤醒 |
 | `backend/app/services/review/mistake_migration.py` | 复 | migration | 显式 CLI 幂等回填历史 pending，不回填复做通过、不改 SRS |
 | `backend/app/services/review/mistake_redo.py` | 复 | service | 错题复做核验：多来源作答解析、独立性判定与门禁转态 |

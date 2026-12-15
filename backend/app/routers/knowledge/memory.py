@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from ...db import get_db
+from ...services.knowledge.memory_portrait import Portrait, build_portrait
+from ...services.knowledge.memory_merge import MergeIn, merge_memories
 from ...schemas import OK
 from ...services.platform.auth_context import current_user_id
 from ...services.knowledge.memory_bank import (
@@ -103,3 +105,21 @@ def post_self_eval_diagnose(body: SelfEvalDiagnoseIn, db: Session = Depends(get_
     db.commit()
     sync_memory_markdown(db, current_user_id())
     return result
+
+
+@router.post("/merge", response_model=MemoryOut)
+def merge(body: MergeIn, db: Session = Depends(get_db)):
+    row = merge_memories(db, current_user_id(), body)
+    db.commit()
+    sync_memory_markdown(db, current_user_id())
+    return MemoryOut.model_validate(row)
+
+
+@router.get("/portrait", response_model=Portrait)
+def portrait(db: Session = Depends(get_db)):
+    return build_portrait(db, current_user_id())
+
+
+@router.post("/portrait/refresh", response_model=Portrait)
+def refresh_portrait(db: Session = Depends(get_db)):
+    return build_portrait(db, current_user_id(), enrich=True)

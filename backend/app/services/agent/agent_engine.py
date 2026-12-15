@@ -43,7 +43,7 @@ from .llm import (
 )
 from .math_problem import needs_math_verification
 from .verify_first import math_status, run_verify_first
-from ..knowledge import memory_bank, memory_self_manage
+from ..knowledge import memory_bank, memory_self_manage, memory_portrait
 from ..wisdom.wisdom_policy import PolicyDecision
 
 MAX_CONTEXT_BYTES = 96 * 1024
@@ -282,6 +282,15 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     exam_guard.guard_output(db)
     settings = get_settings()
     deadline = time.monotonic() + settings.agent_deadline_seconds
+    factory = sessionmaker(bind=db.get_bind())
+    if not restricted and "harness_notes" not in (harness_config or {}):
+        notes = memory_bank.wakeup_harness_notes(factory, user_id, subject_id, learner_text)
+        if memory_portrait.PORTRAIT_QUERY.search(learner_text):
+            notes = memory_portrait.portrait_notes(factory, user_id) + notes
+            messages = [{**messages[0], "content": memory_portrait.REPORT_RULES + "\n" + messages[0]["content"]},
+                        *messages[1:]]
+        if notes:
+            harness_config = {**(harness_config or {}), "harness_notes": notes}
     if verify_first:
         spec = ai_tools.TOOLS["verify_math"]
         tool = {"type": "function", "function": {"name": spec.name, "description": spec.description,
@@ -295,7 +304,6 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     planning_deadline = deadline - min(5, settings.agent_deadline_seconds / 4)
     cap = settings.agent_max_tool_calls
     budget = ToolBudget(session_limit=cap, turn_limit=cap)
-    factory = sessionmaker(bind=db.get_bind())
     scope = ai_tools.ChunkScope(tuple(document_ids) if document_ids is not None else None, subject_id)
     labels = _SAFE_TOOLS
     if not restricted:
@@ -321,10 +329,6 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     allowed = {tool["function"]["name"] for tool in tools}
     if not allowed:
         return AgentResult()
-    if not restricted and "harness_notes" not in (harness_config or {}):
-        notes = memory_bank.wakeup_harness_notes(factory, user_id, subject_id)
-        if notes:
-            harness_config = {**(harness_config or {}), "harness_notes": notes}
     base = _base_messages(messages, decision, harness_config, allowed=allowed)
     need_ocr = base is None and bool(image_ids) and "ocr_extract_image" in allowed
     if need_ocr:

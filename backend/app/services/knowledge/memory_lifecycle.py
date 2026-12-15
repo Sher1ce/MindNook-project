@@ -9,7 +9,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from ...models.memory_models import LearnerMemory
-from ...models import KnowledgeEvidence, now
+from ...models import KnowledgeEvidence, Subject, now
 from ...models.wisdom_models import WisdomQuestionSkill, WisdomSubskill
 from .memory_self_manage import claims_recovery, decide_memory_action, is_weakness, select_wakeup_memories
 
@@ -171,7 +171,46 @@ def supersede_conflicting_core_preferences(db: Session, memory: LearnerMemory) -
     db.flush()
 
 
-def wakeup_candidates(db: Session, user_id: str, subject_id: str | None) -> list[LearnerMemory]:
+def _terms(text):
+    words = re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", unicodedata.normalize("NFKC", text).casefold())
+    return {part for word in words for part in (
+        [word] if word.isascii() or len(word) <= 2 else [word[i:i+2] for i in range(len(word)-1)]
+    )}
+
+
+def recall_relevant_memories(db, user_id, query, subject_id=None, limit=8):
+    if limit <= 0:
+        return []
+    terms, stamp = _terms(query[:4000]), now()
+    stmt = select(LearnerMemory).where(
+        LearnerMemory.user_id == user_id, LearnerMemory.status == "active",
+        LearnerMemory.is_baseline.is_(False),
+        or_(LearnerMemory.tier.in_(("core", "subject", "chapter")), LearnerMemory.memory_kind == "failure_mode"),
+    )
+    if subject_id:
+        stmt = stmt.where(or_(LearnerMemory.subject_id.is_(None), LearnerMemory.subject_id == subject_id))
+    subject_terms = {key: _terms(name) for key, name in db.execute(
+        select(Subject.id, Subject.name).where(Subject.user_id == user_id)
+    )}
+    ranked = []
+    for row in db.scalars(stmt):
+        tags = f"{row.error_tag or ''} {(row.detail or {}).get('tags', '')}"
+        hits = (6 * len(terms & _terms(tags)) + 4 * len(terms & _terms(row.title))
+                + 2 * len(terms & _terms(row.summary + ' ' + (row.self_note or ''))))
+        same = bool(subject_id and subject_id == row.subject_id)
+        urgent = is_urgent_active(row, stamp)
+        hits += 3 * len(terms & subject_terms.get(row.subject_id, set()))
+        if not (hits or same or urgent or row.tier == "core"):
+            continue
+        age = max(0, (stamp - _utc_naive(row.updated_at)).days)
+        score = hits + 3 * same + 2 * urgent + 1 / (1 + age / 14)
+        ranked.append((score, row.updated_at, row.id, row))
+    return [item[-1] for item in sorted(ranked, reverse=True)[:limit]]
+
+
+def wakeup_candidates(db: Session, user_id: str, subject_id: str | None, query=None) -> list[LearnerMemory]:
+    if query is not None:
+        return recall_relevant_memories(db, user_id, query, subject_id)
     weaknesses = select_wakeup_memories(db, user_id, limit=4, subject_id=subject_id)
     preferences = []
     query = select(LearnerMemory).where(

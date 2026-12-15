@@ -108,18 +108,18 @@ def create_memory(
                                reconcile_observation=reconcile_observation)
 
 
-def wakeup_harness_notes(factory, user_id: str, subject_id: str | None = None) -> list[dict[str, str]]:
+def wakeup_harness_notes(factory, user_id: str, subject_id: str | None = None, query=None) -> list[dict[str, str]]:
     """Project a bounded set of attributable memory notes without touching the chat transaction."""
     try:
         with factory() as db:
             notes = []
-            for row in wakeup_candidates(db, user_id, subject_id):
+            for row in wakeup_candidates(db, user_id, subject_id, query):
                 summary = " ".join(f"{row.title[:22]} {row.summary}".split())
                 note = {"source_ref": f"memory:{row.id}", "summary": ""}
-                room = 98 - len(json.dumps(note, ensure_ascii=False, separators=(",", ":")))
+                room = (180 if query else 98) - len(json.dumps(note, ensure_ascii=False, separators=(",", ":")))
                 while room > 0 and summary:
                     note["summary"] = summary[:room]
-                    if len(json.dumps(note, ensure_ascii=False, separators=(",", ":"))) <= 98:
+                    if len(json.dumps(note, ensure_ascii=False, separators=(",", ":"))) <= (180 if query else 98):
                         notes.append(note)
                         break
                     room -= 1

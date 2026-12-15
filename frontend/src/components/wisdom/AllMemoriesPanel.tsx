@@ -252,6 +252,23 @@ export function AllMemoriesPanel({
     });
   }
 
+  async function handleBatchMergeMemories() {
+    if (selectedIds.size < 2 || batchDeleting) return;
+    const targets = Array.from(selectedIds);
+    setBatchDeleting(true);
+    try {
+      await api.mergeMemories({ source_ids: targets });
+      toast(`已将 ${targets.length} 条记忆合并为 1 条`, "success");
+      setSelectedIds(new Set());
+      setSelecting(false);
+      await load();
+    } catch (error) {
+      toast(error);
+    } finally {
+      setBatchDeleting(false);
+    }
+  }
+
   async function handleBatchDeleteMemories() {
     if (selectedIds.size === 0 || batchDeleting) return;
     const targets = Array.from(selectedIds);
@@ -338,15 +355,26 @@ export function AllMemoriesPanel({
             <button type="button" onClick={() => setSelectedIds(new Set(items.map((i) => i.id)))} className="text-muted hover:text-text">全选当前（{items.length}）</button>
             <button type="button" onClick={() => setSelectedIds(new Set())} className="text-muted hover:text-text">清空</button>
           </div>
-          <Button
-            variant="secondary"
-            className="!h-7 !min-h-7 !px-2.5 text-xs text-negative"
-            busy={batchDeleting}
-            disabled={selectedIds.size === 0}
-            onClick={() => void handleBatchDeleteMemories()}
-          >
-            删除所选（{selectedIds.size}）
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              className="!h-7 !min-h-7 !px-2.5 text-xs"
+              busy={batchDeleting}
+              disabled={selectedIds.size < 2}
+              onClick={() => void handleBatchMergeMemories()}
+            >
+              合并所选（{selectedIds.size}）
+            </Button>
+            <Button
+              variant="secondary"
+              className="!h-7 !min-h-7 !px-2.5 text-xs text-negative"
+              busy={batchDeleting}
+              disabled={selectedIds.size === 0}
+              onClick={() => void handleBatchDeleteMemories()}
+            >
+              删除所选（{selectedIds.size}）
+            </Button>
+          </div>
         </div>
       )}
 
@@ -382,6 +410,15 @@ export function AllMemoriesPanel({
                 <ul className="divide-y divide-line/60">
                   {coreItems.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                      {selecting && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => toggleSelectMemory(item.id)}
+                          aria-label={`选择 ${item.title || "核心偏好"}`}
+                          className="mt-1 h-4 w-4 shrink-0 rounded border-control accent-accent"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium text-text">{item.title || "核心偏好"}</span>

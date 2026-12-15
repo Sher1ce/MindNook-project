@@ -13,6 +13,7 @@ import { Modal } from "./Modal";
 import { VisualizationHost, resolveVisualizationMode } from "./viz/VisualizationHost";
 import { AppRouteCard, INTERNAL_ROUTE_SOURCE, normalizeAppRoute } from "./chat/AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./chat/CourseLaunchCard";
+import { ReportVisualFence } from "./chat/ReportVisualBlock";
 
 // Import the engine and the two supported diagrams only when a Mermaid fence is mounted.
 function loadMermaid() {
@@ -172,6 +173,9 @@ export const mermaidComponents: Components = {
     const raw = code?.type === "element"
       ? code.children.map((child) => (child.type === "text" ? child.value : "")).join("")
       : extractText(children);
+    if (language === "report-bars" || language === "report-pyramid") {
+      return <ReportVisualFence language={language} source={raw} />;
+    }
     const vizMode = resolveVisualizationMode(language, classList, raw);
     if (vizMode) {
       return <VisualizationHost mode={vizMode} source={raw} />;

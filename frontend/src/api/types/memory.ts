@@ -75,6 +75,44 @@ export interface ArchiveSessionInput {
   error_tag?: string | null;
 }
 
+export interface MemoryMergeInput {
+  source_ids: string[];
+  target_id?: string | null;
+  title?: string | null;
+  summary?: string | null;
+}
+
+export interface MemoryTrait {
+  dimension: string;
+  description: string;
+}
+
+export interface MemoryMetric {
+  label: string;
+  score: number;
+  max_score: number;
+  note: string;
+}
+
+export interface MemoryLayer {
+  level: number;
+  title: string;
+  subtitle: string;
+}
+
+export interface LearnerPortrait {
+  headline: string;
+  traits: MemoryTrait[];
+  dimensions: MemoryMetric[];
+  value_layers: MemoryLayer[];
+  strengths: string[];
+  bottlenecks: string[];
+  next_actions: string[];
+  memory_count: number;
+  generated_at: string;
+  disclaimer: string;
+}
+
 export interface SelfEvalVariant {
   type: "single_choice" | "short_answer" | "true_false";
   stem: string;

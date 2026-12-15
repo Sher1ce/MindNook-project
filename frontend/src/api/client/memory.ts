@@ -4,8 +4,10 @@ import type {
   ArchiveSessionInput,
   ConsolidateOut,
   LearnerMemory,
+  LearnerPortrait,
   MemoryCreateInput,
   MemoryListOut,
+  MemoryMergeInput,
   MemoryUpdateInput,
   SelfEvalDiagnoseInput,
   SelfEvalDiagnoseOut,
@@ -32,6 +34,9 @@ export const memoryApi = {
   updateMemory: (memoryId: string, body: MemoryUpdateInput) =>
     request<LearnerMemory>(`/memories/${id(memoryId)}`, json("PATCH", body)),
   deleteMemory: (memoryId: string) => remove(`/memories/${id(memoryId)}`),
+  mergeMemories: (body: MemoryMergeInput) => request<LearnerMemory>("/memories/merge", json("POST", body)),
+  memoryPortrait: () => request<LearnerPortrait>("/memories/portrait"),
+  refreshMemoryPortrait: () => request<LearnerPortrait>("/memories/portrait/refresh", json("POST", {})),
   consolidateMemories: (subjectId?: string | null) =>
     request<ConsolidateOut>("/memories/consolidate", json("POST", subjectId ? { subject_id: subjectId } : {})),
   archiveSessionMemory: (body: ArchiveSessionInput) =>

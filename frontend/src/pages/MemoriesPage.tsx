@@ -10,10 +10,11 @@ import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { AllMemoriesPanel } from "../components/wisdom/AllMemoriesPanel";
+import { LearnerPortraitPanel } from "../components/wisdom/LearnerPortraitPanel";
 import { WisdomNodeDetail } from "../components/wisdom/WisdomNodeDetail";
 import { WisdomSpinePanel } from "../components/wisdom/WisdomSpinePanel";
 
-type WisdomViewTab = "spine" | "memories";
+type WisdomViewTab = "spine" | "memories" | "portrait";
 
 /**
  * 统一入口「智慧库」（AI 长期认知记忆检视与纠偏台）。
@@ -22,7 +23,9 @@ type WisdomViewTab = "spine" | "memories";
 export function MemoriesPage() {
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab: WisdomViewTab = searchParams.get("tab") === "memories" ? "memories" : "spine";
+  const parseTab = (raw: string | null): WisdomViewTab =>
+    raw === "memories" ? "memories" : raw === "portrait" ? "portrait" : "spine";
+  const initialTab: WisdomViewTab = parseTab(searchParams.get("tab"));
   const [viewTab, setViewTab] = useState<WisdomViewTab>(initialTab);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [subjectId, setSubjectId] = useState<string>(() => searchParams.get("subject_id") ?? "");
@@ -77,7 +80,7 @@ export function MemoriesPage() {
   }, [toast]);
 
   useEffect(() => {
-    const urlTab: WisdomViewTab = searchParams.get("tab") === "memories" ? "memories" : "spine";
+    const urlTab: WisdomViewTab = parseTab(searchParams.get("tab"));
     const urlSubject = searchParams.get("subject_id") ?? "";
     setViewTab((prev) => (prev === urlTab ? prev : urlTab));
     setSubjectId((prev) => (prev === urlSubject ? prev : urlSubject));
@@ -272,6 +275,19 @@ export function MemoriesPage() {
             >
               全部记忆
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewTab === "portrait"}
+              onClick={() => switchTab("portrait")}
+              className={`h-7 rounded-[6px] px-2.5 text-xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                viewTab === "portrait"
+                  ? "bg-ground font-medium text-text shadow-xs"
+                  : "text-muted hover:text-text"
+              }`}
+            >
+              AI 眼中的你
+            </button>
           </div>
 
           <select
@@ -340,7 +356,7 @@ export function MemoriesPage() {
                 删除学科
               </Button>
             </>
-          ) : (
+          ) : viewTab === "memories" ? (
             <>
               <Button
                 variant="secondary"
@@ -357,7 +373,7 @@ export function MemoriesPage() {
                 + 记录一条
               </Button>
             </>
-          )}
+          ) : null}
         </div>
       </header>
 
@@ -408,6 +424,8 @@ export function MemoriesPage() {
             />
           </div>
         )
+      ) : viewTab === "portrait" ? (
+        <LearnerPortraitPanel />
       ) : (
         <AllMemoriesPanel
           subjects={subjects}
