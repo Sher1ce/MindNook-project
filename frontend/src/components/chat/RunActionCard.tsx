@@ -216,7 +216,13 @@ export function RunActionCard({
           window.dispatchEvent(new CustomEvent("mindnook:workspace-changed", { detail: { path } }));
         }
         setStepsCompleted((prev) => Math.min(prev + 1, stepsTotal));
-        if (res.next_confirmation) {
+        if (res.status === "failed") {
+          await loadRunDetail().catch(() => null);
+          setState("failed");
+          const failMsg = "下一步准备失败，可点击「重试此步」继续执行。";
+          setError(failMsg);
+          toast(failMsg, "error");
+        } else if (res.next_confirmation) {
           setActiveConfirmation(res.next_confirmation);
           setLoadedStepId(res.next_confirmation.step_id);
           setLoadedToolName(res.next_confirmation.tool_name);
@@ -237,6 +243,10 @@ export function RunActionCard({
       const msg = cause instanceof Error ? cause.message : "操作失败，请重试";
       setError(msg);
       toast(msg, "error");
+      const detail = await loadRunDetail().catch(() => null);
+      if (detail) {
+        setState(deriveInitialState(detail.status, detail.confirmation_status, Boolean(detail.pending_confirmation)));
+      }
     } finally {
       setBusy(false);
     }

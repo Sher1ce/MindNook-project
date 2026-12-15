@@ -28,7 +28,9 @@ function parseQuizPayload(source: string): InlineQuizPayload | null {
         && typeof (q as InlineQuizQuestion).stem === "string"
         && Array.isArray((q as InlineQuizQuestion).options)
         && (q as InlineQuizQuestion).options.length > 0
-        && typeof (q as InlineQuizQuestion).answer === "string",
+        && (q as InlineQuizQuestion).options.every((opt) => typeof opt === "string" && opt.trim().length > 0)
+        && typeof (q as InlineQuizQuestion).answer === "string"
+        && ((q as InlineQuizQuestion).explanation === undefined || typeof (q as InlineQuizQuestion).explanation === "string"),
     );
     if (questions.length === 0) return null;
     return {
