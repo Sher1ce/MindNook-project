@@ -15,6 +15,7 @@ from ...config import get_settings
 from ...llm import LLMError
 from ...models import Subject
 from . import agent_actions, ai_tool_docs, ai_tools
+from ..platform.prompts import QUIZ_RULE
 from ..teaching import exam_guard, exam_mode
 from .action_policy import POLICIES
 from .ai_contract import (
@@ -290,13 +291,12 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             notes = memory_portrait.portrait_notes(factory, user_id) + notes
             messages = [{**messages[0], "content": memory_portrait.REPORT_RULES + "\n" + messages[0]["content"]},
                         *messages[1:]]
-        elif re.search(r"教我|学一下|从头学|带我学|出几道|小测|自测|测验|练习题", learner_text):
-            quiz_rule = ('教学时请先规划核心知识点并结合例题逐步讲解；讲解末尾可附一个 ```quiz-block JSON 代码块留题自测，'
-                         '格式：{"title":"测验标题","questions":[{"stem":"题干（可用$...$写公式）",'
-                         '"options":["A. 选项1","B. 选项2","C. 选项3"],"answer":"A","explanation":"解析"}]}。')
-            messages = [{**messages[0], "content": quiz_rule + "\n" + messages[0]["content"]}, *messages[1:]]
         if notes:
             harness_config = {**(harness_config or {}), "harness_notes": notes}
+    if not restricted and not memory_portrait.PORTRAIT_QUERY.search(learner_text):
+        system = messages[0]["content"]
+        if QUIZ_RULE not in system and re.search(r"教我|学一下|从头学|带我学|讲讲.*原理|出几道|小测|自测|测验|练习题", learner_text):
+            messages = [{**messages[0], "content": QUIZ_RULE + "\n" + system}, *messages[1:]]
     if verify_first:
         spec = ai_tools.TOOLS["verify_math"]
         tool = {"type": "function", "function": {"name": spec.name, "description": spec.description,
