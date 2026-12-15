@@ -191,6 +191,15 @@ export function useAgentChatStream({
     const active = { controller, view, frame: null as number | null };
     activeRef.current.set(sessionId, active);
     publish(sessionId, view);
+    if (!retry) {
+      if (turn.draftText !== undefined) {
+        const sentDraft = turn.draftText;
+        setSessionDraft(sessionId, (old) => (old === sentDraft ? "" : old));
+        turn.draftText = undefined;
+      }
+      turn.onCommitted?.();
+      turn.onCommitted = undefined;
+    }
 
     const isVisible = () => currentIdRef.current === sessionId;
     function updateStream(update: (view: StreamView) => StreamView) {
