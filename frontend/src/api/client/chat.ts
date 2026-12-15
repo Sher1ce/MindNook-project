@@ -1,6 +1,6 @@
 // API 客户端：chat 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, remove, request } from "./core";
-import type { AgentRunActionResult, ArxivResult, ChatContext, ChatMessage, ChatSession, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, ResponseStyle, SendMessageResponse, WebResult } from "../types";
+import type { AgentRunActionResult, AgentRunDetail, AgentRunEvent, AgentRunSummary, ArxivResult, ChatContext, ChatMessage, ChatSession, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, ResponseStyle, SendMessageResponse, WebResult } from "../types";
 
 export const chatApi = {
   sessions: () => request<ChatSession[]>("/chat/sessions"),
@@ -42,7 +42,17 @@ export const chatApi = {
     ),
   searchWeb: (query: string) => request<{ results: WebResult[] }>("/search/web", json("POST", { query, max_results: 5 })),
   searchArxiv: (query: string) => request<{ results: ArxivResult[] }>("/search/arxiv", json("POST", { query, max_results: 5 })),
-  agentRun: (runId: string) => request<Record<string, unknown>>(`/agent/runs/${id(runId)}`),
+  agentRuns: (params?: { session_id?: string; status?: string; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.session_id) query.set("session_id", params.session_id);
+    if (params?.status) query.set("status", params.status);
+    if (params?.limit) query.set("limit", String(params.limit));
+    const qs = query.toString();
+    return request<{ runs: AgentRunSummary[] }>(`/agent/runs${qs ? `?${qs}` : ""}`);
+  },
+  agentRun: (runId: string) => request<AgentRunDetail>(`/agent/runs/${id(runId)}`),
+  agentRunEvents: (runId: string, after = 0) =>
+    request<{ events: AgentRunEvent[] }>(`/agent/runs/${id(runId)}/events?after=${after}`),
   confirmAgentRun: (runId: string, confirmationId: string, decision: "approve" | "cancel") =>
     request<AgentRunActionResult>(`/agent/runs/${id(runId)}/confirm`, json("POST", { confirmation_id: confirmationId, decision })),
   cancelAgentRun: (runId: string) =>

@@ -120,7 +120,9 @@ def list_messages(session_id: str, db: Session = Depends(get_db)):
     messages = db.scalars(select(ChatMessage).where(
         ChatMessage.session_id == session_id, ChatMessage.user_id == session.user_id,
     ).order_by(ChatMessage.created_at, ChatMessage.id)).all()
-    return chat_helpers.serialize_messages(db, session, messages, save_key)
+    states = action_store.message_states(db, session)
+    return [item.model_copy(update=states.get(item.id, {}))
+            for item in chat_helpers.serialize_messages(db, session, messages, save_key)]
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/save", response_model=ChatSaveOut)

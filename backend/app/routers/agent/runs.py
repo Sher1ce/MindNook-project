@@ -21,6 +21,13 @@ class Undo(BaseModel):
     step_id: str
 
 
+@router.get("")
+def list_runs(session_id: str | None = None, status: str | None = None,
+              limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    guard_output(db)
+    return {"runs": store.recent(db, session_id, status, limit)}
+
+
 @router.get("/{run_id}")
 def get_run(run_id: str, db: Session = Depends(get_db)):
     guard_output(db)

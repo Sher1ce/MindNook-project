@@ -1,11 +1,12 @@
 """Serialize approvals and undo with exam changes and ordinary workspace writes."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from fastapi import HTTPException
 from ...models import AgentStep, AgentConfirmation
 from sqlalchemy import select
 from ..teaching import exam_mode
 from . import action_confirm, action_store as store, action_verify as check, ai_tool_workspace as tools, workspace
 from .action_policy import enforce
+from . import action_database
 
 
 @contextmanager
@@ -22,16 +23,20 @@ def transaction(db):
         raise
 
 
-def propose(db, session_id, user_id, goal, tool, args, *, restricted=False):
+def propose(db, session_id, user_id, goal, tool, args, *, restricted=False, scope=None):
     with transaction(db):
-        enforce(db, tool, restricted)
+        policy = enforce(db, tool, restricted)
         store.check_session(db, session_id, user_id)
-        path = args["path"]
-        before = check.read(path, user_id)
-        after = tools.render(tool, args, before)
-        preview = tools.preview(path, before, after)
+        if policy.verifier == "database":
+            args, before, preview = action_database.prepare(db, user_id, tool, args, policy, scope)
+            path = preview["target_label"]
+        else:
+            path = args["path"]
+            before = check.read(path, user_id)
+            after = tools.render(tool, args, before)
+            preview = tools.preview(path, before, after)
         run, step = store.start(db, session_id, user_id, goal, tool, path, action_confirm.digest(args),
-                                before, check.version(after))
+                                before, preview["result_hash"])
         c = action_confirm.issue(db, run, step, args, preview)
         event = store.emit(db, run, step, "confirmation_required", confirmation_id=c.id,
                            action_id=c.action_id, preview=preview, expires_at=c.expires_at.isoformat() + "Z")
@@ -47,7 +52,7 @@ def _write(path, user_id, content):
 
 
 def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
-    with transaction(db):
+    with ExitStack() as mirrors, transaction(db):
         run = store.owned(db, run_id)
         undo = undo_step is not None
         if undo:
@@ -71,7 +76,12 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
                 event = store.emit(db, run, step, "cancelled")
                 db.commit()
                 return dict(status="cancelled", events=[event])
-            enforce(db, step.tool_name)
+            if enforce(db, step.tool_name).verifier == "database":
+                mirror = (run.user_id, step.tool_name, c.args_json["changes"])
+                response = action_database.execute(db, run, step, c)
+                if mirror[1] in ("remember_learner_memory", "save_note_or_card_draft"):
+                    mirrors.callback(action_database.sync_mirror, db, *mirror)
+                return response
             expected = c.expected_version
             content = tools.render(step.tool_name, c.args_json, step.snapshot)
             if check.version(content) != step.result_hash:

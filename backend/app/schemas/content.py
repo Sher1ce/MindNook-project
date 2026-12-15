@@ -428,6 +428,11 @@ class ChatToolTrace(Output):
 
 
 class MessageOut(WebSearchStatus):
+    run_id: str | None = None
+    run_status: str | None = None
+    confirmation_status: str | None = None
+    confirmation_required: dict | None = None
+    verification: dict | None = None
     client_turn_id: str | None = None
     saved_targets: list[Literal["note", "knowledge_point"]] = Field(default_factory=list)
     id: str

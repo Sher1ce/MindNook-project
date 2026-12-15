@@ -171,11 +171,11 @@ def final_chunks(answer, check_viz, guard_output, consolidate, *, fallback):
         yield from guarded_chunks(final_text(), check_viz, guard_output, consolidate, fallback=fallback)
 
 
-def propose_action(requests, db, session_id, user_id, goal, restricted):
+def propose_action(requests, db, session_id, user_id, goal, restricted, scope=None):
     """Pause before dispatch. Never execute sibling calls from a mutation batch."""
     from .action_policy import POLICIES
     from .action_executor import propose
     for request in requests:
         if not request.error and request.call.name in POLICIES:
             return propose(db, session_id, user_id, goal, request.call.name,
-                           request.arguments, restricted=restricted)
+                           request.arguments, restricted=restricted, scope=scope)

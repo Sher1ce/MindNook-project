@@ -22,7 +22,7 @@ class Patch(StrictArgs):
 
 
 def require_confirmation(*args, **kwargs):
-    raise ToolError(CODE_FORBIDDEN, "Use a chat session to preview and confirm workspace changes")
+    raise ToolError(CODE_FORBIDDEN, "Use a chat session to preview and confirm changes")
 
 
 TOOL_DEFINITIONS = (

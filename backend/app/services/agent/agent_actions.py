@@ -85,7 +85,8 @@ def navigate_to_page(_db: Session, _user_id: str, args: NavigateToPageArgs) -> T
 
 
 def create_english_study_plan(db: Session, user_id: str, args: EnglishStudyPlanArgs) -> ToolOutput:
-    with word_plan.transaction(db):
+    from contextlib import nullcontext
+    with nullcontext() if db.info.get("agent_action") else word_plan.transaction(db):
         word_plan.lock_user(db, user_id)
         exam_mode.lock(db)
         _check_not_exam(db)
@@ -399,7 +400,8 @@ def save_note_or_card_draft(db: Session, user_id: str, args: DraftArgs, *, messa
             focus_key=first_point_id or f"note:{draft_id}", subject_id=subject_id, point_ids=point_ids,
         )
         db.commit()
-        _sync_workspace(args.title, args.content)
+        if not db.info.get("agent_action"):
+            _sync_workspace(args.title, args.content)
         return ToolOutput(DraftOut(draft_id=draft_id, kind="note").model_dump(mode="json"))
 
     draft = ChatCardDraft(
@@ -489,7 +491,8 @@ def remember_learner_memory(db: Session, user_id: str, args: RememberMemoryArgs)
     record_observation(db, user_id, memory_id=memory_id, origin_kind="chat_memory",
                        origin_key=f"chat_memory:{memory_id}", focus_key=memory_id)
     db.commit()
-    sync_memory_markdown(db, user_id)
+    if not db.info.get("agent_action"):
+        sync_memory_markdown(db, user_id)
     return ToolOutput({"memory_id": memory_id, "title": args.title, "tier": args.tier})
 
 

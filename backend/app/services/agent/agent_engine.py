@@ -16,8 +16,9 @@ from ...llm import LLMError
 from ...models import Subject
 from . import agent_actions, ai_tool_docs, ai_tools
 from ..teaching import exam_guard, exam_mode
+from .action_policy import POLICIES
 from .ai_contract import (
-    CODE_FORBIDDEN, CODE_INVALID_ARGS, COURSE_CREATE_TOOL_TIMEOUT_SECONDS, DEFAULT_TOOL_TIMEOUT_SECONDS,
+    CODE_FORBIDDEN, CODE_INVALID_ARGS, DEFAULT_TOOL_TIMEOUT_SECONDS,
     STATUS_OK, STATUS_UNAVAILABLE, ToolBudget, error_envelope, result_envelope, utc_now_iso,
 )
 from .agent_stream import (
@@ -26,7 +27,7 @@ from .agent_stream import (
 )
 from .ai_tool_router import select_tool_labels
 from .chat_context import CHAT_INTENT_RULES
-from .course_intent import CourseTurn, is_defaults_confirmation
+from .course_intent import is_defaults_confirmation
 from .harness_graph import (
     HarnessConfig, HarnessToolCall, check_viz_reply, run_harness, subagent_stages, viz_repair_message,
 )
@@ -88,11 +89,7 @@ _TOOL_LABELS = {
     "create_english_study_plan": "保存英语学习计划", "navigate_to_page": "准备站内页面链接",
     "get_topic_snapshot": "查看主题学习概况", "run_code_sandbox": "试算 Python 代码",
 }
-_WRITE_TOOLS = {
-    "create_study_course", "update_course_outline", "upsert_lesson_content", "save_text_to_library",
-    "grade_and_record", "save_note_or_card_draft", "remember_learner_memory", "workspace_write", "workspace_patch",
-    "create_english_study_plan",
-}
+_WRITE_TOOLS = frozenset(POLICIES)
 _COURSE_EDIT_INTENT = re.compile(
     r"(?:更新|修改|调整|补充|完善|重写|替换|写入|保存|编辑|增加|添加).{0,30}(?:课程|课时|小节|讲义|大纲)"
     r"|(?:课程|课时|小节|讲义|大纲).{0,30}(?:更新|修改|调整|补充|完善|重写|替换|写入|保存|编辑|增加|添加)"
@@ -190,7 +187,8 @@ def _request(call: ToolCall, allowed: set[str]) -> _Request:
         return _Request(call, {}, (call.name, "{}"), CODE_FORBIDDEN)
     try:
         args = json.loads(call.arguments)
-        args = ai_tools.TOOLS[call.name].args_model.model_validate(args).model_dump(mode="json")
+        args = ai_tools.TOOLS[call.name].args_model.model_validate(args).model_dump(
+            mode="json", exclude_unset=call.name in _WRITE_TOOLS)
         return _Request(call, args, (call.name, _json(args)))
     except (ValidationError, TypeError, ValueError, RecursionError):
         return _Request(call, {}, (call.name, "{}"), CODE_INVALID_ARGS)
@@ -226,15 +224,14 @@ def _fit_trace(base, exchanges) -> list[dict] | None:
 
 
 
-def _run_batch(requests, pending, deadline, *, budget, user_id, factory, scope, config=None, on_stage=None, course_turn=None):
+def _run_batch(requests, pending, deadline, *, budget, user_id, factory, scope, config=None, on_stage=None):
     def invoke(request):
         started = time.monotonic()
-        timeout = {"create_study_course": COURSE_CREATE_TOOL_TIMEOUT_SECONDS,
-                   "web_search": ai_tools.WEB_SEARCH_TIMEOUT_SECONDS}.get(request.call.name, DEFAULT_TOOL_TIMEOUT_SECONDS)
+        timeout = (ai_tools.WEB_SEARCH_TIMEOUT_SECONDS if request.call.name == "web_search"
+                   else DEFAULT_TOOL_TIMEOUT_SECONDS)
         result = ai_tools.call(request.call.name, request.arguments, user_id=user_id,
                                timeout=min(timeout, remaining(deadline)),
-                               budget=budget, session_factory=factory, chunk_scope=scope,
-                               **({"course_turn": course_turn} if request.call.name == "create_study_course" else {}))
+                               budget=budget, session_factory=factory, chunk_scope=scope)
         return _strip_private(result), round((time.monotonic() - started) * 1000, 2)
 
     calls = [HarnessToolCall(index, request.call.name, lambda request=request: invoke(request))
@@ -404,8 +401,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                            _visible_citations(transcript, initial_count), degraded_reason,
                            tuple(emitted_drills), tuple(emitted_actions), metadata, web_sources)
 
-    has_action_tools = bool(allowed & {"create_study_course", "save_text_to_library", "update_course_outline",
-                                       "upsert_lesson_content", "workspace_write", "workspace_patch", "save_note_or_card_draft"})
+    has_action_tools = bool(allowed & _WRITE_TOOLS)
     can_stream = stream and not need_ocr and not restricted and not has_action_tools and supports_delta_streaming(chat)
 
     def follow_up_after_preamble(calls):
@@ -413,7 +409,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         box = [next_index]
         def run_b(rq, pd):
             return _run_batch(rq, pd, planning_deadline, budget=budget, user_id=user_id, factory=factory,
-                              scope=scope, config=harness_config, course_turn=CourseTurn(question or "", session_id))
+                              scope=scope, config=harness_config)
         def ask_f(tr):
             return ask(tr, deadline, final_temperature, allow_tools=False, incremental=True)
         yield from follow_up_tools(
@@ -425,7 +421,6 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
         )
         next_index = box[0]
 
-    course_time_reserved = False
     for step in range(1, settings.agent_max_steps + 1):
         yield stage("agent_plan", "正在理解请求…" if step == 1 else "正在处理工具结果…", current=step, total=settings.agent_max_steps)
         exam_guard.guard_output(db)
@@ -464,11 +459,11 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                     request = replace(request, error=_ALREADY_CALLED)
                 seen.add(request.fingerprint)
             requests.append(request)
-        proposal = propose_action(requests, db, session_id, user_id, learner_text, restricted)
+        proposal = propose_action(requests, db, session_id, user_id, learner_text, restricted, scope)
         if proposal:
             guard_output()
-            yield stage("confirmation_required", "请确认笔记修改", **proposal)
-            return AgentResult(chunks=("请查看并确认笔记修改，确认后才会写入。",),
+            yield stage("confirmation_required", "请确认操作", **proposal)
+            return AgentResult(chunks=("请查看并确认操作，确认后才会写入。",),
                                pending_run_id=proposal["run_id"], tool_trace=tuple(_FrozenTrace(t) for t in trace))
         pending = [_pending_result(request) for request in requests]
         if _fit_trace(base, [*exchanges, (requests, pending)]) is None:
@@ -480,17 +475,10 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             yield stage("agent_tools", "正在" + "、".join(labels[name] for name in names) + "…",
                         tools=names, current=step, total=settings.agent_max_steps)
         exam_guard.guard_output(db)
-        if "create_study_course" in names and not course_time_reserved:
-            # Reserve course generation time once while preserving the final reply budget.
-            extension = max(0.0, time.monotonic() + COURSE_CREATE_TOOL_TIMEOUT_SECONDS - planning_deadline)
-            planning_deadline += extension
-            deadline += extension
-            course_time_reserved = True
         batch_stages = []
         results, durations = _run_batch(requests, pending, planning_deadline, budget=budget, user_id=user_id,
                                        factory=factory, scope=scope, config=harness_config,
-                                       on_stage=batch_stages.append,
-                                       course_turn=CourseTurn(question or "", session_id))
+                                       on_stage=batch_stages.append)
         exam_guard.guard_output(db)
         for event in batch_stages:
             if on_stage is not None:

@@ -163,6 +163,11 @@ export interface DrillGrade {
 export interface AgentConfirmationPreview {
   path?: string;
   diff?: string;
+  target_label?: string;
+  changes?: Record<string, unknown>;
+  reversible?: boolean;
+  replaces_entire_outline?: boolean;
+  current_lessons?: Array<{ lesson_id: string; title: string }>;
   expected_version?: string;
   result_hash?: string;
 }
@@ -182,18 +187,58 @@ export interface AgentRunVerification {
   path?: string;
   content_hash?: string;
   summary?: string;
+  result?: Record<string, unknown>;
+}
+
+export interface AgentRunEvent {
+  id?: string;
+  seq: number;
+  event_type: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface AgentRunStep {
+  step_id: string;
+  seq: number;
+  tool_name: string;
+  status: string;
+  entity_ref?: string;
+  confirmation_status?: string;
+  verification?: AgentRunVerification | null;
+}
+
+export interface AgentRunSummary {
+  run_id: string;
+  session_id: string;
+  message_id?: string | null;
+  goal: string;
+  status: string;
+  summary?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentRunDetail extends AgentRunSummary {
+  steps: AgentRunStep[];
+  events: AgentRunEvent[];
+  confirmation_status?: string | null;
+  verification?: AgentRunVerification | null;
 }
 
 export interface AgentRunActionResult {
   status: string;
-  events?: { id: string; seq: number; event_type: string; payload?: Record<string, unknown> }[];
+  events?: AgentRunEvent[];
   verification?: AgentRunVerification | null;
 }
 
 export interface ChatMessage {
   client_turn_id?: string | null;
   saved_targets?: ("note" | "knowledge_point")[];
+  run_id?: string | null;
+  run_status?: string | null;
+  confirmation_status?: string | null;
   confirmation_required?: AgentConfirmationRequired | null;
+  verification?: AgentRunVerification | null;
   id: string;
   session_id: string;
   role: "user" | "assistant";

@@ -33,6 +33,7 @@ from ...schemas.ai_assistant import (
     SearchKnowledgePointsArgs,
     StrictArgs,
 )
+from .action_policy import POLICIES
 from .ai_contract import (
     CODE_FORBIDDEN,
     CODE_INTERNAL,
@@ -41,7 +42,6 @@ from .ai_contract import (
     CODE_TIMEOUT,
     CODE_TOOL_NOT_FOUND,
     CODE_UNAVAILABLE,
-    COURSE_CREATE_TOOL_TIMEOUT_SECONDS,
     MAX_RESULT_BYTES,
     STATUS_EMPTY,
     STATUS_OK,
@@ -111,7 +111,6 @@ _EXECUTOR_WORKERS = 4
 MAX_DEBUG_BUDGETS = 64
 MAX_WEAK_REASONS = 3
 _EXECUTOR = ThreadPoolExecutor(max_workers=_EXECUTOR_WORKERS, thread_name_prefix="ai-tool")
-_COURSE_DISPATCH_SLOT = threading.BoundedSemaphore(1)
 _BUDGETS: dict[tuple[str, str], ToolBudget] = {}
 _BUDGET_LOCK = threading.Lock()
 
@@ -299,7 +298,11 @@ TOOLS: dict[str, Tool] = {
     )},
 }
 
-_COURSE_EDIT_TOOLS = {definition[0] for definition in ai_tool_docs.COURSE_EDIT_TOOL_DEFINITIONS}
+# The public tool registry must also fail closed for direct handler consumers.
+_ACTION_HANDLERS = {name: TOOLS[name].handler for name in POLICIES}
+for _name in POLICIES:
+    TOOLS[_name].handler = ai_tool_workspace.require_confirmation
+
 _SCOPED_TOOLS = {"list_knowledge_points", "search_chunks", "get_wisdom_status", "get_paper_summary", "get_topic_snapshot",
                  *(definition[0] for definition in ai_tool_docs.TOOL_DEFINITIONS)}
 
@@ -335,15 +338,11 @@ def reset_budgets() -> None:
 
 def _execute(tool: Tool, args: StrictArgs, user_id: str, session_factory=None,
              chunk_scope: ChunkScope | None = None, deadline: float | None = None,
-             llm_override=None, role: str = "member", course_turn=None) -> ToolOutput:
+             llm_override=None, role: str = "member") -> ToolOutput:
     factory = session_factory or _session_factory()
     with bind_user_context(user_id, role, llm_override=llm_override), factory() as session:
         try:
-            if tool.name == "create_study_course":
-                return tool.handler(session, user_id, args, scope=chunk_scope, deadline=deadline, course_turn=course_turn)
-            if tool.name in _COURSE_EDIT_TOOLS or tool.name in {
-                "verify_math", "run_code_sandbox", "save_text_to_library", "web_search",
-            }:
+            if tool.name in {"verify_math", "run_code_sandbox", "web_search"}:
                 return tool.handler(session, user_id, args, deadline=deadline)
             if tool.name in _SCOPED_TOOLS and chunk_scope is not None:
                 return tool.handler(session, user_id, args, scope=chunk_scope)
@@ -412,32 +411,18 @@ def call(name: str, arguments: Any, *, user_id: str,
         _LOGGER.info("AI 工具参数不合法: %s %s", name, validation_message(exc))
         return _failure(name, started, as_of, CODE_INVALID_ARGS,
                         args_hash, user_id, budget)
-    course_job = name == "create_study_course"
-    if course_job:
-        if timeout is None:
-            timeout = COURSE_CREATE_TOOL_TIMEOUT_SECONDS
-        effective_timeout = normalize_timeout(timeout, max_timeout=COURSE_CREATE_TOOL_TIMEOUT_SECONDS)
-    else:
-        if timeout is None and name == "web_search":
-            timeout = WEB_SEARCH_TIMEOUT_SECONDS
-        effective_timeout = normalize_timeout(timeout)
-    if course_job and not _COURSE_DISPATCH_SLOT.acquire(blocking=False):
-        return _failure(name, started, as_of, CODE_UNAVAILABLE, args_hash, user_id, budget)
+    if name in POLICIES:
+        return _failure(name, started, as_of, CODE_FORBIDDEN, args_hash, user_id, budget)
+    if timeout is None and name == "web_search":
+        timeout = WEB_SEARCH_TIMEOUT_SECONDS
+    effective_timeout = normalize_timeout(timeout)
     deadline = time.monotonic() + effective_timeout
     # Math has its own nonwaiting admission and cancellable subprocess deadline.
     # It can report a busy slot even when the shared tool executor is saturated.
     future = None
-    try:
-        if name != "verify_math":
-            future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
-                                      deadline, bound_user_llm_override(), current_user_role(), course_turn)
-    except BaseException:
-        if course_job:
-            _COURSE_DISPATCH_SLOT.release()
-        raise
-    if course_job:
-        # A response timeout may leave the synchronous worker running.
-        future.add_done_callback(lambda _: _COURSE_DISPATCH_SLOT.release())
+    if name != "verify_math":
+        future = _EXECUTOR.submit(_execute, tool, args, user_id, session_factory, chunk_scope,
+                                  deadline, bound_user_llm_override(), current_user_role())
     try:
         output = (future.result(timeout=effective_timeout) if future is not None else
                   _execute(tool, args, user_id, session_factory, chunk_scope, deadline,

@@ -103,10 +103,14 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           onEditMessage={canEdit ? actions.onEditMessage : undefined} onOpenCitation={citationHandler} />
       </CanvasPreviewContext.Provider>
       {draftIds.map(draftId => <CourseSpecConfirmCard key={draftId} draftId={draftId} disabled={actionsDisabled} />)}
-      {message.role === "assistant" && !streaming && message.confirmation_required && (
+      {message.role === "assistant" && !streaming && (message.confirmation_required || message.run_id) && (
         <RunActionCard
-          key={message.confirmation_required.confirmation_id}
+          key={message.confirmation_required?.confirmation_id || message.run_id || message.id}
           confirmation={message.confirmation_required}
+          runId={message.run_id}
+          runStatus={message.run_status}
+          confirmationStatus={message.confirmation_status}
+          verification={message.verification}
           disabled={actionsDisabled}
         />
       )}
