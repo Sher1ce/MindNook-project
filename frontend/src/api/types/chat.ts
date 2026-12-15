@@ -221,6 +221,9 @@ export interface AgentRunSummary {
 export interface AgentRunDetail extends AgentRunSummary {
   steps: AgentRunStep[];
   events: AgentRunEvent[];
+  pending_confirmation?: AgentConfirmationRequired | null;
+  steps_total?: number;
+  steps_completed?: number;
   confirmation_status?: string | null;
   verification?: AgentRunVerification | null;
 }
@@ -229,11 +232,14 @@ export interface AgentRunActionResult {
   status: string;
   events?: AgentRunEvent[];
   verification?: AgentRunVerification | null;
+  next_confirmation?: AgentConfirmationRequired | null;
 }
 
 export interface ChatMessage {
   client_turn_id?: string | null;
   saved_targets?: ("note" | "knowledge_point")[];
+  steps_total?: number | null;
+  steps_completed?: number | null;
   run_id?: string | null;
   run_status?: string | null;
   confirmation_status?: string | null;

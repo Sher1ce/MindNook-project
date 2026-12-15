@@ -23,25 +23,124 @@ def transaction(db):
         raise
 
 
-def propose(db, session_id, user_id, goal, tool, args, *, restricted=False, scope=None):
+def propose(db, session_id, user_id, goal, tool, args, **options):
+    return propose_plan(db, session_id, user_id, goal, [dict(tool_name=tool, args=args)], **options)
+
+
+def _prepare(db, user, tool, args, restricted=False, scope=None):
+    policy = enforce(db, tool, restricted)
+    if policy.verifier == "database":
+        return action_database.prepare(db, user, tool, args, policy, scope)
+    path = args["path"]
+    before = check.read(path, user)
+    return args, before, tools.preview(path, before, tools.render(tool, args, before))
+
+
+def _refresh(step, args, before, preview):
+    step.args_hash = action_confirm.digest(args)
+    step.snapshot = before
+    step.result_hash = preview["result_hash"]
+    step.entity_ref = preview.get("path", preview.get("target_label"))
+
+
+def _issue(db, run, step, args, preview):
+    run.status = step.status = "waiting_confirmation"
+    c = action_confirm.issue(db, run, step, args, preview)
+    return store.emit(db, run, step, "confirmation_required", confirmation_id=c.id,
+                      action_id=c.action_id, preview=preview, expires_at=c.expires_at.isoformat() + "Z")
+
+
+def propose_plan(db, session_id, user_id, goal, steps_spec, *, restricted=False, scope=None):
+    from ...models import AgentRun, new_id
+    if not steps_spec:
+        raise HTTPException(422, "Empty plan")
     with transaction(db):
-        policy = enforce(db, tool, restricted)
         store.check_session(db, session_id, user_id)
-        if policy.verifier == "database":
-            args, before, preview = action_database.prepare(db, user_id, tool, args, policy, scope)
-            path = preview["target_label"]
-        else:
-            path = args["path"]
-            before = check.read(path, user_id)
-            after = tools.render(tool, args, before)
-            preview = tools.preview(path, before, after)
-        run, step = store.start(db, session_id, user_id, goal, tool, path, action_confirm.digest(args),
-                                before, preview["result_hash"])
-        c = action_confirm.issue(db, run, step, args, preview)
-        event = store.emit(db, run, step, "confirmation_required", confirmation_id=c.id,
-                           action_id=c.action_id, preview=preview, expires_at=c.expires_at.isoformat() + "Z")
+        run = AgentRun(session_id=session_id, user_id=user_id, goal=goal, status="waiting_confirmation")
+        db.add(run)
+        db.flush()
+        queued = {}
+        for seq, spec in enumerate(steps_spec, 1):
+            tool = spec["tool_name"]
+            args, before, preview = _prepare(db, user_id, tool, spec["args"], restricted, scope)
+            step = AgentStep(id=new_id(), run_id=run.id, seq=seq, tool_name=tool,
+                             status="pending", idempotency_key=new_id())
+            _refresh(step, args, before, preview)
+            if seq == 1:
+                first = _issue(db, run, step, args, preview)
+            else:
+                db.add(step)
+                queued[step.id] = dict(args=args, preview=preview)
+        if queued:
+            run.budget_json = {"queued": queued}
         db.commit()
-        return event["payload"]
+        return first["payload"]
+
+
+def _activate(db, run, step, args):
+    from types import SimpleNamespace
+    if action_confirm.digest(args) != step.args_hash:
+        raise HTTPException(409, "Invalid step arguments")
+    database = enforce(db, step.tool_name).verifier == "database"
+    scope = SimpleNamespace(subject_id=None, document_ids=args.get("allowed_ids"))
+    bound, before, preview = _prepare(db, run.user_id, step.tool_name,
+                                      args["changes"] if database else args, scope=scope)
+    if action_confirm.digest(bound) != step.args_hash:
+        raise HTTPException(409, "Changed step arguments")
+    _refresh(step, bound, before, preview)
+    return _issue(db, run, step, bound, preview)
+
+
+def _finish(db, run, step, events, receipt):
+    following = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.seq == step.seq + 1))
+    next_confirmation = None
+    if following:
+        if following.status != "pending":
+            raise HTTPException(409, "Invalid plan order")
+        try:
+            event = _activate(db, run, following, run.budget_json["queued"][following.id]["args"])
+        except (HTTPException, workspace.WorkspaceError):
+            run.status = following.status = "failed"
+            event = store.emit(db, run, following, "step_failed")
+        else:
+            next_confirmation = event["payload"]
+        events.append(event)
+    elif step.seq > 1:
+        run.summary = f"{step.seq}/{step.seq} steps verified"
+        events.append(store.emit(db, run, step, "run_completed", summary=run.summary))
+    response = dict(status=run.status, events=events, verification=receipt)
+    if run.budget_json.get("queued"):
+        response["next_confirmation"] = next_confirmation
+    db.commit()
+    return response
+
+
+def retry(db, run_id, step_id):
+    from ...models import now
+    with transaction(db):
+        run = store.owned(db, run_id)
+        step = db.get(AgentStep, step_id)
+        if not step or step.run_id != run.id:
+            raise HTTPException(404, "Step unavailable")
+        enforce(db, step.tool_name)
+        c = db.scalar(select(AgentConfirmation).where(AgentConfirmation.step_id == step.id))
+        expired = (c and c.status == "pending" and c.expires_at <= now()
+                   and step.status == run.status == "waiting_confirmation")
+        if not expired and not (step.status == run.status == "failed"):
+            raise HTTPException(409, "Retry unavailable")
+        if c:
+            if (c.run_id != run.id or c.user_id != run.user_id or c.session_id != run.session_id
+                    or c.tool_name != step.tool_name or c.consumed_at):
+                raise HTTPException(409, "Invalid confirmation")
+            args = c.args_json
+            db.delete(c)
+            db.flush()
+        else:
+            args = run.budget_json["queued"][step.id]["args"]
+        events = [store.emit(db, run, step, "step_retried")]
+        events.append(_activate(db, run, step, args))
+        db.commit()
+        return dict(status="waiting_confirmation", events=events, next_confirmation=events[-1]["payload"])
 
 
 def _write(path, user_id, content):
@@ -51,8 +150,30 @@ def _write(path, user_id, content):
         workspace.write_file(path, content, user_id)
 
 
+@contextmanager
+def _record_failure(db, run_id, token):
+    """Only a validated multi-step approval may leave a retryable breakpoint."""
+    attempted = []
+    try:
+        yield attempted
+    except (HTTPException, workspace.WorkspaceError):
+        if attempted:
+            db.rollback()
+            with transaction(db):
+                run = store.owned(db, run_id)
+                c = db.get(AgentConfirmation, token)
+                # Another approver may have won while the writer lock was released.
+                if (c and c.run_id == run.id and c.step_id == attempted[0] and c.status == "pending"
+                        and run.status == "waiting_confirmation"):
+                    step = db.get(AgentStep, c.step_id)
+                    run.status = step.status = c.status = "failed"
+                    store.emit(db, run, step, "step_failed")
+                    db.commit()
+        raise
+
+
 def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
-    with ExitStack() as mirrors, transaction(db):
+    with ExitStack() as mirrors, transaction(db), _record_failure(db, run_id, token) as attempted:
         run = store.owned(db, run_id)
         undo = undo_step is not None
         if undo:
@@ -73,12 +194,18 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
             step, c = action_confirm.consume(db, run, token, cancel)
             if cancel:
                 run.status = step.status = "cancelled"
+                for future in db.scalars(select(AgentStep).where(
+                        AgentStep.run_id == run.id, AgentStep.status == "pending")):
+                    future.status = "cancelled"
                 event = store.emit(db, run, step, "cancelled")
                 db.commit()
                 return dict(status="cancelled", events=[event])
-            if enforce(db, step.tool_name).verifier == "database":
+            policy = enforce(db, step.tool_name)
+            if run.budget_json.get("queued"):
+                attempted.append(step.id)
+            if policy.verifier == "database":
                 mirror = (run.user_id, step.tool_name, c.args_json["changes"])
-                response = action_database.execute(db, run, step, c)
+                response = action_database.execute(db, run, step, c, _finish)
                 if mirror[1] in ("remember_learner_memory", "save_note_or_card_draft"):
                     mirrors.callback(action_database.sync_mirror, db, *mirror)
                 return response
@@ -100,6 +227,8 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
             run.status = step.status = state
             events = [store.emit(db, run, step, "artifact_changed", path=path, hash=result, undo=undo),
                       store.emit(db, run, step, "verification_result", **receipt)]
+            if not undo:
+                return _finish(db, run, step, events, receipt)
             db.commit()
         except Exception:
             if check.version(check.read(path, user)) == result:

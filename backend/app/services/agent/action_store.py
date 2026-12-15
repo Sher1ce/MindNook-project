@@ -1,6 +1,7 @@
 """Run-scoped persistence. Mutations are serialized by the executor."""
 from fastapi import HTTPException
 from sqlalchemy import select, func
+from sqlalchemy.orm import load_only, defer
 from ...models import AgentConfirmation, AgentRun, AgentStep, AgentEvent, ChatSession, now
 from ..platform.auth_context import current_user_id
 
@@ -17,15 +18,6 @@ def owned(db, run_id):
         raise HTTPException(404, "Run unavailable")
     check_session(db, run.session_id, run.user_id)
     return run
-
-
-def start(db, session_id, user_id, goal, tool, path, fingerprint, snapshot, result_hash):
-    run = AgentRun(session_id=session_id, user_id=user_id, goal=goal, status="waiting_confirmation")
-    db.add(run)
-    db.flush()
-    step = AgentStep(run_id=run.id, seq=1, tool_name=tool, args_hash=fingerprint,
-                     status=run.status, entity_ref=path, snapshot=snapshot, result_hash=result_hash)
-    return run, step
 
 
 def metadata(run):
@@ -48,37 +40,63 @@ def _status(c):
     return "expired" if c.status == "pending" and c.expires_at <= now() else c.status
 
 
+def _steps(db, ids):
+    return db.execute(select(AgentStep, AgentConfirmation).options(
+        load_only(AgentStep.id, AgentStep.run_id, AgentStep.seq, AgentStep.status,
+                  AgentStep.tool_name, AgentStep.entity_ref),
+        load_only(AgentConfirmation.id, AgentConfirmation.status, AgentConfirmation.expires_at)
+    ).join(
+        AgentRun, AgentRun.id == AgentStep.run_id).outerjoin(
+        AgentConfirmation, (AgentConfirmation.step_id == AgentStep.id)
+        & (AgentConfirmation.run_id == AgentRun.id) & (AgentConfirmation.user_id == AgentRun.user_id)
+    ).where(AgentRun.id.in_(ids)).order_by(AgentStep.seq))
+
+
 def describe(db, run):
     timeline = events(db, run, 0)
     receipts = {e["payload"]["step_id"]: e["payload"] for e in timeline if e["event_type"] == "verification_result"}
     steps = []
-    for step, c in db.execute(select(AgentStep, AgentConfirmation).join(
-            AgentConfirmation, AgentConfirmation.step_id == AgentStep.id).where(
-            AgentStep.run_id == run.id, AgentConfirmation.run_id == run.id,
-            AgentConfirmation.user_id == run.user_id).order_by(AgentStep.seq)):
+    pending = status = verification = None
+    for step, c in _steps(db, [run.id]):
         steps.append(dict(step_id=step.id, seq=step.seq, tool_name=step.tool_name, status=step.status,
-                          entity_ref=step.entity_ref, confirmation_status=_status(c),
+                          entity_ref=step.entity_ref, confirmation_status=_status(c) if c else None,
                           verification=receipts.get(step.id)))
-    return dict(**metadata(run), steps=steps, events=timeline,
-                confirmation_status=steps[-1]["confirmation_status"] if steps else None,
-                verification=steps[-1]["verification"] if steps else None)
+        if step.status != "pending":
+            status = _status(c) if c else None
+            verification = receipts.get(step.id)
+        if c and _status(c) == "pending" and run.status == "waiting_confirmation":
+            pending = next((e["payload"] for e in reversed(timeline)
+                            if e["payload"].get("confirmation_id") == c.id), None)
+    return dict(**metadata(run), steps=steps, events=timeline, pending_confirmation=pending,
+                steps_total=len(steps), steps_completed=sum(s["status"] == "completed" for s in steps),
+                confirmation_status=status, verification=verification)
 
 
 def message_states(db, session):
-    states = {}
-    rows = db.execute(select(AgentRun, AgentConfirmation, AgentEvent).join(
-        AgentConfirmation, AgentConfirmation.run_id == AgentRun.id).join(
-        AgentEvent, AgentEvent.step_id == AgentConfirmation.step_id).where(
+    runs = {r.id: r for r in db.scalars(select(AgentRun).options(defer(AgentRun.budget_json)).where(
         AgentRun.session_id == session.id, AgentRun.user_id == current_user_id(),
-        AgentRun.message_id.is_not(None), AgentConfirmation.user_id == AgentRun.user_id,
-        AgentEvent.run_id == AgentRun.id, AgentEvent.event_type.in_(("confirmation_required", "verification_result"))
-    ).order_by(AgentEvent.seq))
-    for run, c, event in rows:
+        AgentRun.message_id.is_not(None)))}
+    if not runs:
+        return {}
+    states = {}
+    active = {}
+    for step, c in _steps(db, list(runs)):
+        run = runs[step.run_id]
         state = states.setdefault(run.message_id, dict(run_id=run.id, run_status=run.status,
-                                                       confirmation_status=_status(c)))
+                                                       steps_total=0, steps_completed=0))
+        state["steps_total"] += 1
+        state["steps_completed"] += int(step.status == "completed")
+        if step.status != "pending":
+            state["confirmation_status"] = _status(c) if c else None
+        if c and _status(c) == "pending" and run.status == "waiting_confirmation":
+            active[run.id] = c.id
+    for event in db.scalars(select(AgentEvent).where(
+            AgentEvent.run_id.in_(list(runs)), AgentEvent.event_type.in_(
+                ("confirmation_required", "verification_result"))).order_by(AgentEvent.seq)):
+        state = states[runs[event.run_id].message_id]
         if event.event_type == "verification_result":
             state["verification"] = event.payload_json
-        elif _status(c) == "pending" and run.status == "waiting_confirmation":
+        elif event.payload_json["confirmation_id"] == active.get(event.run_id):
             state["confirmation_required"] = event.payload_json
     return states
 
@@ -105,4 +123,4 @@ def pending_for_message(db, assistant):
                      .where(AgentRun.message_id == assistant.id, AgentRun.session_id == assistant.session_id,
                             AgentRun.user_id == current_user_id(), AgentRun.status == "waiting_confirmation",
                             AgentConfirmation.expires_at > now(), AgentConfirmation.status == "pending",
-                            AgentEvent.event_type == "confirmation_required"))
+                            AgentEvent.event_type == "confirmation_required").order_by(AgentEvent.seq.desc()))

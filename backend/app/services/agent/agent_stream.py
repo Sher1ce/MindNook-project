@@ -172,10 +172,13 @@ def final_chunks(answer, check_viz, guard_output, consolidate, *, fallback):
 
 
 def propose_action(requests, db, session_id, user_id, goal, restricted, scope=None):
-    """Pause before dispatch. Never execute sibling calls from a mutation batch."""
+    """Collect validated writes without dispatching any sibling tools."""
     from .action_policy import POLICIES
-    from .action_executor import propose
-    for request in requests:
-        if not request.error and request.call.name in POLICIES:
-            return propose(db, session_id, user_id, goal, request.call.name,
-                           request.arguments, restricted=restricted, scope=scope)
+    from .action_executor import propose, propose_plan
+    writes = [r for r in requests if not r.error and r.call.name in POLICIES]
+    if len(writes) == 1:
+        return propose(db, session_id, user_id, goal, writes[0].call.name,
+                       writes[0].arguments, restricted=restricted, scope=scope)
+    if writes:
+        specs = [dict(tool_name=r.call.name, args=r.arguments) for r in writes]
+        return propose_plan(db, session_id, user_id, goal, specs, restricted=restricted, scope=scope)

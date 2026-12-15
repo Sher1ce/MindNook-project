@@ -105,12 +105,14 @@ export const ChatMessageItem = memo(function ChatMessageItem({
       {draftIds.map(draftId => <CourseSpecConfirmCard key={draftId} draftId={draftId} disabled={actionsDisabled} />)}
       {message.role === "assistant" && !streaming && (message.confirmation_required || message.run_id) && (
         <RunActionCard
-          key={message.confirmation_required?.confirmation_id || message.run_id || message.id}
+          key={message.run_id || message.confirmation_required?.run_id || message.id}
           confirmation={message.confirmation_required}
           runId={message.run_id}
           runStatus={message.run_status}
           confirmationStatus={message.confirmation_status}
           verification={message.verification}
+          stepsTotal={message.steps_total}
+          stepsCompleted={message.steps_completed}
           disabled={actionsDisabled}
         />
       )}

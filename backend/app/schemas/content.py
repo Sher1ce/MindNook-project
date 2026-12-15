@@ -428,6 +428,8 @@ class ChatToolTrace(Output):
 
 
 class MessageOut(WebSearchStatus):
+    steps_total: int | None = None
+    steps_completed: int | None = None
     run_id: str | None = None
     run_status: str | None = None
     confirmation_status: str | None = None

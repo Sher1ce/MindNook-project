@@ -59,4 +59,6 @@ export const chatApi = {
     request<AgentRunActionResult>(`/agent/runs/${id(runId)}/cancel`, json("POST", {})),
   undoAgentRun: (runId: string, stepId: string) =>
     request<AgentRunActionResult>(`/agent/runs/${id(runId)}/undo`, json("POST", { step_id: stepId })),
+  retryAgentRun: (runId: string, stepId: string) =>
+    request<AgentRunActionResult>(`/agent/runs/${id(runId)}/retry`, json("POST", { step_id: stepId })),
 };

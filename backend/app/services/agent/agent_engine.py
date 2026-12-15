@@ -459,6 +459,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                     request = replace(request, error=_ALREADY_CALLED)
                 seen.add(request.fingerprint)
             requests.append(request)
+        # Preserve model order across all writes in this batch.
         proposal = propose_action(requests, db, session_id, user_id, learner_text, restricted, scope)
         if proposal:
             guard_output()

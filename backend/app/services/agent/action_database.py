@@ -148,7 +148,7 @@ def _dispatch(db, run, name, tool, args, bound):
     return tool(db, run.user_id, args, **kwargs).data
 
 
-def execute(db, run, step, confirmation):
+def execute(db, run, step, confirmation, finish):
     from .ai_tools import TOOLS, _ACTION_HANDLERS
     user, name, bound = run.user_id, step.tool_name, confirmation.args_json
     changes = bound["changes"]
@@ -180,14 +180,13 @@ def execute(db, run, step, confirmation):
                        result_hash=step.result_hash, result=data)
         events = [store.emit(db, run, step, "artifact_changed", target_label=step.entity_ref),
                   store.emit(db, run, step, "verification_result", **receipt)]
-        db.commit()
+        return finish(db, run, step, events, receipt)
     except ToolError as exc:
         raise HTTPException(422, exc.message) from exc
     except Exception:
         if file:
             file.unlink(missing_ok=True)
         raise
-    return dict(status="completed", events=events, verification=receipt)
 
 
 def sync_mirror(db, user, name, changes):

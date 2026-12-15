@@ -16,7 +16,7 @@ class Confirm(BaseModel):
     decision: Literal["approve", "cancel"]
 
 
-class Undo(BaseModel):
+class StepRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     step_id: str
 
@@ -51,5 +51,10 @@ def cancel(run_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{run_id}/undo")
-def undo(run_id: str, body: Undo, db: Session = Depends(get_db)):
+def undo(run_id: str, body: StepRequest, db: Session = Depends(get_db)):
     return action_executor.execute(db, run_id, undo_step=body.step_id)
+
+
+@router.post("/{run_id}/retry")
+def retry(run_id: str, body: StepRequest, db: Session = Depends(get_db)):
+    return action_executor.retry(db, run_id, body.step_id)

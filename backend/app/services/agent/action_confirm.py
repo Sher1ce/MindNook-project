@@ -18,7 +18,7 @@ def binding(c):
 
 
 def issue(db, run, step, args, preview):
-    step.id = new_id()
+    step.id = step.id or new_id()
     c = AgentConfirmation(id=new_id(), run_id=run.id, step_id=step.id, user_id=run.user_id,
                           session_id=run.session_id, action_id=new_id(), tool_name=step.tool_name,
                           args_json=args, args_hash=digest(args), expected_version=preview["expected_version"],

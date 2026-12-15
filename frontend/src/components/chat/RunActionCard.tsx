@@ -9,18 +9,19 @@ import {
   ExternalLink,
   FileDiff,
   History,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
-import type { AgentConfirmationRequired, AgentRunEvent, AgentRunVerification } from "../../api/types";
+import type { AgentConfirmationRequired, AgentRunEvent, AgentRunStep, AgentRunVerification } from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { useToast } from "../Toast";
 
-type ActionCardState = "pending" | "approved" | "cancelled" | "undone" | "expired";
+type ActionCardState = "pending" | "approved" | "cancelled" | "undone" | "expired" | "failed";
 
 const TOOL_LABELS: Record<string, string> = {
   workspace_write: "写入工作区文件",
@@ -40,9 +41,11 @@ const EVENT_LABELS: Record<string, string> = {
   confirmation_required: "生成预览，等待确认",
   action_approved: "已确认执行",
   action_cancelled: "已取消操作",
+  cancelled: "已取消操作",
   execution_started: "正在执行写入",
   verification_result: "已完成回读校验",
   action_undone: "已撤销并恢复原内容",
+  step_retried: "正在重试该步骤",
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -68,10 +71,12 @@ function deriveInitialState(
   hasPendingConfirmation?: boolean,
 ): ActionCardState {
   if (runStatus === "undone") return "undone";
-  if (confirmationStatus === "approved" || runStatus === "completed") return "approved";
-  if (confirmationStatus === "cancelled" || runStatus === "cancelled") return "cancelled";
+  if (runStatus === "failed") return "failed";
   if (confirmationStatus === "expired") return "expired";
-  return hasPendingConfirmation ? "pending" : "approved";
+  if (confirmationStatus === "cancelled" || runStatus === "cancelled") return "cancelled";
+  if (hasPendingConfirmation) return "pending";
+  if (confirmationStatus === "approved" || runStatus === "completed") return "approved";
+  return "approved";
 }
 
 function formatChangeValue(val: unknown): string {
@@ -111,6 +116,8 @@ export function RunActionCard({
   runStatus,
   confirmationStatus,
   verification: initialVerification,
+  stepsTotal: initialStepsTotal,
+  stepsCompleted: initialStepsCompleted,
   disabled = false,
 }: {
   confirmation?: AgentConfirmationRequired | null;
@@ -118,10 +125,13 @@ export function RunActionCard({
   runStatus?: string | null;
   confirmationStatus?: string | null;
   verification?: AgentRunVerification | null;
+  stepsTotal?: number | null;
+  stepsCompleted?: number | null;
   disabled?: boolean;
 }) {
   const toast = useToast();
-  const effectiveRunId = confirmation?.run_id || runId || "";
+  const [activeConfirmation, setActiveConfirmation] = useState<AgentConfirmationRequired | null>(confirmation ?? null);
+  const effectiveRunId = activeConfirmation?.run_id || runId || "";
   const [state, setState] = useState<ActionCardState>(() =>
     deriveInitialState(runStatus, confirmationStatus, Boolean(confirmation)),
   );
@@ -130,39 +140,58 @@ export function RunActionCard({
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [events, setEvents] = useState<AgentRunEvent[]>([]);
+  const [steps, setSteps] = useState<AgentRunStep[]>([]);
+  const [stepsTotal, setStepsTotal] = useState<number>(initialStepsTotal ?? 1);
+  const [stepsCompleted, setStepsCompleted] = useState<number>(initialStepsCompleted ?? 0);
   const [loadedStepId, setLoadedStepId] = useState<string | null>(confirmation?.step_id ?? null);
   const [loadedToolName, setLoadedToolName] = useState<string>(confirmation?.tool_name ?? "");
   const [loadedTarget, setLoadedTarget] = useState<string>("");
   const [verification, setVerification] = useState<AgentRunVerification | null>(initialVerification ?? null);
   const [error, setError] = useState("");
 
-  const preview = confirmation?.preview;
-  const toolName = confirmation?.tool_name || loadedToolName;
-  const isWorkspace = Boolean(preview?.path) || toolName === "workspace_write" || toolName === "workspace_patch";
+  const preview = activeConfirmation?.preview;
+  const toolName = activeConfirmation?.tool_name || loadedToolName;
+  const isWorkspace = Boolean(preview?.path) || (!preview?.target_label && (toolName === "workspace_write" || toolName === "workspace_patch"));
   const reversible = preview?.reversible !== undefined ? preview.reversible : isWorkspace;
-  const path = preview?.path || verification?.path || loadedTarget;
+  const path = activeConfirmation ? (preview?.path || "") : (verification?.path || loadedTarget);
   const titleText = path || preview?.target_label || TOOL_LABELS[toolName] || "执行记录";
   const diff = preview?.diff || "";
   const changes = preview?.changes && typeof preview.changes === "object" ? Object.entries(preview.changes) : [];
   const hasPreviewBody = Boolean(diff || changes.length > 0);
   const workspaceUrl = path ? `/notes/archive?tab=workspace&file=${encodeURIComponent(path)}` : "";
   const verifiedHash = verification?.content_hash;
+  const isMultiStep = stepsTotal > 1;
+  const activeStepNumber = Math.min(stepsCompleted + (state === "pending" ? 1 : 0), stepsTotal);
+
+  async function loadRunDetail() {
+    if (!effectiveRunId) return null;
+    const detail = await api.agentRun(effectiveRunId);
+    setEvents(detail.events ?? []);
+    if (detail.steps?.length) {
+      setSteps(detail.steps);
+      const targetStep =
+        detail.steps.find((s) => s.status === "waiting_confirmation" || s.status === "failed") ||
+        detail.steps[detail.steps.length - 1];
+      if (targetStep) {
+        setLoadedStepId(targetStep.step_id);
+        setLoadedToolName(targetStep.tool_name);
+        if (targetStep.entity_ref) setLoadedTarget(targetStep.entity_ref);
+      }
+    }
+    if (typeof detail.steps_total === "number") setStepsTotal(detail.steps_total);
+    if (typeof detail.steps_completed === "number") setStepsCompleted(detail.steps_completed);
+    if (detail.verification && !verification) setVerification(detail.verification);
+    if (detail.pending_confirmation && !activeConfirmation) setActiveConfirmation(detail.pending_confirmation);
+    return detail;
+  }
 
   async function toggleTimeline() {
     const next = !timelineOpen;
     setTimelineOpen(next);
-    if (!next || !effectiveRunId || events.length > 0 || timelineLoading) return;
+    if (!next || !effectiveRunId || timelineLoading || (events.length > 0 && (!isMultiStep || steps.length > 0))) return;
     setTimelineLoading(true);
     try {
-      const detail = await api.agentRun(effectiveRunId);
-      setEvents(detail.events ?? []);
-      const lastStep = detail.steps?.[detail.steps.length - 1];
-      if (lastStep) {
-        setLoadedStepId(lastStep.step_id);
-        setLoadedToolName(lastStep.tool_name);
-        if (lastStep.entity_ref) setLoadedTarget(lastStep.entity_ref);
-      }
-      if (detail.verification && !verification) setVerification(detail.verification);
+      await loadRunDetail();
     } catch {
       const res = await api.agentRunEvents(effectiveRunId).catch(() => ({ events: [] }));
       setEvents(res.events ?? []);
@@ -172,19 +201,31 @@ export function RunActionCard({
   }
 
   async function handleConfirm(decision: "approve" | "cancel") {
-    if (!confirmation || busy || disabled || state !== "pending") return;
+    if (!activeConfirmation || busy || disabled || state !== "pending") return;
     setBusy(true);
     setError("");
     try {
-      const res = await api.confirmAgentRun(confirmation.run_id, confirmation.confirmation_id, decision);
-      if (res.events?.length) setEvents(res.events);
+      const res = await api.confirmAgentRun(activeConfirmation.run_id, activeConfirmation.confirmation_id, decision);
+      if (res.events?.length) setEvents((prev) => [...prev, ...res.events!]);
       if (decision === "approve") {
-        setState("approved");
         if (res.verification) setVerification(res.verification);
         if (isWorkspace && path) {
           window.dispatchEvent(new CustomEvent("mindnook:workspace-changed", { detail: { path } }));
         }
-        toast(`已执行「${titleText}」并通过回读校验`, "success");
+        setStepsCompleted((prev) => Math.min(prev + 1, stepsTotal));
+        if (res.next_confirmation) {
+          setActiveConfirmation(res.next_confirmation);
+          setLoadedStepId(res.next_confirmation.step_id);
+          setLoadedToolName(res.next_confirmation.tool_name);
+          setLoadedTarget("");
+          setVerification(null);
+          setState("pending");
+          setExpanded(true);
+          toast(`已完成「${titleText}」，请确认下一步`, "success");
+        } else {
+          setState("approved");
+          toast(`已执行「${titleText}」并通过回读校验`, "success");
+        }
       } else {
         setState("cancelled");
         toast("已取消本次操作");
@@ -198,14 +239,44 @@ export function RunActionCard({
     }
   }
 
+  async function handleRetry() {
+    if (!effectiveRunId || busy || disabled) return;
+    setBusy(true);
+    setError("");
+    try {
+      let stepId = activeConfirmation?.step_id || loadedStepId;
+      if (!stepId) {
+        const detail = await loadRunDetail();
+        stepId = detail?.steps?.find((s) => s.status !== "completed")?.step_id ?? null;
+      }
+      if (!stepId) throw new Error("未找到可重试的步骤");
+      const res = await api.retryAgentRun(effectiveRunId, stepId);
+      if (res.events?.length) setEvents((prev) => [...prev, ...res.events!]);
+      if (res.next_confirmation) {
+        setActiveConfirmation(res.next_confirmation);
+        setLoadedStepId(res.next_confirmation.step_id);
+        setLoadedToolName(res.next_confirmation.tool_name);
+        setState("pending");
+        setExpanded(true);
+        toast("已刷新确认信息，请确认继续执行", "success");
+      }
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : "重试失败，请稍后再试";
+      setError(msg);
+      toast(msg, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleUndo() {
-    const stepId = confirmation?.step_id || loadedStepId;
+    const stepId = activeConfirmation?.step_id || loadedStepId;
     if (!effectiveRunId || !stepId || busy || disabled || state !== "approved" || !reversible) return;
     setBusy(true);
     setError("");
     try {
       const res = await api.undoAgentRun(effectiveRunId, stepId);
-      if (res.events?.length) setEvents(res.events);
+      if (res.events?.length) setEvents((prev) => [...prev, ...res.events!]);
       setState("undone");
       if (isWorkspace && path) {
         window.dispatchEvent(new CustomEvent("mindnook:workspace-changed", { detail: { path } }));
@@ -227,7 +298,7 @@ export function RunActionCard({
       className="my-3 overflow-hidden rounded-panel border border-line bg-ground shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface/55 px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {isWorkspace ? (
             <FileDiff size={15} className="shrink-0 text-accent" aria-hidden="true" />
           ) : (
@@ -236,6 +307,11 @@ export function RunActionCard({
           <span className="truncate font-mono text-xs font-semibold text-text" title={titleText}>
             {titleText}
           </span>
+          {isMultiStep && (
+            <Badge tone="neutral">
+              步骤 {activeStepNumber}/{stepsTotal}
+            </Badge>
+          )}
           {state === "pending" && <Badge tone="warning">待确认</Badge>}
           {state === "approved" && (
             <Badge tone="positive">
@@ -246,7 +322,8 @@ export function RunActionCard({
           )}
           {state === "undone" && <Badge tone="neutral">已撤销</Badge>}
           {state === "cancelled" && <Badge tone="neutral">已取消</Badge>}
-          {state === "expired" && <Badge tone="neutral">已过期</Badge>}
+          {state === "expired" && <Badge tone="warning">已过期</Badge>}
+          {state === "failed" && <Badge tone="warning">执行失败</Badge>}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -283,6 +360,15 @@ export function RunActionCard({
         </div>
       </div>
 
+      {isMultiStep && (
+        <div className="h-1 w-full bg-surface">
+          <div
+            className="h-full bg-accent transition-all duration-300"
+            style={{ width: `${Math.round((stepsCompleted / Math.max(stepsTotal, 1)) * 100)}%` }}
+          />
+        </div>
+      )}
+
       {hasPreviewBody && expanded && (
         <div className="max-h-56 overflow-y-auto border-b border-line bg-canvas/50 py-2">
           {diff ? (
@@ -307,28 +393,50 @@ export function RunActionCard({
       )}
 
       {timelineOpen && (
-        <div className="border-b border-line bg-surface/30 px-3.5 py-2.5 text-xs">
+        <div className="space-y-2 border-b border-line bg-surface/30 px-3.5 py-2.5 text-xs">
           {timelineLoading ? (
             <span className="inline-flex items-center gap-1.5 text-muted">
               <Clock size={12} className="animate-spin" aria-hidden="true" /> 正在加载执行轨迹...
             </span>
-          ) : events.length === 0 ? (
-            <span className="text-muted">暂无更多执行事件记录。</span>
           ) : (
-            <ol className="space-y-1.5">
-              {events.map((ev) => (
-                <li key={`${ev.seq}-${ev.event_type}`} className="flex items-start gap-2 text-text/90">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                  <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted">#{ev.seq}</span>
-                  <span className="min-w-0">{EVENT_LABELS[ev.event_type] || ev.event_type}</span>
-                  {typeof ev.payload?.tool_name === "string" && (
-                    <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">
-                      ({TOOL_LABELS[ev.payload.tool_name] || ev.payload.tool_name})
+            <>
+              {steps.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 pb-1">
+                  {steps.map((s) => (
+                    <span
+                      key={s.step_id}
+                      className={`inline-flex items-center gap-1 rounded-control border px-2 py-0.5 text-[11px] ${
+                        s.status === "completed"
+                          ? "border-positive/30 bg-positive/10 text-positive"
+                          : s.status === "waiting_confirmation"
+                            ? "border-warning/30 bg-warning/10 text-warning"
+                            : "border-line bg-ground text-muted"
+                      }`}
+                    >
+                      {s.seq}. {TOOL_LABELS[s.tool_name] || s.tool_name}
                     </span>
-                  )}
-                </li>
-              ))}
-            </ol>
+                  ))}
+                </div>
+              )}
+              {events.length === 0 ? (
+                <span className="text-muted">暂无更多执行事件记录。</span>
+              ) : (
+                <ol className="space-y-1.5">
+                  {events.map((ev) => (
+                    <li key={`${ev.seq}-${ev.event_type}`} className="flex items-start gap-2 text-text/90">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                      <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted">#{ev.seq}</span>
+                      <span className="min-w-0">{EVENT_LABELS[ev.event_type] || ev.event_type}</span>
+                      {typeof ev.payload?.tool_name === "string" && (
+                        <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">
+                          ({TOOL_LABELS[ev.payload.tool_name] || ev.payload.tool_name})
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
           )}
         </div>
       )}
@@ -340,7 +448,7 @@ export function RunActionCard({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-        {state === "pending" && confirmation ? (
+        {state === "pending" && activeConfirmation ? (
           <>
             <span className="text-muted">
               {reversible
@@ -369,10 +477,11 @@ export function RunActionCard({
         ) : state === "approved" ? (
           <>
             <span className="text-muted">
-              已通过内容回读校验{verifiedHash ? `（${verifiedHash.slice(0, 8)}）` : ""}
+              {isMultiStep ? `全部 ${stepsTotal} 步已执行并校验` : "已通过内容回读校验"}
+              {verifiedHash ? `（${verifiedHash.slice(0, 8)}）` : ""}
               {!reversible ? " · 数据库写入不可撤销" : ""}。
             </span>
-            {reversible && (confirmation?.step_id || loadedStepId) && (
+            {!isMultiStep && reversible && (activeConfirmation?.step_id || loadedStepId) && (
               <Button
                 variant="secondary"
                 className="!min-h-8 !px-3 text-xs"
@@ -384,13 +493,24 @@ export function RunActionCard({
               </Button>
             )}
           </>
+        ) : state === "expired" || state === "failed" ? (
+          <>
+            <span className="text-muted">
+              {state === "expired" ? "确认已过期，可从断点重新发起确认。" : "当前步骤执行失败，可重试此步。"}
+            </span>
+            <Button
+              variant="secondary"
+              className="!min-h-8 !px-3 text-xs"
+              busy={busy}
+              disabled={disabled}
+              onClick={() => void handleRetry()}
+            >
+              <RefreshCw size={13} aria-hidden="true" />重试此步
+            </Button>
+          </>
         ) : (
           <span className="text-muted">
-            {state === "undone"
-              ? "已恢复修改前的内容。"
-              : state === "expired"
-                ? "确认已过期，未执行写入。"
-                : "已取消，未改动任何内容。"}
+            {state === "undone" ? "已恢复修改前的内容。" : "已取消，未改动任何内容。"}
           </span>
         )}
       </div>
