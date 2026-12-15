@@ -15,7 +15,7 @@ from ...schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
 from ...schemas.agent_actions import (
     ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
 )
-from ...services.agent import agent_actions, chat_images, research, websearch
+from ...services.agent import action_store, agent_actions, chat_images, research, websearch
 from ...services.platform import prompts
 from ...services.wisdom import wisdom_router
 from ...services.agent import chat_router_helpers as chat_helpers
@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 def _bind_assistant_artifacts(
     db: Session, user_id: str, assistant: ChatMessage, plan: research.Plan,
 ) -> tuple[list[dict], list[dict]]:
+    if run_id := getattr(plan.agent, "pending_run_id", None):
+        action_store.owned(db, run_id).message_id = assistant.id
     drills = list(plan.agent.drills) if plan.agent else []
     actions = list(plan.agent.actions) if plan.agent else []
     confirm_ids = {item["target_id"] for item in actions if item.get("kind") == "confirm_course_spec"}
@@ -155,7 +157,9 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     if saved:
         guard_output(db)
         identifiers, _ = chat_helpers.document_scope(body, session)
-        return chat_helpers.chat_out(*saved, research.resolve_mode(body.mode, identifiers), None, {})
+        response = chat_helpers.chat_out(*saved, research.resolve_mode(body.mode, identifiers), None, {})
+        response.confirmation_required = action_store.pending_for_message(db, saved[1])
+        return response
     active_ctx = body.context or body.page_context
     context_block, _ = resolve_context(db, active_ctx)
     identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
@@ -268,8 +272,10 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         wisdom_route=w_route, explicit_doc_ids=explicit_doc_ids,
         images=list(body.images or []), staged_images=staged_images,
     )
-    for _ in research.prepare_agent(db, plan, user_id=session.user_id, stream=False, direct_short_questions=True):
-        pass
+    confirmation = None
+    for event in research.prepare_agent(db, plan, user_id=session.user_id, stream=False, direct_short_questions=True):
+        if event["stage"] == "confirmation_required":
+            confirmation = event
     agent = plan.agent
     if wisdom_payload is not None and agent and agent.degraded_reason:
         wisdom_payload.update(degraded=True, agent_degraded_reason=agent.degraded_reason)
@@ -306,7 +312,9 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     _bind_assistant_artifacts(db, session.user_id, assistant, plan)
     session.updated_at = now()
     db.commit()
-    return chat_helpers.chat_out(user, assistant, mode_used, wisdom_payload, web_status)
+    response = chat_helpers.chat_out(user, assistant, mode_used, wisdom_payload, web_status)
+    response.confirmation_required = confirmation
+    return response
 
 
 @router.post("/sessions/{session_id}/messages/stream")
@@ -318,6 +326,8 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     if saved:
         guard_output(db)
         events = list(chat_helpers.replay_events(*saved, session.title))
+        if pending := action_store.pending_for_message(db, saved[1]):
+            events.insert(0, _sse("confirmation_required", {**pending, "client_turn_id": body.client_turn_id}))
         return StreamingResponse(iter(events), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
     active_ctx = body.context or body.page_context
     context_block, context_used = resolve_context(db, active_ctx)

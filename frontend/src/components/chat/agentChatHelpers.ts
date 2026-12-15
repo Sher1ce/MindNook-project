@@ -182,5 +182,8 @@ export function normalizeFallbackAssistant(result: SendMessageResponse, usedMode
     web_search_skipped_reason: result.web_search_skipped_reason !== undefined
       ? result.web_search_skipped_reason
       : result.assistant_message.web_search_skipped_reason,
+    confirmation_required: result.confirmation_required !== undefined
+      ? result.confirmation_required
+      : result.assistant_message.confirmation_required,
   });
 }

@@ -6,6 +6,7 @@ import { type ChatMessage, type Citation } from "../../api/types";
 import { AppRouteCard, normalizeAppRoute } from "./AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./CourseLaunchCard";
 import { CourseSpecConfirmCard } from "./CourseSpecConfirmCard";
+import { RunActionCard } from "./RunActionCard";
 import { uiSpring } from "./motion";
 
 type MessageProps = ComponentProps<typeof MessageBody>;
@@ -102,6 +103,13 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           onEditMessage={canEdit ? actions.onEditMessage : undefined} onOpenCitation={citationHandler} />
       </CanvasPreviewContext.Provider>
       {draftIds.map(draftId => <CourseSpecConfirmCard key={draftId} draftId={draftId} disabled={actionsDisabled} />)}
+      {message.role === "assistant" && !streaming && message.confirmation_required && (
+        <RunActionCard
+          key={message.confirmation_required.confirmation_id}
+          confirmation={message.confirmation_required}
+          disabled={actionsDisabled}
+        />
+      )}
       {routeCards.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-2">
           {routeCards.map((card) => card.isCourse

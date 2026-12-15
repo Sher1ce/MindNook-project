@@ -21,7 +21,7 @@ from .ai_contract import (
     STATUS_OK, STATUS_UNAVAILABLE, ToolBudget, error_envelope, result_envelope, utc_now_iso,
 )
 from .agent_stream import (
-    ask_model, bind_citations as _bind_citations, final_chunks, follow_up_tools,
+    propose_action, ask_model, bind_citations as _bind_citations, final_chunks, follow_up_tools,
     planning_reply, remaining, visible_citations as _visible_citations,
 )
 from .ai_tool_router import select_tool_labels
@@ -79,7 +79,7 @@ _TOOL_LABELS = {
     "save_note_or_card_draft": "保存笔记或复习卡草稿", "suggest_workspace_actions": "生成工作台建议",
     "remember_learner_memory": "写入长期学习记忆",
     "workspace_list": "查看学习工作区目录", "workspace_read": "读取工作区笔记",
-    "workspace_write": "写入工作区可打印笔记",
+    "workspace_patch": "修改工作区笔记", "workspace_write": "写入工作区可打印笔记",
     "save_text_to_library": "保存文本到资料库",
     "create_study_course": "创建学习课程",
     "list_knowledge_points": "列出学科知识点",
@@ -90,7 +90,7 @@ _TOOL_LABELS = {
 }
 _WRITE_TOOLS = {
     "create_study_course", "update_course_outline", "upsert_lesson_content", "save_text_to_library",
-    "grade_and_record", "save_note_or_card_draft", "remember_learner_memory", "workspace_write",
+    "grade_and_record", "save_note_or_card_draft", "remember_learner_memory", "workspace_write", "workspace_patch",
     "create_english_study_plan",
 }
 _COURSE_EDIT_INTENT = re.compile(
@@ -123,6 +123,7 @@ class AgentResult:
     tool_trace: tuple[dict, ...] = ()
     web_sources: tuple[dict, ...] = ()
     verify_first: bool = False
+    pending_run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -404,7 +405,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                            tuple(emitted_drills), tuple(emitted_actions), metadata, web_sources)
 
     has_action_tools = bool(allowed & {"create_study_course", "save_text_to_library", "update_course_outline",
-                                       "upsert_lesson_content", "workspace_write", "save_note_or_card_draft"})
+                                       "upsert_lesson_content", "workspace_write", "workspace_patch", "save_note_or_card_draft"})
     can_stream = stream and not need_ocr and not restricted and not has_action_tools and supports_delta_streaming(chat)
 
     def follow_up_after_preamble(calls):
@@ -463,6 +464,12 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
                     request = replace(request, error=_ALREADY_CALLED)
                 seen.add(request.fingerprint)
             requests.append(request)
+        proposal = propose_action(requests, db, session_id, user_id, learner_text, restricted)
+        if proposal:
+            guard_output()
+            yield stage("confirmation_required", "请确认笔记修改", **proposal)
+            return AgentResult(chunks=("请查看并确认笔记修改，确认后才会写入。",),
+                               pending_run_id=proposal["run_id"], tool_trace=tuple(_FrozenTrace(t) for t in trace))
         pending = [_pending_result(request) for request in requests]
         if _fit_trace(base, [*exchanges, (requests, pending)]) is None:
             reason = "context_limit"

@@ -24,6 +24,7 @@ from . import db
 from .config import BUNDLE_DIR, get_settings
 from .llm import LLMError, LLMNotConfigured
 from .routers.knowledge.cards import router as cards
+from .routers.agent.runs import router as runs_router
 from .routers.agent.ai import router as ai
 from .routers.teaching.analogies import router as analogies
 from .routers.system.auth import router as auth
@@ -183,7 +184,7 @@ def create_app(dist_dir=None) -> FastAPI:
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    for router in (system, documents, chat, quizzes, review, cards, search, subjects, ocr, learning_plan, ai,
+    for router in (system, documents, runs_router, chat, quizzes, review, cards, search, subjects, ocr, learning_plan, ai,
                    knowledge, mistakes, cram, word_plan, words, writing, chapters, classify, questions, archive,
                    packs, research, profile, today, papers, courses, learning, quotes, variants, good_questions,
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,

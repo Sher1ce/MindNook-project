@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import NamedTemporaryFile, mkdtemp
-from threading import Lock
+from threading import RLock
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -20,7 +20,7 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_BINARY_BYTES = 10 * 1024 * 1024
 _LISTED_EXTS = ALLOWED_EXTS | BINARY_ALLOWED_EXTS
 _TRASH = ".trash"
-_LOCK = Lock()
+transaction_lock = RLock()
 _HIDDEN_ATTRIBUTES = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
 
 
@@ -149,7 +149,7 @@ def _file_path(root: Path, path: str, extensions: set[str] = ALLOWED_EXTS) -> Pa
 def list_files(subdir: str = "", user_id: str | None = None) -> list[str]:
     """递归返回相对工作区根的文件路径。"""
     parts = _relative_parts(subdir, allow_root=True)
-    with _LOCK, _filesystem_errors():
+    with transaction_lock, _filesystem_errors():
         root = _workspace_root(user_id)
         start = _checked_path(root, parts)
         if not stat.S_ISDIR(start.lstat().st_mode):
@@ -191,7 +191,7 @@ def read_binary_file(path: str, *, user_id: str | None = None) -> bytes:
 
 
 def _read_bytes(path: str, extensions: set[str], limit: int, user_id: str | None) -> bytes:
-    with _LOCK, _filesystem_errors():
+    with transaction_lock, _filesystem_errors():
         root = _workspace_root(user_id)
         target = _file_path(root, path, extensions)
         with open(target, "rb", opener=_open_readonly) as file:
@@ -216,7 +216,7 @@ def write_binary_file(path: str, data: bytes, *, user_id: str | None = None) -> 
 
 
 def _write_bytes(path: str, data: bytes, extensions: set[str], limit: int, user_id: str | None) -> None:
-    with _LOCK, _filesystem_errors():
+    with transaction_lock, _filesystem_errors():
         root = _workspace_root(user_id)
         target = _file_path(root, path, extensions)
         if len(data) > limit:
@@ -240,7 +240,7 @@ def _write_bytes(path: str, data: bytes, extensions: set[str], limit: int, user_
 
 
 def delete_file(path: str, user_id: str | None = None) -> None:
-    with _LOCK, _filesystem_errors():
+    with transaction_lock, _filesystem_errors():
         root = _workspace_root(user_id)
         target = _file_path(root, path, _LISTED_EXTS)
         if _entry(target) is None:
@@ -259,7 +259,7 @@ def delete_file(path: str, user_id: str | None = None) -> None:
 
 
 def _tool_list(db: Session, user_id: str, args: ListFilesArgs):
-    from ..ai_tool_schemas import CODE_FORBIDDEN, ToolError, ToolOutput
+    from .ai_contract import CODE_FORBIDDEN, ToolError, ToolOutput
     del db
     try:
         return ToolOutput({"files": list_files(args.subdir, user_id=user_id)})
@@ -268,20 +268,12 @@ def _tool_list(db: Session, user_id: str, args: ListFilesArgs):
 
 
 def _tool_read(db: Session, user_id: str, args: FilePathArgs):
-    from ..ai_tool_schemas import CODE_FORBIDDEN, ToolError, ToolOutput
+    from .ai_contract import CODE_FORBIDDEN, ToolError, ToolOutput
     del db
     try:
-        return ToolOutput({"path": args.path, "content": read_file(args.path, user_id=user_id)})
-    except WorkspaceError as exc:
-        raise ToolError(CODE_FORBIDDEN, str(exc)) from exc
-
-
-def _tool_write(db: Session, user_id: str, args: WriteFileArgs):
-    from ..ai_tool_schemas import CODE_FORBIDDEN, ToolError, ToolOutput
-    del db
-    try:
-        write_file(args.path, args.content, user_id=user_id)
-        return ToolOutput({"path": args.path, "saved": True, "bytes": len(args.content.encode("utf-8"))})
+        from .action_verify import version
+        content = read_file(args.path, user_id=user_id)
+        return ToolOutput({"path": args.path, "hash": version(content), "content": content})
     except WorkspaceError as exc:
         raise ToolError(CODE_FORBIDDEN, str(exc)) from exc
 
@@ -289,5 +281,4 @@ def _tool_write(db: Session, user_id: str, args: WriteFileArgs):
 TOOL_DEFINITIONS = (
     ("workspace_list", "列出受控学习工作区内的笔记/文档路径（仅限规定工作区目录）", ListFilesArgs, _tool_list),
     ("workspace_read", "读取受控学习工作区内的指定 Markdown/文本笔记内容", FilePathArgs, _tool_read),
-    ("workspace_write", "在受控学习工作区内创建或更新可打印学习笔记（仅限 .md/.txt/.json/.html）", WriteFileArgs, _tool_write),
 )

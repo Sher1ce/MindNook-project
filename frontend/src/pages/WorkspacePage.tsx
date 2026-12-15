@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Check, Download, Eye, FileText, FolderLock, Pencil, Plus, Printer, Save, Trash2, X } from "lucide-react";
 import { api, downloadBlob } from "../api/client";
 import { Button } from "../components/Button";
@@ -12,6 +13,8 @@ const isBinaryDocument = (path: string) => /\.(docx|pdf)$/i.test(path);
 
 export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {}) {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const requestedFile = searchParams.get("file");
   const [files, setFiles] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
@@ -78,10 +81,25 @@ export function WorkspacePage({ embedded = false }: { embedded?: boolean } = {})
   }, [openFile, selected, toast]);
 
   useEffect(() => {
-    void loadFiles();
+    void loadFiles(requestedFile || undefined);
     // 仅在首次挂载拉取工作区文件列表。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (requestedFile && files.includes(requestedFile) && selected !== requestedFile) {
+      void openFile(requestedFile);
+    }
+  }, [files, openFile, requestedFile, selected]);
+
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      void loadFiles(detail?.path || undefined);
+    };
+    window.addEventListener("mindnook:workspace-changed", onChanged);
+    return () => window.removeEventListener("mindnook:workspace-changed", onChanged);
+  }, [loadFiles]);
 
   async function saveCurrent() {
     if (!selected || binary || saving) return;

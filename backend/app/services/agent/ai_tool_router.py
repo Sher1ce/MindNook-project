@@ -20,7 +20,7 @@ _DOMAINS = (
 _INTENTS = (
     (re.compile(r"画[一幅张个图]|画图|图像|曲线|动画|演示|可视化|交互|\bplot\b", re.I), {"get_viz_template"}),
     (re.compile(r"工作[区台]|笔记|复习卡|卡片|存[下进到成]|归档|总结|整理|\bworkspace\b", re.I),
-     {"workspace_list", "workspace_read", "workspace_write", "save_note_or_card_draft"}),
+     {"workspace_list", "workspace_read", "workspace_write", "workspace_patch", "save_note_or_card_draft"}),
     (re.compile(r"论文|文献|\b(?:doi|papers?)\b", re.I), {"get_paper_summary"}),
     (re.compile(r"错题|重测|复测|再来[一1]题|出题|判分|评分|提交|[选答][A-D]", re.I),
      {"pull_mistake_drill", "grade_and_record"}),

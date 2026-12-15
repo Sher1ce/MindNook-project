@@ -449,6 +449,7 @@ class MessageOut(WebSearchStatus):
 
 
 class ChatOut(WebSearchStatus):
+    confirmation_required: dict | None = None
     user_message: MessageOut
     assistant_message: MessageOut
     mode_used: Literal["material", "tutor"]

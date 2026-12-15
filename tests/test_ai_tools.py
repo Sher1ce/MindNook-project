@@ -31,7 +31,7 @@ TOOL_NAMES = {"search_knowledge_points", "search_chunks", "get_mastery",
               "get_mistakes", "get_review_due", "get_learning_path", "query_learner_memory",
               "list_documents", "list_courses", "get_document_outline", "read_document_section",
               "verify_math", "get_wisdom_status", "grade_english_essay", "lookup_vocab", "get_paper_summary",
-              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions", "remember_learner_memory", "ocr_extract_image", "workspace_list", "workspace_read", "workspace_write", "get_viz_template", "get_topic_snapshot", "run_code_sandbox",
+              "pull_mistake_drill", "grade_and_record", "save_note_or_card_draft", "suggest_workspace_actions", "remember_learner_memory", "ocr_extract_image", "workspace_list", "workspace_read", "workspace_write", "workspace_patch", "get_viz_template", "get_topic_snapshot", "run_code_sandbox",
               "create_english_study_plan", "navigate_to_page", "create_study_course", "save_text_to_library",
               "update_course_outline", "upsert_lesson_content", "list_knowledge_points", "web_search"}
 ENVELOPE_KEYS = {"status", "data", "as_of_utc", "source_versions", "truncated"}
@@ -48,7 +48,6 @@ def call(client, name, arguments=None, budget_session_id=None):
     assert response.status_code == 200, response.text
     return response.json()
 
-
 def assert_envelope(body):
     assert ENVELOPE_KEYS <= set(body) <= ENVELOPE_KEYS | OPTIONAL_ENVELOPE_KEYS, body
     if "elapsed_ms" in body:
@@ -60,13 +59,11 @@ def assert_envelope(body):
     assert isinstance(body["truncated"], bool)
     return body
 
-
 def success(client, name, arguments=None, budget_session_id=None):
     body = assert_envelope(call(client, name, arguments, budget_session_id))
     assert body["status"] in {"ok", "empty"}, body
     assert "reason_code" not in body
     return body
-
 
 def failure(client, name, arguments=None, *, status, code):
     body = assert_envelope(call(client, name, arguments))
@@ -78,13 +75,11 @@ def failure(client, name, arguments=None, *, status, code):
     assert body["truncated"] is False
     return body
 
-
 def make_subject(db, name="数学", user_id="local"):
     row = Subject(user_id=user_id, name=name)
     db.add(row)
     db.commit()
     return row
-
 
 def make_point(db, name, *, user_id="local", subject_id=None, status="没接触过", wrong=0,
                calibrated=True):
@@ -94,7 +89,6 @@ def make_point(db, name, *, user_id="local", subject_id=None, status="没接触�
     db.add(row)
     db.commit()
     return row
-
 
 def make_question(db, stem="题干", *, user_id="local", document_id=None, answer="A"):
     quiz = Quiz(user_id=user_id, title="练习", document_ids=[])
@@ -107,7 +101,6 @@ def make_question(db, stem="题干", *, user_id="local", document_id=None, answe
     db.commit()
     return question
 
-
 def make_evidence(db, point, *, correct=True, independent=True, source="quiz",
                   created_at=None, user_id=None, question=None):
     row = KnowledgeEvidence(user_id=user_id or point.user_id,
@@ -119,7 +112,6 @@ def make_evidence(db, point, *, correct=True, independent=True, source="quiz",
     db.add(row)
     db.commit()
     return row
-
 
 def make_mistake(db, *, user_id="local", item_key, question=None, subject_id=None,
                  point_ids=(), status="pending", cause=None, cycle=1, updated_at=None,

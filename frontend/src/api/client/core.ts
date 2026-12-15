@@ -1,5 +1,6 @@
 // API 客户端：core 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import type {
+  AgentConfirmationRequired,
   Citation,
   DiagnosisClosureStatus,
   DiagnosisPhase,
@@ -150,6 +151,7 @@ export interface ChatStreamHandlers {
   onWisdom?: (wisdom: WisdomStreamEvent) => void;
   onDrills?: (data: { message_id: string; items: unknown[] }) => void;
   onActions?: (data: { message_id: string; items: unknown[] }) => void;
+  onConfirmationRequired?: (data: AgentConfirmationRequired) => void;
   onDone?: (data: { message_id: string | null; user_message_id?: string | null; session_title?: string }) => void;
   onError?: (detail: string) => void;
 }
@@ -468,6 +470,12 @@ export async function consumeEventStream(
         const items = Array.isArray(data.items) ? data.items : [];
         const messageId = typeof data.message_id === "string" ? data.message_id : "";
         handlers.onActions?.({ message_id: messageId, items });
+        break;
+      }
+      case "confirmation_required": {
+        if (typeof data.run_id === "string" && typeof data.confirmation_id === "string") {
+          handlers.onConfirmationRequired?.(data as unknown as AgentConfirmationRequired);
+        }
         break;
       }
       case "done": {

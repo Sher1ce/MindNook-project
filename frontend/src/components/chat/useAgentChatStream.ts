@@ -295,6 +295,12 @@ export function useAgentChatStream({
             },
           } : currentView);
         },
+        onConfirmationRequired(confirmation) {
+          updateStream((currentView) => currentView ? {
+            ...currentView,
+            assistant: { ...currentView.assistant, confirmation_required: confirmation },
+          } : currentView);
+        },
       }, controller.signal);
 
       const currentView = active.view;

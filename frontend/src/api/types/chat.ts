@@ -160,9 +160,40 @@ export interface DrillGrade {
   redo_verified: boolean;
 }
 
+export interface AgentConfirmationPreview {
+  path?: string;
+  diff?: string;
+  expected_version?: string;
+  result_hash?: string;
+}
+
+export interface AgentConfirmationRequired {
+  run_id: string;
+  step_id: string;
+  confirmation_id: string;
+  action_id: string;
+  tool_name: string;
+  expires_at: string;
+  preview: AgentConfirmationPreview;
+}
+
+export interface AgentRunVerification {
+  verified: boolean;
+  path?: string;
+  content_hash?: string;
+  summary?: string;
+}
+
+export interface AgentRunActionResult {
+  status: string;
+  events?: { id: string; seq: number; event_type: string; payload?: Record<string, unknown> }[];
+  verification?: AgentRunVerification | null;
+}
+
 export interface ChatMessage {
   client_turn_id?: string | null;
   saved_targets?: ("note" | "knowledge_point")[];
+  confirmation_required?: AgentConfirmationRequired | null;
   id: string;
   session_id: string;
   role: "user" | "assistant";
@@ -191,6 +222,7 @@ export interface ChatMessage {
 }
 
 export interface SendMessageResponse {
+  confirmation_required?: AgentConfirmationRequired | null;
   user_message: ChatMessage;
   assistant_message: ChatMessage;
   web_search_used?: boolean;

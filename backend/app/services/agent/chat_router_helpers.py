@@ -317,7 +317,10 @@ def stream_events(
             with closing(research.prepare_agent(stream_db, plan, user_id=user_id, stream=True)) as stages:
                 for stage in stages:
                     guard_output(stream_db)
-                    yield emit("stage", _sse_stage(stage))
+                    if stage["stage"] == "confirmation_required":
+                        yield emit("confirmation_required", stage)
+                    else:
+                        yield emit("stage", _sse_stage(stage))
             parts = []
             guard_output(stream_db)
             with closing(research.stream_answer(plan)) as answer:

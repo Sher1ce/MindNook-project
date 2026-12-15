@@ -60,7 +60,7 @@ from .ai_contract import (
     utc_now_iso,
     validation_message,
 )
-from . import agent_actions, ai_tool_docs, ai_tool_math, ai_tool_subjects, chat_images, viz_templates, workspace
+from . import agent_actions, ai_tool_docs, ai_tool_math, ai_tool_subjects, chat_images, viz_templates, workspace, ai_tool_workspace
 from .ai_tool_code import TOOL_DEFINITIONS as CODE_TOOLS
 from .ai_tool_docs import ChunkScope, document_versions
 from .ai_tool_paths import get_learning_path
@@ -295,7 +295,7 @@ TOOLS: dict[str, Tool] = {
         *agent_actions.TOOL_DEFINITIONS,
         *chat_images.TOOL_DEFINITIONS,
         *viz_templates.TOOL_DEFINITIONS,
-        *workspace.TOOL_DEFINITIONS,
+        *workspace.TOOL_DEFINITIONS, *ai_tool_workspace.TOOL_DEFINITIONS,
     )},
 }
 
