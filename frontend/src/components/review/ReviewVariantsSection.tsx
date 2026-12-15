@@ -1,3 +1,4 @@
+import { tfCanonical } from "../../utils/trueFalse";
 import { useState } from "react";
 import type { SelfEvalDiagnoseOut, SelfEvalVariant } from "../../api/types";
 import { Button } from "../Button";
@@ -8,12 +9,6 @@ function normalizeAnswer(value: string): string {
   return value.trim().replace(/\s+/g, "").toLowerCase();
 }
 
-function tfCanonical(value: string): string {
-  const normalized = normalizeAnswer(value);
-  if (["true", "t", "对", "正确", "√", "yes"].includes(normalized)) return "true";
-  if (["false", "f", "错", "错误", "×", "no"].includes(normalized)) return "false";
-  return normalized;
-}
 
 function checkVariantCorrect(variant: SelfEvalVariant, userAnswer: string): boolean | null {
   const trimmed = userAnswer.trim();

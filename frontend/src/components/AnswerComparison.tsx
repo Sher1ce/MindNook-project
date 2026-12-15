@@ -1,3 +1,4 @@
+import { verdictLabel } from "../utils/trueFalse";
 import { useId, useState } from "react";
 import { api, documentRawUrl } from "../api/client";
 import type { QuizResult } from "../api/types";
@@ -5,10 +6,11 @@ import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { MarkdownAnswer } from "./MarkdownAnswer";
 
-export function AnswerComparison({ quizId, item, canCorrect }: {
+export function AnswerComparison({ quizId, item, canCorrect, isTrueFalse }: {
   quizId: string;
   item: QuizResult["results"][number];
   canCorrect: boolean;
+  isTrueFalse: boolean;
 }) {
   const formId = useId();
   const [correction, setCorrection] = useState<Partial<typeof item> | null>(null);
@@ -21,6 +23,7 @@ export function AnswerComparison({ quizId, item, canCorrect }: {
   const citations = reference.reference_citations ?? [];
   const source = reference.answer_source ?? "none";
   const referenceAnswer = reference.reference_answer ?? item.correct_answer;
+  const display = (text: string) => isTrueFalse ? verdictLabel(text) : text;
   const pending = item.grading_status === "pending";
   const sourceLabel = !reference.answer_source ? "历史内置答案，待核对" : { official: "官方答案", ai: "AI 推导，仅供参考", user: "已采用你的纠正", builtin: "题目内置答案", none: "未经官方答案核对" }[source];
 
@@ -44,7 +47,7 @@ export function AnswerComparison({ quizId, item, canCorrect }: {
         <Badge tone={source === "ai" || source === "none" ? "warning" : "neutral"}>{sourceLabel}</Badge>
         <div>
           <p className="mb-1 text-muted">参考答案</p>
-          <MarkdownAnswer content={referenceAnswer || "暂无可靠参考答案，需人工核对。"} citations={citations} />
+          <MarkdownAnswer content={display(referenceAnswer || "") || "暂无可靠参考答案，需人工核对。"} citations={citations} />
           {citations.map(citation => {
             const page = /p\.(\d+)/.exec(citation.locator ?? "")?.[1];
             return <a key={citation.index} className="mt-1 inline-block text-accent underline underline-offset-4" href={`${documentRawUrl(citation.document_id)}${page ? `#page=${page}` : ""}`} target="_blank" rel="noreferrer">打开 [{citation.index}] 原文{page ? `第 ${page} 页` : ""}</a>;
@@ -58,7 +61,7 @@ export function AnswerComparison({ quizId, item, canCorrect }: {
         </details>}
         <div>
           <p className="mb-1 text-muted">我的作答</p>
-          <MarkdownAnswer content={item.my_answer || "未作答"} />
+          <MarkdownAnswer content={display(item.my_answer || "") || "未作答"} />
         </div>
         <p className="text-muted">{correction ? "纠正已保存，后续同题干判分会采用此答案。本次得分保留提交时的记录。" : pending ? "本题待人工判分，未计入总分。" : item.correct ? "本次判分通过。" : "本次作答与判分依据存在差异，请对照解析检查条件和步骤。"}</p>
         {!correction && <div>

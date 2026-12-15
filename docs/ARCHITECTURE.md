@@ -357,6 +357,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/teaching/daily_plan.py` | 教 | service | 复习/复做/新授/补练排队，来源/前置/六档/预算门禁及签名完成记账 |
 | `backend/app/services/teaching/daily_plan_tasks.py` | 教 | service | 每日任务候选解析、签名令牌与复习/复做/新授/补练任务构造 |
 | `backend/app/services/materials/document_assistant.py` | 资 | service | 资料校订建议、基线校验和带快照的本地应用 |
+| `backend/app/services/materials/document_deletion.py` | 资 | service | 学科与资料联合删除、原件隔离与事务回滚 |
 | `backend/app/services/materials/document_ingest.py` | 资 | service | 上传归类意图、后台恢复、受所有者限制的归类与课程建议投影 |
 | `backend/app/services/materials/document_organizer.py` | 资 | service | 跨格式相似资料发现与可逆折叠 |
 | `backend/app/services/materials/document_repair.py` | 资 | service | PDF 弱页检测、单页 PNG 渲染与局部 OCR/视觉自愈更新 |

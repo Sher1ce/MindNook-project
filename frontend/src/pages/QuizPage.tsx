@@ -312,7 +312,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                     disabled={busy || !!result}
                   />
                   {item && (
-                    <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${q.id}`} quizId={quiz.id} item={item} canCorrect={q.type === "short_answer" || q.type === "calculation"} />
+                    <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${q.id}`} quizId={quiz.id} item={item} isTrueFalse={q.type === "true_false"} canCorrect={q.type === "short_answer" || q.type === "calculation"} />
                   )}
                   {item && !item.correct && item.grading_status !== "pending" && (
                     <VariantPractice key={`${quiz.id}-${q.id}`} quizId={quiz.id} questionId={q.id} />

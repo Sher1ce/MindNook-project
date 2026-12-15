@@ -105,7 +105,6 @@ def bootstrap_course(body: CourseBootstrapIn, db: Session = Depends(get_db)):
 
 @router.get("", response_model=list[CourseV4Out | CourseOut])
 def list_courses(db: Session = Depends(get_db)):
-    lesson_refiner.heal_unassigned_subjects(db, current_user_id())
     return courses.course_list(db)
 
 
@@ -117,7 +116,6 @@ def heal_subjects(db: Session = Depends(get_db)):
 @router.get("/page")
 def list_course_page(limit: int = Query(default=50, ge=1, le=200),
                      after: str | None = None, db: Session = Depends(get_db)):
-    lesson_refiner.heal_unassigned_subjects(db, current_user_id())
     return courses.course_page(db, limit, after)
 
 

@@ -17,7 +17,7 @@ from ..knowledge.memory_lifecycle import direct_question_skills
 from ..platform.auth_context import current_user_id
 from ..wisdom.wisdom_observations import record_observation, record_urgent_diagnostic_memory
 from . import exam_mode
-from .quiz import normalize
+from .quiz import objective_key
 
 _SUGGESTION = "先回顾适用条件，再用一道不同的例题练习，最后安排独立检查。"
 
@@ -44,11 +44,12 @@ def qualifies(question, result, flags) -> bool:
         return False
     if question.type not in {"single_choice", "true_false"}:
         return False
-    options = {normalize(option["key"]) for option in (question.options or [])
+    options = {objective_key(question.type, option["key"]) for option in (question.options or [])
                if isinstance(option, dict) and isinstance(option.get("key"), str) and option["key"].strip()}
     if question.type == "true_false" and not options:
         options = {"true", "false"}
-    return len(options) >= 2 and {normalize(result.your_answer), normalize(result.reference_answer)} <= options
+    keys = {objective_key(question.type, answer) for answer in (result.your_answer, result.reference_answer)}
+    return len(options) >= 2 and keys <= options
 
 
 def _topic_text(value: str) -> str:

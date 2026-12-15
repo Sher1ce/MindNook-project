@@ -76,7 +76,7 @@ export function VariantPractice({ quizId, questionId, transfer = false }: {
         <p role="status" className={`text-sm ${feedback.correct ? "text-positive" : "text-negative"}`}>
           {feedback.correct ? "变式题答对了，已记入理解证据并重算状态。" : "变式题仍答错，已记录证据并安排复习。"}
         </p>
-        <AnswerComparison quizId={variant.quiz_id} item={feedback} canCorrect={false} />
+        <AnswerComparison quizId={variant.quiz_id} item={feedback} isTrueFalse={variant.question.type === "true_false"} canCorrect={false} />
       </>}
     </>}
     {error && <p role="alert" className="break-words text-sm text-negative">{error}</p>}

@@ -127,7 +127,7 @@ export function LessonQuiz({
                   disabled={busy || !!result}
                 />
                 {item && (
-                  <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${question.id}`} quizId={quiz.id} item={item} canCorrect={question.type === "short_answer" || question.type === "calculation"} />
+                  <AnswerComparison key={`${result?.attempt_id ?? quiz.last_attempt?.id ?? "current"}-${question.id}`} quizId={quiz.id} item={item} isTrueFalse={question.type === "true_false"} canCorrect={question.type === "short_answer" || question.type === "calculation"} />
                 )}
                 {item && !item.correct && item.grading_status !== "pending" && (
                   <VariantPractice key={`${quiz.id}-${question.id}`} quizId={quiz.id} questionId={question.id} />

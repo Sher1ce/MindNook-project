@@ -1,8 +1,21 @@
 import json
+from types import SimpleNamespace
 
 from orchestrator_test_helpers import approve_review
 
 from app.llm import FakeLLM
+from app.services.teaching.quiz import grade_question
+
+
+def test_boolean_keys_and_literal_answers():
+    for expected, submitted, correct in [
+        ("true", "T", True), ("F", "false", True), ("false", "错误", True),
+        ("true", "F", False), ("false", "T", False), ("true", "true or false", False),
+    ]:
+        question = SimpleNamespace(type="true_false", answer=expected, explanation="")
+        assert grade_question(question, submitted).correct is correct
+    question = SimpleNamespace(type="single_choice", answer="true", explanation="")
+    assert not grade_question(question, "T").correct
 
 
 def test_generate_hidden_answers_and_full_score(client, quiz):
@@ -17,7 +30,7 @@ def test_generate_hidden_answers_and_full_score(client, quiz):
     # 内部笔记不下发：题目接口（含详情与列表）字符串级不得出现 kp_analysis。
     assert "kp_analysis" not in detail_response.text
     assert "kp_analysis" not in client.get("/api/quizzes").text
-    answers = [{"question_id": question["id"], "answer": " a " if question["type"] == "single_choice" else " TRUE "}
+    answers = [{"question_id": question["id"], "answer": " a " if question["type"] == "single_choice" else " T "}
                for question in quiz["questions"]]
     result = client.post(f"/api/quizzes/{quiz['id']}/submit", json={"answers": answers}).json()
     assert result["score"] == 100 and result["correct_count"] == result["total"] == 2

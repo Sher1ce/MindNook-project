@@ -75,7 +75,7 @@ export function CategoryTreePanel({
   const [confirming, setConfirming] = useState<
     | { kind: "delete"; node: CategoryNode }
     | { kind: "unassign"; subject: CategorizedSubject }
-    | { kind: "batch-delete-subjects"; ids: string[] }
+    | { kind: "batch-delete-subjects"; ids: string[]; count: number }
     | null
   >(null);
   const [busy, setBusy] = useState(false);
@@ -168,11 +168,11 @@ export function CategoryTreePanel({
     }
   }
 
-  async function batchDeleteSubjects(ids: string[]) {
+  async function batchDeleteSubjects(ids: string[], count: number) {
     if (!ids.length) return;
     setBusy(true);
     try {
-      await api.batchDeleteSubjects(ids);
+      await api.deleteSubjectsWithDocuments(ids, count);
       toast(`已删除 ${ids.length} 个未分类学科`, "success");
       setSelectedUnassigned(new Set());
       setManagingUnassigned(false);
@@ -374,6 +374,7 @@ export function CategoryTreePanel({
                         setConfirming({
                           kind: "batch-delete-subjects",
                           ids: Array.from(selectedUnassigned),
+                          count: unassigned.reduce((sum, s) => sum + (selectedUnassigned.has(s.id) ? s.document_count : 0), 0),
                         })
                       }
                       className="rounded-control px-2 py-0.5 font-medium text-negative hover:bg-ground disabled:cursor-not-allowed disabled:opacity-40"
@@ -518,7 +519,7 @@ export function CategoryTreePanel({
           confirming.kind === "delete"
             ? `确定删除分类「${confirming.node.name}」？此操作无法撤销。`
             : confirming.kind === "batch-delete-subjects"
-              ? `确定删除选中的 ${confirming.ids.length} 个未分类学科？其下课程与学习记录将一并移除，此操作无法撤销。`
+              ? `确定删除选中的 ${confirming.ids.length} 个未分类学科及其在资料库中的 ${confirming.count} 份资料？此操作无法撤销。`
               : `确定将学科「${confirming.subject.name}」移出分类？学科及其资料将保留，可在未分类学科中找到。`
         }
         onClose={() => setConfirming(null)}
@@ -526,7 +527,7 @@ export function CategoryTreePanel({
           confirming.kind === "delete"
             ? remove(confirming.node)
             : confirming.kind === "batch-delete-subjects"
-              ? batchDeleteSubjects(confirming.ids)
+              ? batchDeleteSubjects(confirming.ids, confirming.count)
               : unassign(confirming.subject)
         }
       />}

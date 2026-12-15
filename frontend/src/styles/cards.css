@@ -1,0 +1,188 @@
+/* Local styles for /cards study flip deck (paper & night theme tokens). */
+
+.study-flip-scene {
+  perspective: 1400px;
+}
+
+.study-flip-inner {
+  position: relative;
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 420ms var(--ease-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+  will-change: transform;
+}
+
+.study-flip-inner[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.study-flip-face {
+  grid-area: 1 / 1;
+  min-width: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border);
+  background-color: var(--ground);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 160ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.study-flip-front {
+  transform: rotateY(0deg);
+}
+
+.study-flip-back {
+  transform: rotateY(180deg);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.study-flip-face[data-active="false"] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    visibility 0s linear 210ms,
+    border-color 160ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.study-flip-face[data-active="true"] {
+  position: relative;
+  visibility: visible;
+  transition:
+    visibility 0s linear 0s,
+    border-color 160ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .study-flip-scene:hover .study-flip-face[data-active="true"] {
+    border-color: var(--control-border);
+    box-shadow: var(--shadow-float);
+  }
+  .study-flip-scene:hover .study-flip-back[data-active="true"] {
+    border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
+  }
+}
+
+.study-flip-trigger {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.study-card-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+}
+
+.study-card-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.study-card-markdown .markdown {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.study-card-markdown .markdown > :first-child {
+  margin-top: 0;
+}
+
+.study-card-markdown .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.study-card-markdown .markdown p,
+.study-card-markdown .markdown ul,
+.study-card-markdown .markdown ol,
+.study-card-markdown .markdown blockquote {
+  margin-block: 0.45rem;
+}
+
+.study-card-markdown .markdown h1,
+.study-card-markdown .markdown h2,
+.study-card-markdown .markdown h3 {
+  margin-block: 0.65rem 0.35rem;
+  font-size: 1em;
+  line-height: 1.45;
+}
+
+.study-card-markdown .markdown ul,
+.study-card-markdown .markdown ol {
+  padding-left: 1.3rem;
+}
+
+.study-card-markdown .markdown code {
+  font-size: clamp(13px, 0.88em, 15px);
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--radius-control);
+}
+
+.study-card-markdown .markdown pre {
+  margin-block: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.study-card-markdown .markdown-code-block {
+  margin-block: 0.5rem;
+  border-radius: var(--radius-control);
+}
+
+.study-card-markdown .markdown-code-block pre {
+  padding: 0.6rem 0.75rem;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.study-card-markdown .katex {
+  font-size: 0.98em;
+}
+
+.study-card-markdown .katex-display {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0 0.35rem;
+  touch-action: pan-x;
+}
+
+.study-card-markdown .markdown table {
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study-flip-scene {
+    perspective: none;
+  }
+  .study-flip-inner {
+    transform-style: flat;
+    transition: none !important;
+    transform: none !important;
+    will-change: auto;
+  }
+  .study-flip-back {
+    transform: none !important;
+  }
+  .study-flip-face {
+    backface-visibility: visible;
+    -webkit-backface-visibility: visible;
+  }
+  .study-flip-face[data-active="false"] {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 120ms ease, visibility 0s linear 120ms !important;
+  }
+  .study-flip-face[data-active="true"] {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 120ms ease, visibility 0s linear 0s !important;
+  }
+}

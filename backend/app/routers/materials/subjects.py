@@ -121,3 +121,14 @@ def batch_delete_subjects(body: BatchDeleteSubjectsIn, db: Session = Depends(get
             db.delete(subject)
         db.commit()
     return OK()
+
+
+class DeleteWithDocumentsIn(BatchDeleteSubjectsIn):
+    expected_document_count: int = Field(ge=0, strict=True)
+
+
+@router.post("/delete-with-documents", response_model=OK)
+def delete_with_documents(body: DeleteWithDocumentsIn, db: Session = Depends(get_db)):
+    from ...services.materials.document_deletion import delete_subjects_with_documents
+    delete_subjects_with_documents(db, body.ids, body.expected_document_count, current_user_id())
+    return OK()

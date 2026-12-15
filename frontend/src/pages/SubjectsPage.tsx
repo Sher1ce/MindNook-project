@@ -32,7 +32,7 @@ export function SubjectsPage() {
   const [archiveJob, setArchiveJob] = useState<ArchiveJob | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: "archive" | "delete"; subject: Subject }
-    | { kind: "batch-delete"; ids: string[] }
+    | { kind: "batch-delete"; ids: string[]; count: number }
     | null
   >(null);
   const [busy, setBusy] = useState(false);
@@ -67,7 +67,7 @@ export function SubjectsPage() {
     if (busy) return;
     setBusy(true);
     try {
-      await api.deleteSubject(subject.id);
+      await api.deleteSubjectsWithDocuments([subject.id], subject.document_count);
       await reload();
     } catch (error) {
       toast(error);
@@ -77,11 +77,11 @@ export function SubjectsPage() {
     }
   }
 
-  async function removeBatch(ids: string[]) {
+  async function removeBatch(ids: string[], count: number) {
     if (!ids.length || busy) return;
     setBusy(true);
     try {
-      await api.batchDeleteSubjects(ids);
+      await api.deleteSubjectsWithDocuments(ids, count);
       toast(`已删除 ${ids.length} 个学科`, "success");
       setSelectedIds(new Set());
       setSelecting(false);
@@ -182,7 +182,9 @@ export function SubjectsPage() {
                 variant="secondary"
                 className="!min-h-8 !py-1 text-xs text-negative"
                 disabled={busy || selectedIds.size === 0}
-                onClick={() => setConfirmAction({ kind: "batch-delete", ids: Array.from(selectedIds) })}
+                onClick={() => setConfirmAction({ kind: "batch-delete", ids: Array.from(selectedIds),
+                  count: groups.flatMap(g => g.subjects).reduce((sum, s) => sum + (selectedIds.has(s.id) ? s.document_count : 0), 0),
+                })}
               >
                 删除选中 ({selectedIds.size})
               </Button>
@@ -250,15 +252,15 @@ export function SubjectsPage() {
             confirmAction.kind === "archive"
               ? `为“${confirmAction.subject.name}”生成学科归档？预计耗时 1–3 分钟，可离开页面，任务会在后台继续。`
               : confirmAction.kind === "batch-delete"
-                ? `确定删除选中的 ${confirmAction.ids.length} 个学科？资料不会被删除，将移至未分类。`
-                : `确定删除学科“${confirmAction.subject.name}”？资料不会被删除，将移至未分类。`
+                ? `确定删除选中的 ${confirmAction.ids.length} 个学科及其在资料库中的 ${confirmAction.count} 份资料？此操作无法撤销。`
+                : `确定删除学科“${confirmAction.subject.name}”及其在资料库中的 ${confirmAction.subject.document_count} 份资料？此操作无法撤销。`
           }
           onClose={() => setConfirmAction(null)}
           onConfirm={() =>
             confirmAction.kind === "archive"
               ? startArchive(confirmAction.subject)
               : confirmAction.kind === "batch-delete"
-                ? removeBatch(confirmAction.ids)
+                ? removeBatch(confirmAction.ids, confirmAction.count)
                 : remove(confirmAction.subject)
           }
         />

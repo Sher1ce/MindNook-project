@@ -152,34 +152,30 @@ function FlashcardStage({ session, onRated, busy }: { session: WordSession; onRa
 /** 阶段 2 选择题：题干必须是单词；四选一释义，服务端判分。 */
 function ChoiceStage({ session, onAnswer, busy }: {
   session: WordSession;
-  onAnswer: (question: WordQuestion, option: string) => Promise<{ correct: boolean; correct_option?: string } | null>;
+  onAnswer: (question: WordQuestion, option: string) => Promise<void>;
   busy: boolean;
 }) {
-  const [feedback, setFeedback] = useState<{ correct: boolean; correct_option?: string } | null>(null);
-  const [index, setIndex] = useState(() => session.answers?.length ?? 0);
   const questions = session.questions ?? [];
+  const nextIndex = questions.findIndex(q => !Object.hasOwn(session.answers, q.word_id));
+  const [index, setIndex] = useState(nextIndex);
   const current = questions[index];
-  const answered = session.answers?.length ?? 0;
 
   if (!current) {
     return <p className="text-[13px] text-muted">题目已答完，点下面结算本组。</p>;
   }
 
-  async function choose(option: string) {
-    const result = await onAnswer(current, option);
-    setFeedback(result);
-  }
+  const feedback = Object.hasOwn(session.answers, current.word_id) ? session.answers[current.word_id] : null;
 
   return (
     <div className="min-w-0 space-y-3">
-      <p className="num text-[13px] text-muted">选择题 {answered + 1} / {questions.length}</p>
+      <p className="num text-[13px] text-muted">选择题 {index + 1} / {questions.length}</p>
       <div className="rounded-panel border border-line bg-ground p-5">
         <p className="text-[13px] text-muted">这个词的意思是？</p>
         <p className="mt-1 break-words text-2xl font-semibold text-text">{current.stem}</p>
         <ul className="mt-4 min-w-0 space-y-2">
           {current.options.map((option) => (
             <li key={option.key}>
-              <button type="button" disabled={busy || Boolean(feedback)} onClick={() => void choose(option.key)}
+              <button type="button" disabled={busy || Boolean(feedback)} onClick={() => void onAnswer(current, option.key)}
                 className={clsx("flex min-h-11 w-full min-w-0 items-center gap-2 rounded-row border px-3 text-left text-[13px] hover:border-control",
                   feedback && option.key === feedback.correct_option ? "border-positive text-positive" : "border-line bg-ground text-text")}>
                 <span className="num shrink-0 text-muted">{option.key}</span>
@@ -194,9 +190,9 @@ function ChoiceStage({ session, onAnswer, busy }: {
           </p>
         )}
       </div>
-      {feedback && (
-        <Button disabled={busy} onClick={() => { setFeedback(null); setIndex((value) => value + 1); }}>
-          {index + 1 >= questions.length ? "查看本组结算" : "下一题"}
+      {feedback && nextIndex >= 0 && (
+        <Button disabled={busy} onClick={() => setIndex(nextIndex)}>
+          下一题
         </Button>
       )}
     </div>
@@ -222,7 +218,7 @@ function SummaryStage({ summary, onNext, onBack, nextLabel }: {
         </dl>
         {summary.wrong_words?.length > 0 && (
           <p className="mt-3 break-words text-[13px] text-muted">
-            错词：{summary.wrong_words.map((word) => word.word).join("、")}（已进入生词复习）
+            错词：{summary.wrong_words.join("、")}（已进入生词复习）
           </p>
         )}
       </div>
@@ -352,15 +348,16 @@ export function WordPlanPanel({
   }
 
   async function answer(question: WordQuestion, option: string) {
-    if (!session) return null;
+    if (!session || busy) return;
+    setBusy(true);
     try {
       const result = await api.answerWordQuestion(session.id, { word_id: question.word_id, option });
-      setSession((old) => old ? { ...old, answers: [...(old.answers ?? []), { word_id: question.word_id, option, correct: result.correct }] } : old);
-      return { correct: result.correct, correct_option: result.correct_option };
+      setSession(old => old?.id === session.id
+        ? { ...old, answers: { ...old.answers, [question.word_id]: result } }
+        : old);
     } catch (cause) {
       toast(cause, "error");
-      return null;
-    }
+    } finally { setBusy(false); }
   }
 
   async function finish() {
@@ -443,9 +440,9 @@ export function WordPlanPanel({
         <Button disabled={busy} onClick={() => void finish()}>结算本组</Button>
       ) : (
         <>
-          <ChoiceStage session={session} onAnswer={answer} busy={busy} />
+          <ChoiceStage key={session.id} session={session} onAnswer={answer} busy={busy} />
           <div className="mt-3 border-t border-line pt-3">
-            <Button disabled={busy || (session.answers?.length ?? 0) < (session.questions?.length ?? 0)} onClick={() => void finish()}>
+            <Button disabled={busy || !session.questions.length || session.questions.some(q => !Object.hasOwn(session.answers, q.word_id))} onClick={() => void finish()}>
               结算本组
             </Button>
           </div>

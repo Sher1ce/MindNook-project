@@ -25,7 +25,7 @@ def subject(client):
 
 def add_text(client, subject_id=None):
     response = client.post("/api/documents/text", json={
-        "title": "课堂笔记", "text": "极限与微积分的基础知识。" * 100,
+        "title": "课堂笔记", "text": "极限与微积分的基础知识。" * 100 + (subject_id or "未分类"),
         "tags": ["数学"], "subject_id": subject_id,
     })
     assert response.status_code == 200, response.text
@@ -93,9 +93,9 @@ def test_upload_filter_and_counts(client, subject):
     add_text(client, other_subject["id"])
     rows = client.get("/api/documents", params={"subject_id": subject["id"]}).json()
     assert {row["id"] for row in rows} == {uploaded["id"], second["id"]}
-    assert client.get("/api/documents", params={"subject_id": "none"}).json() == [unclassified]
+    assert client.get("/api/documents", params={"subject_id": "none"}).json() == [{**unclassified, "classification": None}]
     assert client.get("/api/documents", params={"subject_id": "missing"}).json() == []
-    assert client.get("/api/documents", params={"subject_id": subject["id"], "tag": "数学", "q": "课堂"}).json() == [second]
+    assert client.get("/api/documents", params={"subject_id": subject["id"], "tag": "数学", "q": "课堂"}).json() == [{**second, "classification": None}]
     summary = client.get("/api/subjects").json()[0]
     assert summary["document_count"] == 2
     assert summary["chunk_count"] == uploaded["chunk_count"] + second["chunk_count"]
@@ -227,6 +227,7 @@ def test_legacy_migration_preserves_data_and_is_repeatable(tmp_path, monkeypatch
 
 def test_migration_failure_warns_and_startup_continues(client, monkeypatch, caplog):
     original_inspect = db.inspect
+    injected = False
 
     def fail_inspection(*args):
         # This test covers the optional documents.subject_id migration. Other
@@ -235,7 +236,9 @@ def test_migration_failure_warns_and_startup_continues(client, monkeypatch, capl
         original_columns = inspector.get_columns
 
         def columns(table, *args, **kwargs):
-            if table == "documents":
+            nonlocal injected
+            if table == "documents" and not injected:
+                injected = True
                 raise OperationalError("inspect", {}, sqlite3.OperationalError("模拟迁移失败"))
             return original_columns(table, *args, **kwargs)
 
@@ -254,3 +257,48 @@ def test_fresh_database_subject_foreign_key(client, subject):
         session.delete(session.get(Subject, subject["id"]))
         session.commit()
     assert client.get(f"/api/documents/{document['id']}").json()["subject_id"] is None
+
+
+@pytest.mark.parametrize("size", [1, 2])
+def test_delete_subject_with_documents(client, subject, size):
+    ids = [subject["id"]]
+    if size == 2:
+        ids.append(client.post("/api/subjects", json={"name": "物理"}).json()["id"])
+    removed = [add_text(client, sid) for sid in ids]
+    kept = add_text(client)
+    path = "/api/subjects/delete-with-documents"
+    payload = {"ids": ids, "expected_document_count": size}
+    assert client.post(path, json={**payload, "expected_document_count": 0}).status_code == 409
+    assert client.post(path, json={**payload, "ids": ids + ["missing"]}).status_code == 404
+    assert len(client.get("/api/documents").json()) == size + 1
+    assert client.post(path, json=payload).status_code == 200
+    assert client.get("/api/courses").status_code == 200
+    assert client.get("/api/subjects").json() == []
+    assert [d["id"] for d in client.get("/api/documents").json()] == [kept["id"]]
+    for record in removed:
+        assert client.get("/api/documents/" + record["id"]).status_code == 404
+
+
+def test_subject_delete_restores_files_on_failure(client, subject, monkeypatch, db_session):
+    from app.models import Document
+
+    sid = subject["id"]
+    files = {}
+    for name in ("one.txt", "two.txt"):
+        data = (name * 150).encode()
+        result = client.post("/api/documents/upload", data={"subject_id": sid}, files={"file": (name, data)})
+        doc = db_session.get(Document, result.json()["id"])
+        files[documents.STORAGE_ROOT / doc.file_path] = data
+    db_session.rollback()
+    original = documents.clear_chunks
+
+    def fail_second(*args):
+        if all(not path.exists() for path in files):
+            raise OSError("second file")
+        original(*args)
+
+    monkeypatch.setattr(documents, "clear_chunks", fail_second)
+    with pytest.raises(OSError, match="second file"):
+        client.post("/api/subjects/delete-with-documents", json={"ids": [sid], "expected_document_count": 2})
+    assert client.get("/api/subjects").json()[0]["document_count"] == 2
+    assert all(path.read_bytes() == data for path, data in files.items())

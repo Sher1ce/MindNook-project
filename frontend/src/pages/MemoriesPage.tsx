@@ -217,10 +217,12 @@ export function MemoriesPage() {
   async function handleDeleteSubject() {
     if (!effectiveSubjectId) return;
     const currentName = subjectOptions.find((s) => s.id === effectiveSubjectId)?.name ?? "该学科";
-    if (!window.confirm(`确定删除学科「${currentName}」及该学科记录吗？（原资料文件不会被删除，将移入未分类）`)) return;
+    const count = subjects.find(s => s.id === effectiveSubjectId)?.document_count;
+    if (count == null) return toast("请刷新页面后重新确认学科资料数量");
+    if (!window.confirm(`确定删除学科「${currentName}」及其在资料库中的 ${count} 份资料？此操作无法撤销。`)) return;
     setDeletingSubject(true);
     try {
-      await api.deleteSubject(effectiveSubjectId);
+      await api.deleteSubjectsWithDocuments([effectiveSubjectId], count);
       toast(`已移除「${currentName}」`, "success");
       handleSubjectChange("");
       await loadSubjects();

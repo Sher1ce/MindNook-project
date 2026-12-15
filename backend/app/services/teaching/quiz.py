@@ -17,6 +17,7 @@ from ...schemas import GeneratedCard, GeneratedQuestion
 from . import orchestrator
 from ..platform import prompts
 from .orchestrator_isolation import whitelist
+from .teaching_parsing import FALSE_VALUES, TRUE_VALUES
 from ..review.srs import review_date
 
 logger = logging.getLogger(__name__)
@@ -178,6 +179,18 @@ def normalize(answer: str) -> str:
     return "".join(answer.casefold().split())
 
 
+def objective_key(kind: str, answer: str) -> str:
+    # Only exact aliases count. Free text may contain both verdicts.
+    if kind == "true_false":
+        token = answer.strip().casefold()
+        if token in TRUE_VALUES:
+            return "true"
+        if token in FALSE_VALUES:
+            return "false"
+        return token
+    return normalize(answer)
+
+
 KEYWORD_PUNCTUATION = re.compile(r"[\s，。、；：！？,.;:!?()（）\[\]【】“”‘’\"'…—\-/]+")
 
 
@@ -241,7 +254,8 @@ def grade_question(question, answer: str, reference_answer: str | None = None,
     if keyword_only and question.type in SUBJECTIVE_TYPES:
         return keyword_grade(question, answer)
     if question.type not in SUBJECTIVE_TYPES:
-        correct = normalize(answer) == normalize(question.answer)
+        key = objective_key(question.type, answer)
+        correct = bool(key) and key == objective_key(question.type, question.answer)
         return Grade(correct, float(correct), question.explanation)
     if not answer.strip():
         return Grade(False, 0, "未填写答案")

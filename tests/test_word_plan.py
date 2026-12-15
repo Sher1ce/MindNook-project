@@ -1,5 +1,5 @@
 """Q1 复域：目标派生、迁移与每周随堂测。"""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import db
 from app.config import get_settings
-from app.models import Base, KnowledgeEvidence, UserWord, WordLearningSession, WordStageQuiz, WordTaskCompletion, now
+from app.models import Base, KnowledgeEvidence, UserWord, WordLearningSession, WordStageQuiz, WordTaskCompletion
 from app.services.review import word_plan as plans, wordbook
 
 DAY = date(2026, 11, 16)
@@ -71,8 +71,8 @@ def test_rounding_partial_group(client, word_env):
 def test_due_first_mastered_excluded_and_book_filter(client, word_env):
     with db.SessionLocal() as session:
         session.add_all([
-            UserWord(user_id="local", word="word00", status="mastered", due_at=now() - timedelta(days=4)),
-            UserWord(user_id="local", word="word30", due_at=now() - timedelta(days=4)),
+            UserWord(user_id="local", word="word00", status="mastered", due_at=datetime.combine(DAY, datetime.min.time()) - timedelta(days=4)),
+            UserWord(user_id="local", word="word30", due_at=datetime.combine(DAY, datetime.min.time()) - timedelta(days=4)),
             UserWord(user_id="other", word="word01", status="mastered"),
         ])
         session.commit()

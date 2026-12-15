@@ -1,17 +1,20 @@
-import { PageHeader } from "../components/PageHeader";
 import { Link } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Layers, RotateCw } from "lucide-react";
 import { api } from "../api/client";
 import type { Card as NoteCard, Document } from "../api/types";
+import { PageHeader } from "../components/PageHeader";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
-import { Badge } from "../components/Badge";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { EmptyState } from "../components/EmptyState";
 import { Skeleton } from "../components/Skeleton";
 import { DocumentSelect } from "../components/DocumentSelect";
 import { useToast } from "../components/Toast";
+import { StudyFlipCard } from "../components/cards/StudyFlipCard";
+import { classifyCardText } from "../components/cards/CardRichContent";
+import "../styles/cards.css";
+
 export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   const toast = useToast();
   const [cards, setCards] = useState<NoteCard[]>([]);
@@ -26,6 +29,12 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   const [failed, setFailed] = useState(false);
   const form = useRef<HTMLDivElement>(null);
   const generation = useRef({ value: 0 });
+
+  const documentTitles = useMemo(
+    () => new Map(documents.map((doc) => [doc.id, doc.title])),
+    [documents],
+  );
+
   const load = useCallback(async () => {
     const current = ++generation.current.value;
     setLoading(true);
@@ -33,6 +42,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
       const data = await api.cards(filter);
       if (current === generation.current.value) {
         setCards(data);
+        setFlipped((old) => old.filter((id) => data.some((card) => card.id === id)));
         setFailed(false);
       }
     } catch (error) {
@@ -44,9 +54,11 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
       if (current === generation.current.value) setLoading(false);
     }
   }, [filter, toast]);
+
   useEffect(() => {
     api.documents().then(setDocuments).catch(toast);
   }, [toast]);
+
   useEffect(() => {
     const current = generation.current;
     void load();
@@ -54,6 +66,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
       current.value++;
     };
   }, [load]);
+
   async function generate() {
     setBusy(true);
     try {
@@ -66,6 +79,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
       setBusy(false);
     }
   }
+
   async function remove(card: NoteCard) {
     setBusy(true);
     try {
@@ -79,23 +93,51 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
       setBusy(false);
     }
   }
+
+  const toggleCard = useCallback((cardId: string) => {
+    setFlipped((old) => (old.includes(cardId) ? old.filter((key) => key !== cardId) : [...old, cardId]));
+  }, []);
+
+  const flippedCount = useMemo(
+    () => cards.filter((card) => flipped.includes(card.id)).length,
+    [cards, flipped],
+  );
+  const allFlipped = cards.length > 0 && flippedCount === cards.length;
+
   return (
     <>
-      {!embedded && <PageHeader title="学习卡片" secondaryActions={<Link to="/knowledge" className="text-sm text-accent underline">返回知识点</Link>} />}
-      <Card className="mb-6">
+      {!embedded && (
+        <PageHeader
+          title="学习卡片"
+          description="提炼重点问答，翻面自测回忆"
+          secondaryActions={
+            <Link to="/knowledge" className="text-sm text-accent underline">
+              返回知识点
+            </Link>
+          }
+        />
+      )}
+
+      <Card className="mb-5 p-4 sm:p-5">
         <div ref={form}>
-          <h2 className="mb-4 font-semibold">生成笔记卡片</h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void generate();
             }}
-            className="space-y-4"
+            className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
           >
-            <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={busy} />
-            <div className="flex items-center gap-3">
-              <label className="text-sm">
-                数量{" "}
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-semibold text-text">生成笔记卡片</h2>
+                <span className="text-[13px] text-muted">从选定资料提炼重点问答</span>
+              </div>
+              <DocumentSelect documents={documents} value={scope} onChange={setScope} disabled={busy} />
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-[13px] text-muted">
+                <span>数量</span>
                 <input
                   type="number"
                   min={1}
@@ -103,108 +145,127 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
                   value={count}
                   disabled={busy}
                   onChange={(e) => setCount(Number(e.target.value))}
-                  className="num ml-2 w-20"
+                  className="num w-20 md:h-9"
                 />
               </label>
-              <Button type="submit" busy={busy} disabled={!Number.isInteger(count) || count < 1 || count > 50}>
+              <Button
+                type="submit"
+                busy={busy}
+                disabled={!Number.isInteger(count) || count < 1 || count > 50}
+              >
                 {busy ? "生成中…" : "生成卡片"}
               </Button>
             </div>
           </form>
         </div>
       </Card>
-      <div className="mb-4 space-y-3">
-        <label className="flex min-w-0 items-center gap-2 text-sm">
-          <span className="shrink-0">筛选资料</span>
-          <select value={filter} disabled={busy} className="min-w-0 flex-1 sm:max-w-xs" onChange={(e) => setFilter(e.target.value)}>
-            <option value="">全部资料</option>
-            {documents.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="text-sm text-muted">点击卡片翻面</p>
+
+      <div className="mb-4 flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+          <label className="flex min-w-0 flex-1 items-center gap-2 text-sm sm:flex-initial">
+            <span className="shrink-0 text-muted">筛选资料</span>
+            <select
+              value={filter}
+              disabled={busy}
+              className="min-w-0 flex-1 sm:w-56 sm:flex-initial"
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              <option value="">全部资料</option>
+              {documents.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {!loading && !failed && cards.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-3">
+            <p className="num text-[13px] text-muted" aria-live="polite">
+              共 {cards.length} 张
+              {flippedCount > 0 ? ` · 已翻开 ${flippedCount} 张` : ""}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="hidden text-[13px] text-muted lg:inline">
+                点击卡片或按空格翻面
+              </span>
+              <Button
+                variant="secondary"
+                className="h-8 px-3 text-[13px]"
+                onClick={() => setFlipped(allFlipped ? [] : cards.map((card) => card.id))}
+              >
+                <RotateCw size={13} aria-hidden="true" />
+                {allFlipped ? "全部回到正面" : "全部翻到背面"}
+              </Button>
+              {flippedCount > 0 && !allFlipped && (
+                <Button
+                  variant="ghost"
+                  className="h-8 px-2.5 text-[13px]"
+                  onClick={() => setFlipped([])}
+                >
+                  重置翻面
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+
       {loading ? (
-        <Skeleton rowClassName="h-64" />
+        <Skeleton
+          rows={3}
+          rowClassName="h-[184px] rounded-panel"
+          className="grid grid-cols-1 gap-4 !space-y-0 md:grid-cols-2 xl:grid-cols-3"
+          label="正在加载学习卡片"
+        />
       ) : failed ? (
         <EmptyState title="卡片加载失败" action={<Button onClick={() => void load()}>重试</Button>} />
       ) : !cards.length ? (
         <EmptyState
-          title="还没有学习卡片"
-          description="选择资料，生成一组知识卡片"
+          icon={<Layers size={28} />}
+          title={filter ? "当前筛选资料暂无卡片" : "还没有学习卡片"}
+          description={filter ? "切换为全部资料，或从该资料生成一组学习卡片" : "选择资料，生成一组知识卡片"}
           action={
-            <Button
-              onClick={() => {
-                form.current?.scrollIntoView({ behavior: "smooth" });
-                form.current?.querySelector("select")?.focus();
-              }}
-            >
-              去生成
-            </Button>
+            filter ? (
+              <Button variant="secondary" onClick={() => setFilter("")}>
+                查看全部资料
+              </Button>
+            ) : (
+              <Button
+                onClick={() => {
+                  form.current?.scrollIntoView({ behavior: "smooth" });
+                  form.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+                }}
+              >
+                去生成
+              </Button>
+            )
           }
         />
       ) : (
-        <div className="stagger-list grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {cards.map((card) => {
-            const back = flipped.includes(card.id);
-            return (
-              <div key={card.id} className="flip-card group relative">
-                <button
-                  aria-label={`删除卡片 ${card.front}`}
-                  disabled={busy}
-                  onClick={() => setConfirmDelete(card)}
-                  className="active:scale-[0.98] disabled:active:scale-100 absolute right-2 top-2 z-10 rounded-lg bg-ground p-2 text-muted opacity-100 transition-[transform,background-color,color,opacity] duration-150 ease-out focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 disabled:opacity-30"
-                >
-                  <Trash2 size={16} />
-                </button>
-                <button
-                  aria-pressed={back}
-                  aria-label={`翻转卡片：${card.front}`}
-                  className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 block w-full text-left"
-                  onClick={() => setFlipped((old) => (back ? old.filter((key) => key !== card.id) : [...old, card.id]))}
-                >
-                  <div className={`flip-inner relative grid min-h-[280px] ${back ? "flipped" : ""}`}>
-                    <div
-                      aria-hidden={back}
-                      className={`flip-face col-start-1 row-start-1 flex flex-col rounded-panel border border-line bg-ground p-6 transition-colors group-hover:border-control ${back ? "absolute inset-0 overflow-hidden" : ""}`}
-                    >
-                      <p className="mb-4 text-[13px] text-muted">问题</p>
-                      <p className="flex flex-1 items-center justify-center whitespace-pre-wrap break-words text-center font-medium">{card.front}</p>
-                      <span className="mt-5 flex items-center gap-1 text-[13px] text-muted">
-                        <RotateCw size={13} />
-                        点击查看答案
-                      </span>
-                    </div>
-                    <div
-                      aria-hidden={!back}
-                      className={`flip-face flip-back col-start-1 row-start-1 rounded-panel border border-line bg-ground p-6 transition-colors group-hover:border-control ${back ? "max-h-[420px] overflow-y-auto" : "absolute inset-0 overflow-hidden"}`}
-                    >
-                      <p className="mb-4 text-[13px] text-muted">答案</p>
-                      <p className="whitespace-pre-wrap break-words text-sm leading-7">{card.back}</p>
-                      {card.source_quote && (
-                        <p className="mt-4 border-t border-line pt-3 text-[13px] text-muted">来源：{card.source_quote}</p>
-                      )}
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {card.tags.map((tag) => (
-                          <Badge key={tag}>{tag}</Badge>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </button>
-              </div>
-            );
-          })}
+        <div className="stagger-list grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {cards.map((card, index) => (
+            <StudyFlipCard
+              key={card.id}
+              card={card}
+              index={index}
+              total={cards.length}
+              documentTitle={card.source_document_id ? documentTitles.get(card.source_document_id) : undefined}
+              flipped={flipped.includes(card.id)}
+              busy={busy}
+              onToggle={toggleCard}
+              onDelete={setConfirmDelete}
+            />
+          ))}
         </div>
       )}
+
       {confirmDelete && (
         <ConfirmActionDialog
           title="删除卡片"
           confirmLabel="确认删除"
-          description={`确定删除卡片“${confirmDelete.front}”？`}
+          description={`确定删除卡片“${classifyCardText(confirmDelete.front).plainSummary}”？`}
           onClose={() => setConfirmDelete(null)}
           onConfirm={() => remove(confirmDelete)}
         />

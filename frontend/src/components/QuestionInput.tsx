@@ -1,3 +1,4 @@
+import { tfCanonical } from "../utils/trueFalse";
 import { Check, X } from "lucide-react";
 import type { Option, QuestionType } from "../api/types";
 import { useId } from "react";
@@ -13,12 +14,6 @@ function normalizeToken(text: string): string {
   return text.trim().replace(/\s+/g, "").toLowerCase();
 }
 
-function tfCanonical(text: string): string {
-  const normalized = normalizeToken(text);
-  if (["true", "t", "对", "正确", "√", "yes"].includes(normalized)) return "true";
-  if (["false", "f", "错", "错误", "×", "no"].includes(normalized)) return "false";
-  return normalized;
-}
 
 function parseMultiKeys(raw: string, options: Option[]): Set<string> {
   const trimmed = raw.trim();

@@ -214,7 +214,28 @@ def test_micro_check_rejects_model_failure(client, db_session, monkeypatch, cour
     assert db_session.scalars(select(KnowledgeEvidence)).all() == []
 
 
-@pytest.mark.parametrize("entry", ["service", "/api/courses", "/api/courses/page", "/api/courses/heal-subjects"])
+@pytest.mark.parametrize("batch", [False, True])
+def test_course_reads_do_not_recreate_deleted_subjects(client, db_session, course_lesson, batch):
+    course, lesson = course_lesson
+    linked, orphan, _, _, _ = seed_unassigned(db_session, course, lesson)
+    lesson_refiner.heal_unassigned_subjects(db_session, "local")
+    ids = [course.subject_id, orphan.subject_id]
+    if batch:
+        assert client.post("/api/subjects/batch-delete", json={"ids": ids}).status_code == 200
+    else:
+        for sid in ids:
+            assert client.delete(f"/api/subjects/{sid}").status_code == 200
+    remaining = client.get("/api/subjects").json()
+    assert not set(ids).intersection(s["id"] for s in remaining)
+    for path in ("/api/courses", "/api/courses/page", "/api/courses"):
+        assert client.get(path).status_code == 200
+        assert client.get("/api/subjects").json() == remaining
+    for row in (linked, orphan, course):
+        db_session.refresh(row)
+        assert row.subject_id is None
+
+
+@pytest.mark.parametrize("entry", ["service", "/api/courses/heal-subjects"])
 def test_heal_unassigned_subjects(client, db_session, course_lesson, entry):
     course, lesson = course_lesson
     linked, orphan, foreign, foreign_course, assigned = seed_unassigned(db_session, course, lesson)
@@ -222,15 +243,10 @@ def test_heal_unassigned_subjects(client, db_session, course_lesson, entry):
     expected_counts = {"healed_courses": 1, "healed_points": 2}
     if entry == "service":
         assert lesson_refiner.heal_unassigned_subjects(db_session, "local") == expected_counts
-    elif entry.endswith("/heal-subjects"):
+    else:
         response = client.post(entry)
         assert response.status_code == 200, response.text
         assert response.json() == expected_counts
-    else:
-        response = client.get(entry)
-        assert response.status_code == 200, response.text
-        items = response.json()["items"] if entry.endswith("/page") else response.json()
-        assert items[0]["subject_name"] == "数据结构"
 
     for row in (course, linked, orphan, foreign, foreign_course, assigned):
         db_session.refresh(row)

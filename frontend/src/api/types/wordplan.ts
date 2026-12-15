@@ -48,7 +48,7 @@ export interface WordSessionSummary {
   words_done: number;
   tested: number;
   correct_count: number;
-  wrong_words: { word_id: string; word: string }[];
+  wrong_words: string[];
   accuracy: number;
 }
 
@@ -61,11 +61,13 @@ export interface WordSession {
   stage: "flashcard" | "choice" | "finished";
   words: WordSessionWord[];
   questions: WordQuestion[];
-  answers: { word_id: string; option: string; correct?: boolean }[];
+  answers: Record<string, WordAnswerResult>;
   summary?: WordSessionSummary | null;
 }
 
 export interface WordAnswerResult {
+  word_id: string;
+  option: string;
   correct: boolean;
   correct_option?: string;
   evidence_id?: string | null;

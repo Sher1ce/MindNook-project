@@ -1,4 +1,3 @@
-import logging
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
@@ -440,40 +439,6 @@ def get_summary(document_id: str, db: Session = Depends(get_db)):
 @router.delete("/{document_id}", response_model=OK)
 def delete_document(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)
-    original = None
-    quarantined = None
-    if document.file_path:
-        try:
-            original = (service.STORAGE_ROOT / document.file_path).resolve()
-            if not original.is_relative_to(service.STORAGE_ROOT.resolve()):
-                raise OSError("原始文件路径超出存储目录")
-            if original.is_file():
-                quarantine_dir = (original.parent / ".quarantine").resolve()
-                if not quarantine_dir.is_relative_to(original.parent):
-                    raise OSError("隔离目录超出原始文件目录")
-                quarantine_dir.mkdir(exist_ok=True)
-                quarantined = quarantine_dir / f"{service.new_id()}-{original.name}"
-                original.replace(quarantined)
-        except OSError as exc:
-            raise HTTPException(500, "隔离原始文件失败，请检查目录权限") from exc
-    try:
-        from ...services.materials.document_profiles import bump_wisdom_revision
-        from ...models.wisdom_models import DocumentProfile
-        bump_wisdom_revision(db, document_id, user_id=document.user_id)
-        db.query(DocumentProfile).filter(DocumentProfile.document_id == document_id).delete(synchronize_session=False)
-        service.clear_chunks(db, document_id)
-        db.delete(document)
-        db.commit()
-    except Exception:
-        try:
-            db.rollback()
-        finally:
-            if quarantined is not None:
-                quarantined.replace(original)
-        raise
-    if quarantined is not None:
-        try:
-            quarantined.unlink()
-        except OSError:
-            logging.getLogger(__name__).warning("文档已删除，隔离文件清理失败：%s", quarantined, exc_info=True)
+    from ...services.materials.document_deletion import delete_records
+    delete_records(db, [document])
     return OK()
