@@ -44,6 +44,12 @@ export interface AuthInviteCreateIn {
   expires_at?: string | null;
 }
 
+export interface AuthInvitePatchIn {
+  expires_at?: string | null;
+  max_uses?: number;
+  is_active?: boolean;
+}
+
 export interface AuthAccountItem extends AuthUser {
   daily_chat_limit: number | null;
   daily_web_limit: number | null;

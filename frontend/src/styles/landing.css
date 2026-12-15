@@ -423,10 +423,16 @@ html:has(.landing-auth-dialog[open]) { overflow: hidden; }
 .landing-auth-modes button[aria-pressed="true"] { border-color: var(--border); background: var(--ground); color: var(--text); font-weight: 600; }
 .landing-auth-fields { display: grid; gap: .6rem; }
 .landing-auth-fields label { display: block; font-size: .875rem; font-weight: 500; }
-.landing-auth-fields input { display: block; width: 100%; min-height: 2.75rem; margin-top: .22rem; font-size: 1rem; }
-.landing-password-field { position: relative; }
-.landing-password-field input { padding-inline-end: 2.9rem !important; }
-.landing-password-field button { position: absolute; inset: 0 0 0 auto; }
+.landing-auth-fields input { display: block; width: 100%; min-height: 2.75rem; margin-top: .22rem; font-size: 1rem; scroll-margin-block: 1rem; }
+.landing-auth-fields input:-webkit-autofill,
+.landing-auth-fields input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--ground) inset;
+  -webkit-text-fill-color: var(--text);
+  transition: background-color 5000s ease-in-out 0s;
+}
+.landing-password-field { position: relative; margin-top: .22rem; }
+.landing-password-field input { margin-top: 0; padding-inline-end: 2.9rem !important; }
+.landing-password-field button { position: absolute; inset: 0 0 0 auto; width: 2.75rem; display: grid; place-items: center; }
 .landing-auth-error { margin-top: .65rem; color: var(--negative); overflow-wrap: anywhere; }
 .landing-auth-submit { width: 100%; margin-top: .95rem; }
 .landing-auth-privacy { display: flex; align-items: center; gap: .45rem; margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .8125rem; }
@@ -470,6 +476,23 @@ html:has(.landing-auth-dialog[open]) { overflow: hidden; }
   .landing-feature { grid-column: span 6; }
   .landing-engine-grid { grid-template-columns: minmax(0, 1fr); }
   .landing-desktop-break { display: none; }
+}
+
+@media (max-height: 540px) {
+  .landing-auth-dialog {
+    margin: .5rem auto auto;
+    max-height: calc(100dvh - 1rem);
+  }
+  .landing-auth-card { padding: .75rem .95rem; }
+  .landing-auth-header { min-height: 2rem; }
+  .landing-auth-card :is(h1, h2) { margin-top: .2rem; font-size: 1.25rem; }
+  .landing-auth-subtitle,
+  .landing-auth-privacy { display: none; }
+  .landing-auth-modes { margin-block: .45rem; }
+  .landing-auth-modes button { min-height: 2.15rem; }
+  .landing-auth-fields { gap: .35rem; }
+  .landing-auth-fields input { min-height: 2.35rem; }
+  .landing-auth-submit { margin-top: .55rem; min-height: 2.5rem; }
 }
 
 @media (max-width: 36rem) {

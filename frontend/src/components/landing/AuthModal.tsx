@@ -81,7 +81,7 @@ function AuthCard({
       <header className="landing-auth-header">
         <div className="landing-brand">
           <img src="/icon.svg" alt="" width={32} height={32} />
-          <span>MindNook</span>
+          <span>MindNook Harness</span>
         </div>
         {onClose && (
           <button type="button" className="landing-icon-button" aria-label="关闭登录窗口" onClick={onClose}>
@@ -89,9 +89,9 @@ function AuthCard({
           </button>
         )}
       </header>
-      <Heading id={titleId}>{isRegister ? "加入 MindNook" : "欢迎回来"}</Heading>
+      <Heading id={titleId}>{isRegister ? "加入 MindNook Harness" : "欢迎回来"}</Heading>
       <p className="landing-auth-subtitle">
-        {isRegister ? "凭内测邀请码创建独立学习空间。" : "登录你的 MindNook 账号，继续上次的学习。"}
+        {isRegister ? "凭内测邀请码创建独立学习空间。" : "登录你的 MindNook Harness 账号，继续上次的学习。"}
       </p>
       <div className="landing-auth-modes" role="group" aria-label="账号操作">
         <button type="button" aria-pressed={!isRegister} disabled={busy} onClick={() => switchMode("login")}>登录</button>
@@ -120,6 +120,7 @@ function AuthCard({
           <label htmlFor={`${id}-username`}>用户名
             <input
               id={`${id}-username`}
+              name="username"
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
@@ -148,6 +149,7 @@ function AuthCard({
             <div className="landing-password-field">
               <input
                 id={`${id}-password`}
+                name="password"
                 type={showPassword ? "text" : "password"}
                 autoComplete={isRegister ? "new-password" : "current-password"}
                 value={password}
@@ -210,7 +212,9 @@ export function AuthModal({ initialMode, onClose }: AuthModalProps) {
     const previousFocus = document.activeElement;
     if (!element) return;
     element.showModal();
-    element.querySelector<HTMLInputElement>("input")?.focus();
+    if (typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches) {
+      element.querySelector<HTMLInputElement>("input")?.focus();
+    }
     return () => {
       element.close();
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
@@ -227,9 +231,6 @@ export function AuthModal({ initialMode, onClose }: AuthModalProps) {
       onCancel={(event) => {
         event.preventDefault();
         onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
       }}
     >
       <AuthCard initialMode={initialMode} onClose={onClose} titleId={titleId} />

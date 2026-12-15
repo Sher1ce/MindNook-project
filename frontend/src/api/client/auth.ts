@@ -4,6 +4,7 @@ import type {
   AuthAccountItem,
   AuthInvite,
   AuthInviteCreateIn,
+  AuthInvitePatchIn,
   AuthStatus,
   AuthUser,
   AuthUserPatchIn,
@@ -31,6 +32,8 @@ export const authApi = {
   authListInvites: () => request<AuthInvite[]>("/auth/invites"),
   authCreateInvite: (body: AuthInviteCreateIn) =>
     request<AuthInvite>("/auth/invites", json("POST", body)),
+  authUpdateInvite: (code: string, body: AuthInvitePatchIn) =>
+    request<AuthInvite>(`/auth/invites/${id(code)}`, json("PATCH", body)),
   authRevokeInvite: (code: string) => remove(`/auth/invites/${id(code)}`),
   authListUsers: () => request<AuthAccountItem[]>("/auth/users"),
   authUpdateUser: (userId: string, body: AuthUserPatchIn) =>

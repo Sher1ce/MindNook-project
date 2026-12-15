@@ -59,6 +59,30 @@ def create_invite(db: Session, *, code: str | None, label: str,
     return _invite_payload(invite)
 
 
+def update_invite(db: Session, code: str, *, updates: dict) -> dict:
+    """调整现有邀请码的有效期、可用次数或启用状态。"""
+    invite = db.get(AuthInviteCode, code)
+    if invite is None:
+        raise HTTPException(404, "邀请码不存在")
+    if "expires_at" in updates:
+        expires_at = updates["expires_at"]
+        if expires_at is not None:
+            if expires_at.tzinfo is not None:
+                expires_at = expires_at.astimezone(timezone.utc).replace(tzinfo=None)
+            if expires_at <= now():
+                raise HTTPException(400, "过期时间须晚于当前时间")
+        invite.expires_at = expires_at
+    if updates.get("max_uses") is not None:
+        max_uses = updates["max_uses"]
+        if max_uses < invite.used_count:
+            raise HTTPException(400, f"可用次数不能小于已使用次数（{invite.used_count}）")
+        invite.max_uses = max_uses
+    if updates.get("is_active") is not None:
+        invite.is_active = bool(updates["is_active"])
+    db.commit()
+    return _invite_payload(invite)
+
+
 def revoke_invite(db: Session, code: str) -> None:
     invite = db.get(AuthInviteCode, code)
     if invite is None:

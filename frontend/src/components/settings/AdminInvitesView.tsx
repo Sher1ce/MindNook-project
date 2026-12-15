@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, Copy, Eye, EyeOff, Plus, RefreshCw } from "lucide-react";
+import { CalendarClock, Check, Copy, Eye, EyeOff, Plus, RefreshCw } from "lucide-react";
 import { api } from "../../api/client";
 import type { AuthInvite } from "../../api/types";
 import { Badge } from "../Badge";
@@ -9,6 +9,14 @@ import { EmptyState } from "../EmptyState";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
 import { AdminDrawer } from "./AdminDrawer";
+import {
+  defaultExpiryValue,
+  expiryFromExisting,
+  formatInviteExpiry,
+  InviteExpiryPicker,
+  resolveExpiryIso,
+  type InviteExpiryValue,
+} from "./InviteExpiryPicker";
 import { errorMessage, isForbiddenError, maskInviteCode, useLatestRequest } from "./useAdminGuard";
 
 interface AdminInvitesViewProps {
@@ -31,9 +39,16 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
   const [inviteLabel, setInviteLabel] = useState("");
   const [inviteMaxUses, setInviteMaxUses] = useState("10");
   const [inviteCode, setInviteCode] = useState("");
-  const [inviteDays, setInviteDays] = useState("30");
+  const [inviteExpiry, setInviteExpiry] = useState<InviteExpiryValue>(() => defaultExpiryValue());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+
+  const [editingInvite, setEditingInvite] = useState<AuthInvite | null>(null);
+  const [editExpiry, setEditExpiry] = useState<InviteExpiryValue>(() => defaultExpiryValue());
+  const [editMaxUses, setEditMaxUses] = useState("10");
+  const [editActive, setEditActive] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState("");
 
   const { nextSeq, isCurrent } = useLatestRequest();
   const onForbiddenRef = useRef(onForbidden);
@@ -71,7 +86,53 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
 
   function openCreateDrawer() {
     setCreateError("");
+    setInviteExpiry(defaultExpiryValue());
     setDrawerOpen(true);
+  }
+
+  function openEditDrawer(invite: AuthInvite) {
+    setEditError("");
+    setEditExpiry(expiryFromExisting(invite.expires_at));
+    setEditMaxUses(String(invite.max_uses));
+    setEditActive(invite.is_active);
+    setEditingInvite(invite);
+  }
+
+  async function handleUpdateInvite(event: FormEvent) {
+    event.preventDefault();
+    if (!editingInvite || savingEdit) return;
+    setEditError("");
+    const maxUses = Number.parseInt(editMaxUses, 10);
+    if (!Number.isFinite(maxUses) || maxUses < editingInvite.used_count || maxUses < 1) {
+      setEditError(`可用次数须为不小于已使用次数（${editingInvite.used_count}）的整数`);
+      return;
+    }
+    const expiry = resolveExpiryIso(editExpiry);
+    if (expiry.error) {
+      setEditError(expiry.error);
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const updated = await api.authUpdateInvite(editingInvite.code, {
+        expires_at: expiry.iso,
+        max_uses: maxUses,
+        is_active: editActive,
+      });
+      setInvites((prev) => (prev ? prev.map((item) => (item.code === updated.code ? updated : item)) : prev));
+      setEditingInvite(null);
+      toast("邀请码设置已更新", "success");
+    } catch (cause) {
+      if (isForbiddenError(cause)) {
+        handleForbidden();
+        return;
+      }
+      const message = errorMessage(cause, "更新邀请码失败，请重试。");
+      setEditError(message);
+      toast(message, "error");
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   async function handleCreateInvite(event: FormEvent) {
@@ -83,15 +144,12 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
       setCreateError("可用次数须为正整数");
       return;
     }
-    let expiresAt: string | null = null;
-    if (inviteDays.trim()) {
-      const days = Number.parseInt(inviteDays.trim(), 10);
-      if (!Number.isFinite(days) || days < 1) {
-        setCreateError("有效天数须为正整数或留空");
-        return;
-      }
-      expiresAt = new Date(Date.now() + days * 86400 * 1000).toISOString();
+    const expiry = resolveExpiryIso(inviteExpiry);
+    if (expiry.error) {
+      setCreateError(expiry.error);
+      return;
     }
+    const expiresAt = expiry.iso;
     const seq = nextSeq();
     setCreating(true);
     try {
@@ -106,7 +164,7 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
       setInviteLabel("");
       setInviteCode("");
       setInviteMaxUses("10");
-      setInviteDays("30");
+      setInviteExpiry(defaultExpiryValue());
       setDrawerOpen(false);
       toast(`已创建邀请码：${created.code}`, "success");
     } catch (cause) {
@@ -241,7 +299,7 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
                   </div>
                   <p className="num text-xs text-muted">
                     已用 {invite.used_count} / {invite.max_uses}
-                    {invite.expires_at ? ` · 有效期至 ${invite.expires_at.slice(0, 10)}` : " · 长期有效"}
+                    {invite.expires_at ? ` · 有效期至 ${formatInviteExpiry(invite.expires_at)}` : " · 长期有效"}
                   </p>
                 </div>
 
@@ -264,6 +322,15 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
                   >
                     {copiedCode === invite.code ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
                     {copiedCode === invite.code ? "已复制" : "复制"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    aria-label={`调整邀请码有效期 ${invite.label || ""}`.trim()}
+                    className="min-h-11 px-2.5 text-xs sm:min-h-8"
+                    onClick={() => openEditDrawer(invite)}
+                  >
+                    <CalendarClock size={13} aria-hidden="true" />
+                    改有效期
                   </Button>
                   {invite.is_active && (
                     <Button
@@ -290,7 +357,7 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
       {drawerOpen && (
         <AdminDrawer
           title="创建邀请码"
-          subtitle="生成后可随时复制或停用；自定义码与期限在高级选项中调整。"
+          subtitle="可设置有效时长或结束时间，生成后随时可调整或停用。"
           busy={creating}
           onClose={() => !creating && setDrawerOpen(false)}
         >
@@ -324,8 +391,10 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
               />
             </label>
 
+            <InviteExpiryPicker value={inviteExpiry} disabled={creating} onChange={setInviteExpiry} />
+
             <details className="rounded-row border border-line bg-surface px-3.5 py-2.5">
-              <summary className="cursor-pointer text-xs font-medium text-text">高级选项（自定义码与有效期）</summary>
+              <summary className="cursor-pointer text-xs font-medium text-text">高级选项（自定义邀请码）</summary>
               <div className="mt-3 space-y-3">
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-text">自定义邀请码（留空随机生成）</span>
@@ -339,18 +408,6 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
                     className="w-full"
                   />
                 </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-text">有效天数（留空长期有效）</span>
-                  <input
-                    type="number"
-                    min={1}
-                    disabled={creating}
-                    value={inviteDays}
-                    onChange={(event) => setInviteDays(event.target.value)}
-                    placeholder="留空长期有效"
-                    className="w-full"
-                  />
-                </label>
               </div>
             </details>
 
@@ -360,6 +417,54 @@ export function AdminInvitesView({ onForbidden }: AdminInvitesViewProps) {
               </Button>
               <Button type="submit" busy={creating} className="min-h-11 sm:min-h-9">
                 确认生成
+              </Button>
+            </div>
+          </form>
+        </AdminDrawer>
+      )}
+      {editingInvite && (
+        <AdminDrawer
+          title="调整邀请码有效期"
+          subtitle={`邀请码 ${maskInviteCode(editingInvite.code)}${editingInvite.label ? `（${editingInvite.label}）` : ""}`}
+          busy={savingEdit}
+          onClose={() => !savingEdit && setEditingInvite(null)}
+        >
+          <form onSubmit={(event) => void handleUpdateInvite(event)} className="space-y-4 text-sm">
+            {editError && (
+              <p role="alert" className="rounded-row border border-negative/40 bg-surface px-3 py-2 text-xs text-negative">
+                {editError}
+              </p>
+            )}
+            <InviteExpiryPicker value={editExpiry} disabled={savingEdit} onChange={setEditExpiry} />
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-text">
+                可用次数（已使用 {editingInvite.used_count} 次）
+              </span>
+              <input
+                type="number"
+                min={Math.max(1, editingInvite.used_count)}
+                disabled={savingEdit}
+                value={editMaxUses}
+                onChange={(e) => setEditMaxUses(e.target.value)}
+                className="w-full"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-text">
+              <input
+                type="checkbox"
+                disabled={savingEdit}
+                checked={editActive}
+                onChange={(e) => setEditActive(e.target.checked)}
+                className="h-4 w-4 rounded border-control accent-accent"
+              />
+              <span>保持启用状态（取消停用即可恢复使用）</span>
+            </label>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button variant="secondary" disabled={savingEdit} className="min-h-11 sm:min-h-9" onClick={() => setEditingInvite(null)}>
+                取消
+              </Button>
+              <Button type="submit" busy={savingEdit} className="min-h-11 sm:min-h-9">
+                保存修改
               </Button>
             </div>
           </form>

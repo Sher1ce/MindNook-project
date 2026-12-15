@@ -50,6 +50,14 @@ class InviteIn(BaseModel):
     expires_at: datetime | None = None
 
 
+class InvitePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expires_at: datetime | None = None
+    max_uses: int | None = Field(default=None, ge=1)
+    is_active: bool | None = None
+
+
 class AccountPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -138,6 +146,11 @@ def invites(db: Db):
 @router.post("/invites", dependencies=[Depends(_admin)])
 def create_invite(body: InviteIn, db: Db):
     return auth_admin.create_invite(db, **body.model_dump())
+
+
+@router.patch("/invites/{code}", dependencies=[Depends(_admin)])
+def update_invite(code: str, body: InvitePatch, db: Db):
+    return auth_admin.update_invite(db, code, updates=body.model_dump(exclude_unset=True))
 
 
 @router.delete("/invites/{code}", dependencies=[Depends(_admin)], response_model=OK)
