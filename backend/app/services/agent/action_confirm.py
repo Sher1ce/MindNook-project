@@ -5,7 +5,7 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import select
 from ...models import AgentConfirmation, AgentStep, new_id, now
-from .action_verify import version
+from .action_verify import restore, version
 
 
 def digest(value):
@@ -40,7 +40,7 @@ def consume(db, run, token, cancel):
     if (not step or step.run_id != run.id or step.status != run.status or step.tool_name != c.tool_name
             or c.user_id != run.user_id or c.session_id != run.session_id or binding(c) != step.idempotency_key
             or digest(c.args_json) != c.args_hash or step.args_hash != c.args_hash
-            or version(step.snapshot) != c.expected_version or step.entity_ref != c.preview_json.get("path", c.preview_json.get("target_label"))
+            or version(restore(step)) != c.expected_version or step.entity_ref != c.preview_json.get("path", c.preview_json.get("target_label"))
             or step.result_hash != c.preview_json.get("result_hash")
             or (not cancel and (token is None or now() >= c.expires_at))):
         raise HTTPException(409, "Invalid or expired confirmation")

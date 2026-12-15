@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock,
   Database,
+  Download,
   ExternalLink,
   FileDiff,
   History,
@@ -26,6 +27,7 @@ type ActionCardState = "pending" | "approved" | "cancelled" | "undone" | "expire
 const TOOL_LABELS: Record<string, string> = {
   workspace_write: "写入工作区文件",
   workspace_patch: "修改工作区文件",
+  export_study_document: "生成学习文档",
   create_study_course: "创建课程草稿",
   update_course_outline: "更新课程大纲",
   upsert_lesson_content: "编辑讲义内容",
@@ -151,14 +153,15 @@ export function RunActionCard({
 
   const preview = activeConfirmation?.preview;
   const toolName = activeConfirmation?.tool_name || loadedToolName;
-  const isWorkspace = Boolean(preview?.path) || (!preview?.target_label && (toolName === "workspace_write" || toolName === "workspace_patch"));
+  const isWorkspace = Boolean(preview?.path) || (!preview?.target_label && (toolName === "workspace_write" || toolName === "workspace_patch" || toolName === "export_study_document"));
   const reversible = preview?.reversible !== undefined ? preview.reversible : isWorkspace;
   const path = activeConfirmation ? (preview?.path || "") : (verification?.path || loadedTarget);
   const titleText = path || preview?.target_label || TOOL_LABELS[toolName] || "执行记录";
   const diff = preview?.diff || "";
   const changes = preview?.changes && typeof preview.changes === "object" ? Object.entries(preview.changes) : [];
-  const hasPreviewBody = Boolean(diff || changes.length > 0);
+  const hasPreviewBody = Boolean(diff || changes.length > 0 || preview?.preview_excerpt);
   const workspaceUrl = path ? `/notes/archive?tab=workspace&file=${encodeURIComponent(path)}` : "";
+  const downloadUrl = path ? `/api/workspace/download?path=${encodeURIComponent(path)}` : "";
   const verifiedHash = verification?.content_hash;
   const isMultiStep = stepsTotal > 1;
   const activeStepNumber = Math.min(stepsCompleted + (state === "pending" ? 1 : 0), stepsTotal);
@@ -387,6 +390,17 @@ export function RunActionCard({
                   <span className="break-all text-text">{formatChangeValue(val)}</span>
                 </div>
               ))}
+              {preview?.preview_excerpt && (
+                <div className="space-y-1">
+                  {(preview.title || preview.format) && (
+                    <div className="flex items-center gap-2 font-medium text-text">
+                      {preview.title && <span>{preview.title}</span>}
+                      {preview.format && <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted">{preview.format}</span>}
+                    </div>
+                  )}
+                  <p className="whitespace-pre-wrap break-words text-muted">{preview.preview_excerpt}</p>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -481,17 +495,28 @@ export function RunActionCard({
               {verifiedHash ? `（${verifiedHash.slice(0, 8)}）` : ""}
               {!reversible ? " · 数据库写入不可撤销" : ""}。
             </span>
-            {!isMultiStep && reversible && (activeConfirmation?.step_id || loadedStepId) && (
-              <Button
-                variant="secondary"
-                className="!min-h-8 !px-3 text-xs"
-                busy={busy}
-                disabled={disabled}
-                onClick={() => void handleUndo()}
-              >
-                <RotateCcw size={13} aria-hidden="true" />撤销修改
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isWorkspace && downloadUrl && (
+                <a
+                  href={downloadUrl}
+                  download
+                  className="inline-flex min-h-8 items-center gap-1 rounded-control border border-control bg-ground px-3 text-xs font-medium text-text transition-colors hover:bg-surface"
+                >
+                  <Download size={13} aria-hidden="true" />下载文件
+                </a>
+              )}
+              {!isMultiStep && reversible && (activeConfirmation?.step_id || loadedStepId) && (
+                <Button
+                  variant="secondary"
+                  className="!min-h-8 !px-3 text-xs"
+                  busy={busy}
+                  disabled={disabled}
+                  onClick={() => void handleUndo()}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />撤销修改
+                </Button>
+              )}
+            </div>
           </>
         ) : state === "expired" || state === "failed" ? (
           <>

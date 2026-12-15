@@ -14,7 +14,7 @@ class ActionPolicy:
 
 
 POLICIES = {name: ActionPolicy("write", True, True, "sha256", "workspace")
-            for name in ("workspace_write", "workspace_patch")}
+            for name in ("workspace_write", "workspace_patch", "export_study_document")}
 
 
 # Database writes can fan out to evidence, indexes and derived artifacts.

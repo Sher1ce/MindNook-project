@@ -262,6 +262,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/action_executor.py` | 聊 | service | 串行执行与撤销 |
 | `backend/app/services/agent/action_database.py` | 聊 | service | Database action previews and verification |
 | `backend/app/services/agent/action_verify.py` | 聊 | service | 回读校验 |
+| `backend/app/services/agent/study_doc_export.py` | 聊 | service | 学习文档导出 |
 | `backend/app/services/agent/ai_tool_workspace.py` | 聊 | service | 笔记修改预览 |
 | `backend/app/routers/agent/chat.py` | 聊 | router | 会话/消息、同步与 SSE 答疑、上下文及保存 |
 | `backend/app/routers/review/checkin.py` | 复 | router | S4 多用户每日打卡日历、连续天数与学情复盘海报只读接口 |

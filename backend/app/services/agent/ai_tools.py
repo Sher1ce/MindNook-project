@@ -34,6 +34,7 @@ from ...schemas.ai_assistant import (
     StrictArgs,
 )
 from .action_policy import POLICIES
+from .study_doc_export import ExportArgs
 from .ai_contract import (
     CODE_FORBIDDEN,
     CODE_INTERNAL,
@@ -294,6 +295,8 @@ TOOLS: dict[str, Tool] = {
         *agent_actions.TOOL_DEFINITIONS,
         *chat_images.TOOL_DEFINITIONS,
         *viz_templates.TOOL_DEFINITIONS,
+        ("export_study_document", "Export Markdown as a PDF, Word docx or md after confirmation. "
+         "Use exports/name.ext matching format.", ExportArgs, ai_tool_workspace.require_confirmation),
         *workspace.TOOL_DEFINITIONS, *ai_tool_workspace.TOOL_DEFINITIONS,
     )},
 }

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from ..teaching import exam_mode
 from . import action_confirm, action_store as store, action_verify as check, ai_tool_workspace as tools, workspace
 from .action_policy import enforce
-from . import action_database
+from . import action_database, study_doc_export as export
 
 
 @contextmanager
@@ -31,6 +31,8 @@ def _prepare(db, user, tool, args, restricted=False, scope=None):
     policy = enforce(db, tool, restricted)
     if policy.verifier == "database":
         return action_database.prepare(db, user, tool, args, policy, scope)
+    if tool == "export_study_document":
+        return export.prepare(args, user)
     path = args["path"]
     before = check.read(path, user)
     return args, before, tools.preview(path, before, tools.render(tool, args, before))
@@ -38,7 +40,7 @@ def _prepare(db, user, tool, args, restricted=False, scope=None):
 
 def _refresh(step, args, before, preview):
     step.args_hash = action_confirm.digest(args)
-    step.snapshot = before
+    step.snapshot = check.snapshot(before)
     step.result_hash = preview["result_hash"]
     step.entity_ref = preview.get("path", preview.get("target_label"))
 
@@ -146,6 +148,8 @@ def retry(db, run_id, step_id):
 def _write(path, user_id, content):
     if content is None:
         workspace.delete_file(path, user_id)
+    elif isinstance(content, bytes):
+        workspace.write_binary_file(path, content, user_id=user_id)
     else:
         workspace.write_file(path, content, user_id)
 
@@ -185,11 +189,11 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
             approved = db.scalar(select(AgentConfirmation).where(AgentConfirmation.step_id == step.id))
             if (not approved or approved.status != "approved" or approved.run_id != run.id
                     or action_confirm.binding(approved) != step.idempotency_key
-                    or check.version(step.snapshot) != approved.expected_version
+                    or check.version(check.restore(step)) != approved.expected_version
                     or approved.preview_json["result_hash"] != step.result_hash
                     or approved.preview_json["path"] != step.entity_ref):
                 raise HTTPException(409, "Undo snapshot conflict")
-            expected, content = step.result_hash, step.snapshot
+            expected, content = step.result_hash, check.restore(step)
         else:
             step, c = action_confirm.consume(db, run, token, cancel)
             if cancel:
@@ -210,17 +214,23 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
                     mirrors.callback(action_database.sync_mirror, db, *mirror)
                 return response
             expected = c.expected_version
-            content = tools.render(step.tool_name, c.args_json, step.snapshot)
+            if step.tool_name == "export_study_document":
+                content = export.render(c.args_json)
+            else:
+                content = tools.render(step.tool_name, c.args_json, step.snapshot)
             if check.version(content) != step.result_hash:
                 raise HTTPException(409, "Result hash conflict")
         path, user = step.entity_ref, run.user_id
-        before = check.read(path, user)
+        binary = step.tool_name == "export_study_document" and path.lower().endswith((".pdf", ".docx"))
+        before = check.read(path, user, binary=binary)
         if check.version(before) != expected:
             raise HTTPException(409, "Version conflict")
         result = check.version(content)
         _write(path, user, content)
         try:
             receipt = check.verify(path, user, result)
+            if binary and not undo:
+                export.check_magic(path, workspace.read_binary_file(path, user_id=user))
             if not receipt["verified"]:
                 raise HTTPException(409, "Verification failed")
             state = "undone" if undo else "completed"
@@ -231,7 +241,7 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
                 return _finish(db, run, step, events, receipt)
             db.commit()
         except Exception:
-            if check.version(check.read(path, user)) == result:
+            if check.version(check.read(path, user, binary=binary)) == result:
                 _write(path, user, before)
             raise
         return dict(status=state, events=events, verification=receipt)

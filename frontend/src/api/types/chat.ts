@@ -163,6 +163,9 @@ export interface DrillGrade {
 export interface AgentConfirmationPreview {
   path?: string;
   diff?: string;
+  format?: string;
+  title?: string;
+  preview_excerpt?: string;
   target_label?: string;
   changes?: Record<string, unknown>;
   reversible?: boolean;

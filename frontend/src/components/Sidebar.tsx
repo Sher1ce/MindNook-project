@@ -171,9 +171,9 @@ function Navigation({
   return (
     <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
       <div className={`flex shrink-0 ${slim ? "flex-col items-center gap-1 py-2" : "h-11 items-center justify-between px-3"}`}>
-        <NavLink to="/" onClick={onNavigate} aria-label="MindNook 首页" className="flex min-w-0 items-center gap-2.5">
+        <NavLink to="/" onClick={onNavigate} aria-label="MindNook Harness 首页" className="flex min-w-0 items-center gap-2.5">
           <img src="/icon.svg" alt="" aria-hidden="true" width={24} height={24} className="shrink-0 rounded-[7px]" />
-          {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">MindNook</span>}
+          {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">MindNook Harness</span>}
         </NavLink>
         {!mobile && onToggleCollapse && (
           <button
@@ -518,7 +518,7 @@ export function Sidebar(props: NavigationProps) {
     if (location.pathname.startsWith("/learning/")) return "学习";
     const allItems = navGroups.flatMap((g) => g.items);
     const match = allItems.find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
-    return match?.label ?? pageTitles[location.pathname] ?? "MindNook";
+    return match?.label ?? pageTitles[location.pathname] ?? "MindNook Harness";
   })();
 
   useEffect(() => { setOpen(false); }, [location.key]);

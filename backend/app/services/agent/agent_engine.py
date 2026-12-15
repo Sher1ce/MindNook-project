@@ -80,6 +80,7 @@ _TOOL_LABELS = {
     "save_note_or_card_draft": "保存笔记或复习卡草稿", "suggest_workspace_actions": "生成工作台建议",
     "remember_learner_memory": "写入长期学习记忆",
     "workspace_list": "查看学习工作区目录", "workspace_read": "读取工作区笔记",
+    "export_study_document": "导出学习文档",
     "workspace_patch": "修改工作区笔记", "workspace_write": "写入工作区可打印笔记",
     "save_text_to_library": "保存文本到资料库",
     "create_study_course": "创建学习课程",

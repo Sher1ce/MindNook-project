@@ -18,6 +18,7 @@ _DOMAINS = (
                 re.I), {"grade_english_essay", "lookup_vocab"}),
 )
 _INTENTS = (
+    (re.compile(r"导出|下载|打印|文档|pdf|docx|word|markdown|\.md\b|export", re.I), {"export_study_document"}),
     (re.compile(r"画[一幅张个图]|画图|图像|曲线|动画|演示|可视化|交互|\bplot\b", re.I), {"get_viz_template"}),
     (re.compile(r"工作[区台]|笔记|复习卡|卡片|存[下进到成]|归档|总结|整理|\bworkspace\b", re.I),
      {"workspace_list", "workspace_read", "workspace_write", "workspace_patch", "save_note_or_card_draft"}),
