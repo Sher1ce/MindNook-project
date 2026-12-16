@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, FolderInput, Link2, RefreshCw, Trash2 } from "lucide-react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { AlertTriangle, ArrowLeft, FolderInput, Link2, MessageSquareText, RefreshCw, Trash2 } from "lucide-react";
 import { api, documentContent } from "../api/client";
 import { categoryTree, type CategorizedSubject, type CategoryNode } from "../api/categories";
 import type { DocumentDetail, KnowledgePoint } from "../api/types";
@@ -9,6 +9,7 @@ import { DocumentContent } from "../components/library/DocumentContent";
 import { DocumentHealth } from "../components/library/DocumentHealth";
 import { DocumentDeleteDialog } from "../components/library/DocumentDeleteDialog";
 import { DocumentMoveDialog } from "../components/library/DocumentMoveDialog";
+import { DocumentQaPanel } from "../components/library/DocumentQaPanel";
 import { KnowledgeLinkDialog } from "../components/library/KnowledgeLinkDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
@@ -22,9 +23,13 @@ import { linkedKnowledgePoints } from "../utils/documentHealth";
  */
 export function DocumentDetailPage() {
   const { documentId = "" } = useParams();
+  const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
+  const targetPage = searchParams.get("page");
+  const targetChunk = location.hash.startsWith("#chunk=") ? decodeURIComponent(location.hash.slice(7)) : null;
+  const [qaOpen, setQaOpen] = useState(false);
   // 从列表点进来时带 from（含 q/tag/状态/异常/学科），返回原样复原筛选。
   const from = typeof (location.state as { from?: unknown } | null)?.from === "string"
     ? (location.state as { from: string }).from
@@ -112,9 +117,18 @@ export function DocumentDetailPage() {
         description="确认这份资料能不能用、怎么修"
         backTo={from}
         primaryAction={
-          <Button disabled={busy || processing} onClick={() => void runAction(() => api.reparse(documentId), "已提交重新解析")}>
-            <RefreshCw size={16} aria-hidden="true" />重新解析
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={qaOpen ? "primary" : "secondary"}
+              onClick={() => setQaOpen((open) => !open)}
+            >
+              <MessageSquareText size={16} aria-hidden="true" />
+              {qaOpen ? "收起伴读问答" : "伴读问答"}
+            </Button>
+            <Button disabled={busy || processing} onClick={() => void runAction(() => api.reparse(documentId), "已提交重新解析")}>
+              <RefreshCw size={16} aria-hidden="true" />重新解析
+            </Button>
+          </div>
         }
         overflowActions={<>
           <button disabled={busy || processing} onClick={() => void runAction(() => api.reindex(documentId), "已提交重建索引")}>重建索引</button>
@@ -139,49 +153,96 @@ export function DocumentDetailPage() {
       ) : !document ? (
         <div role="status" aria-label="正在加载资料详情"><Skeleton rows={4} /></div>
       ) : (
-        <div className="space-y-4">
-          <DocumentHealth document={document} linkedPoints={linkedPoints.length} duplicate={duplicates.has(documentId)} />
+        <div className={qaOpen ? "lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_400px]" : ""}>
+          <div className="min-w-0 space-y-4">
+            {(targetPage || targetChunk) && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-accent/30 bg-surface px-4 py-2.5 text-xs text-text">
+                <span>
+                  引用定位：
+                  {targetPage ? `第 ${targetPage} 页` : ""}
+                  {targetPage && targetChunk ? " · " : ""}
+                  {targetChunk ? `片段 #${targetChunk}` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQaOpen(true)}
+                  className="font-medium text-accent hover:underline"
+                >
+                  在右侧伴读问答中追问 →
+                </button>
+              </div>
+            )}
 
-          <DocumentContent
-            text={content?.text ?? ""}
-            cleanText={content?.cleanText ?? null}
-            loading={contentLoading}
-            truncated={Boolean(content?.truncated)}
-            error={contentError}
-            onRetry={() => setContentRetry((value) => value + 1)}
-          />
+            <DocumentHealth document={document} linkedPoints={linkedPoints.length} duplicate={duplicates.has(documentId)} />
 
-          {document.error && (
-            <p role="alert" className="flex items-start gap-2 rounded-panel border border-line bg-ground px-4 py-3 text-[13px] text-negative">
-              <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <span className="min-w-0 break-words">{document.error}</span>
-            </p>
+            <DocumentContent
+              text={content?.text ?? ""}
+              cleanText={content?.cleanText ?? null}
+              loading={contentLoading}
+              truncated={Boolean(content?.truncated)}
+              error={contentError}
+              onRetry={() => setContentRetry((value) => value + 1)}
+            />
+
+            {document.error && (
+              <p role="alert" className="flex items-start gap-2 rounded-panel border border-line bg-ground px-4 py-3 text-[13px] text-negative">
+                <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+                <span className="min-w-0 break-words">{document.error}</span>
+              </p>
+            )}
+
+            {/* L3：修复与整理，默认收起；删除走二次确认。 */}
+            <details className="rounded-panel border border-line bg-ground">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-muted">
+                <span className="min-w-0 flex-1">修复与整理</span>
+                <span className="hidden text-muted sm:block">重解析 · 重建索引 · 移动 · 关联知识点 · 删除</span>
+              </summary>
+              <div className="flex flex-wrap gap-2 border-t border-line p-4">
+                <Button variant="secondary" disabled={busy || processing} onClick={() => void runAction(() => api.reparse(documentId), "已提交重新解析")}>
+                  <RefreshCw size={14} aria-hidden="true" />重新解析
+                </Button>
+                <Button variant="secondary" disabled={busy || processing} onClick={() => void runAction(() => api.reindex(documentId), "已提交重建索引")}>
+                  <RefreshCw size={14} aria-hidden="true" />重建索引
+                </Button>
+                <Button variant="secondary" disabled={busy} onClick={() => setDialog("move")}>
+                  <FolderInput size={14} aria-hidden="true" />移动到分类
+                </Button>
+                <Button variant="secondary" disabled={busy} onClick={() => setDialog("knowledge")}>
+                  <Link2 size={14} aria-hidden="true" />关联知识点
+                </Button>
+                <Button variant="secondary" className="!text-negative" disabled={busy} onClick={() => setDialog("delete")}>
+                  <Trash2 size={14} aria-hidden="true" />删除资料
+                </Button>
+              </div>
+            </details>
+          </div>
+
+          {qaOpen && (
+            <>
+              <div className="hidden lg:block">
+                <DocumentQaPanel
+                  documentId={documentId}
+                  documentTitle={document.title}
+                  onClose={() => setQaOpen(false)}
+                />
+              </div>
+              <div
+                className="fixed inset-0 z-40 flex justify-end bg-black/40 lg:hidden"
+                onClick={() => setQaOpen(false)}
+              >
+                <div
+                  className="h-full w-full max-w-md p-2 sm:p-3"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <DocumentQaPanel
+                    documentId={documentId}
+                    documentTitle={document.title}
+                    onClose={() => setQaOpen(false)}
+                  />
+                </div>
+              </div>
+            </>
           )}
-
-          {/* L3：修复与整理，默认收起；删除走二次确认。 */}
-          <details className="rounded-panel border border-line bg-ground">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-muted">
-              <span className="min-w-0 flex-1">修复与整理</span>
-              <span className="hidden text-muted sm:block">重解析 · 重建索引 · 移动 · 关联知识点 · 删除</span>
-            </summary>
-            <div className="flex flex-wrap gap-2 border-t border-line p-4">
-              <Button variant="secondary" disabled={busy || processing} onClick={() => void runAction(() => api.reparse(documentId), "已提交重新解析")}>
-                <RefreshCw size={14} aria-hidden="true" />重新解析
-              </Button>
-              <Button variant="secondary" disabled={busy || processing} onClick={() => void runAction(() => api.reindex(documentId), "已提交重建索引")}>
-                <RefreshCw size={14} aria-hidden="true" />重建索引
-              </Button>
-              <Button variant="secondary" disabled={busy} onClick={() => setDialog("move")}>
-                <FolderInput size={14} aria-hidden="true" />移动到分类
-              </Button>
-              <Button variant="secondary" disabled={busy} onClick={() => setDialog("knowledge")}>
-                <Link2 size={14} aria-hidden="true" />关联知识点
-              </Button>
-              <Button variant="secondary" className="!text-negative" disabled={busy} onClick={() => setDialog("delete")}>
-                <Trash2 size={14} aria-hidden="true" />删除资料
-              </Button>
-            </div>
-          </details>
         </div>
       )}
 

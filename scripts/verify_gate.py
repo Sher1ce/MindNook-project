@@ -1,8 +1,8 @@
-"""Single-command quality verification gate: cleanup, line check, architecture, ruff, pytest, frontend, optional deploy."""
+"""Single-command quality verification gate: line check, architecture, ruff, pytest, frontend, optional deploy."""
 from __future__ import annotations
 
 import argparse
-import shutil
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -11,11 +11,20 @@ ROOT = Path(__file__).resolve().parents[1]
 VENV_PY = ROOT / ".venv" / "Scripts" / "python.exe"
 PY = str(VENV_PY if VENV_PY.exists() else Path(sys.executable))
 MAX_LINES = 600
+CORE_TESTS = [
+    "tests/test_agent_harness_p0.py",
+    "tests/test_chat.py::test_chat_citations_and_session_crud",
+    "tests/test_chat.py::test_scope_inheritance_explicit_empty_and_override",
+    "tests/test_chat.py::test_invalid_citations_are_removed",
+    "tests/test_documents.py",
+    "tests/test_pdf_ocr_workflow.py",
+    "tests/test_phase_one.py",
+]
 
 
 def _run(cmd: list[str], cwd: Path = ROOT) -> tuple[bool, str]:
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    out = (proc.stdout + "\n" + proc.stderr).strip()
+    out = (proc.stdout + "\n" + proc.stderr).rstrip()
     return proc.returncode == 0, out
 
 
@@ -51,7 +60,8 @@ def main() -> int:
     parser.add_argument("--deploy", action="store_true")
     args = parser.parse_args()
 
-    shutil.rmtree(ROOT / ".agent-collab", ignore_errors=True)
+    if args.deploy and not args.tests:
+        args.tests = CORE_TESTS
     targets = args.files or _changed_files()
     py_files = [f for f in targets if f.endswith(".py") and (ROOT / f).is_file()]
     need_fe = args.frontend or any(f.startswith("frontend/") for f in targets)
@@ -66,7 +76,11 @@ def main() -> int:
         steps.append(("ruff", ok_ruff, out_ruff.splitlines()[-1] if out_ruff else "ok"))
     if args.tests:
         ok_pt, out_pt = _run([PY, "-m", "pytest", "-p", "no:cacheprovider", *args.tests, "-q"])
+        if args.deploy:
+            ok_pt = ok_pt and bool(re.search(r"\b[1-9]\d* passed\b", out_pt))
         tail = [line for line in out_pt.splitlines() if line.strip()][-1:] or ["ok"]
+        if not ok_pt:
+            print(out_pt)
         steps.append(("pytest", ok_pt, tail[0]))
     if need_fe:
         fe = ROOT / "frontend"

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, FileText, Globe, Pencil, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Clock, Copy, FileText, Globe, Pencil, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatMessage, ChatToolTrace, Citation, Document, ResearchStage, ThoughtDetail } from "../api/types";
 import { Button } from "./Button";
@@ -16,6 +16,7 @@ import { CanvasPreviewContext } from "./viz/CanvasPreviewContext";
 export function ChatMessageItem({
   message,
   streaming = false,
+  streamStartedAt,
   activeStage = null,
   question,
   actionsDisabled = false,
@@ -31,6 +32,7 @@ export function ChatMessageItem({
 }: {
   message: ChatMessage;
   streaming?: boolean;
+  streamStartedAt?: number;
   activeStage?: ResearchStage | null;
   question?: string;
   actionsDisabled?: boolean;
@@ -172,7 +174,7 @@ export function ChatMessageItem({
     <div className="chat-message editorial-ui w-full min-w-0" id={`chat-message-${message.id}`}>
       <div className="editorial-enter w-full min-w-0 max-w-[68ch] py-3 text-[15px] [overflow-wrap:anywhere]">
         <p className="mb-2 font-sans text-base font-semibold tracking-normal text-text">MindNook</p>
-        <ThinkingTrace message={message} streaming={streaming} activeStage={activeStage} detail={thoughtDetail} />
+        <ThinkingTrace message={message} streaming={streaming} streamStartedAt={streamStartedAt} activeStage={activeStage} detail={thoughtDetail} />
         {message.content && (
           <div className={"min-w-0 [&_.markdown:not(.markdown-tutor)]:text-[15px] [&_.markdown:not(.markdown-tutor)]:leading-[1.65]"
             + (onOpenCitation ? " agent-markdown-split" : "")
@@ -237,14 +239,31 @@ export function ChatMessageItem({
           />
         )}
         {message.stream_error && (
-          <p role="alert" className="mt-3 rounded-row bg-canvas px-3 py-2 text-[13px] text-negative">
-            回答中断：{message.stream_error}{message.content.trim() ? "（已保留上面的内容）" : ""}
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-panel border border-negative/30 bg-negative/5 px-3.5 py-2.5 text-[13px]"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2 text-negative">
+              <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-medium leading-snug">回答中断：{message.stream_error}</p>
+                {message.content.trim() && (
+                  <p className="mt-0.5 text-xs text-muted">已保留上方已生成的内容，可直接重试本轮。</p>
+                )}
+              </div>
+            </div>
             {onRetry && message.client_turn_id && (
-              <button type="button" disabled={actionsDisabled} onClick={() => onRetry(message.client_turn_id!)}>
+              <Button
+                variant="secondary"
+                className="editorial-press !min-h-8 shrink-0 !border-negative/30 !px-3 text-xs !text-text hover:!border-accent hover:!text-accent"
+                disabled={actionsDisabled}
+                onClick={() => onRetry(message.client_turn_id!)}
+              >
+                <RotateCcw size={13} aria-hidden="true" />
                 重试本轮
-              </button>
+              </Button>
             )}
-          </p>
+          </div>
         )}
         {!onOpenCitation && <WebSources citations={message.web_citations} onImported={onImported} />}
         {!onOpenCitation && status && <p role="status" className="mt-3 text-[13px] text-muted">{status}</p>}
@@ -366,15 +385,16 @@ function summarizeVerificationSeal(traces: ChatToolTrace[]): { label: string; cl
   return null;
 }
 
-function ThinkingTrace({ message, streaming, activeStage, detail }: {
+function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detail }: {
   message: ChatMessage;
   streaming: boolean;
+  streamStartedAt?: number;
   activeStage: ResearchStage | null;
   detail: ThoughtDetail;
 }) {
   const [expanded, setExpanded] = useState(streaming);
   const [liveSec, setLiveSec] = useState(0);
-  const startRef = useRef<number>(Date.now());
+  const startRef = useRef<number>(streamStartedAt ?? Date.now());
   const stepsId = useId();
   useLayoutEffect(() => setExpanded(streaming), [streaming]);
   useEffect(() => {
@@ -382,13 +402,12 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
       setLiveSec(0);
       return;
     }
-    startRef.current = Date.now();
-    setLiveSec(0);
-    const timer = window.setInterval(() => {
-      setLiveSec(Math.floor((Date.now() - startRef.current) / 1000));
-    }, 500);
+    startRef.current = streamStartedAt ?? Date.now();
+    const updateSec = () => setLiveSec(Math.max(0, Math.floor((Date.now() - startRef.current) / 1000)));
+    updateSec();
+    const timer = window.setInterval(updateSec, 500);
     return () => window.clearInterval(timer);
-  }, [streaming]);
+  }, [streaming, streamStartedAt]);
   const stages = message.stages ?? [];
   const traces = message.tool_trace ?? [];
   const minimal = detail === "minimal";
@@ -406,6 +425,18 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
   const receipts = traces.filter((item) => item.receipt != null);
   const summaryText = `${message.stream_error ? "生成已中断" : hasElapsed ? `用时 ${(elapsed / 1000).toFixed(1)} 秒` : "已思考"} · ${toolCount} 项工具`;
   const liveText = activeStage ? stageText(activeStage) : "正在准备回答…";
+  const activeToolHint = activeStage?.tools?.length ? `（${activeStage.tools.join("、")}）` : "";
+  const longWaitNotice = streaming && liveSec >= 25
+    ? {
+      tone: "border-warning/35 bg-warning/10 text-warning",
+      text: `耗时较长（${liveSec}秒）· 当前阶段：${liveText}${activeToolHint} — 正在深度检索与推理，可继续等待或点击停止重试`,
+    }
+    : streaming && liveSec >= 10
+      ? {
+        tone: "border-line bg-surface/70 text-muted",
+        text: `仍在处理中（${liveSec}秒）· ${liveText}${activeToolHint}`,
+      }
+      : null;
   const label = (
     <span role={streaming ? "status" : undefined}
       className="inline-flex min-w-0 items-center gap-1.5 truncate tabular-nums">
@@ -425,7 +456,15 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
     </span>
   );
   if (minimal) return (
-    <p className="mb-3 flex max-w-full items-center py-1 text-[13px] text-muted">{label}</p>
+    <div className="mb-3 max-w-full space-y-1.5">
+      <p className="flex max-w-full items-center py-1 text-[13px] text-muted">{label}</p>
+      {longWaitNotice && (
+        <p role="status" className={`inline-flex max-w-full items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs ${longWaitNotice.tone}`}>
+          <Clock size={12} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{longWaitNotice.text}</span>
+        </p>
+      )}
+    </div>
   );
   return (
     <div className="agent-trace mb-3 max-w-full">
@@ -434,6 +473,12 @@ function ThinkingTrace({ message, streaming, activeStage, detail }: {
         {label}
         <ChevronDown size={14} aria-hidden="true" className="agent-trace-chevron shrink-0" />
       </button>
+      {longWaitNotice && (
+        <p role="status" className={`mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs ${longWaitNotice.tone}`}>
+          <Clock size={12} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{longWaitNotice.text}</span>
+        </p>
+      )}
       <div id={stepsId} className="agent-trace-steps" data-expanded={expanded} aria-hidden={!expanded}>
         {stages.length > 0 && (
           <ol className="claude-trace-rail mt-2 space-y-2 text-[13px] text-muted">

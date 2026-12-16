@@ -123,6 +123,13 @@ def follow_up_tools(
     yield from final_chunks(ask_follow(next_transcript), check_viz, guard_output, consolidate)
 
 
+def citation_location(chunk_id, locator):
+    import re
+
+    match = re.match(r"^p\.([1-9]\d{0,8})(?:#|$)", locator or "")
+    return {"chunk_id": chunk_id, "page": int(match[1]) if match else None}
+
+
 def bind_citations(result: dict, indices: dict, next_index: int) -> int:
     """Assign 1-based citation indices to search_chunks items."""
     for item in (result.get("data") or {}).get("items", []):
@@ -150,7 +157,8 @@ def visible_citations(messages: list[dict], initial_count: int) -> dict:
             for item in data.get("items", []):
                 index = item.get("citation_index") if isinstance(item, dict) else None
                 if isinstance(index, int) and index > initial_count:
-                    citations[index] = {"index": index, "document_id": item["doc_id"], "locator": item["locator"],
+                    citations[index] = {**citation_location(item.get("chunk_id"), item["locator"]),
+                                        "index": index, "document_id": item["doc_id"], "locator": item["locator"],
                                         "document_title": item["title"], "quote": item["text"][:200]}
     return citations
 

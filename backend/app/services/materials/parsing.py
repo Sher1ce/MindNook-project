@@ -1,7 +1,7 @@
 import re
 import time
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from posixpath import normpath
@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+from fastapi import HTTPException
 from bs4 import BeautifulSoup
 from docx import Document
 import pdfplumber
@@ -18,7 +19,7 @@ from pdfminer.pdfdocument import PDFPasswordIncorrect
 
 from . import ocr, ocr_layout
 from ..platform import limits
-from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, guard_heavy_work
+from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, guard_heavy_work, heavy_work_slot
 
 
 class ParseError(Exception):
@@ -159,7 +160,7 @@ def _native_markdown(path: Path, indices: list[int]) -> dict[int, str]:
 
 
 @guard_heavy_work(PDF_WORK)
-def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
+def parse_pdf(path: Path, ai_enhance: bool = False, *, selected: set[int] | None = None) -> list[ParsedPage]:
     from ...config import get_settings
     from .pdf_layout import rebuild_lines
     from .pdf_quality import OCR_BUDGET_WARNING, inspect_page, recover_page
@@ -179,6 +180,8 @@ def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
             ocr_deadline = time.monotonic() + MAX_PDF_OCR_SECONDS
             ocr_enabled = bool(get_settings().pdf_ocr_fallback)
             for index, page in enumerate(pdf.pages, 1):
+                if selected is not None and index not in selected:
+                    continue
                 check_parse_memory()
                 lines = rebuild_lines(page.chars, page.edges)
                 image_count = len(getattr(page, "images", []) or [])
@@ -186,7 +189,7 @@ def parse_pdf(path: Path, ai_enhance: bool = False) -> list[ParsedPage]:
                 use_vision = ai_enhance and ai_pages_used < MAX_AI_ENHANCE_PAGES
                 warnings = list(quality["warnings"])
                 source = "pdf_layout"
-                if not quality["needs_ocr"]:
+                if selected is None and not quality["needs_ocr"]:
                     native_indices.append(index - 1)
                 elif (ocr_enabled or ai_enhance) and (
                     ocr_pages_used >= MAX_PDF_OCR_PAGES or time.monotonic() >= ocr_deadline
@@ -444,3 +447,54 @@ def parse_file(path: Path, source_type: str, ai_enhance: bool = False) -> list[P
         raise
     except Exception as exc:
         raise ParseError(f"解析失败：{exc}") from exc
+
+
+OCR_STATE_FIELDS = {"ocr_status", "total_pages", "indexed_pages", "pending_pages"}
+
+
+def record_ocr(document, pages, indexed_pages):
+    if document.source_type not in {"pdf", "arxiv"}:
+        return
+    pending = [i for i, page in enumerate(pages, 1) if page.source == "ocr_pending"]
+    document.ocr_state = {
+        "ocr_status": "pending" if pending else "complete",
+        "total_pages": len(pages),
+        "indexed_pages": indexed_pages,
+        "pending_pages": pending,
+    }
+    document.ocr_snapshot = [asdict(page) for page in pages] if pending else None
+
+
+def retry_pending(db, document, requested):
+    from . import documents
+
+    if document.source_type not in {"pdf", "arxiv"}:
+        raise HTTPException(422, "仅支持 PDF 补识别")
+    if document.status == "processing" or document.superseded_by:
+        raise HTTPException(409, "文档正在处理或已被合并")
+    pending = set((document.ocr_state or {}).get("pending_pages", []))
+    selected = pending.intersection(requested) if requested is not None else pending
+    if not selected:
+        return document
+    path = documents._stored_upload_path(document)
+    if path is None or not document.ocr_snapshot:
+        raise HTTPException(409, "原文件或分页记录缺失，请重新解析")
+    version = document.updated_at
+    with heavy_work_slot(PDF_WORK):
+        if document.upload_hash and documents._hash_file(path) != document.upload_hash:
+            raise HTTPException(409, "原文件已变化，请重新解析")
+        pages = [ParsedPage(**row) for row in document.ocr_snapshot]
+        try:
+            recovered = parse_pdf(path, ai_enhance=bool(document.ingest_ai_enhance), selected=selected)
+            replacements = {p.locator: p for p in recovered
+                            if p.source in {"ocr_fallback", "vision_ocr"} and p.text.strip()}
+            if not replacements:
+                return document
+            prepared = documents.prepare_index([replacements.get(p.locator, p) for p in pages])
+        except ParseError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with documents.document_write(db):
+            current = documents.owned_document(db, document.user_id, document.id, lock=True)
+            if current.updated_at != version:
+                raise HTTPException(409, "文档已变化，请刷新后重试")
+            return documents.index_document(db, current, prepared=prepared, commit=False)

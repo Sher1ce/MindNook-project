@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, PenTool, Plus, Quote, Sparkles, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -8,6 +8,7 @@ import { CHAT_MODES, type ChatWebMode, type WebUsage } from "../../utils/researc
 import { Spinner } from "../Spinner";
 import { useToast } from "../Toast";
 import { ScopeDocumentPicker } from "./ScopeDocumentPicker";
+import { buildTriggerOptions, ComposerTriggerMenu, detectComposerTrigger, type ComposerTrigger, type TriggerOption } from "./ComposerTriggerMenu";
 import { usePastedImages } from "./usePastedImages";
 import { uiSpring } from "./motion";
 
@@ -186,7 +187,42 @@ export function AgentComposer({
   const [dragging, setDragging] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [trigger, setTrigger] = useState<ComposerTrigger | null>(null);
+  const [triggerIndex, setTriggerIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const triggerOptions = useMemo(() => buildTriggerOptions(trigger, documents), [trigger, documents]);
+  const triggerOpen = Boolean(trigger && triggerOptions.length > 0 && !disabled);
+
+  function syncTrigger(nextValue: string, cursor: number) {
+    const found = detectComposerTrigger(nextValue, cursor);
+    setTrigger(found);
+    setTriggerIndex(0);
+  }
+
+  function applyTriggerOption(option: TriggerOption) {
+    if (!trigger) return;
+    const before = draft.slice(0, trigger.start);
+    const after = draft.slice(trigger.end);
+    if (option.kind === "command") {
+      if (option.command.responseStyle) onResponseStyleChange(option.command.responseStyle);
+      const nextDraft = `${before}${option.command.template}${after}`;
+      onDraftChange(nextDraft);
+      setTrigger(null);
+      const caret = before.length + option.command.template.length;
+      requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+        textareaRef.current?.setSelectionRange(caret, caret);
+      });
+      return;
+    }
+    const idsToAdd = option.kind === "subject" ? option.docIds : [option.document.id];
+    const nextScope = [...new Set([...scope, ...idsToAdd])];
+    onScopeChange(nextScope);
+    const nextDraft = `${before}${after}`.replace(/^\s+/, "");
+    onDraftChange(nextDraft);
+    setTrigger(null);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
   const {
     images,
     addFiles,
@@ -259,6 +295,16 @@ export function AgentComposer({
 
   return (
     <div className={`agent-composer editorial-ui relative mx-auto min-w-0 max-w-3xl transition-[width,max-width] duration-200 sm:w-full sm:max-w-3xl ${mobileWidthClass}`}>
+      {triggerOpen && trigger && (
+        <ComposerTriggerMenu
+          trigger={trigger}
+          options={triggerOptions}
+          activeIndex={Math.min(triggerIndex, triggerOptions.length - 1)}
+          scope={scope}
+          onHover={setTriggerIndex}
+          onSelect={applyTriggerOption}
+        />
+      )}
       <div
         onDragOver={(event) => {
           if (disabled) return;
@@ -390,12 +436,39 @@ export function AgentComposer({
                 : "order-2 min-w-0 flex-1 px-1.5 py-1.5"
             }`}
             value={draft}
-            placeholder="问一个学习问题，或粘贴图片…"
+            placeholder="问一个学习问题，输入 / 快捷指令、@ 选择资料，或粘贴图片…"
             onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            onChange={(event) => onDraftChange(event.target.value)}
+            onBlur={() => { setFocused(false); setTrigger(null); }}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              onDraftChange(nextValue);
+              syncTrigger(nextValue, event.target.selectionStart ?? nextValue.length);
+            }}
             onPaste={handlePaste}
             onKeyDown={(event) => {
+              if (triggerOpen && !event.nativeEvent.isComposing) {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setTriggerIndex((i) => (i + 1) % triggerOptions.length);
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setTriggerIndex((i) => (i - 1 + triggerOptions.length) % triggerOptions.length);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setTrigger(null);
+                  return;
+                }
+                if (event.key === "Enter" || event.key === "Tab") {
+                  event.preventDefault();
+                  const chosen = triggerOptions[Math.min(triggerIndex, triggerOptions.length - 1)];
+                  if (chosen) applyTriggerOption(chosen);
+                  return;
+                }
+              }
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 if (sending) return;
                 event.preventDefault();

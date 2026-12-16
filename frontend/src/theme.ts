@@ -101,6 +101,24 @@ function readStoredTheme(): { theme: ThemeId; migrated: boolean } | null {
   }
 }
 
+interface MindNookNativeBridge {
+  setTheme?: (theme: string, colorHex: string) => void;
+}
+
+declare global {
+  interface Window {
+    MindNookNative?: MindNookNativeBridge;
+  }
+}
+
+function syncNativeSystemBars(theme: ThemeId, colorHex: string): void {
+  try {
+    window.MindNookNative?.setTheme?.(theme, colorHex);
+  } catch {
+    // Web 端或旧壳无原生桥时静默降级。
+  }
+}
+
 /** 将主题写到 <html data-theme>，可选持久化到 localStorage。 */
 export function applyTheme(id: ThemeId | string, options: { persist?: boolean } = {}): void {
   const { persist = true } = options;
@@ -110,6 +128,7 @@ export function applyTheme(id: ThemeId | string, options: { persist?: boolean } 
   root.style.background = "";
   const canvas = getComputedStyle(root).getPropertyValue("--canvas").trim() || themeById(safeId).swatch.canvas;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
+  syncNativeSystemBars(safeId, canvas);
   if (persist) {
     try {
       localStorage.setItem(STORAGE_KEY, safeId);

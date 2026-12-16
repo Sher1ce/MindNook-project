@@ -134,6 +134,9 @@ def ensure_smart_library_columns(target_engine) -> None:
         for column, definition in (
             ("doc_role", "VARCHAR(24)"),
             ("superseded_by", "VARCHAR(36) REFERENCES documents(id) ON DELETE SET NULL"),
+            ("ingest_ai_enhance", "BOOLEAN"),
+            ("ocr_state", "JSON"),
+            ("ocr_snapshot", "JSON"),
             ("ingest_classification_mode", "VARCHAR(12)"),
             ("ingest_classification", "JSON"),
         ):

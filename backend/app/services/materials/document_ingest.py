@@ -44,7 +44,7 @@ def classification_mode(document: Document, requested: bool | None) -> str | Non
 
 
 def save_split_upload(session, content: bytes | Path, filename: str, *, tags: list[str], subject_id: str | None,
-                      chapter_id: str | None, auto_classify: bool | None) -> tuple[list[Document], int]:
+                      chapter_id: str | None, auto_classify: bool | None, ai_enhance: bool = False) -> tuple[list[Document], int]:
     """Stage all volumes before taking the database write lock, then save them as one batch."""
     staged = []
     created = []
@@ -66,6 +66,7 @@ def save_split_upload(session, content: bytes | Path, filename: str, *, tags: li
                         subject_id=subject_id, chapter_id=chapter_id,
                     )
                     document.ingest_classification_mode = classification_mode(document, auto_classify)
+                    document.ingest_ai_enhance = ai_enhance
                     created.append(document)
                     saved.append(documents.save_for_background_index(
                         session, document, path, ".pdf", commit=False,
@@ -205,7 +206,11 @@ def _run_background_index(document_id: str, ai_enhance: bool = False) -> bool:
         with (nullcontext() if same_user else bind_user_context(owner)):
             try:
                 if document.status == "processing":
-                    document = documents.index_document(session, document, ai_enhance=ai_enhance and same_user)
+                    enhance = document.ingest_ai_enhance
+                    if enhance is None:
+                        enhance = ai_enhance and same_user
+                    with bind_worker_llm_context(session, owner) if enhance else nullcontext():
+                        document = documents.index_document(session, document, ai_enhance=enhance)
                 finish_classification(session, document, worker=True)
             except HeavyWorkBusy:
                 return False  # Leave the committed processing row and file available for retry.

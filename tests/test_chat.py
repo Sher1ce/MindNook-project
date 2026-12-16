@@ -15,6 +15,8 @@ def test_chat_citations_and_session_crud(client, document):
     assert assistant["content"] == "（测试模式）根据资料…[1]"
     assert assistant["citations"][0]["document_id"] == document["id"]
     assert assistant["citations"][0]["index"] == 1
+    assert assistant["citations"][0]["chunk_id"]
+    assert assistant["citations"][0]["page"] is None
     assert len(assistant["citations"][0]["quote"]) <= 200
     assert client.get(f"/api/chat/sessions/{identifier}").json()["message_count"] == 2
     assert len(client.get(f"/api/chat/sessions/{identifier}/messages").json()) == 2

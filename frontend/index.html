@@ -29,6 +29,7 @@
           document.documentElement.dataset.theme = resolved;
           var s = document.getElementById('mindnook-splash');
           var m = document.querySelector('meta[name="theme-color"]');
+          var barColor = resolved === 'night' ? '#141413' : '#faf9f5';
           if (resolved === 'night') {
             if (s) { s.style.background = '#141413'; s.style.color = '#f3f1eb'; }
             document.documentElement.style.background = '#141413';
@@ -36,6 +37,9 @@
           } else {
             document.documentElement.style.background = '#faf9f5';
             if (m) m.setAttribute('content', '#faf9f5');
+          }
+          if (window.MindNookNative && typeof window.MindNookNative.setTheme === 'function') {
+            window.MindNookNative.setTheme(resolved, barColor);
           }
         } catch (e) {}
       </script>

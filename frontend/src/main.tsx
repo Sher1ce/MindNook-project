@@ -5,6 +5,7 @@ import { App } from "./App";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { ToastProvider } from "./components/Toast";
 import { PaperCompareProvider } from "./components/PaperComparePicker";
+import { AgentStreamProvider } from "./components/chat/AgentStreamContext";
 import { QuickAskProvider } from "./components/quickAsk/QuickAskContext";
 import { ExamModeProvider } from "./components/exam/ExamMode";
 import { QuickAskFab } from "./components/quickAsk/QuickAskFab";
@@ -40,16 +41,18 @@ function AppRoot() {
   const accountKey = authEnabled ? (user?.user_id ?? "anon") : "local";
   return (
     <PaperCompareProvider key={accountKey}>
-      <ExamModeProvider>
-        <QuickAskProvider>
-          <App />
-          <InstallPrompt />
-          <QuickAskFab />
-          <Suspense fallback={null}>
-            <QuickAskPanel />
-          </Suspense>
-        </QuickAskProvider>
-      </ExamModeProvider>
+      <AgentStreamProvider>
+        <ExamModeProvider>
+          <QuickAskProvider>
+            <App />
+            <InstallPrompt />
+            <QuickAskFab />
+            <Suspense fallback={null}>
+              <QuickAskPanel />
+            </Suspense>
+          </QuickAskProvider>
+        </ExamModeProvider>
+      </AgentStreamProvider>
     </PaperCompareProvider>
   );
 }

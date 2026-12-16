@@ -59,6 +59,10 @@ __all__ = [
 ]
 
 class DocumentOut(Output):
+    ocr_status: str = "unknown"
+    total_pages: int = 0
+    indexed_pages: int = 0
+    pending_pages: list[int] = Field(default_factory=list)
     doc_role: str | None = None
     superseded_by: str | None = None
     folded_count: int = 0
@@ -320,6 +324,8 @@ class SessionOut(Output):
 
 
 class Citation(Output):
+    chunk_id: str | None = None
+    page: int | None = None
     index: int
     document_id: str
     document_title: str

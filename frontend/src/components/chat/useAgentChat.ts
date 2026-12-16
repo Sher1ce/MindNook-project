@@ -161,7 +161,7 @@ export function useAgentChat() {
     }
   }, [updateUsage]);
 
-  const { sending, stream, activeSessionIds, send, retryTurn, reconcileTurns, forgetTurns, cancelStream, disposeStream } = useAgentChatStream({
+  const { sending, stream, activeSessionIds, send, retryTurn, reconcileTurns, forgetTurns, cancelStream, consumeUnmountedTurn } = useAgentChatStream({
     current, scope, answerMode, webMode, responseStyle, draft, busy, messageLoading, messageError,
     followRef, textarea, setCurrent, setSessions, setSessionMessages, setSessionDraft, currentIdRef,
     setActiveWisdom, setActiveDiagnosis, setTopActions,
@@ -235,6 +235,7 @@ export function useAgentChat() {
       if (sequence === switching.current) {
         const saved = data.filter(Boolean).map(normalizeMessage);
         reconcileTurns(session.id, saved);
+        const unmountedTurn = consumeUnmountedTurn(session.id);
         const applyRefresh = () => {
           setSessionMessages(session.id, (old) => {
             // A send or edit after this request started takes precedence over the snapshot.
@@ -242,6 +243,10 @@ export function useAgentChat() {
             const key = (item: ChatMessage) => item.client_turn_id ? item.role + ":" + item.client_turn_id : item.id;
             const savedIds = new Set(saved.map(key));
             const localById = new Map(old.map((item) => [key(item), item]));
+            if (unmountedTurn) {
+              localById.set(key(unmountedTurn.user), unmountedTurn.user);
+              localById.set(key(unmountedTurn.assistant), unmountedTurn.assistant);
+            }
             const next = [
               ...saved.map((item) => {
                 const local = localById.get(key(item));
@@ -251,6 +256,9 @@ export function useAgentChat() {
                 return keys.every((key) => JSON.stringify(local[key]) === JSON.stringify(merged[key])) ? local : merged;
               }),
               ...old.filter((item) => !savedIds.has(key(item)) && /^(user|assistant)-\d+-/.test(item.id)),
+              ...(unmountedTurn && unmountedTurn.hasError && !savedIds.has(key(unmountedTurn.assistant))
+                ? [unmountedTurn.user, unmountedTurn.assistant]
+                : []),
             ];
             return next.length === old.length && next.every((item, index) => item === old[index]) ? old : next;
           });
@@ -267,7 +275,7 @@ export function useAgentChat() {
     } finally {
       if (!cached && sequence === switching.current) setMessageLoading(false);
     }
-  }, [reconcileTurns, setSessionMessages, toast]);
+  }, [consumeUnmountedTurn, reconcileTurns, setSessionMessages, toast]);
 
   const [searchParams] = useSearchParams();
   const { key: locationKey } = useLocation();
@@ -324,11 +332,6 @@ export function useAgentChat() {
     .filter((session) => activeSessionIds.includes(session.id)
       && sessions.filter((item) => item.title === session.title).length === 1)
     .map((session) => session.title));
-
-  useEffect(() => () => {
-    disposeStream();
-    window.dispatchEvent(new CustomEvent<string[]>("mindnook:streaming-titles", { detail: [] }));
-  }, [disposeStream]);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("mindnook:streaming-titles", { detail: JSON.parse(activeSessionKey) }));

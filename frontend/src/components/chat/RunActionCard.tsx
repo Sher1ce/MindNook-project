@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -23,6 +23,13 @@ import { Button } from "../Button";
 import { useToast } from "../Toast";
 
 type ActionCardState = "pending" | "approved" | "cancelled" | "undone" | "expired" | "failed";
+
+// 防止流式确认后，流结束或消息刷新重挂载导致同一 confirmation_id 闪回待确认态
+const resolvedConfirmations = new Map<string, {
+  state: ActionCardState;
+  verification?: AgentRunVerification | null;
+  stepsCompleted?: number;
+}>();
 
 const TOOL_LABELS: Record<string, string> = {
   workspace_write: "写入工作区文件",
@@ -132,24 +139,49 @@ export function RunActionCard({
   disabled?: boolean;
 }) {
   const toast = useToast();
+  const cachedResolution = confirmation?.confirmation_id
+    ? resolvedConfirmations.get(confirmation.confirmation_id)
+    : undefined;
   const [activeConfirmation, setActiveConfirmation] = useState<AgentConfirmationRequired | null>(confirmation ?? null);
   const effectiveRunId = activeConfirmation?.run_id || runId || "";
   const [state, setState] = useState<ActionCardState>(() =>
-    deriveInitialState(runStatus, confirmationStatus, Boolean(confirmation)),
+    cachedResolution?.state ?? deriveInitialState(runStatus, confirmationStatus, Boolean(confirmation)),
   );
   const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState(Boolean(confirmation));
+  const [expanded, setExpanded] = useState(Boolean(confirmation) && !cachedResolution);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [events, setEvents] = useState<AgentRunEvent[]>([]);
   const [steps, setSteps] = useState<AgentRunStep[]>([]);
   const [stepsTotal, setStepsTotal] = useState<number>(initialStepsTotal ?? 1);
-  const [stepsCompleted, setStepsCompleted] = useState<number>(initialStepsCompleted ?? 0);
+  const [stepsCompleted, setStepsCompleted] = useState<number>(cachedResolution?.stepsCompleted ?? initialStepsCompleted ?? 0);
   const [loadedStepId, setLoadedStepId] = useState<string | null>(confirmation?.step_id ?? null);
   const [loadedToolName, setLoadedToolName] = useState<string>(confirmation?.tool_name ?? "");
   const [loadedTarget, setLoadedTarget] = useState<string>("");
-  const [verification, setVerification] = useState<AgentRunVerification | null>(initialVerification ?? null);
+  const [verification, setVerification] = useState<AgentRunVerification | null>(
+    cachedResolution?.verification ?? initialVerification ?? null,
+  );
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!confirmation) return;
+    const resolved = resolvedConfirmations.get(confirmation.confirmation_id);
+    if (resolved) {
+      setState(resolved.state);
+      if (resolved.verification) setVerification(resolved.verification);
+      if (typeof resolved.stepsCompleted === "number") setStepsCompleted(resolved.stepsCompleted);
+      return;
+    }
+    if (!activeConfirmation && state === "pending") {
+      setActiveConfirmation(confirmation);
+    }
+  }, [confirmation, activeConfirmation, state]);
+
+  useEffect(() => {
+    if (state !== "pending") return;
+    const derived = deriveInitialState(runStatus, confirmationStatus, Boolean(activeConfirmation));
+    if (derived !== "pending") setState(derived);
+  }, [runStatus, confirmationStatus, activeConfirmation, state]);
 
   const preview = activeConfirmation?.preview;
   const toolName = activeConfirmation?.tool_name || loadedToolName;
@@ -215,14 +247,17 @@ export function RunActionCard({
         if (isWorkspace && path) {
           window.dispatchEvent(new CustomEvent("mindnook:workspace-changed", { detail: { path } }));
         }
-        setStepsCompleted((prev) => Math.min(prev + 1, stepsTotal));
+        const nextStepsCompleted = Math.min(stepsCompleted + 1, stepsTotal);
+        setStepsCompleted(nextStepsCompleted);
         if (res.status === "failed") {
           await loadRunDetail().catch(() => null);
+          resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "failed", stepsCompleted: nextStepsCompleted });
           setState("failed");
           const failMsg = "下一步准备失败，可点击「重试此步」继续执行。";
           setError(failMsg);
           toast(failMsg, "error");
         } else if (res.next_confirmation) {
+          resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "approved", verification: res.verification, stepsCompleted: nextStepsCompleted });
           setActiveConfirmation(res.next_confirmation);
           setLoadedStepId(res.next_confirmation.step_id);
           setLoadedToolName(res.next_confirmation.tool_name);
@@ -232,10 +267,12 @@ export function RunActionCard({
           setExpanded(true);
           toast(`已完成「${titleText}」，请确认下一步`, "success");
         } else {
+          resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "approved", verification: res.verification, stepsCompleted: nextStepsCompleted });
           setState("approved");
           toast(`已执行「${titleText}」并通过回读校验`, "success");
         }
       } else {
+        resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "cancelled" });
         setState("cancelled");
         toast("已取消本次操作");
       }
@@ -290,6 +327,9 @@ export function RunActionCard({
     try {
       const res = await api.undoAgentRun(effectiveRunId, stepId);
       if (res.events?.length) setEvents((prev) => [...prev, ...res.events!]);
+      if (activeConfirmation?.confirmation_id) {
+        resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "undone" });
+      }
       setState("undone");
       if (isWorkspace && path) {
         window.dispatchEvent(new CustomEvent("mindnook:workspace-changed", { detail: { path } }));

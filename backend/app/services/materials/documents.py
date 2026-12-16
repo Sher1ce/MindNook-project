@@ -17,7 +17,7 @@ from ...models import ArchiveJob, Chapter, Chunk, Document, PaperComparison, Sub
 from ...schemas import DocumentOut, DocumentPatch
 from ..platform.auth_context import current_user_id, safe_user_slug
 from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, heavy_work_slot
-from . import embeddings, text_clean
+from . import embeddings, text_clean, parsing
 from ..platform.limits import check_bytes
 from .chunking import chunk_pages
 from .parsing import ParsedPage, ParseError, parse_failure, parse_file
@@ -79,13 +79,7 @@ def has_folded_relation(session: Session, document: Document) -> bool:
 
 @dataclass
 class PreparedIndex:
-    """清洗层准备好的索引原料：片段/向量来自净化后的分页正文。
-
-    ``content_clean`` 与 ``clean_stats`` 随同一次解析落库，保证切片、检索与详情页
-    读的是同一份清洗结果；``source_chars`` 保留原始层字符数（document.char_count
-    语义不变）。
-    ``pages`` 保留原始分页，用于统计清洗后可能被丢弃的异常页。
-    """
+    """原始分页、净化后的正文、片段及向量。"""
 
     pages: list[ParsedPage]
     pieces: list
@@ -93,6 +87,7 @@ class PreparedIndex:
     content_clean: str
     clean_stats: dict
     source_chars: int
+    indexed_pages: int = 0
 
 
 def owned(session: Session, model, identifier: str):
@@ -162,8 +157,10 @@ def documents_out(session: Session, documents) -> list[DocumentOut]:
               for document in documents}
     return [DocumentOut(
         **{key: getattr(document, key) for key in DocumentOut.model_fields
-           if key not in {"chunk_count", "folded_count", "subject_name", "raw_available", "chapter_name",
-                          "classification", "stale", "status", "warnings"}},
+           if key not in parsing.OCR_STATE_FIELDS and key not in {
+               "chunk_count", "folded_count", "subject_name", "raw_available", "chapter_name",
+               "classification", "stale", "status", "warnings"}},
+        **(document.ocr_state or {}),
         **{**states[document.id],
            "warnings": filter_actionable_warnings((document.warnings or []) +
                states[document.id].get("warnings", []))},
@@ -309,7 +306,8 @@ def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
     if vectors and len(vectors) != len(pieces):
         raise ParseError("向量数量与文档片段不匹配")
     content_clean = "\n\n".join(page.text for page in clean_pages)
-    return PreparedIndex(pages, pieces, vectors, content_clean, clean_stats, source_chars)
+    indexed = sum(page.source != "ocr_pending" for page in clean_pages)
+    return PreparedIndex(pages, pieces, vectors, content_clean, clean_stats, source_chars, indexed)
 
 
 def index_document(session: Session, document: Document, *, commit: bool = True,
@@ -330,6 +328,7 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
                     replace: bool, ai_enhance: bool) -> Document:
     identifier = document.id
     owner = document.user_id
+    pages = []
     previous_status = document.status
     if previous_status == "processing" and document.char_count:
         previous_status = "ready"
@@ -356,6 +355,7 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
         document.upload_hash = upload_hash
         # 字符数保持原始层口径（不改现有字段语义）；清洗前后对比见 clean_stats。
         document.char_count = prepared.source_chars
+        parsing.record_ocr(document, pages, prepared.indexed_pages)
         document.warnings = summarize_document_warnings(pages)
         document.status = "ready"
         document.error = None
@@ -379,6 +379,8 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
         document = owned_document(session, owner, identifier)
         # 替换片段和 FTS 的事务已回滚，保留仍可用的旧索引与状态。
         document.status = previous_status if previous_status == "ready" else "failed"
+        if previous_status != "ready" and any(p.source == "ocr_pending" for p in pages):
+            parsing.record_ocr(document, pages, 0)
         document.error = parse_failure(exc)
         document.updated_at = now()
         session.commit()

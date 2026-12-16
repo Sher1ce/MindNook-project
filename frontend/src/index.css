@@ -32,7 +32,7 @@
   --mastery-3-ink: #2a7347; --mastery-4-ink: #1b5a38; --mastery-5-ink: #855900;
   --positive: var(--status-positive); --negative: var(--status-negative); --warning: var(--status-warning);
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-display: "Instrument Serif", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
   --font-mono: var(--font-code);
   --font-code: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 12px; --radius-control: 8px; --radius-row: 8px;
@@ -97,6 +97,7 @@
     font-size: var(--fs-body);
   }
   h1, h2, h3 { text-wrap: balance; font-family: var(--font-display); }
+  button, input, select, textarea, nav, [role="tablist"], [role="toolbar"] { font-family: var(--font-sans); }
   fieldset { min-width: 0; }
   input, select, textarea { min-width: 0; max-width: 100%; }
   img, video, svg { max-width: 100%; }

@@ -1,3 +1,4 @@
+from typing import Annotated
 from contextlib import contextmanager, nullcontext
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -8,7 +9,7 @@ import httpx
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PositiveInt
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -35,6 +36,18 @@ from ...services.materials.parsing import ParseError, parse_pptx
 from ...services.materials.summarize import summarize_document
 
 router = APIRouter(prefix="/documents", tags=["文档"])
+
+
+class OCRRetryIn(BaseModel, extra="forbid"):
+    pages: list[Annotated[PositiveInt, Field(strict=True)]] | None = Field(None, min_length=1, max_length=limits.MAX_PDF_PAGES)
+
+
+@router.post("/{doc_id}/ocr/retry", response_model=DocumentOut)
+def retry_ocr(doc_id: str, body: OCRRetryIn | None = None, db: Session = Depends(get_db)):
+    from ...services.materials.parsing import retry_pending
+
+    document = service.owned_document(db, current_user_id(), doc_id)
+    return service.document_out(db, retry_pending(db, document, body.pages if body else None))
 
 
 class RepairWeakPagesIn(BaseModel):
@@ -130,6 +143,7 @@ def upload_split_document(file: UploadFile = File(...), tags: str = Form(""),
             documents, total_pages = document_ingest.save_split_upload(
                 db, path, filename, tags=[tag.strip() for tag in tags.split(",") if tag.strip()],
                 subject_id=subject_id, chapter_id=chapter_id, auto_classify=auto_classify,
+                ai_enhance=ai_enhance is True,
             )
     except pdf_split.PdfUploadError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -161,6 +175,7 @@ def _ingest_upload(db: Session, content: Path, filename: str, suffix: str, *, im
         subject_id=subject_id, chapter_id=chapter_id,
     )
     document.ingest_classification_mode = document_ingest.classification_mode(document, auto_classify)
+    document.ingest_ai_enhance = ai_enhance is True
     if background:
         saved = service.save_for_background_index(db, document, content, suffix)
         if saved.status == "processing":

@@ -550,8 +550,11 @@ def stream_answer(plan: Plan):
 
 
 def local_citation_map(plan: Plan) -> dict[int, dict]:
+    from .agent_stream import citation_location
+
     available = {
-        index: {"index": index, "document_id": hit.chunk.document_id, "document_title": hit.document_title,
+        index: {**citation_location(getattr(hit.chunk, "id", None), hit.chunk.locator),
+                "index": index, "document_id": hit.chunk.document_id, "document_title": hit.document_title,
                 "locator": hit.chunk.locator, "quote": hit.chunk.text[:200]}
         for index, hit in enumerate(plan.hits, 1)
     }

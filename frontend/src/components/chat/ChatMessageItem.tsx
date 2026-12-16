@@ -103,9 +103,9 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           onEditMessage={canEdit ? actions.onEditMessage : undefined} onOpenCitation={citationHandler} />
       </CanvasPreviewContext.Provider>
       {draftIds.map(draftId => <CourseSpecConfirmCard key={draftId} draftId={draftId} disabled={actionsDisabled} />)}
-      {message.role === "assistant" && !streaming && (message.confirmation_required || message.run_id) && (
+      {message.role === "assistant" && (Boolean(message.confirmation_required) || (!streaming && Boolean(message.run_id))) && (
         <RunActionCard
-          key={message.run_id || message.confirmation_required?.run_id || message.id}
+          key={message.confirmation_required?.run_id || message.run_id || message.id}
           confirmation={message.confirmation_required}
           runId={message.run_id}
           runStatus={message.run_status}
@@ -113,7 +113,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           verification={message.verification}
           stepsTotal={message.steps_total}
           stepsCompleted={message.steps_completed}
-          disabled={actionsDisabled}
+          disabled={streaming && Boolean(message.confirmation_required) ? false : actionsDisabled}
         />
       )}
       {routeCards.length > 0 && (

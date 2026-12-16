@@ -16,6 +16,7 @@ export interface StreamView {
   assistant: ChatMessage;
   activeStage: ResearchStage | null;
   phase: "connecting" | "streaming" | "fallback";
+  startedAt: number;
 }
 
 export function localId(prefix: string): string {

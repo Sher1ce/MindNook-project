@@ -33,6 +33,9 @@ class Document(Identity, Owned, Created, Base):
     # 清洗层（决策 §19）：原始层仍是原件/归档正文；老数据为空，由离线回填脚本补齐。
     content_clean: Mapped[str | None] = mapped_column(Text)
     clean_stats: Mapped[dict | None] = mapped_column(JSON)
+    ingest_ai_enhance: Mapped[bool | None] = mapped_column(Boolean)
+    ocr_state: Mapped[dict | None] = mapped_column(JSON)
+    ocr_snapshot: Mapped[list | None] = mapped_column(JSON, deferred=True)
     ingest_classification_mode: Mapped[str | None] = mapped_column(String(12))
     ingest_classification: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     error: Mapped[str | None] = mapped_column(Text)

@@ -218,6 +218,7 @@ export function AgentWorkspace({
                       key={message.role === "assistant" ? `${sessionId}:${index}:${message.created_at}` : message.id}
                       message={message}
                       streaming={message === chat.stream?.assistant}
+                      streamStartedAt={message === chat.stream?.assistant ? chat.stream.startedAt : undefined}
                       activeStage={message === chat.stream?.assistant ? chat.stream.activeStage : null}
                       defaultSubjectId={defaultSubjectId}
                       question={message.role === "assistant" ? previousUserContent(displayedMessages, index) : undefined}
@@ -338,6 +339,17 @@ export function AgentWorkspace({
               closeRef={sourceClose}
               onClose={closeSource}
               onImported={chat.documentImported}
+              onSelectCitation={(citation) => {
+                if (source) setSource({ ...source, selectedCitation: citation });
+              }}
+              onQuoteCitation={(citation) => {
+                const header = [citation.document_title, citation.locator].filter(Boolean).join(" · ");
+                const snippet = (citation.quote || "").trim();
+                const text = snippet ? `${header ? `【${header}】\n` : ""}${snippet.slice(0, 360)}` : header;
+                if (text) setQuotedText(text);
+                if (!isWideDesktop) closeSource();
+                chat.textarea.current?.focus();
+              }}
             />
           )}
           {(rightSidebar || hasSubagents) && !sourceMessage && effectiveRightOpen && (
