@@ -8,6 +8,7 @@ import { CHAT_MODES, type ChatWebMode, type WebUsage } from "../../utils/researc
 import { Spinner } from "../Spinner";
 import { useToast } from "../Toast";
 import { attachmentPill, DockChoices, DockPopover } from "./ComposerDockControls";
+import { ComposerModelPicker } from "./ComposerModelPicker";
 import { ScopeDocumentPicker } from "./ScopeDocumentPicker";
 import { buildTriggerOptions, ComposerTriggerMenu, detectComposerTrigger, type ComposerTrigger, type TriggerOption } from "./ComposerTriggerMenu";
 import { usePastedImages } from "./usePastedImages";
@@ -499,7 +500,13 @@ export function AgentComposer({
               </DockPopover>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <ComposerModelPicker
+                disabled={disabled}
+                thoughtDetail={thoughtDetail}
+                thoughtOptions={thoughtOptions}
+                onThoughtDetailChange={onThoughtDetailChange}
+              />
               {draft.trim() && (
                 <span className="agent-send-hint invisible hidden shrink-0 self-center whitespace-nowrap text-[11px] text-muted">
                   Enter 发送
