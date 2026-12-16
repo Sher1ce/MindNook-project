@@ -10,26 +10,32 @@ import { LandingFooter, LandingPlatforms } from "../components/landing/LandingPl
 const desktopDownloadUrl = "/downloads/MindNook-Windows-Desktop.zip";
 const androidDownloadUrl = "/downloads/MindNook-Android.apk";
 
-function isInsideDesktopShell() {
-  return Boolean((window as Window & { pywebview?: unknown }).pywebview);
+function isDirectAuthMode() {
+  const win = window as Window & { pywebview?: unknown; Capacitor?: unknown };
+  if (win.pywebview || win.Capacitor) return true;
+  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches;
 }
 
-function subscribeToDesktopShell(onReady: () => void) {
+function subscribeToAuthMode(onReady: () => void) {
   window.addEventListener("pywebviewready", onReady);
-  return () => window.removeEventListener("pywebviewready", onReady);
+  const mq = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 720px)") : null;
+  mq?.addEventListener("change", onReady);
+  return () => {
+    window.removeEventListener("pywebviewready", onReady);
+    mq?.removeEventListener("change", onReady);
+  };
 }
 
 export function AuthPage() {
   const [mode, setMode] = useState<AuthMode | null>(null);
-  const isDesktop = useSyncExternalStore(subscribeToDesktopShell, isInsideDesktopShell);
+  const directAuth = useSyncExternalStore(subscribeToAuthMode, isDirectAuthMode);
   const openLogin = () => setMode("login");
   const openRegistration = () => setMode("register");
 
-  if (isDesktop) {
+  if (directAuth) {
     return (
       <div className="landing landing-desktop">
         <main className="landing-desktop-main"><DesktopAuth /></main>
-        <LandingFooter />
       </div>
     );
   }

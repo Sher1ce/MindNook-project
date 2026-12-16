@@ -479,6 +479,10 @@ html:has(.landing-auth-dialog[open]) { overflow: hidden; }
 }
 
 @media (max-height: 540px) {
+  .landing-desktop-main {
+    place-items: start center;
+    padding-block: .6rem;
+  }
   .landing-auth-dialog {
     margin: .5rem auto auto;
     max-height: calc(100dvh - 1rem);
