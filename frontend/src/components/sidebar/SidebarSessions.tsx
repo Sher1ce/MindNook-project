@@ -40,6 +40,7 @@ export function SidebarSessions({
   const { archivedSet, pinnedSet, toggleArchive, togglePin } = useSessionPrefs(userId);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [showAllRecent, setShowAllRecent] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [contextMenu, setContextMenu] = useState<SessionMenuState | null>(null);
   const [deletingSession, setDeletingSession] = useState<ChatSession | null>(null);
@@ -50,6 +51,18 @@ export function SidebarSessions({
     .filter((s) => !archivedSet.has(s.id))
     .sort((a, b) => Number(pinnedSet.has(b.id)) - Number(pinnedSet.has(a.id)));
   const archivedSessions = sessions.filter((s) => archivedSet.has(s.id));
+  const DEFAULT_VISIBLE_COUNT = 4;
+  const displayedSessions = showAllRecent || visibleSessions.length <= DEFAULT_VISIBLE_COUNT
+    ? visibleSessions
+    : (() => {
+        const top = visibleSessions.slice(0, DEFAULT_VISIBLE_COUNT);
+        if (activeSessionId && !top.some((s) => s.id === activeSessionId)) {
+          const activeItem = visibleSessions.find((s) => s.id === activeSessionId);
+          if (activeItem) return [...top.slice(0, DEFAULT_VISIBLE_COUNT - 1), activeItem];
+        }
+        return top;
+      })();
+  const hiddenRecentCount = Math.max(0, visibleSessions.length - displayedSessions.length);
 
   async function commitRename(session: ChatSession) {
     const next = editingTitle.trim();
@@ -82,8 +95,8 @@ export function SidebarSessions({
         <span>最近对话</span>
         <ChevronDown size={12} aria-hidden="true" className={`${groupChevronClass} ${open ? "" : "-rotate-90"}`} />
       </button>
-      <div hidden={!open} className="sidebar-group-content max-h-64 space-y-0.5 overflow-y-auto overscroll-contain pl-1.5">
-        {visibleSessions.map((session) => {
+      <div hidden={!open} className={`sidebar-group-content space-y-0.5 pl-1.5 ${showAllRecent || showArchived ? "max-h-52 overflow-y-auto overscroll-contain" : ""}`}>
+        {displayedSessions.map((session) => {
           const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
           const isEditing = editingSessionId === session.id;
           const isPinned = pinnedSet.has(session.id);
@@ -100,8 +113,8 @@ export function SidebarSessions({
               }}
               className={`sidebar-session group/session flex items-center rounded-row border pr-1 transition-colors ${
                 active
-                  ? "border-transparent bg-[var(--sidebar-active)] font-medium text-text"
-                  : "border-transparent text-muted hover:bg-[var(--sidebar-active)]/75 hover:text-text"
+                  ? "border-transparent bg-[var(--sidebar-active)] font-medium text-[var(--sidebar-active-text)]"
+                  : "border-transparent text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
               }`}
             >
               {isEditing ? (
@@ -117,7 +130,7 @@ export function SidebarSessions({
                     if (e.key === "Enter") void commitRename(session);
                     else if (e.key === "Escape") setEditingSessionId(null);
                   }}
-                  className="mx-1.5 my-0.5 h-7 min-w-0 flex-1 rounded border border-accent bg-ground px-2 text-[13px] text-text focus:outline-none"
+                  className="mx-1.5 my-0.5 h-6 min-w-0 flex-1 rounded border border-accent bg-ground px-2 text-[12px] text-text focus:outline-none"
                 />
               ) : (
                 <>
@@ -128,7 +141,7 @@ export function SidebarSessions({
                       navigate(`/?session=${encodeURIComponent(session.id)}`);
                     }}
                     title={session.title}
-                    className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2 text-left text-[13px] text-inherit"
+                    className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2 text-left text-[13px] text-inherit"
                   >
                     {isStreaming ? (
                       <span
@@ -137,14 +150,16 @@ export function SidebarSessions({
                         className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent"
                       />
                     ) : isPinned ? (
-                      <Pin size={13} className="shrink-0 text-accent" aria-hidden="true" />
+                      <Pin size={12} className={`shrink-0 ${active ? "text-[var(--sidebar-active-text)]" : "text-accent"}`} aria-hidden="true" />
                     ) : (
-                      <MessageSquare size={14} className={`shrink-0 ${active ? "text-accent" : "opacity-75"}`} aria-hidden="true" />
+                      <MessageSquare size={13} className={`shrink-0 ${active ? "text-[var(--sidebar-active-text)]" : "opacity-75"}`} aria-hidden="true" />
                     )}
                     <span className="truncate">{session.title}</span>
                   </button>
                   {relTime && (
-                    <span className="sidebar-session-time num shrink-0 px-1.5 text-[11px] text-muted group-hover/session:hidden group-focus-within/session:hidden">
+                    <span className={`sidebar-session-time num shrink-0 px-1.5 text-[11px] group-hover/session:hidden group-focus-within/session:hidden ${
+                      active ? "text-[var(--sidebar-active-text)]/75" : "text-muted"
+                    }`}>
                       {relTime}
                     </span>
                   )}
@@ -186,13 +201,27 @@ export function SidebarSessions({
           );
         })}
 
+        {visibleSessions.length > DEFAULT_VISIBLE_COUNT && (
+          <button
+            type="button"
+            aria-expanded={showAllRecent}
+            onClick={() => setShowAllRecent((v) => !v)}
+            className="flex h-6 w-full items-center justify-between rounded-row px-2 text-[11px] text-muted hover:text-text"
+          >
+            <span className="tabular-nums">
+              {showAllRecent ? "收起较早对话" : `展开更多对话（+${hiddenRecentCount}）`}
+            </span>
+            <ChevronDown size={11} className={showAllRecent ? "" : "-rotate-90"} aria-hidden="true" />
+          </button>
+        )}
+
         {archivedSessions.length > 0 && (
-          <div className="pt-1">
+          <div className="pt-0.5">
             <button
               type="button"
               aria-expanded={showArchived}
               onClick={() => setShowArchived((v) => !v)}
-              className="flex h-7 w-full items-center justify-between rounded-row px-2 text-[12px] text-muted hover:text-text"
+              className="flex h-6 w-full items-center justify-between rounded-row px-2 text-[11px] text-muted hover:text-text"
             >
               <span className="tabular-nums">已归档（{archivedSessions.length}）</span>
               <ChevronDown size={11} className={showArchived ? "" : "-rotate-90"} aria-hidden="true" />
@@ -200,7 +229,7 @@ export function SidebarSessions({
             {showArchived && (
               <div className="mt-0.5 space-y-0.5">
                 {archivedSessions.map((session) => (
-                  <div key={session.id} className="group/session flex items-center rounded-row pr-1 text-muted hover:bg-[var(--sidebar-active)]/60 hover:text-text">
+                  <div key={session.id} className="group/session flex items-center rounded-row pr-1 text-muted hover:bg-[var(--sidebar-hover)] hover:text-text">
                     <button
                       type="button"
                       onClick={() => {

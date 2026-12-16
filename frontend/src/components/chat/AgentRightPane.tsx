@@ -26,7 +26,7 @@ interface AgentRightPaneProps {
 /**
  * 统一右侧单 Canvas 槽位：
  * 将「学习概览」「溯源原文」「执行轨迹」收编进同一可切换 Tab 面板，
- * 绝不多抽屉互抢视野；>=1280px 桌面并排停靠，<1280px 覆盖滑入。
+ * 绝不多抽屉互抢视野；>=1200px 桌面并排停靠，<1200px 覆盖滑入。
  */
 export function AgentRightPane({
   activeTab,
@@ -77,7 +77,7 @@ export function AgentRightPane({
 
   const body = (
     <div className="flex h-full min-w-0 flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-rule px-3">
         <div role="tablist" aria-label="右侧工作台视图" className="flex min-w-0 items-center gap-1">
           {tabs.map(({ id, label, badge, Icon }) => {
             const selected = resolvedTab === id;
@@ -88,7 +88,7 @@ export function AgentRightPane({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => onTabChange(id)}
-                className="editorial-press inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-xs font-medium transition-colors"
+                className="editorial-press inline-flex h-7 items-center gap-1.5 rounded-control px-2.5 text-xs font-medium transition-colors"
               >
                 <Icon size={13} className={selected ? "text-accent" : "text-muted"} aria-hidden="true" />
                 <span>{label}</span>
@@ -106,9 +106,9 @@ export function AgentRightPane({
           type="button"
           aria-label="关闭右侧面板"
           onClick={onClose}
-          className="editorial-press flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text"
+          className="editorial-press flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text"
         >
-          <X size={16} aria-hidden="true" />
+          <X size={15} aria-hidden="true" />
         </button>
       </header>
 
@@ -145,7 +145,7 @@ export function AgentRightPane({
         animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, x: reduceMotion ? 0 : 12, pointerEvents: "none" }}
         transition={uiSpring}
-        className="h-full w-[356px] shrink-0 overflow-hidden border-l border-line bg-ground"
+        className="h-full w-[340px] shrink-0 overflow-hidden border-l border-line bg-ground xl:w-[356px]"
       >
         {body}
       </motion.aside>

@@ -294,7 +294,7 @@ export function AgentComposer({
       : "w-[84%] max-w-[330px]";
 
   return (
-    <div className={`agent-composer editorial-ui relative mx-auto min-w-0 max-w-3xl transition-[width,max-width] duration-200 sm:w-full sm:max-w-3xl ${mobileWidthClass}`}>
+    <div className={`agent-composer editorial-ui relative mx-auto min-w-0 max-w-[70ch] transition-[width,max-width] duration-200 sm:w-full sm:max-w-[70ch] ${mobileWidthClass}`}>
       {triggerOpen && trigger && (
         <ComposerTriggerMenu
           trigger={trigger}

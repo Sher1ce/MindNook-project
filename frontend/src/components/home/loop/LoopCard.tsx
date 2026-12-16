@@ -162,31 +162,32 @@ export function LoopCard() {
   const questionCount = items.filter((item) => item.available).length;
 
   return (
-    <section aria-label="今日复习" className="mx-3 mt-2 shrink-0 sm:mx-6">
+    <section aria-label="今日复习" className="shrink-0 border-b border-rule/80 bg-canvas px-3 py-1.5 sm:px-6">
+      <div className="mx-auto w-full min-w-0 max-w-[70ch]">
       {showSummary && (loading ? (
-        <Skeleton rows={1} className="!space-y-0" rowClassName="h-8 w-36 !rounded-full" label="正在加载今日复习" />
+        <Skeleton rows={1} className="!space-y-0" rowClassName="h-7 w-36 !rounded-control" label="正在加载今日复习" />
       ) : (
-        <div className="flex h-8 min-w-0 items-center gap-1.5 text-[13px]">
+        <div className="flex h-7 min-w-0 items-center justify-between gap-2 text-[12px]">
           <button
             type="button"
             disabled={!canExpand}
             aria-expanded={showDetails}
             aria-controls={detailsId}
             onClick={() => setExpanded((value) => !value)}
-            className={`editorial-press inline-flex h-8 min-h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-muted enabled:hover:text-text ${hero ? "bg-surface" : ""}`}
+            className={`editorial-press inline-flex h-7 min-w-0 items-center gap-1.5 rounded-control px-2 text-muted enabled:hover:bg-surface enabled:hover:text-text ${hero ? "bg-surface/75 text-text" : ""}`}
           >
             <span className="truncate">
               今日复习 · {questionCount ? `${questionCount} 题` : hero ? `${items.length} 项待巩固` : error ? "加载失败" : "暂无到期"}
             </span>
-            {!hero && !error && <CheckIcon size={13} className="shrink-0 text-positive" aria-hidden="true" />}
+            {!hero && !error && <CheckIcon size={12} className="shrink-0 text-positive" aria-hidden="true" />}
             {(hero || showDetails) && (
-              <ChevronRight size={13} aria-hidden="true" className={`shrink-0 motion-safe:transition-transform ${showDetails ? "rotate-90" : ""}`} />
+              <ChevronRight size={12} aria-hidden="true" className={`shrink-0 motion-safe:transition-transform ${showDetails ? "rotate-90" : ""}`} />
             )}
           </button>
           {hero?.available && !expanded && !check && (
             <button type="button" aria-label="1 分钟快测" disabled={busy} onClick={() => void start(hero)}
               aria-busy={startingId === hero.id}
-              className="editorial-press inline-flex h-8 min-h-8 min-w-0 items-center gap-1.5 rounded-control px-2 text-accent hover:bg-surface disabled:opacity-60">
+              className="editorial-press inline-flex h-7 min-w-0 items-center gap-1.5 rounded-control px-2 text-accent hover:bg-surface disabled:opacity-60">
               <span className="truncate text-muted">优先复习</span>
               <span className="shrink-0 font-medium">1 分钟快测</span>
             </button>
@@ -196,12 +197,12 @@ export function LoopCard() {
 
       <div id={detailsId} hidden={!showDetails}>
         {showDetails && (hero ? (
-          <div className="mt-1 rounded-panel border border-line bg-ground px-3.5 pb-2.5 pt-2">
+          <div className="mt-1.5 rounded-panel border border-line bg-ground px-3.5 pb-2.5 pt-2">
             <p className="text-[13px] text-muted">每题约 1 分钟 · 独立作答后更新证据</p>
             <LoopFocusList items={items} busy={busy} startingId={startingId} onStart={(item) => void start(item)} />
           </div>
         ) : !error && (
-          <p className="px-2.5 py-1 text-[13px] text-muted">今天暂无到期题目或薄弱知识点，继续学习后再来看看。</p>
+          <p className="px-2 py-1 text-[12px] text-muted">今天暂无到期题目或薄弱知识点，继续学习后再来看看。</p>
         ))}
       </div>
 
@@ -214,7 +215,7 @@ export function LoopCard() {
               animate={{ opacity: 1, y: 0 }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
               transition={{ duration: 0.16, ease: "easeOut" }}
-              className="rounded-panel border border-line bg-ground px-3.5 py-2.5 sm:px-4 sm:py-3"
+              className="mt-1.5 rounded-panel border border-line bg-ground px-3.5 py-2.5 sm:px-4 sm:py-3"
             >
               <h2 id={heading} className="text-sm font-semibold text-text">今日 3 分钟复习</h2>
               {activeStageBody}
@@ -224,13 +225,14 @@ export function LoopCard() {
       )}
 
       {!check && error && (
-        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-negative">
+        <div role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-negative">
           <span>{error}</span>
           <button type="button" className="font-medium underline" disabled={loading || busy} onClick={() => void load()}>
             刷新列表
           </button>
         </div>
       )}
+      </div>
 
       <AnimatePresence>
         {isMobile && check && (

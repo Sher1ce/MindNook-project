@@ -16,7 +16,7 @@ import { useToast } from "./Toast";
 
 const GROUPS_KEY = "ai_learner_sidebar_groups_v2";
 const DEFAULT_GROUPS: Record<string, boolean> = { learn: true, knowledge: true, tools: false, recent: true };
-const groupHeading = "group flex h-7 w-full items-center justify-between rounded-row px-2.5 text-[12px] font-medium tracking-wide text-muted hover:text-text";
+const groupHeading = "group flex h-6 w-full items-center justify-between rounded-row px-2.5 text-[11px] font-medium tracking-wide text-muted hover:text-text";
 const groupChevron = "opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none";
 
 function loadOpenGroups(): Record<string, boolean> {
@@ -131,7 +131,7 @@ function Navigation({
   const version = health?.version || "";
   const slim = !mobile && collapsed;
   const indicatorLayoutId = mobile ? "nav-active-mobile" : "nav-active-desktop";
-  const linkClass = `nav-link relative isolate flex ${mobile ? "h-11 px-3" : slim ? "h-8 justify-center px-0" : "h-8 px-2.5"} items-center gap-2.5 rounded-row border border-transparent text-sm`;
+  const linkClass = `nav-link relative isolate flex ${mobile ? "h-11 px-3 text-sm" : slim ? "h-7 justify-center px-0 text-[13px]" : "h-7 px-2.5 text-[13px]"} items-center gap-2 rounded-row border border-transparent`;
   const labelClass = slim ? "hidden" : "inline";
   const activeSessionId = new URLSearchParams(search).get("session");
   const accountName = user?.display_name || user?.username || "";
@@ -172,10 +172,10 @@ function Navigation({
   return (
     <LayoutGroup id={mobile ? "sidebar-mobile" : "sidebar-desktop"}>
       <div className={mobile ? "flex h-full min-h-0 flex-col bg-ground" : "flex h-full flex-col"}>
-        <div className={`flex shrink-0 ${slim ? "flex-col items-center gap-1 py-2" : "h-11 items-center justify-between px-3"}`}>
-          <NavLink to="/" onClick={onNavigate} aria-label="MindNook Harness 首页" className="flex min-w-0 items-center gap-2.5">
-            <img src="/icon.svg" alt="" aria-hidden="true" width={24} height={24} className="shrink-0 rounded-[7px]" />
-            {!slim && <span className="truncate text-[15px] font-semibold tracking-tight text-text">MindNook</span>}
+        <div className={`flex shrink-0 ${slim ? "flex-col items-center gap-1 py-2" : "h-10 items-center justify-between px-3"}`}>
+          <NavLink to="/" onClick={onNavigate} aria-label="MindNook Harness 首页" className="flex min-w-0 items-center gap-2">
+            <img src="/icon.svg" alt="" aria-hidden="true" width={22} height={22} className="shrink-0 rounded-[6px]" />
+            {!slim && <span className="truncate text-[14px] font-semibold tracking-tight text-text">MindNook</span>}
           </NavLink>
           {!mobile && onToggleCollapse && (
             <button
@@ -183,7 +183,7 @@ function Navigation({
               aria-label={slim ? "展开左侧边栏" : "收起左侧边栏"}
               title={slim ? "展开侧边栏" : "收起侧边栏"}
               onClick={onToggleCollapse}
-              className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-[var(--sidebar-active)] hover:text-text md:flex"
+              className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-[var(--sidebar-hover)] hover:text-text md:flex"
             >
               {slim ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
             </button>
@@ -191,19 +191,19 @@ function Navigation({
           {closeButton}
         </div>
 
-        <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain py-2 ${slim ? "px-1.5" : "px-2.5"}`}>
+        <nav aria-label="主导航" className={`min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain py-1.5 ${slim ? "px-1.5" : "px-2.5"}`}>
           <div className="space-y-0.5">
             <button
               type="button"
               aria-label="全局搜索"
               title="全局搜索 Ctrl+K"
-              className={`${linkClass} w-full text-muted hover:bg-[var(--sidebar-active)] hover:text-text`}
+              className={`${linkClass} w-full text-muted hover:bg-[var(--sidebar-hover)] hover:text-text`}
               onClick={() => { onNavigate?.(); onSearch(); }}
             >
-              <Search size={16} className="shrink-0" aria-hidden="true" />
+              <Search size={15} className="shrink-0" aria-hidden="true" />
               <span className={labelClass}>全局搜索</span>
               {!slim && !mobile && (
-                <kbd className="ml-auto rounded border border-line bg-ground/80 px-1.5 py-0.5 font-sans text-[11px] leading-none text-muted">
+                <kbd className="ml-auto rounded border border-line bg-ground/80 px-1.5 py-0.5 font-sans text-[10px] leading-none text-muted">
                   Ctrl K
                 </kbd>
               )}
@@ -212,7 +212,7 @@ function Navigation({
               {({ isActive }) => (
                 <>
                   {isActive && <NavIndicator layoutId={indicatorLayoutId} />}
-                  <Home size={16} className="shrink-0" aria-hidden="true" />
+                  <Home size={15} className="shrink-0" aria-hidden="true" />
                   <span className={labelClass}>学习工作台</span>
                 </>
               )}
@@ -221,11 +221,11 @@ function Navigation({
               type="button"
               aria-label="新对话"
               title="新对话"
-              className={`${linkClass} w-full hover:bg-[var(--sidebar-active)] hover:text-text disabled:opacity-50`}
+              className={`${linkClass} w-full hover:bg-[var(--sidebar-hover)] hover:text-text disabled:opacity-50`}
               disabled={creatingSession}
               onClick={() => void handleCreateSession()}
             >
-              <Plus size={16} className="shrink-0" aria-hidden="true" />
+              <Plus size={15} className="shrink-0" aria-hidden="true" />
               <span className={labelClass}>新对话</span>
             </button>
           </div>
@@ -276,7 +276,7 @@ function Navigation({
                           onClick={onNavigate}
                         >
                           {customActive && <NavIndicator layoutId={indicatorLayoutId} />}
-                          <Icon size={16} className="shrink-0" aria-hidden="true" />
+                          <Icon size={15} className="shrink-0" aria-hidden="true" />
                           <span className={labelClass}>{label}</span>
                         </Link>
                       );
@@ -286,7 +286,7 @@ function Navigation({
                         {({ isActive }) => (
                           <>
                             {isActive && <NavIndicator layoutId={indicatorLayoutId} />}
-                            <Icon size={16} className="shrink-0" aria-hidden="true" />
+                            <Icon size={15} className="shrink-0" aria-hidden="true" />
                             <span className={labelClass}>{label}</span>
                           </>
                         )}
@@ -299,7 +299,7 @@ function Navigation({
           })}
         </nav>
 
-        <div className={`shrink-0 space-y-1 border-t border-[var(--sidebar-border)] pb-2.5 pt-2 ${slim ? "px-1.5" : "px-2.5"}`}>
+        <div className={`shrink-0 space-y-0.5 border-t border-[var(--sidebar-border)] pb-2 pt-1.5 ${slim ? "px-1.5" : "px-2.5"}`}>
           {onOpenTasks && (
             <button
               type="button"
@@ -307,13 +307,13 @@ function Navigation({
               title="后台任务"
               aria-label={`后台任务${activeTaskCount > 0 ? `，${activeTaskCount} 项进行中` : ""}`}
               className={`flex w-full items-center gap-2 rounded-row border transition-colors ${
-                slim ? "h-8 justify-center px-0" : "h-8 px-2.5"
+                slim ? "h-7 justify-center px-0" : "h-7 px-2.5"
               } ${
                 pendingApprovalCount > 0
                   ? "border-cinnabar/35 bg-cinnabar/10 text-cinnabar hover:bg-cinnabar/15"
                   : activeTaskCount > 0
                     ? "border-accent/30 bg-accent/10 text-accent hover:bg-accent/15"
-                    : "border-transparent text-muted hover:bg-[var(--sidebar-active)] hover:text-text"
+                    : "border-transparent text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
               }`}
             >
               <span className="relative flex shrink-0 items-center justify-center">
@@ -360,7 +360,7 @@ function Navigation({
               <summary
                 title={accountName}
                 aria-label={`${accountName}，账号选项${dailyQuota ? `，今日对话 ${dailyQuota}` : ""}`}
-                className={`${linkClass} cursor-pointer list-none hover:bg-[var(--sidebar-active)] [&::-webkit-details-marker]:hidden`}
+                className={`${linkClass} cursor-pointer list-none hover:bg-[var(--sidebar-hover)] [&::-webkit-details-marker]:hidden`}
               >
                 <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-full bg-active text-[11px] font-semibold text-accent" aria-hidden="true">
                   {user.avatar_url ? (
@@ -422,8 +422,8 @@ function Navigation({
               title="反馈"
               aria-label="反馈"
               onClick={() => { onNavigate?.(); onOpenFeedback(); }}
-              className={`nav-link flex items-center gap-1.5 rounded-row text-[13px] text-muted hover:bg-[var(--sidebar-active)] hover:text-text ${
-                mobile ? "h-11 px-2.5" : slim ? "h-8 w-full justify-center" : "h-8 shrink-0 px-2"
+              className={`nav-link flex items-center gap-1.5 rounded-row text-[13px] text-muted hover:bg-[var(--sidebar-hover)] hover:text-text ${
+                mobile ? "h-11 px-2.5" : slim ? "h-7 w-full justify-center" : "h-7 shrink-0 px-2"
               }`}
             >
               <MessageSquarePlus size={15} aria-hidden="true" />

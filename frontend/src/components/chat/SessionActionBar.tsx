@@ -26,9 +26,9 @@ export function SessionActionBar({
     <div
       role="region"
       aria-label="工作台建议入口"
-      className="border-b border-line/70 bg-surface/85 px-4 py-2 backdrop-blur-sm animate-fade-in"
+      className="border-b border-line/70 bg-surface/85 px-3 py-2 backdrop-blur-sm animate-fade-in sm:px-6"
     >
-      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
+      <div className="mx-auto flex w-full max-w-[70ch] flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
             <Compass size={13} className="text-accent" aria-hidden="true" />

@@ -41,7 +41,11 @@
   --shadow-float: 0 0 0 1px rgba(20,20,19,.04), 0 6px 18px rgba(20,20,19,.08), 0 1px 3px rgba(20,20,19,.05);
   --sidebar: #F1EFE9; --sidebar-border: #E5E1D8;
   --sidebar-text: #1A1A18; --sidebar-muted: #66635B;
-  --sidebar-active: #E6E2D8; --sidebar-active-text: #1A1A18;
+  --sidebar-hover: #E7E4DC;
+  --sidebar-active: #E5E9EC; --sidebar-active-text: #1E4E68;
+  --nav-active-surface: var(--sidebar-active);
+  --nav-active-ink: var(--sidebar-active-text);
+  --nav-active-icon: var(--sidebar-active-text);
   --sidebar-accent: var(--accent);
   --sidebar-width: 240px; --gap: 16px; --pad: 20px;
   --border-strong: var(--border); --ring-track: var(--border); --star: #D49B1A;
@@ -79,7 +83,11 @@
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
   --sidebar: #10100F; --sidebar-border: #22211E;
   --sidebar-text: #F2F0EA; --sidebar-muted: #A4A096;
-  --sidebar-active: #242320; --sidebar-active-text: #FFFFFF;
+  --sidebar-hover: #1E1D1B;
+  --sidebar-active: rgba(104, 168, 200, 0.15); --sidebar-active-text: #68A8C8;
+  --nav-active-surface: var(--sidebar-active);
+  --nav-active-ink: var(--sidebar-active-text);
+  --nav-active-icon: var(--sidebar-active-text);
   --sidebar-accent: #68A8C8;
   /* 夜幕：暖米灰线性插画 + 松烟青点缀；无霓虹发光。 */
   --illus-outline: #D4CFC5; --illus-paper: transparent; --illus-shine: #68A8C8;
@@ -152,6 +160,7 @@
   /* 宽公式改为 inline-block，溢出只向右延伸，横向滚动可从最左侧开始，长公式不撑破气泡。 */
   .katex-display > .katex { display: inline-block; text-align: initial; }
   .markdown-tutor { font-size: 14px; line-height: 1.75; max-width: 70ch; }
+  .chat-message .markdown-tutor { max-width: 100%; }
   .markdown-tutor h1, .markdown-tutor h2, .markdown-tutor h3 {
     margin: 1.25rem 0 0.5rem;
     padding-top: 0.75rem;
@@ -443,7 +452,7 @@ aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link:not([aria-current="page"]) { color: var(--sidebar-muted); }
 @media (hover: hover) and (pointer: fine) {
-  aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { background: var(--sidebar-active); color: var(--sidebar-text); }
+  aside[aria-label="应用侧栏"] .nav-link:hover:not([aria-current="page"]) { background: var(--sidebar-hover); color: var(--sidebar-text); }
 }
 .nav-link[aria-current="page"] { color: var(--nav-active-ink, var(--text)); font-weight: 600; }
 .nav-link[aria-current="page"] > svg { color: var(--nav-active-icon, var(--accent)); }

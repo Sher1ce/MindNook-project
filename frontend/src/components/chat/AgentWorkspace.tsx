@@ -17,6 +17,22 @@ import { SessionActionBar } from "./SessionActionBar";
 import { extractSubagentTasks } from "./SubagentWorkbenchPanel";
 import { previousUserContent, useAgentChat } from "./useAgentChat";
 
+const RIGHT_PANE_PREF_KEY = "ai_learner_right_pane_open_v1";
+const WIDE_DESKTOP_QUERY = "(min-width: 1200px)";
+
+function readInitialRightOpen(): boolean {
+  if (typeof window === "undefined") return false;
+  if (!window.matchMedia(WIDE_DESKTOP_QUERY).matches) return false;
+  try {
+    const saved = localStorage.getItem(RIGHT_PANE_PREF_KEY);
+    if (saved === "0") return false;
+    if (saved === "1") return true;
+  } catch {
+    /* ignore */
+  }
+  return true;
+}
+
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {
@@ -48,7 +64,7 @@ export function AgentWorkspace({
   onToggleRight,
 }: AgentWorkspaceProps) {
   const chat = useAgentChat();
-  const isWideDesktop = useMediaQuery("(min-width: 1280px)");
+  const isWideDesktop = useMediaQuery(WIDE_DESKTOP_QUERY);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const sessionId = chat.current?.id ?? "";
@@ -56,13 +72,21 @@ export function AgentWorkspace({
   const quotedText = quotes[sessionId] ?? "";
   const setQuotedText = (text: string) => setQuotes((old) => ({ ...old, [sessionId]: text }));
   const [source, setSource] = useState<{ sessionId: string; messageIndex: number; selectedCitation?: Citation } | null>(null);
-  const [localRightOpen, setLocalRightOpen] = useState(false);
+  const [localRightOpen, setLocalRightOpen] = useState<boolean>(readInitialRightOpen);
   const [canvasTab, setCanvasTab] = useState<RightCanvasTab>(() => (rightSidebar ? "overview" : "sources"));
 
   const displayedMessages = chat.stream ? [...chat.messages, chat.stream.user, chat.stream.assistant] : chat.messages;
   const subagentTasks = extractSubagentTasks(displayedMessages, Boolean(chat.stream));
   const effectiveRightOpen = onToggleRight ? rightOpen : localRightOpen;
-  const handleToggleRight = onToggleRight ?? (() => setLocalRightOpen((v) => !v));
+  const handleToggleRight = onToggleRight ?? (() => {
+    setLocalRightOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined" && window.matchMedia(WIDE_DESKTOP_QUERY).matches) {
+        try { localStorage.setItem(RIGHT_PANE_PREF_KEY, next ? "1" : "0"); } catch { /* ignore */ }
+      }
+      return next;
+    });
+  });
 
   const sourceMessage = source?.sessionId === sessionId ? displayedMessages[source.messageIndex] : undefined;
   const selectedCitation = sourceMessage ? source?.selectedCitation : undefined;
@@ -173,27 +197,30 @@ export function AgentWorkspace({
         subagentTasks={subagentTasks}
       />
 
-      {topContent}
-
       <div className="agent-split relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <div className={"agent-workbench flex min-h-0 min-w-0 flex-1 flex-col" + (empty ? " agent-workbench-empty" : "")}>
+        <div className="agent-workbench flex min-h-0 min-w-0 flex-1 flex-col">
+          {topContent}
           {chat.activeWisdom?.degraded && (
-            <div role="status" className="flex shrink-0 items-center justify-between gap-2 bg-surface/50 px-4 py-1.5 text-xs text-muted">
-              <span className="min-w-0 truncate">
-                {chat.activeWisdom.degraded_reason || "当前智慧库处于基础资料检索范围，可在「参考资料」中补充用途备注以精准匹配。"}
-              </span>
-              <button
-                type="button"
-                aria-label="关闭范围提示"
-                onClick={chat.dismissWisdomDegraded}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-ground hover:text-text"
-              >
-                <X size={12} />
-              </button>
+            <div role="status" className="shrink-0 border-b border-rule/80 bg-surface/50 px-3 py-1.5 sm:px-6">
+              <div className="mx-auto flex w-full max-w-[70ch] items-center justify-between gap-2 text-xs text-muted">
+                <span className="min-w-0 truncate">
+                  {chat.activeWisdom.degraded_reason || "当前智慧库处于基础资料检索范围，可在「参考资料」中补充用途备注以精准匹配。"}
+                </span>
+                <button
+                  type="button"
+                  aria-label="关闭范围提示"
+                  onClick={chat.dismissWisdomDegraded}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-ground hover:text-text"
+                >
+                  <X size={12} />
+                </button>
+              </div>
             </div>
           )}
 
           <SessionActionBar items={chat.topActions} onDismiss={chat.dismissActions} />
+
+          <div className={"flex min-h-0 min-w-0 flex-1 flex-col" + (empty ? " agent-workbench-empty" : "")}>
 
           <div className="agent-conversation agent-canvas-fade relative flex min-h-0 flex-1 flex-col">
             <div
@@ -207,7 +234,7 @@ export function AgentWorkspace({
               tabIndex={-1}
               className="agent-message-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-8"
             >
-              <div ref={chat.scrollContentRef} className="mx-auto w-full min-w-0 max-w-[72ch] space-y-5 [overflow-wrap:anywhere]">
+              <div ref={chat.scrollContentRef} className="mx-auto w-full min-w-0 max-w-[70ch] space-y-5 [overflow-wrap:anywhere]">
                 {chat.loading || chat.messageLoading ? (
                   <Skeleton rowClassName="h-20" />
                 ) : chat.messageError ? (
@@ -277,7 +304,7 @@ export function AgentWorkspace({
               }} />
             )}
             {chat.activeWisdom?.micro_check ? (
-              <div className="mx-auto mb-2.5 w-full max-w-[72ch]">
+              <div className="mx-auto mb-2.5 w-full max-w-[70ch]">
                 <MicroCheckCard
                   check={chat.activeWisdom.micro_check}
                   diagnosis={chat.activeDiagnosis}
@@ -292,7 +319,7 @@ export function AgentWorkspace({
                 />
               </div>
             ) : chat.activeDiagnosis ? (
-              <div className="mx-auto mb-2.5 w-full max-w-[72ch]">
+              <div className="mx-auto mb-2.5 w-full max-w-[70ch]">
                 <DiagnosisProgressRail
                   diagnosis={chat.activeDiagnosis}
                   exiting={chat.exitingDiagnosis}
@@ -332,6 +359,7 @@ export function AgentWorkspace({
               exhausted={chat.exhausted}
               unlimitedUsage={chat.unlimitedUsage}
             />
+          </div>
           </div>
         </div>
 

@@ -172,7 +172,7 @@ export function ChatMessageItem({
   const promptSuggestions = (message.agent_actions_json?.items ?? []).filter((item) => item.kind === "prompt");
   return (
     <div className="chat-message editorial-ui w-full min-w-0" id={`chat-message-${message.id}`}>
-      <div className="editorial-enter w-full min-w-0 max-w-[68ch] py-3 text-[15px] [overflow-wrap:anywhere]">
+      <div className="editorial-enter w-full min-w-0 py-3 text-[15px] [overflow-wrap:anywhere]">
         <p className="mb-2 font-sans text-base font-semibold tracking-normal text-text">MindNook</p>
         <ThinkingTrace message={message} streaming={streaming} streamStartedAt={streamStartedAt} activeStage={activeStage} detail={thoughtDetail} />
         {message.content && (
@@ -392,11 +392,13 @@ function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detai
   activeStage: ResearchStage | null;
   detail: ThoughtDetail;
 }) {
-  const [expanded, setExpanded] = useState(streaming);
+  const [expanded, setExpanded] = useState(false);
   const [liveSec, setLiveSec] = useState(0);
   const startRef = useRef<number>(streamStartedAt ?? Date.now());
   const stepsId = useId();
-  useLayoutEffect(() => setExpanded(streaming), [streaming]);
+  useLayoutEffect(() => {
+    if (!streaming) setExpanded(false);
+  }, [streaming]);
   useEffect(() => {
     if (!streaming) {
       setLiveSec(0);
@@ -423,105 +425,163 @@ function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detai
   const toolCount = Math.max(stageToolCount, traces.length);
   const seal = !streaming ? summarizeVerificationSeal(traces) : null;
   const receipts = traces.filter((item) => item.receipt != null);
-  const summaryText = `${message.stream_error ? "生成已中断" : hasElapsed ? `用时 ${(elapsed / 1000).toFixed(1)} 秒` : "已思考"} · ${toolCount} 项工具`;
   const liveText = activeStage ? stageText(activeStage) : "正在准备回答…";
-  const activeToolHint = activeStage?.tools?.length ? `（${activeStage.tools.join("、")}）` : "";
+  const activeToolHint = activeStage?.tools?.length ? activeStage.tools.join("、") : "";
+  const hasDetails = stages.length > 0 || receipts.length > 0 || citations.length > 0;
+  const stageSummary = toolCount > 0
+    ? `${toolCount} 项工具`
+    : stages.length > 0
+      ? `${stages.length} 个阶段`
+      : "";
+  const timeText = streaming
+    ? `${liveSec}s`
+    : hasElapsed
+      ? `${(elapsed / 1000).toFixed(1)}s`
+      : "";
   const longWaitNotice = streaming && liveSec >= 25
     ? {
       tone: "border-warning/35 bg-warning/10 text-warning",
-      text: `耗时较长（${liveSec}秒）· 当前阶段：${liveText}${activeToolHint} — 正在深度检索与推理，可继续等待或点击停止重试`,
+      text: `耗时较长（${liveSec}s）· ${liveText}${activeToolHint ? `（${activeToolHint}）` : ""} — 正在深度检索与推理，可继续等待或停止重试`,
     }
     : streaming && liveSec >= 10
       ? {
         tone: "border-line bg-surface/70 text-muted",
-        text: `仍在处理中（${liveSec}秒）· ${liveText}${activeToolHint}`,
+        text: `仍在处理中（${liveSec}s）· ${liveText}${activeToolHint ? `（${activeToolHint}）` : ""}`,
       }
       : null;
-  const label = (
-    <span role={streaming ? "status" : undefined}
-      className="inline-flex min-w-0 items-center gap-1.5 truncate tabular-nums">
-      {streaming && (
-        <span className="claude-pulse-dots shrink-0" aria-hidden="true">
-          <span /><span /><span />
-        </span>
-      )}
-      <span
-        data-shimmer={streaming ? liveText : undefined}
-        className={streaming ? "agent-thinking-live truncate" : "truncate"}
-      >
-        {streaming ? liveText : summaryText}
+
+  const statusBarContent = (
+    <>
+      <span role={streaming ? "status" : undefined} className="flex min-w-0 flex-1 items-center gap-2">
+        {streaming ? (
+          <span className="claude-pulse-dots shrink-0" aria-hidden="true">
+            <span /><span /><span />
+          </span>
+        ) : (
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${message.stream_error ? "bg-cinnabar" : "bg-accent"}`}
+          />
+        )}
+        {streaming ? (
+          <>
+            <span data-shimmer={liveText} className="agent-thinking-live truncate font-medium text-accent">
+              {liveText}
+            </span>
+            {activeToolHint && (
+              <span className="hidden truncate text-muted sm:inline">· {activeToolHint}</span>
+            )}
+          </>
+        ) : message.stream_error ? (
+          <>
+            <span className="shrink-0 font-medium text-cinnabar">生成已中断</span>
+            {stageSummary && <span className="truncate text-muted">· {stageSummary}</span>}
+          </>
+        ) : (
+          <>
+            <span className={`shrink-0 font-medium ${seal ? seal.className : "text-accent"}`}>
+              {seal ? seal.label : "已完成思考"}
+            </span>
+            {stageSummary && <span className="truncate text-muted">· {stageSummary}</span>}
+          </>
+        )}
       </span>
-      {streaming && liveSec > 0 && <span className="shrink-0 text-xs text-muted">{liveSec}秒</span>}
-      {seal && <span className={`shrink-0 font-medium ${seal.className}`}>· {seal.label}</span>}
-    </span>
-  );
-  if (minimal) return (
-    <div className="mb-3 max-w-full space-y-1.5">
-      <p className="flex max-w-full items-center py-1 text-[13px] text-muted">{label}</p>
-      {longWaitNotice && (
-        <p role="status" className={`inline-flex max-w-full items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs ${longWaitNotice.tone}`}>
-          <Clock size={12} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{longWaitNotice.text}</span>
-        </p>
-      )}
-    </div>
-  );
-  return (
-    <div className="agent-trace mb-3 max-w-full">
-      <button type="button" aria-controls={stepsId} aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}
-        className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-[13px] text-muted transition-colors hover:bg-surface">
-        {label}
-        <ChevronDown size={14} aria-hidden="true" className="agent-trace-chevron shrink-0" />
-      </button>
-      {longWaitNotice && (
-        <p role="status" className={`mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-control border px-2.5 py-1 text-xs ${longWaitNotice.tone}`}>
-          <Clock size={12} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{longWaitNotice.text}</span>
-        </p>
-      )}
-      <div id={stepsId} className="agent-trace-steps" data-expanded={expanded} aria-hidden={!expanded}>
-        {stages.length > 0 && (
-          <ol className="claude-trace-rail mt-2 space-y-2 text-[13px] text-muted">
-            {stages.map((stage, index) => {
-              const nextAt = stages[index + 1]?.at ?? elapsed;
-              const duration = nextAt !== undefined && stage.at !== undefined ? nextAt - stage.at : null;
-              const warning = stage.reason_code === "TIMEOUT" ? "工具超时" : stage.status === "unavailable" ? "工具不可用" : null;
-              return (
-                <li key={index} className="claude-trace-step break-words">
-                  {stageText(stage)}
-                  {warning && <span role="img" aria-label={warning} title={warning} className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle text-warning" />}
-                  {stage.page !== undefined && stage.stage !== "fetch" && <span> · 第 {stage.page} 页</span>}
-                  {full && stage.tools?.length ? <p className="font-mono text-xs text-text">{stage.tools.join(" · ")}</p> : null}
-                  {full && duration !== null && duration >= 0 && <span className="ml-2 tabular-nums">{(duration / 1000).toFixed(1)} 秒</span>}
-                </li>
-              );
-            })}
-          </ol>
+      <span className="flex shrink-0 items-center gap-1.5">
+        {timeText && (
+          <span className="font-mono text-[11px] tabular-nums text-muted">{timeText}</span>
         )}
-        {receipts.length > 0 && (
-          <ul className="mt-2 space-y-1.5 border-l border-line pl-3 text-[12px] text-muted">
-            {receipts.map((item, idx) => {
-              const r = item.receipt!;
-              const opLabel = OPERATION_LABELS[r.operation] ?? r.operation;
-              return (
-                <li key={idx} className="space-y-0.5 font-mono">
-                  <div className="truncate text-text">输入：{r.input}{r.variable ? `（变量 ${r.variable}）` : ""}</div>
-                  <div>操作：{r.engine} · {opLabel}</div>
-                  <div className="truncate text-accent">精确结果：{String(r.exact_result)}</div>
-                </li>
-              );
-            })}
-          </ul>
+        {!minimal && hasDetails && (
+          <ChevronDown size={13} aria-hidden="true" className="agent-trace-chevron shrink-0 text-muted" />
         )}
-        {citations.length > 0 && (
-          <ul className="mt-2 space-y-2 border-l border-line pl-3 text-[13px] text-muted">
-            {citations.map((citation) => <li key={citation.index}>
-              <span className="text-text">{citation.document_title}{citation.locator ? " · " + citation.locator : ""}</span>
-              {full && citation.quote && <p className="whitespace-pre-wrap">{citation.quote}</p>}
-            </li>)}
-          </ul>
+      </span>
+    </>
+  );
+
+  if (minimal || !hasDetails) {
+    return (
+      <div className="mb-3 w-full space-y-1.5">
+        <div className="flex w-full items-center justify-between gap-3 rounded-control border border-line bg-surface/65 px-3 py-1.5 text-[12px]">
+          {statusBarContent}
+        </div>
+        {longWaitNotice && (
+          <p role="status" className={`flex w-full items-center gap-1.5 rounded-control border px-3 py-1.5 text-xs ${longWaitNotice.tone}`}>
+            <Clock size={12} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{longWaitNotice.text}</span>
+          </p>
         )}
       </div>
+    );
+  }
+
+  return (
+    <div className="agent-trace mb-3 w-full space-y-1.5">
+      <div className="overflow-hidden rounded-control border border-line bg-surface/65">
+        <button
+          type="button"
+          aria-controls={stepsId}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((open) => !open)}
+          className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-surface"
+        >
+          {statusBarContent}
+        </button>
+        <div id={stepsId} className="agent-trace-steps border-t border-rule/80 bg-ground/60 px-3 py-2" data-expanded={expanded} aria-hidden={!expanded}>
+          {stages.length > 0 && (
+            <ol className="space-y-1.5 text-[12px] text-muted">
+              {stages.map((stage, index) => {
+                const nextAt = stages[index + 1]?.at ?? elapsed;
+                const duration = nextAt !== undefined && stage.at !== undefined ? nextAt - stage.at : null;
+                const warning = stage.reason_code === "TIMEOUT" ? "工具超时" : stage.status === "unavailable" ? "工具不可用" : null;
+                return (
+                  <li key={index} className="claude-trace-step flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 break-words">
+                      <span className="mr-1.5 inline-block h-1 w-1 rounded-full bg-accent/60 align-middle" aria-hidden="true" />
+                      <span>{stageText(stage)}</span>
+                      {warning && <span role="img" aria-label={warning} title={warning} className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle text-warning" />}
+                      {stage.page !== undefined && stage.stage !== "fetch" && <span> · 第 {stage.page} 页</span>}
+                      {full && stage.tools?.length ? <p className="mt-0.5 pl-2.5 font-mono text-[11px] text-text">{stage.tools.join(" · ")}</p> : null}
+                    </div>
+                    {full && duration !== null && duration >= 0 && (
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">{(duration / 1000).toFixed(1)}s</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {receipts.length > 0 && (
+            <ul className="mt-2 space-y-1.5 border-t border-rule/70 pt-2 text-[11px] text-muted">
+              {receipts.map((item, idx) => {
+                const r = item.receipt!;
+                const opLabel = OPERATION_LABELS[r.operation] ?? r.operation;
+                return (
+                  <li key={idx} className="space-y-0.5 font-mono">
+                    <div className="truncate text-text">输入：{r.input}{r.variable ? `（变量 ${r.variable}）` : ""}</div>
+                    <div>操作：{r.engine} · {opLabel}</div>
+                    <div className="truncate text-accent">精确结果：{String(r.exact_result)}</div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {citations.length > 0 && (
+            <ul className="mt-2 space-y-1.5 border-t border-rule/70 pt-2 text-[12px] text-muted">
+              {citations.map((citation) => (
+                <li key={citation.index}>
+                  <span className="text-text">{citation.document_title}{citation.locator ? " · " + citation.locator : ""}</span>
+                  {full && citation.quote && <p className="mt-0.5 whitespace-pre-wrap text-[11px]">{citation.quote}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      {longWaitNotice && (
+        <p role="status" className={`flex w-full items-center gap-1.5 rounded-control border px-3 py-1.5 text-xs ${longWaitNotice.tone}`}>
+          <Clock size={12} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{longWaitNotice.text}</span>
+        </p>
+      )}
     </div>
   );
 }

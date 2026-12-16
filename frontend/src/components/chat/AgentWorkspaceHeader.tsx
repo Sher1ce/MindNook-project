@@ -107,15 +107,15 @@ export function AgentWorkspaceHeader({
 
   return (
     <>
-      <header className="relative z-10 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-rule px-3 sm:px-6">
+      <header className="relative z-10 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-rule bg-canvas px-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h1 className="hidden shrink-0 font-sans text-[13px] text-muted sm:inline">学习工作台</h1>
-          <span aria-hidden="true" className="hidden shrink-0 text-[13px] text-muted sm:inline">/</span>
+          <h1 className="hidden shrink-0 font-sans text-[12px] text-muted sm:inline">学习工作台</h1>
+          <span aria-hidden="true" className="hidden shrink-0 text-[12px] text-muted/70 sm:inline">/</span>
           <div className="group/session flex min-w-0 items-center gap-1">
             <span
               onDoubleClick={beginRename}
               title={sessionTitle}
-              className="min-w-0 max-w-[260px] truncate px-1 text-[15px] font-medium text-text sm:max-w-[340px]"
+              className="min-w-0 max-w-[240px] truncate text-[14px] font-medium text-text sm:max-w-[340px]"
             >
               {sessionTitle}
             </span>
@@ -200,7 +200,7 @@ export function AgentWorkspaceHeader({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {continueLearningHref && (
-            <Link to={continueLearningHref} className="editorial-press inline-flex min-h-8 items-center rounded-control px-2 text-[13px] font-medium text-accent hover:bg-surface">
+            <Link to={continueLearningHref} className="editorial-press inline-flex h-7 items-center rounded-control px-2 text-[12px] font-medium text-accent hover:bg-surface">
               继续学习
             </Link>
           )}
@@ -208,7 +208,7 @@ export function AgentWorkspaceHeader({
             <button
               type="button"
               onClick={onOpenTraceTab}
-              className="editorial-press num inline-flex h-8 items-center gap-1 rounded-control bg-accent/10 px-2 text-[12px] font-medium text-accent hover:bg-accent/15"
+              className="editorial-press num inline-flex h-7 items-center gap-1 rounded-control bg-accent/10 px-2 text-[12px] font-medium text-accent hover:bg-accent/15"
             >
               协作 {subagentTasks.filter((t) => t.status === "done").length}/{subagentTasks.length}
             </button>
@@ -219,8 +219,8 @@ export function AgentWorkspaceHeader({
             title={effectiveRightOpen ? "收起右侧画布" : "展开右侧画布"}
             aria-expanded={effectiveRightOpen}
             onClick={onToggleRight}
-            className={`editorial-press inline-flex h-8 w-8 items-center justify-center rounded-control ${
-              effectiveRightOpen ? "bg-active text-text" : "text-muted hover:bg-surface hover:text-text"
+            className={`editorial-press inline-flex h-7 w-7 items-center justify-center rounded-control ${
+              effectiveRightOpen ? "bg-[var(--sidebar-active)] text-[var(--sidebar-active-text)]" : "text-muted hover:bg-surface hover:text-text"
             }`}
           >
             {effectiveRightOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}

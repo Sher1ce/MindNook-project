@@ -13,6 +13,22 @@ import { SubjectModal } from "../components/SubjectModal";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { DAILY_XP_GOAL, readTodayXp, touchToday } from "../utils/streak";
 
+const RIGHT_PANE_PREF_KEY = "ai_learner_right_pane_open_v1";
+const WIDE_DESKTOP_QUERY = "(min-width: 1200px)";
+
+function readInitialRightOpen(): boolean {
+  if (typeof window === "undefined") return false;
+  if (!window.matchMedia(WIDE_DESKTOP_QUERY).matches) return false;
+  try {
+    const saved = localStorage.getItem(RIGHT_PANE_PREF_KEY);
+    if (saved === "0") return false;
+    if (saved === "1") return true;
+  } catch {
+    /* ignore */
+  }
+  return true;
+}
+
 const taskLinkClass = "mn-press flex min-h-10 items-center justify-between gap-2 rounded-row px-2 text-[13px] transition-colors hover:bg-surface/60 hover:underline";
 const statLinkClass = "mn-press min-w-0 px-2 py-2.5 text-center transition-colors hover:bg-surface/65";
 
@@ -30,9 +46,23 @@ export function HomePage() {
   const [subjectCount, setSubjectCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [creatingSubject, setCreatingSubject] = useState(false);
-  const [rightOpen, setRightOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState<boolean>(readInitialRightOpen);
   const [xp, setXp] = useState(0);
   const [streakInfo, setStreakInfo] = useState({ streak: 1, weekDays: 1 });
+
+  const handleToggleRight = useCallback(() => {
+    setRightOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined" && window.matchMedia(WIDE_DESKTOP_QUERY).matches) {
+        try {
+          localStorage.setItem(RIGHT_PANE_PREF_KEY, next ? "1" : "0");
+        } catch {
+          /* ignore */
+        }
+      }
+      return next;
+    });
+  }, []);
 
   const loadHome = useCallback(async () => {
     setLoading(true);
@@ -254,7 +284,7 @@ export function HomePage() {
           } : undefined,
           review: reviewDue > 0 ? { title: `复习 ${reviewDue} 道到期题`, href: "/practice?tab=review" } : undefined,
         }}
-        onToggleRight={() => setRightOpen((v) => !v)}
+        onToggleRight={handleToggleRight}
         rightSidebar={rightPanel}
       />
       {creatingSubject && (
