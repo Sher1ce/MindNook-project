@@ -85,7 +85,16 @@ class AttemptIn(EvidenceContext):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
 
+class MasteryChange(Output):
+    knowledge_point_id: str
+    before: str
+    after: str
+    calibrated: bool
+
+
 class AttemptOut(Output):
+    mastery_changes: list[MasteryChange] = Field(default_factory=list)
+    next_action: Literal["relearn", "independent_retest", "spaced_review", "explain"] | None = None
     correct: bool
     consecutive_correct: int = 0
     next_due_at: Timestamp

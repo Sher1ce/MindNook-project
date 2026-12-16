@@ -42,7 +42,7 @@ def test_batch_reads_candidates_once_and_preserves_query_rankings(db_session, mo
 
     monkeypatch.setattr(retrieval.embeddings, "is_available", lambda: with_vectors)
     monkeypatch.setattr(retrieval.embeddings, "embed", embed)
-    monkeypatch.setattr(retrieval, "MAX_VECTOR_CANDIDATES", 2)
+    monkeypatch.setattr(retrieval, "VECTOR_BATCH_SIZE", 2)
     queries = ["alpha", "beta", "xy"]
     expected = [_signature(retrieval.retrieve(db_session, query, [doc.id])) for query in queries]
     embed_calls.clear()
@@ -61,7 +61,8 @@ def test_batch_reads_candidates_once_and_preserves_query_rankings(db_session, mo
 
     assert [_signature(group) for group in hits] == expected
     assert [[hit.chunk.id for hit in group] for group in hits] == [
-        [query, "background"] if with_vectors else [query] for query in queries
+        [query] + [key for key in ("xy", "beta", "background", "alpha") if key != query]
+        if with_vectors else [query] for query in queries
     ]
     assert sum(sql.startswith("SELECT chunks.document_id, chunks.ordinal, chunks.text") for sql in reads) == 1
     assert sum("chunks.embedding IS NOT NULL" in sql for sql in reads) == int(with_vectors)

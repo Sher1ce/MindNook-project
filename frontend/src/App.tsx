@@ -8,6 +8,7 @@ import { Button } from "./components/Button";
 import { Spinner } from "./components/Spinner";
 import { Link } from "react-router-dom";
 import { OnboardingProvider } from "./components/OnboardingGuide";
+import { NativeShareSheet } from "./components/NativeShareSheet";
 import { useAuth } from "./contexts/AuthContext";
 import { r7PlanEnabled } from "./utils/r7";
 
@@ -118,6 +119,7 @@ export function App() {
 
   return (
     <OnboardingProvider>
+    <NativeShareSheet />
     {searchOpen && (
       <Suspense fallback={null}>
         <CommandPalette focusRequest={searchFocus} showHelp={searchHelp} onClose={() => setSearchOpen(false)} />

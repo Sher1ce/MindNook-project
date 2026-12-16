@@ -379,6 +379,8 @@ export function AgentWorkspace({
               onTabChange={setCanvasTab}
               subagentTasks={subagentTasks}
               rightSidebar={rightSidebar}
+              sessionId={sessionId}
+              messages={displayedMessages}
               sourceMessage={sourceMessage}
               selectedCitation={selectedCitation}
               boundDocuments={boundDocuments}

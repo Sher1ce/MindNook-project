@@ -359,6 +359,42 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
                               update={"classification": document_ingest.classification_result(db, document)})
 
 
+@router.get("/{document_id}/context")
+def document_context(document_id: str, page: int | None = Query(None, ge=1),
+                     chunk_id: str | None = Query(None, min_length=1, max_length=64),
+                     quote: str | None = Query(None, min_length=1, max_length=500),
+                     db: Session = Depends(get_db)):
+    """Offsets are half-open Unicode code point ranges within each raw chunk."""
+    from ...services.materials.chunking import page_number
+
+    document = service.owned(db, Document, document_id)
+    if page is None and chunk_id is None:
+        raise HTTPException(422, "请提供 page 或 chunk_id")
+    scope = select(Chunk.id, Chunk.ordinal, Chunk.locator).where(
+        active_chunk(), Chunk.document_id == document.id, Chunk.user_id == document.user_id)
+    if chunk_id is not None:
+        scope = scope.where(Chunk.id == chunk_id)
+    targets = [row for row in db.execute(scope.order_by(Chunk.ordinal, Chunk.id))
+               if page is None or page_number(row.locator) == page]
+    if not targets:
+        raise HTTPException(404, "未找到对应原文")
+    ids = {row.id for row in targets}
+    neighbors = {targets[0].ordinal - 1, targets[-1].ordinal + 1}
+    rows = db.execute(select(Chunk.id, Chunk.ordinal, Chunk.locator, Chunk.text).where(
+        active_chunk(), Chunk.document_id == document.id, Chunk.user_id == document.user_id,
+        Chunk.id.in_(ids) | Chunk.ordinal.in_(neighbors)).order_by(Chunk.ordinal, Chunk.id))
+    chunks = []
+    for row in rows:
+        start = row.text.find(quote) if quote else 0
+        highlight = None
+        if row.id in ids and start >= 0:
+            highlight = {"start": start, "end": start + len(quote or row.text)}
+        chunks.append({"chunk_id": row.id, "ordinal": row.ordinal, "locator": row.locator,
+                       "page": page_number(row.locator), "text": row.text,
+                       "target": row.id in ids, "highlight": highlight})
+    return {"document_id": document.id, "chunks": chunks}
+
+
 @router.get("/{document_id}/content")
 def get_content(document_id: str, db: Session = Depends(get_db)):
     document = service.owned(db, Document, document_id)

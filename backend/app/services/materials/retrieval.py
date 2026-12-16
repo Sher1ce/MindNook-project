@@ -20,7 +20,7 @@ from .cloud_rerank import embed_with_cloud_api, expand_query_terms, rerank_with_
 from .documents import ANSWER_HEADING, ANSWER_NAME, ANSWER_ROLES
 from ..platform.sections import normalize_section
 
-MAX_VECTOR_CANDIDATES = 1024
+VECTOR_BATCH_SIZE = 512
 MAX_RETRIEVAL_K = 100
 PARENT_WINDOW_CHARS = 1400
 _MAX_CLOUD_CANDIDATES = 24
@@ -411,48 +411,27 @@ def _vector_rankings(session: Session, base, lexical: dict[str, list[str]]) -> d
     if not vectors:
         return {}
 
-    preferred = {identifier for query in vectors for identifier in lexical[query]}
-    priority = case((Chunk.id.in_(preferred), 0), else_=1)
-    # Keep enough globally ordered rows after the union of all lexical matches.
-    # Each query still applies its own lexical preference and candidate limit.
-    pool_limit = MAX_VECTOR_CANDIDATES + (len(preferred) if len(vectors) > 1 else 0)
-    candidates = base.with_only_columns(Chunk.id, Chunk.embedding, Document.created_at, Chunk.ordinal).where(
-        Chunk.embedding.is_not(None),
-    ).order_by(priority, Document.created_at.desc(), Chunk.ordinal, Chunk.id).limit(pool_limit)
-    if len(vectors) > 1:
-        bounded = candidates.subquery()
-        candidates = select(bounded.c.id, bounded.c.embedding).order_by(
-            bounded.c.created_at.desc(), bounded.c.ordinal, bounded.c.id,
-        )
-    else:
-        candidates = candidates.with_only_columns(Chunk.id, Chunk.embedding)
-    pool = list(session.execute(candidates))
-    decoded = {}
-    rankings = {}
-    for query, (vector, norm) in vectors.items():
-        if len(vectors) == 1:
-            query_pool = pool
-        else:
-            matched = set(lexical[query])
-            query_pool = sorted(pool, key=lambda row: row.id not in matched)
-        rankings[query] = _rank_vectors(vector, norm, query_pool[:MAX_VECTOR_CANDIDATES], decoded)
-    return rankings
-
-
-def _rank_vectors(vector, norm, candidates, decoded) -> list[str]:
-    vector_hits = []
-    for identifier, encoded_candidate in candidates:
-        if len(encoded_candidate) % 4:
-            continue
-        if identifier not in decoded:
-            candidate = np.frombuffer(encoded_candidate, dtype=np.float32)
-            decoded[identifier] = (candidate, float(np.linalg.norm(candidate)))
-        candidate, candidate_norm = decoded[identifier]
-        denominator = norm * candidate_norm
-        if candidate.shape == vector.shape and denominator:
-            similarity = float(np.dot(vector, candidate) / denominator)
-            if np.isfinite(similarity):
-                heapq.heappush(vector_hits, (similarity, identifier))
-                if len(vector_hits) > 30:
-                    heapq.heappop(vector_hits)
-    return [identifier for _, identifier in sorted(vector_hits, reverse=True)]
+    # One scoped cursor, no SQLite sort of embedding blobs. Keep only global top 30.
+    rows = base.with_only_columns(Chunk.id, Chunk.embedding).where(Chunk.embedding.is_not(None))
+    heaps = {query: [] for query in vectors}
+    dimensions = {vector.size for vector, _ in vectors.values()}
+    for batch in session.execute(rows.execution_options(yield_per=VECTOR_BATCH_SIZE)).partitions(VECTOR_BATCH_SIZE):
+        for size in dimensions:
+            valid = [(key, blob) for key, blob in batch if len(blob) == size * 4]
+            if not valid:
+                continue
+            matrix = np.frombuffer(b"".join(blob for _, blob in valid), dtype=np.float32).reshape(-1, size)
+            with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+                norms = np.linalg.norm(matrix, axis=1)
+                for query, (vector, norm) in vectors.items():
+                    if vector.size != size:
+                        continue
+                    scores = np.einsum("ij,j->i", matrix, vector) / (norms * norm)
+                    heap = heaps[query]
+                    for index in np.flatnonzero(np.isfinite(scores) & (scores > 0)):
+                        pair = (float(scores[index]), valid[index][0])
+                        if len(heap) < 30:
+                            heapq.heappush(heap, pair)
+                        elif pair > heap[0]:
+                            heapq.heapreplace(heap, pair)
+    return {query: [key for _, key in sorted(heap, reverse=True)] for query, heap in heaps.items()}

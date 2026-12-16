@@ -103,6 +103,7 @@ function readStoredTheme(): { theme: ThemeId; migrated: boolean } | null {
 
 interface MindNookNativeBridge {
   setTheme?: (theme: string, colorHex: string) => void;
+  consumePendingShare?: () => string;
 }
 
 declare global {

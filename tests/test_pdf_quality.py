@@ -176,9 +176,10 @@ def test_total_exercise_heading_closes_the_previous_section():
 
 def test_section_chunks_do_not_cross_boundaries_and_inherit_across_pages():
     chunks = chunk_pages([ParsedPage('习题1.3\n1.证明内容', 'p.1'), ParsedPage('续页证明\n习题1.5\n1.（2）(2)/(3)', 'p.2', ['warning'], 'ocr_fallback')])
-    assert [c.section_id for c in chunks] == ['1.3', '1.5']
-    assert '1.5' not in chunks[0].text and '续页证明' in chunks[0].text
-    assert chunks[1].source == 'ocr_fallback'
+    assert [c.section_id for c in chunks] == ['1.3', '1.3', '1.5']
+    assert [c.locator for c in chunks] == ['p.1#1', 'p.2#2', 'p.2#3']
+    assert '1.5' not in chunks[0].text and chunks[1].text == '续页证明'
+    assert chunks[1].source == chunks[2].source == 'ocr_fallback'
 
 
 def test_reparse_success_exposes_quality_and_section(client, document, monkeypatch, db_session):

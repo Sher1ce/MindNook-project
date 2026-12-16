@@ -124,10 +124,9 @@ def follow_up_tools(
 
 
 def citation_location(chunk_id, locator):
-    import re
+    from ..materials.chunking import page_number
 
-    match = re.match(r"^p\.([1-9]\d{0,8})(?:#|$)", locator or "")
-    return {"chunk_id": chunk_id, "page": int(match[1]) if match else None}
+    return {"chunk_id": chunk_id, "page": page_number(locator)}
 
 
 def bind_citations(result: dict, indices: dict, next_index: int) -> int:

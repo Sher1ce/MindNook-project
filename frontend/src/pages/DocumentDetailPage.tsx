@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, FolderInput, Link2, MessageSquareText, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, FolderInput, Link2, LocateFixed, MessageSquareText, RefreshCw, Trash2 } from "lucide-react";
 import { api, documentContent } from "../api/client";
 import { categoryTree, type CategorizedSubject, type CategoryNode } from "../api/categories";
 import type { DocumentDetail, KnowledgePoint } from "../api/types";
@@ -28,7 +28,9 @@ export function DocumentDetailPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const targetPage = searchParams.get("page");
+  const targetQuote = searchParams.get("quote");
   const targetChunk = location.hash.startsWith("#chunk=") ? decodeURIComponent(location.hash.slice(7)) : null;
+  const [relocateNonce, setRelocateNonce] = useState(0);
   const [qaOpen, setQaOpen] = useState(false);
   // 从列表点进来时带 from（含 q/tag/状态/异常/学科），返回原样复原筛选。
   const from = typeof (location.state as { from?: unknown } | null)?.from === "string"
@@ -155,21 +157,39 @@ export function DocumentDetailPage() {
       ) : (
         <div className={qaOpen ? "lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_400px]" : ""}>
           <div className="min-w-0 space-y-4">
-            {(targetPage || targetChunk) && (
-              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-accent/25 bg-accent-soft px-4 py-2.5 text-xs text-accent-soft-ink">
-                <span>
-                  引用定位：
-                  {targetPage ? `第 ${targetPage} 页` : ""}
-                  {targetPage && targetChunk ? " · " : ""}
-                  {targetChunk ? `片段 #${targetChunk}` : ""}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQaOpen(true)}
-                  className="font-medium text-accent hover:underline"
-                >
-                  在右侧伴读问答中追问 →
-                </button>
+            {(targetPage || targetChunk || targetQuote) && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-accent/30 bg-accent-soft px-4 py-2.5 text-xs text-accent-soft-ink">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-medium">
+                    引用定位：
+                    {targetPage ? `第 ${targetPage} 页` : ""}
+                    {targetPage && targetChunk ? " · " : ""}
+                    {targetChunk ? `片段 #${targetChunk}` : ""}
+                    {!targetPage && !targetChunk ? "原文摘录匹配" : ""}
+                  </div>
+                  {targetQuote && (
+                    <p className="truncate text-[11px] opacity-85" title={targetQuote}>
+                      「{targetQuote}」
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setRelocateNonce((n) => n + 1)}
+                    className="inline-flex items-center gap-1 rounded-control bg-ground/90 px-2.5 py-1 font-medium text-accent shadow-sm transition-colors hover:bg-ground"
+                  >
+                    <LocateFixed size={12} aria-hidden="true" />
+                    重新定位
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQaOpen(true)}
+                    className="font-medium text-accent hover:underline"
+                  >
+                    在右侧伴读问答中追问 →
+                  </button>
+                </div>
               </div>
             )}
 
@@ -182,6 +202,12 @@ export function DocumentDetailPage() {
               truncated={Boolean(content?.truncated)}
               error={contentError}
               onRetry={() => setContentRetry((value) => value + 1)}
+              highlightTarget={
+                targetPage || targetChunk || targetQuote
+                  ? { page: targetPage, chunk: targetChunk, quote: targetQuote }
+                  : null
+              }
+              relocateNonce={relocateNonce}
             />
 
             {document.error && (

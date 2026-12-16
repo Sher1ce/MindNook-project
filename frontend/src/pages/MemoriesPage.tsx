@@ -129,8 +129,8 @@ export function MemoriesPage() {
   function switchTab(next: WisdomViewTab) {
     setViewTab(next);
     const params = new URLSearchParams(searchParams);
-    if (next === "memories") params.set("tab", "memories");
-    else params.delete("tab");
+    if (next === "spine") params.delete("tab");
+    else params.set("tab", next);
     setSearchParams(params, { replace: true });
   }
 
@@ -415,7 +415,7 @@ export function MemoriesPage() {
           </div>
         )
       ) : viewTab === "portrait" ? (
-        <LearnerPortraitPanel />
+        <LearnerPortraitPanel onInspectMemories={() => switchTab("memories")} />
       ) : (
         <AllMemoriesPanel
           subjects={subjects}

@@ -116,6 +116,24 @@ def calculate_understanding(evidence, explained_at=None):
                 (r.correct is not None or r.source in {"self", "explain", "lesson"}) for r in rows)}
 
 
+def retest_guidance(point, records):
+    """Only independent formal evidence can start the 24-hour mastery window."""
+    summary = calculate_understanding(records, point.explained_at)
+    summary["calibrated"] = summary["calibrated"] and point.calibrated
+    successes = [row for row in unique_evidence(records) if is_formal_success(row)]
+    due = None
+    if records and max(records, key=lambda r: (_utc(r.created_at), r.id)).correct is False:
+        action = "relearn"
+    elif not successes or not summary["calibrated"]:
+        action = "independent_retest"
+    elif summary["understanding_status"] in STATUSES[4:]:
+        action = "explain" if summary["understanding_status"] == STATUSES[4] else "spaced_review"
+    else:
+        action = "independent_retest"
+        due = _utc(successes[0].created_at) + SPACED_INTERVAL
+    return {**summary, "next_action": action, "retest_not_before": due}
+
+
 def evidence_for_points(db, points):
     if not points:
         return []

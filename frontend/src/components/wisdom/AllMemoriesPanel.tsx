@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
-import type { LearnerMemory, MemoryStatus, MemoryTier, Subject } from "../../api/types";
+import type { LearnerMemory, MemoryStatus, MemoryTier, MemoryUpdateInput, Subject } from "../../api/types";
 import { Button } from "../Button";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
-import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Modal } from "../Modal";
 import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
+import { MemoryRowItem } from "./MemoryRowItem";
 
 const TIER_TABS: { key: "" | MemoryTier; label: string }[] = [
   { key: "", label: "全部" },
@@ -15,13 +15,6 @@ const TIER_TABS: { key: "" | MemoryTier; label: string }[] = [
   { key: "chapter", label: "章节水位" },
   { key: "event", label: "提问与反馈" },
 ];
-
-const EVENT_KIND_LABELS: Record<string, string> = {
-  questioning: "提问盲区",
-  training: "定时训练",
-  practice: "边学边练",
-  self_eval: "防蒙对校准",
-};
 
 const QUICK_PREFERENCES = [
   { title: "讲解风格：先直觉后推导", summary: "遇到新概念或公式时，先用生活类比建立直觉，再展开数学或代码推导。" },
@@ -182,14 +175,15 @@ export function AllMemoriesPanel({
     }
   }
 
-  function openEdit(item: LearnerMemory) {
-    setEditing(item);
-    setFormTier(item.tier);
-    setFormSubjectId(item.subject_id || "");
-    setFormTitle(item.title);
-    setFormSummary(item.summary);
-    setFormErrorTag(item.error_tag || "");
-    setCreateOpen(true);
+  async function handleInlineSave(memoryId: string, patch: MemoryUpdateInput) {
+    try {
+      await api.updateMemory(memoryId, patch);
+      toast("记忆纠偏已保存", "success");
+      await load();
+    } catch (error) {
+      toast(error);
+      throw error;
+    }
   }
 
   async function handleSave() {
@@ -409,30 +403,16 @@ export function AllMemoriesPanel({
               ) : (
                 <ul className="divide-y divide-line/60">
                   {coreItems.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                      {selecting && (
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(item.id)}
-                          onChange={() => toggleSelectMemory(item.id)}
-                          aria-label={`选择 ${item.title || "核心偏好"}`}
-                          className="mt-1 h-4 w-4 shrink-0 rounded border-control accent-accent"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-text">{item.title || "核心偏好"}</span>
-                          {item.error_tag && <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-accent">#{item.error_tag}</span>}
-                        </div>
-                        <div className="mt-1 text-xs leading-5 text-muted [&_.markdown]:text-inherit [&_.markdown]:leading-5 [&_.markdown_p]:my-0">
-                          <MarkdownAnswer content={item.summary} />
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => openEdit(item)}>编辑</Button>
-                        <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => setDeleting(item)}>删除</Button>
-                      </div>
-                    </li>
+                    <MemoryRowItem
+                      key={item.id}
+                      item={item}
+                      isCore
+                      selecting={selecting}
+                      selected={selectedIds.has(item.id)}
+                      onToggleSelect={toggleSelectMemory}
+                      onInlineSave={handleInlineSave}
+                      onRequestDelete={setDeleting}
+                    />
                   ))}
                 </ul>
               )}
@@ -455,45 +435,16 @@ export function AllMemoriesPanel({
                 </div>
                 <ul className="divide-y divide-line/60">
                   {group.rows.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                      {selecting && (
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(item.id)}
-                          onChange={() => toggleSelectMemory(item.id)}
-                          aria-label={`选择记忆 ${item.title || item.id}`}
-                          className="mt-1 h-4 w-4 shrink-0 accent-accent"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="rounded bg-surface px-1.5 py-0.5 font-medium text-text">
-                            {item.event_kind ? (EVENT_KIND_LABELS[item.event_kind] ?? item.event_kind) : item.tier === "subject" ? "学科画像" : "章节水位"}
-                          </span>
-                          {item.is_baseline && <span className="text-muted">· 初学基线</span>}
-                          {item.error_tag && <span className="text-accent">#{item.error_tag}</span>}
-                          {item.status === "resolved" && <span className="text-positive">· 已攻克</span>}
-                        </div>
-                        <p className="mt-1 text-sm font-medium text-text">{item.title || "学习记录"}</p>
-                        <div className="mt-0.5 text-xs leading-5 text-muted [&_.markdown]:text-inherit [&_.markdown]:leading-5 [&_.markdown_p]:my-0">
-                          <MarkdownAnswer content={item.summary} />
-                        </div>
-                        {item.self_note && (
-                          <p className="mt-1.5 rounded-row bg-surface px-2.5 py-1.5 text-xs text-text">
-                            自述：{item.self_note}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => openEdit(item)}>编辑</Button>
-                        {item.status === "active" ? (
-                          <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => void toggleStatus(item, "resolved")}>标为已攻克</Button>
-                        ) : (
-                          <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => void toggleStatus(item, "active")}>恢复</Button>
-                        )}
-                        <Button variant="ghost" className="!h-8 !min-h-8 !px-2.5 text-xs" onClick={() => setDeleting(item)}>删除</Button>
-                      </div>
-                    </li>
+                    <MemoryRowItem
+                      key={item.id}
+                      item={item}
+                      selecting={selecting}
+                      selected={selectedIds.has(item.id)}
+                      onToggleSelect={toggleSelectMemory}
+                      onInlineSave={handleInlineSave}
+                      onToggleStatus={(target, next) => void toggleStatus(target, next)}
+                      onRequestDelete={setDeleting}
+                    />
                   ))}
                 </ul>
               </section>
@@ -551,9 +502,9 @@ export function AllMemoriesPanel({
 
       {deleting && (
         <ConfirmActionDialog
-          title="删除学习记忆"
-          description={`确定删除「${deleting.title || "这条记录"}」吗？删除后无法恢复。`}
-          confirmLabel="删除"
+          title="遗忘并删除这条记忆"
+          description={`确定让 AI 遗忘「${deleting.title || "这条记录"}」吗？删除后将不再注入后续对话，且无法恢复。`}
+          confirmLabel="确认遗忘"
           onConfirm={confirmDelete}
           onClose={() => setDeleting(null)}
         />

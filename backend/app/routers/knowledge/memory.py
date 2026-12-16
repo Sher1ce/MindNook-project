@@ -59,6 +59,31 @@ def get_memories(
         offset=offset,
     )
 
+@router.get("/{memory_id}/evidence")
+def memory_evidence(memory_id: str, db: Session = Depends(get_db)):
+    """Separate editable memory claims from independently recorded point evidence."""
+    from fastapi import HTTPException
+    from sqlalchemy import select
+    from ...models import KnowledgePoint
+    from ...models.memory_models import LearnerMemory
+    from ...services.knowledge.knowledge_evidence import evidence_for_points, retest_guidance
+
+    uid = current_user_id()
+    row = db.scalar(select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.id == memory_id))
+    if row is None:
+        raise HTTPException(404, "未找到指定记忆条目")
+    point = db.scalar(select(KnowledgePoint).where(
+        KnowledgePoint.user_id == uid, KnowledgePoint.id == row.knowledge_point_id,
+    )) if row.knowledge_point_id else None
+    records = evidence_for_points(db, [point]) if point else []
+    summary = retest_guidance(point, records) if point else None
+    return {"memory": MemoryOut.model_validate(row), "memory_kind": row.memory_kind,
+            "point_evidence": summary,
+            "recent_evidence": [{"id": r.id, "source": r.source, "correct": r.correct,
+                                 "independent": r.independent, "created_at": r.created_at}
+                                for r in records[:10]]}
+
+
 @router.post("", response_model=MemoryOut)
 def post_memory(body: MemoryCreateIn, db: Session = Depends(get_db)):
     row = create_memory(db, body)

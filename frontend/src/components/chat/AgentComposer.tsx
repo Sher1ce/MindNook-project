@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, ExternalLink, Globe, ImagePlus, PenTool, Plus, Quote, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Camera, ExternalLink, Globe, ImagePlus, PenTool, Plus, Quote, Sparkles, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Document, ResearchMode, ResponseStyle, ThoughtDetail } from "../../api/types";
 import { imageAccept } from "../../utils/imageFiles";
+import {
+  COMPOSER_PREFILL_EVENT,
+  consumePendingComposerPrefill,
+  dataUrlToFile,
+  type ComposerPrefillPayload,
+} from "../../utils/nativeShare";
 import { CHAT_MODES, type ChatWebMode, type WebUsage } from "../../utils/research";
 import { Spinner } from "../Spinner";
 import { useToast } from "../Toast";
@@ -88,6 +94,7 @@ export function AgentComposer({
   const [trigger, setTrigger] = useState<ComposerTrigger | null>(null);
   const [triggerIndex, setTriggerIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const triggerOptions = useMemo(() => buildTriggerOptions(trigger, documents), [trigger, documents]);
   const triggerOpen = Boolean(trigger && triggerOptions.length > 0 && !disabled);
 
@@ -155,6 +162,24 @@ export function AgentComposer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [draft, textareaRef]);
+
+  useEffect(() => {
+    const applyPrefill = (payload: ComposerPrefillPayload | null) => {
+      if (!payload) return;
+      if (payload.text?.trim()) onDraftChange(payload.text.trim());
+      if (payload.imageDataUrl) {
+        const file = dataUrlToFile(payload.imageDataUrl, payload.fileName || "shared-image.jpg");
+        if (file) addFiles([file]);
+      }
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    };
+    applyPrefill(consumePendingComposerPrefill());
+    const onPrefill = (event: Event) => {
+      applyPrefill((event as CustomEvent<ComposerPrefillPayload>).detail ?? null);
+    };
+    window.addEventListener(COMPOSER_PREFILL_EVENT, onPrefill);
+    return () => window.removeEventListener(COMPOSER_PREFILL_EVENT, onPrefill);
+  }, [addFiles, onDraftChange, textareaRef]);
 
   function triggerSend() {
     if (disabled || sending) return;
@@ -226,6 +251,21 @@ export function AgentComposer({
             const picked = Array.from(event.target.files ?? []);
             event.target.value = "";
             if (picked.length > 0) addFiles(picked);
+          }}
+        />
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(event) => {
+            const picked = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            if (picked.length > 0) {
+              addFiles(picked);
+              if (!draft.trim()) toast("已拍题附原图，可直接发送解析", "success");
+            }
           }}
         />
 
@@ -433,6 +473,18 @@ export function AgentComposer({
               >
                 <ImagePlus size={13} aria-hidden="true" className="shrink-0" />
                 {images.length > 0 && <span className="tabular-nums">{images.length}</span>}
+              </button>
+
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => cameraInputRef.current?.click()}
+                title="调用后置相机拍题识图（桌面端可选择题目图片）"
+                aria-label="拍题识图"
+                className={`${attachmentPill} text-muted hover:bg-surface hover:text-text`}
+              >
+                <Camera size={13} aria-hidden="true" className="shrink-0" />
+                <span>拍题</span>
               </button>
 
               <button

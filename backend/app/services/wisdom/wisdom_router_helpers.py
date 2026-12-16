@@ -236,7 +236,10 @@ def build_learner_context(
         repair_count = 0
         explore_count = 0
         for memory in db.scalars(learning_memories.limit(8)):
-            urgent = urgent_active(memory, stamp) or bool(memory.error_tag) or memory.memory_kind == "failure_mode"
+            # An explicit expiry takes precedence over the generic failure-mode fallback.
+            urgent = urgent_active(memory, stamp) or (
+                memory.urgent_until is None and (bool(memory.error_tag) or memory.memory_kind == "failure_mode")
+            )
             if urgent and repair_count >= 2:
                 continue
             if not urgent and explore_count >= 2:

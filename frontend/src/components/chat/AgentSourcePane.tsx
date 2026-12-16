@@ -18,7 +18,12 @@ function buildCitationDocumentUrl(citation: Citation): string | null {
   const chunkMatch = locator.match(/(?:chunk|片段|段落)\s*#?\s*(\d+)/i);
   const page = pageMatch?.[1] || pageMatch?.[2];
   const chunk = chunkMatch?.[1];
-  const query = page ? `?page=${encodeURIComponent(page)}` : "";
+  const params = new URLSearchParams();
+  if (page) params.set("page", page);
+  const quoteSnippet = (citation.quote ?? "").replace(/\s+/g, " ").trim().slice(0, 72);
+  if (quoteSnippet) params.set("quote", quoteSnippet);
+  const qs = params.toString();
+  const query = qs ? `?${qs}` : "";
   const hash = chunk ? `#chunk=${encodeURIComponent(chunk)}` : "";
   return `/library/document/${encodeURIComponent(citation.document_id)}${query}${hash}`;
 }

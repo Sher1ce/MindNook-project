@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, MessageSquare, RefreshCw, Sparkles, Target, TrendingUp, AlertCircle } from "lucide-react";
+import { ArrowRight, MessageSquare, PencilLine, RefreshCw, Sparkles, Target, TrendingUp, AlertCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import type { LearnerPortrait } from "../../api/types";
@@ -8,7 +8,7 @@ import { Skeleton } from "../Skeleton";
 import { useToast } from "../Toast";
 import { ReportBarsCard, ReportPyramidCard } from "../chat/ReportVisualBlock";
 
-export function LearnerPortraitPanel() {
+export function LearnerPortraitPanel({ onInspectMemories }: { onInspectMemories?: () => void }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [portrait, setPortrait] = useState<LearnerPortrait | null>(null);
@@ -90,6 +90,12 @@ export function LearnerPortraitPanel() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onInspectMemories && (
+              <Button variant="secondary" onClick={onInspectMemories}>
+                <PencilLine size={14} aria-hidden="true" />
+                查看与纠偏记忆
+              </Button>
+            )}
             <Button variant="secondary" busy={refreshing} onClick={() => void handleRefresh()}>
               <RefreshCw size={14} aria-hidden="true" />
               深度刷新画像

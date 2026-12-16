@@ -124,19 +124,19 @@ def test_vector_candidates_and_heap_are_bounded(client, document, db_session, mo
         db_session.add(Chunk(document_id=document["id"], ordinal=index + 100, text="No lexical overlap", embedding=vector))
     db_session.commit()
     from app.services.materials import retrieval
-    monkeypatch.setattr(retrieval, "MAX_VECTOR_CANDIDATES", 40)
+    monkeypatch.setattr(retrieval, "VECTOR_BATCH_SIZE", 40)
     monkeypatch.setattr(embeddings, "is_available", lambda: True)
     monkeypatch.setattr(embeddings, "embed", lambda _: [vector])
     decoded = []
     original = np.frombuffer
 
     def frombuffer(value, **kwargs):
-        decoded.append(1)
+        decoded.append(len(value) // len(vector))
         return original(value, **kwargs)
 
     monkeypatch.setattr(np, "frombuffer", frombuffer)
     hits = retrieve(db_session, "unmatchedquery", k=10000)
-    assert len(decoded) == 41 and len(hits) == 30
+    assert decoded == [1, 40, 40] and len(hits) == 30
     assert all(hit.chunk.document_id == document["id"] for hit in hits)
     assert retrieve(db_session, "unmatchedquery", ["missing"]) == []
     assert retrieve(db_session, "", k=0) == []

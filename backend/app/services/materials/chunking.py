@@ -145,6 +145,10 @@ def chunk_pages(pages: list[ParsedPage]) -> list[Chunk]:
     blocks, _ = _protected_spans("\n\n".join(page.text for page in pages))
     offset = 0
     for page in pages:
+        # Preserve page anchors while carrying the section across physical pages.
+        if current and _PAGE.fullmatch(page.locator) and not _containing_span(blocks, offset):
+            groups.append((current, group_section, heading))
+            current = []
         lines = page.text.splitlines(keepends=True)
         buffer = ''
         for line in lines:
@@ -184,6 +188,13 @@ def chunk_pages(pages: list[ParsedPage]) -> list[Chunk]:
             piece.source = 'ocr_fallback' if any(p.source == 'ocr_fallback' for p in group) else group[0].source
             result.append(piece)
     return result
+
+
+def page_number(locator: str | None) -> int | None:
+    match = _PAGE.fullmatch((locator or "").split("#", 1)[0].strip())
+    if match and len(match[1] or match[2]) <= 9:
+        return int(match[1] or match[2]) or None
+    return None
 
 
 def with_semantic_anchor(text: str, heading: str | None, locator: str) -> str:

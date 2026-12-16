@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import type { ChatMessage, Citation, Document } from "../../api/types";
 import { useToast } from "../Toast";
 import { AgentSourceContent } from "./AgentSourcePane";
+import { MindNookCanvasPanel } from "./MindNookCanvasPanel";
 import { SubagentWorkbenchPanel, type SubagentTask } from "./SubagentWorkbenchPanel";
 import { uiSpring } from "./motion";
 
@@ -15,6 +16,8 @@ interface AgentRightPaneProps {
   onTabChange: (tab: RightCanvasTab) => void;
   subagentTasks: SubagentTask[];
   rightSidebar?: ReactNode;
+  sessionId?: string;
+  messages?: ChatMessage[];
   sourceMessage?: ChatMessage;
   selectedCitation?: Citation;
   boundDocuments?: Document[];
@@ -47,6 +50,8 @@ export function AgentRightPane({
   onTabChange,
   subagentTasks,
   rightSidebar,
+  sessionId,
+  messages,
   sourceMessage,
   selectedCitation,
   boundDocuments = [],
@@ -60,6 +65,7 @@ export function AgentRightPane({
   const reduceMotion = useReducedMotion();
   const toast = useToast();
   const [retryingOcrId, setRetryingOcrId] = useState<string | null>(null);
+  const [overviewSubView, setOverviewSubView] = useState<"canvas" | "summary">(() => (rightSidebar ? "summary" : "canvas"));
   const hasSources = Boolean(sourceMessage);
   const hasTrace = subagentTasks.length > 0;
   const ocrPendingDoc = findOcrPendingDoc(boundDocuments);
@@ -164,10 +170,36 @@ export function AgentRightPane({
           />
         )}
         {resolvedTab === "overview" && (
-          rightSidebar ?? (
-            <div className="rounded-[10px] border border-[var(--source-border)] bg-canvas px-4 py-8 text-center text-xs text-muted">
-              当前会话暂无学习概览或 Artifact 预览。
+          rightSidebar ? (
+            <div className="space-y-3">
+              <div role="tablist" aria-label="概览与协作画板切换" className="grid grid-cols-2 gap-0.5 rounded-[7px] bg-[var(--segment-track)] p-0.5">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={overviewSubView === "canvas"}
+                  onClick={() => setOverviewSubView("canvas")}
+                  className="segmented-tab inline-flex h-6 items-center justify-center rounded-[5px] text-[11px] font-medium"
+                >
+                  协作画板
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={overviewSubView === "summary"}
+                  onClick={() => setOverviewSubView("summary")}
+                  className="segmented-tab inline-flex h-6 items-center justify-center rounded-[5px] text-[11px] font-medium"
+                >
+                  学习概览
+                </button>
+              </div>
+              {overviewSubView === "canvas" ? (
+                <MindNookCanvasPanel sessionId={sessionId} messages={messages} />
+              ) : (
+                rightSidebar
+              )}
             </div>
+          ) : (
+            <MindNookCanvasPanel sessionId={sessionId} messages={messages} />
           )
         )}
         {resolvedTab === "trace" && (

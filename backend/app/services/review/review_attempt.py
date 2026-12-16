@@ -123,6 +123,7 @@ def _record(db, item, question, body, grade, revealed, plan_snapshot):
     used_answer = body.used_answer or revealed
     srs.schedule(item, grade.correct, body.quality, confidence, used_hint=body.used_hint or used_answer)
     points = points_for_question(db, question)
+    before = {kp.id: kp.understanding_status for kp in points}
     for kp in points:
         touch(kp, correct=grade.correct if body.quality is None else body.quality >= 3)
     history = ReviewHistory(
@@ -177,7 +178,21 @@ def _record(db, item, question, body, grade, revealed, plan_snapshot):
         urgent_summary=f"review_item:{item.id}",
     )
     metadata = review_metadata(db, question, points=points, document_id=item.document_id)
-    return AttemptOut(correct=grade.correct, next_due_at=item.due_at,
+    from ..knowledge.knowledge_evidence import STATUSES
+
+    changes = [{"knowledge_point_id": kp.id, "before": before[kp.id],
+                "after": kp.understanding_status, "calibrated": kp.calibrated} for kp in points]
+    if not grade.correct or (body.quality is not None and body.quality < 3):
+        action = "relearn"
+    elif body.used_hint or used_answer or confidence in {"guessed", "eliminated"}:
+        action = "independent_retest"
+    elif any(not kp.calibrated or kp.understanding_status not in STATUSES[4:] for kp in points):
+        action = "independent_retest"
+    elif any(kp.understanding_status == STATUSES[4] for kp in points):
+        action = "explain"
+    else:
+        action = "spaced_review"
+    return AttemptOut(mastery_changes=changes, next_action=action, correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,
                       interval_days=item.interval_days, ease=item.ease, status=item.status,
                       error_cause=error_cause, evidence_recorded=evidence_recorded, independent_count=metadata["independent_count"],

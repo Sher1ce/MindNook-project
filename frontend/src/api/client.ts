@@ -23,6 +23,7 @@ export * from "./client/memory";
 export * from "./client/wisdom";
 export * from "./client/workspace";
 export * from "./client/checkin";
+export * from "./client/artifacts";
 
 import { coursesApi } from "./client/courses";
 import { documentsApi } from "./client/documents";
@@ -47,10 +48,12 @@ import { wisdomApi } from "./client/wisdom";
 import { workspaceApi } from "./client/workspace";
 import { authApi } from "./client/auth";
 import { checkinApi } from "./client/checkin";
+import { artifactsApi } from "./client/artifacts";
 
 export const api = {
   ...authApi,
   ...checkinApi,
+  ...artifactsApi,
   ...coursesApi,
   ...documentsApi,
   ...writingApi,
