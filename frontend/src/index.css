@@ -1,9 +1,7 @@
 @import "./styles/s4.css";
-@import "./styles/s5.css";
 @import "./styles/editorial.css";
 @import "./styles/motion.css";
 @import "./styles/lesson.css";
-@import "./styles/claude-polish.css";
 @import "/katex/katex.min.css";
 @config "./tailwind.config.js";
 
@@ -17,71 +15,77 @@
 @tailwind utilities;
 
 :root {
-  --ground: #ffffff; --canvas: #faf9f5; --surface: #f4f1ea;
-  --border: #e7e3da; --rule: #ede9e1; --control-border: #d8d1c5;
-  --text: #141413; --muted: #69665e; --accent: #a64625; --accent-ink: #ffffff;
-  --active: #ece7dc;
+  /* 书院纸墨（paper）：宣纸画布 + 素笺侧栏 + 松烟黛青主色 + 朱砂印泥高危/审批焦点 */
+  --ground: #FFFFFF; --canvas: #FAF9F6; --surface: #F3F1EB;
+  --border: #E6E2D8; --rule: #ECE9E0; --control-border: #D5CFC3;
+  --text: #1A1A18; --muted: #66635B;
+  --accent: #1E4E68; --accent-ink: #FAF9F6;
+  --cinnabar: #B84A39; --cinnabar-ink: #FAF9F6;
+  --active: #E8E5DC;
   --mobile-bottom-nav-height: 0px;
-  --subject-blue: #496989; --subject-purple: #76618b; --subject-teal: #467773;
-  --subject-ochre: #856d45; --subject-rose: #946171; --subject-slate: #617582;
-  --status-positive: #427456; --status-negative: #a45151; --status-warning: #89652b;
+  --subject-blue: #3D6480; --subject-purple: #6F5D82; --subject-teal: #3B6F6B;
+  --subject-ochre: #856B42; --subject-rose: #945B6B; --subject-slate: #5A6E7B;
+  --status-positive: #3D6E52; --status-negative: #B84A39; --status-warning: #8C6326;
   /* 错题三态：待验证用警示色、已订正用中性蓝、已复做对用正向绿；各皮肤按自己的色系覆盖。 */
-  --status-corrected: #3d6f9e;
+  --status-corrected: #1E4E68;
   /* 六档掌握度：灰 → 浅蓝 → 蓝 → 绿 → 深绿 → 金。只用 ink，底色在组件里按皮肤 ground 混出。 */
-  --mastery-0-ink: #67675f; --mastery-1-ink: #376d8c; --mastery-2-ink: #2b6c9e;
-  --mastery-3-ink: #2a7347; --mastery-4-ink: #1b5a38; --mastery-5-ink: #855900;
+  --mastery-0-ink: #66635B; --mastery-1-ink: #356782; --mastery-2-ink: #1E4E68;
+  --mastery-3-ink: #2A7347; --mastery-4-ink: #1B5A38; --mastery-5-ink: #855900;
   --positive: var(--status-positive); --negative: var(--status-negative); --warning: var(--status-warning);
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-display: "Instrument Serif", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
   --font-mono: var(--font-code);
   --font-code: ui-monospace, "Cascadia Code", "Consolas", "Roboto Mono", "SF Mono", monospace;
   --radius-panel: 12px; --radius-control: 8px; --radius-row: 8px;
-  --shadow-card: 0 1px 2px rgba(20,20,19,.045), 0 3px 8px rgba(20,20,19,.025);
-  --shadow-float: 0 0 0 1px rgba(20,20,19,.04), 0 6px 18px rgba(20,20,19,.09), 0 1px 3px rgba(20,20,19,.06);
-  --sidebar: var(--ground); --sidebar-border: var(--border);
-  --sidebar-text: var(--text); --sidebar-muted: var(--muted);
-  --sidebar-active: var(--active); --sidebar-active-text: var(--text);
+  --shadow-card: 0 1px 2px rgba(20,24,18,.03);
+  --shadow-float: 0 0 0 1px rgba(20,20,19,.04), 0 6px 18px rgba(20,20,19,.08), 0 1px 3px rgba(20,20,19,.05);
+  --sidebar: #F1EFE9; --sidebar-border: #E5E1D8;
+  --sidebar-text: #1A1A18; --sidebar-muted: #66635B;
+  --sidebar-active: #E6E2D8; --sidebar-active-text: #1A1A18;
   --sidebar-accent: var(--accent);
   --sidebar-width: 240px; --gap: 16px; --pad: 20px;
-  --border-strong: var(--border); --ring-track: var(--border); --star: #f5b400;
-  /* 插画默认档（paper）：墨线细描边、克制的低饱和填色。其他皮肤覆盖这些 token 换风格。 */
-  --illus-outline: #333431; --illus-paper: #fbfaf4; --illus-shine: #ffffff;
-  --illus-green: #6f7f5e; --illus-yellow: #c9a45c; --illus-orange: #b26f44;
-  --illus-red: #a45151; --illus-blue: #5b7486; --illus-purple: #76618b;
-  --illus-cream: #f4ecd8; --xp-ink: #3d2b00;
+  --border-strong: var(--border); --ring-track: var(--border); --star: #D49B1A;
+  /* 插画默认档（paper）：墨线细描边、克制的低饱和填色。 */
+  --illus-outline: #2E2F2C; --illus-paper: #FAF9F6; --illus-shine: #FFFFFF;
+  --illus-green: #64785A; --illus-yellow: #C5A059; --illus-orange: #B84A39;
+  --illus-red: #B84A39; --illus-blue: #1E4E68; --illus-purple: #6F5D82;
+  --illus-cream: #F1EFE9; --xp-ink: #3D2B00;
   --illus-scale: .9;
   --illus-stroke-strong: 2.2; --illus-stroke-main: 1.8; --illus-stroke-line: 1.2; --illus-stroke-detail: .9;
   --illus-glow: none;
   --fs-title: 24px; --fs-greeting: 44px; --fs-section: 15px; --fs-kpi: 32px; --fs-body: 15px; --fs-small: 13px;
   --ease-out: cubic-bezier(.23,1,.32,1); --ease-inout: cubic-bezier(.77,0,.175,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
+  --ease-claude: cubic-bezier(.22,1,.36,1);
 }
 
-/* 夜幕：暖黑画布 + 陶烬橙强调 + 锐利小圆角 + 等宽数字 */
+/* 夜幕（night）：墨黑画布 + 沉墨侧栏 + 松烟青强调 + 朱砂高危焦点 */
 :root[data-theme="night"] {
-  --shadow-card: 0 1px 2px rgba(20,24,18,.03);
-  --shadow-float: 0 8px 24px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.28);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.18);
+  --shadow-float: 0 8px 24px rgba(0,0,0,.44), 0 2px 6px rgba(0,0,0,.28);
   color-scheme: dark;
-  --ground: #1c1b19; --canvas: #141413; --surface: #252421;
-  --border: #2c2b27; --rule: #23221f; --control-border: #3c3a34;
-  --text: #f3f1eb; --muted: #a8a39a; --accent: #dd7f60; --accent-ink: #141413;
-  --active: #2e2c28;
-  --status-positive: #67d7a3; --status-negative: #ffa1a1; --status-warning: #f0c879;
-  --status-corrected: #96c7ff;
-  --mastery-0-ink: #a5adbb; --mastery-1-ink: #8ed3ed; --mastery-2-ink: #93bcff;
-  --mastery-3-ink: #6ce1ae; --mastery-4-ink: #83d08e; --mastery-5-ink: #f0c879;
+  --ground: #1B1B19; --canvas: #141413; --surface: #232220;
+  --border: #2B2A26; --rule: #22211E; --control-border: #3B3934;
+  --text: #F2F0EA; --muted: #A4A096;
+  --accent: #68A8C8; --accent-ink: #10100F;
+  --cinnabar: #E07A68; --cinnabar-ink: #141413;
+  --active: #2A2926;
+  --status-positive: #67D7A3; --status-negative: #E07A68; --status-warning: #EBBF6E;
+  --status-corrected: #68A8C8;
+  --mastery-0-ink: #A5ADBB; --mastery-1-ink: #8ED3ED; --mastery-2-ink: #68A8C8;
+  --mastery-3-ink: #6CE1AE; --mastery-4-ink: #83D08E; --mastery-5-ink: #EBBF6E;
   --border-strong: var(--control-border);
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: var(--font-code);
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
-  --sidebar: #161514; --sidebar-border: #252420;
-  --sidebar-text: #f3f1eb; --sidebar-muted: #a8a39a;
-  --sidebar-active: #262522; --sidebar-active-text: #ffffff;
-  --sidebar-accent: #dd7f60;
-  /* 夜幕：暖米灰线性插画 + 陶橙点缀；无霓虹发光。 */
-  --illus-outline: #d4cfc5; --illus-paper: transparent; --illus-shine: #dd7f60;
+  --sidebar: #10100F; --sidebar-border: #22211E;
+  --sidebar-text: #F2F0EA; --sidebar-muted: #A4A096;
+  --sidebar-active: #242320; --sidebar-active-text: #FFFFFF;
+  --sidebar-accent: #68A8C8;
+  /* 夜幕：暖米灰线性插画 + 松烟青点缀；无霓虹发光。 */
+  --illus-outline: #D4CFC5; --illus-paper: transparent; --illus-shine: #68A8C8;
   --illus-green: transparent; --illus-yellow: transparent; --illus-orange: transparent;
   --illus-red: transparent; --illus-blue: transparent; --illus-purple: transparent;
-  --illus-cream: transparent; --star: #f0c879;
+  --illus-cream: transparent; --star: #EBBF6E;
   --illus-scale: .9;
   --illus-stroke-strong: 2.2; --illus-stroke-main: 1.8; --illus-stroke-line: 1.3; --illus-stroke-detail: 1;
   --illus-glow: none;
@@ -123,6 +127,7 @@
   .page-heading-actions :is(a, button) { white-space: normal; height: auto; min-height: 2.75rem; }
   .num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
   .markdown { @apply break-words text-sm leading-7 text-text; }
+  .prose-reading { max-width: 70ch; }
   .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote { @apply my-3; }
   .markdown pre { @apply overflow-x-auto rounded-row bg-text p-4 text-ground; font-family: var(--font-code); }
   .markdown code { @apply rounded bg-surface px-1 py-0.5 text-[13px]; font-family: var(--font-code); }
@@ -146,7 +151,7 @@
   }
   /* 宽公式改为 inline-block，溢出只向右延伸，横向滚动可从最左侧开始，长公式不撑破气泡。 */
   .katex-display > .katex { display: inline-block; text-align: initial; }
-  .markdown-tutor { font-size: 14px; line-height: 1.75; }
+  .markdown-tutor { font-size: 14px; line-height: 1.75; max-width: 70ch; }
   .markdown-tutor h1, .markdown-tutor h2, .markdown-tutor h3 {
     margin: 1.25rem 0 0.5rem;
     padding-top: 0.75rem;
@@ -168,17 +173,32 @@
 
   .button-primary { @apply bg-accent text-accent-ink; }
   .button-secondary { @apply border border-control bg-ground text-text; }
-  .button-danger { @apply border border-control bg-ground text-text; }
+  .button-danger {
+    border: 1px solid color-mix(in srgb, var(--cinnabar) 42%, transparent);
+    background: var(--ground);
+    color: var(--cinnabar);
+  }
   .button-ghost { @apply text-muted; }
-  .nav-link { @apply text-muted; }
+  .nav-link { @apply text-muted; transition: background-color 140ms var(--ease-claude), color 140ms var(--ease-claude), border-color 140ms var(--ease-claude); }
+  .filter-pill { transition: background-color 140ms var(--ease-claude), border-color 140ms var(--ease-claude), color 140ms var(--ease-claude); }
   .filter-pill[aria-pressed="true"] { @apply border-transparent bg-active font-medium text-text; }
   .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 8%, var(--ground)); }
   .badge-negative { color: var(--negative); background: color-mix(in srgb, var(--negative) 8%, var(--ground)); }
   .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, var(--ground)); }
-  /* Duolingo 激励型（B）：粗描边 + 主色胶囊 + 闯关卡片。换肤时只变 token，不改布局。 */
-  .b-card { border: 2px solid var(--border-strong); border-radius: var(--radius-panel); background: var(--ground); }
+  /* 书院克制容器：1px 细边 + 极轻层次，去卡片墙；普通列表使用 .list-hairline 细分割线。 */
+  .b-card { border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--ground); box-shadow: var(--shadow-card); }
+  .b-card-hover, .card-interactive { transition: border-color 150ms ease, background-color 150ms ease; }
+  .list-hairline { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .list-hairline > * + * { border-top: 1px solid var(--rule); }
+  .list-hairline-row { transition: background-color 140ms var(--ease-claude); }
+  .animate-ring-fill { transition: stroke-dasharray 650ms var(--ease-out); }
+  [role="tablist"] > [role="tab"]:not(.entry-card) { border-color: transparent; background: transparent; color: var(--muted); }
+  [role="tablist"] > [role="tab"][aria-selected="true"]:not(.entry-card) { background: var(--active); color: var(--text); font-weight: 600; }
+  .entry-card { background: var(--ground); }
+  .entry-card[aria-selected="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--ground)); box-shadow: 0 0 0 1px var(--accent); }
   @media (hover: hover) and (pointer: fine) {
-    .b-card-hover:hover { border-color: var(--accent); }
+    .b-card-hover:hover, .card-interactive:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+    .list-hairline-row:hover { background: var(--surface); }
   }
   .subject-dot { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--subject-color, var(--muted)); }
   .knowledge-card { position: relative; overflow: hidden; }
@@ -418,8 +438,7 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
   outline: none !important;
   box-shadow: none !important;
 }
-aside[aria-label="应用侧栏"] { background: var(--canvas); border-color: var(--sidebar-border); }
-:root[data-theme="night"] aside[aria-label="应用侧栏"] { background: var(--sidebar); }
+aside[aria-label="应用侧栏"] { background: var(--sidebar); border-right: 1px solid var(--sidebar-border); }
 aside[aria-label="应用侧栏"] .text-text { color: var(--sidebar-text); }
 aside[aria-label="应用侧栏"] .text-muted { color: var(--sidebar-muted); }
 aside[aria-label="应用侧栏"] .nav-link:not([aria-current="page"]) { color: var(--sidebar-muted); }

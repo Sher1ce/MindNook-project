@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.routers.agent import research as router_research
-from app.services.materials import classify as classify_service
+from app.services.materials import document_ingest as classify_service
 from app.services.materials import downloads
 from app.services.agent import websearch
 
@@ -131,7 +131,7 @@ def test_ingest_low_confidence_returns_candidates(client, monkeypatch):
         "chapters": [], "knowledge_points": [],
     }
 
-    def low_confidence(db, user_id, text, hint):
+    def low_confidence(db, user_id, text, hint, **kwargs):
         return {
             "subject_id": subject["id"], "subject_name": "物理",
             "chapter_id": None, "chapter_name": None, "knowledge_point_ids": [],

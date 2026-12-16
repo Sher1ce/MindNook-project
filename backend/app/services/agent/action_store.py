@@ -124,3 +124,132 @@ def pending_for_message(db, assistant):
                             AgentRun.user_id == current_user_id(), AgentRun.status == "waiting_confirmation",
                             AgentConfirmation.expires_at > now(), AgentConfirmation.status == "pending",
                             AgentEvent.event_type == "confirmation_required").order_by(AgentEvent.seq.desc()))
+
+
+def _artifact(db, key):
+    from ...models import Artifact
+    row = db.scalar(select(Artifact).where(Artifact.id == key, Artifact.user_id == current_user_id()))
+    if not row:
+        raise HTTPException(404, "Artifact unavailable")
+    return row
+
+
+def save_artifact(db, body, key=None):
+    from sqlalchemy import update
+    from ...models import Artifact, ArtifactRevision, new_id
+    user, revision = current_user_id(), new_id()
+    if key is None:
+        item = Artifact(id=new_id(), user_id=user, kind=body.kind, title=body.title,
+                        current_revision_id=revision)
+        db.add(item)
+        db.flush()
+        base = None
+    else:
+        item = _artifact(db, key)
+        base = body.base_revision_id
+        changed = db.execute(update(Artifact).where(
+            Artifact.id == key, Artifact.user_id == user, Artifact.current_revision_id == base
+        ).values(current_revision_id=revision))
+        if not changed.rowcount:
+            db.rollback()
+            raise HTTPException(409, "Stale artifact revision")
+    db.add(ArtifactRevision(id=revision, user_id=user, artifact_id=item.id,
+                            base_revision_id=base, content=body.content))
+    result = dict(id=item.id, kind=item.kind, title=item.title, current_revision_id=revision)
+    db.commit()
+    return result
+
+
+def revisions(db, key, revision=None):
+    from ...models import ArtifactRevision as R
+    item = _artifact(db, key)
+    query = select(R.id, R.base_revision_id, R.created_at).where(
+        R.artifact_id == key, R.user_id == current_user_id())
+    if revision:
+        row = db.execute(query.add_columns(R.content).where(R.id == revision)).mappings().first()
+        if not row:
+            raise HTTPException(404, "Revision unavailable")
+        return dict(row)
+    return dict(id=key, title=item.title, kind=item.kind, current_revision_id=item.current_revision_id,
+                revisions=[dict(row) for row in db.execute(query.order_by(R.created_at.desc())).mappings()])
+
+
+def workflows(db, limit, workflow_id=None):
+    from ...models import Course, CourseLesson, Document
+    user = current_user_id()
+    items = []
+    kind_filter, _, key = (workflow_id or "").partition(":")
+
+    def rows(kind, model, query, stamp):
+        if workflow_id and kind != kind_filter:
+            return []
+        query = query.where(model.user_id == user)
+        if workflow_id:
+            query = query.where(model.id == key)
+        return db.execute(query.order_by(stamp.desc(), model.id.desc()).limit(limit))
+
+    def emit(kind, identifier, title, stage, stamp, origin, completed=None, total=1, **flags):
+        status = {"ready": "succeeded", "completed": "succeeded", "indexed": "succeeded",
+                  "pending": "queued", "undone": "cancelled", "expired": "needs_attention",
+                  "ocr_pending": "needs_attention", "error": "failed", "draft": "queued"}.get(stage, stage)
+        if status not in {"succeeded", "failed", "cancelled", "queued", "waiting_confirmation", "needs_attention"}:
+            status = "running"
+        caps = dict(cancel=False, retry=False, confirm=False, undo=False, open=True)
+        caps.update(flags)
+        if completed is None:
+            completed = int(status == "succeeded")
+        items.append(dict(id=f"{kind}:{identifier}", kind=kind, title=title, status=status, stage=stage,
+                          progress=dict(completed=completed, total=total), origin=origin,
+                          capabilities=caps, updated_at=stamp))
+
+    runs = select(AgentRun).options(defer(AgentRun.budget_json)).join(
+        ChatSession, ChatSession.id == AgentRun.session_id).where(ChatSession.user_id == user)
+    agents = [r for r, in rows("agent_run", AgentRun, runs, AgentRun.updated_at)]
+    steps = {r.id: [] for r in agents}
+    if steps:
+        for step, confirmation in _steps(db, list(steps)):
+            steps[step.run_id].append((step, confirmation))
+    for run in agents:
+        plan = steps[run.id]
+        expired = any(c and _status(c) == "expired" for s, c in plan)
+        waiting = run.status == "waiting_confirmation"
+        emit("agent_run", run.id, run.goal, "expired" if expired else run.status, run.updated_at,
+             dict(run_id=run.id, session_id=run.session_id), sum(s.status == "completed" for s, c in plan),
+             len(plan), cancel=waiting, confirm=waiting and not expired, retry=expired or run.status == "failed",
+             undo=run.status == "completed" and bool(plan) and plan[-1][0].tool_name in
+             {"workspace_write", "workspace_patch", "export_study_document"})
+
+    lesson = CourseLesson
+    courses = list(rows("course", Course, select(Course.id, Course.title, Course.status, Course.updated_at),
+                        Course.updated_at))
+    grouped = {cid: [] for cid, *_ in courses}
+    if grouped:
+        for cid, state in db.execute(select(lesson.course_id, lesson.gen_status).where(
+                lesson.user_id == user, lesson.course_id.in_(list(grouped)))):
+            grouped[cid].append(state)
+    for cid, title, stage, stamp in courses:
+        states = grouped[cid]
+        if states:
+            stage = ("failed" if "failed" in states else "ready" if all(s == "ready" for s in states)
+                     else "pending" if all(s == "pending" for s in states) else "running")
+        emit("course", cid, title, stage, stamp, dict(course_id=cid), states.count("ready"), len(states))
+
+    lessons = select(lesson.id, lesson.course_id, lesson.title, lesson.gen_status, Course.updated_at).join(
+        Course, Course.id == lesson.course_id).where(Course.user_id == user, Course.engine_version == 4)
+    for lid, cid, title, stage, stamp in rows("lesson", lesson, lessons, Course.updated_at):
+        emit("lesson", lid, title, stage, stamp, dict(course_id=cid, lesson_id=lid), retry=stage == "failed")
+
+    from ..materials.document_ingest import waiting_documents
+    waiting_ids = waiting_documents()
+    docs = select(Document.id, Document.title, Document.status, Document.updated_at, Document.ocr_state)
+    for did, title, stage, stamp, ocr in rows("document", Document, docs, Document.updated_at):
+        ocr = ocr or {}
+        if stage == "processing" and did in waiting_ids:
+            stage = "queued"
+        elif ocr.get("pending_pages") or ocr.get("ocr_status") == "pending":
+            stage = "ocr_pending"
+        emit("document", did, title, stage, stamp, dict(document_id=did),
+             ocr.get("indexed_pages"), ocr.get("total_pages", 1), retry=stage == "ocr_pending")
+    if workflow_id and not items:
+        raise HTTPException(404, "Workflow unavailable")
+    return sorted(items, key=lambda x: (x["updated_at"], x["id"]), reverse=True)[:limit]

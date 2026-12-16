@@ -44,12 +44,12 @@ export interface Theme {
 export const THEMES: readonly Theme[] = [
   {
     id: "paper",
-    name: "纸墨",
-    description: "默认 · 象牙白与陶烬橙",
+    name: "书院纸墨",
+    description: "默认 · 宣纸白与松烟黛青",
     darkSidebar: false,
     radius: "面板 12 / 控件 8",
     displayFont: "衬线（Instrument Serif）",
-    swatch: { canvas: "#faf9f5", ground: "#ffffff", accent: "#a64625", text: "#141413", sidebar: "#faf9f5" },
+    swatch: { canvas: "#FAF9F6", ground: "#FFFFFF", accent: "#1E4E68", text: "#1A1A18", sidebar: "#F1EFE9" },
     copy: {
       greeting: "温故而知新，今天也翻两页。",
       empty: "书架还空着，先放一份资料进来吧。",
@@ -59,11 +59,11 @@ export const THEMES: readonly Theme[] = [
   {
     id: "night",
     name: "夜幕",
-    description: "暗黑旗舰 · 暖黑陶橙",
+    description: "暗黑旗舰 · 墨黑与松烟青",
     darkSidebar: true,
     radius: "面板 8 / 行 6",
     displayFont: "无衬线 · 等宽数字",
-    swatch: { canvas: "#141413", ground: "#1c1b19", accent: "#dd7f60", text: "#f3f1eb", sidebar: "#161514" },
+    swatch: { canvas: "#141413", ground: "#1B1B19", accent: "#68A8C8", text: "#F2F0EA", sidebar: "#10100F" },
     copy: {
       greeting: "深夜学习，也留一盏灯。",
       empty: "灯还亮着，先放一份资料再开始。",
@@ -126,7 +126,7 @@ export function applyTheme(id: ThemeId | string, options: { persist?: boolean } 
   const root = document.documentElement;
   root.dataset.theme = safeId;
   root.style.background = "";
-  const canvas = getComputedStyle(root).getPropertyValue("--canvas").trim() || themeById(safeId).swatch.canvas;
+  const canvas = themeById(safeId).swatch.canvas;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
   syncNativeSystemBars(safeId, canvas);
   if (persist) {

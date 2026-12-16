@@ -1,9 +1,10 @@
 """Shared request preparation, serialization and streaming for chat endpoints."""
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Generator
+from collections import deque
+from threading import Condition, Lock, Thread, Timer
+from collections.abc import Generator
 from contextlib import closing
-from contextvars import Context
 import hashlib
 import json
 import re
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import anyio
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -293,7 +294,7 @@ def replay_events(user: ChatMessage, assistant: ChatMessage, title: str):
 
 def stream_events(
     bind, plan: research.Plan, question: str, active_ctx, user_id: str, *,
-    emit, guard_output, owned, update_title, bind_artifacts, clock, logger, turn_id=None, digest=None,
+    emit, guard_output, owned, update_title, bind_artifacts, clock, logger, turn_id=None, digest=None, message_id=None,
 ) -> Generator[str, None, None]:
     from . import research
 
@@ -354,7 +355,7 @@ def stream_events(
                 page_context_json=active_ctx.model_dump(mode="json") if active_ctx else None,
             )
             assistant = ChatMessage(
-                session_id=session_id, role="assistant", content=content,
+                id=message_id, session_id=session_id, role="assistant", content=content,
                 citations=citations, web_citations=web_citations,
                 tool_trace=tool_trace,
                 web_search_used=bool(plan.sources), web_search_query=plan.search_query,
@@ -388,23 +389,6 @@ def stream_events(
             stream_db.rollback()
 
 
-async def connected_events(
-    request: Request, context: Context, iterator: Generator[str, None, None],
-) -> AsyncIterator[str]:
-    end = object()
-    try:
-        while not await request.is_disconnected():
-            event = await anyio.to_thread.run_sync(context.run, next, iterator, end)
-            await anyio.lowlevel.checkpoint()
-            if event is end or await request.is_disconnected():
-                break
-            yield event
-    finally:
-        # 等待当前同步步骤退出后再关闭，避免跨线程关闭正在运行的生成器。
-        with anyio.CancelScope(shield=True):
-            await anyio.to_thread.run_sync(context.run, iterator.close)
-
-
 def document_scope(
     body: ChatMessageCreate | ChatStreamCreate, session: ChatSession,
 ) -> tuple[list[str], list[str] | None]:
@@ -422,3 +406,106 @@ def chat_out(user: ChatMessage, assistant: ChatMessage, mode_used: str, wisdom: 
         wisdom=wisdom,
         **web_status,
     )
+
+
+# The server turn ID is the eventual assistant message ID. Client IDs are
+# session-scoped idempotency keys and cannot uniquely identify a stream.
+_turns = {}
+_turn_lock = Lock()
+
+
+class TurnBuffer:
+    def __init__(self, key, session_id):
+        self.key = key
+        self.session_id = session_id
+        self.events = deque(maxlen=256)
+        self.text = []
+        self.last_delta = 0
+        self.seq = 0
+        self.persisted = False
+        self.closed = False
+        self.condition = Condition()
+
+    def publish(self, frame):
+        name, data = frame.strip().split("\ndata: ", 1)
+        event = name.removeprefix("event: ")
+        payload = json.loads(data)
+        with self.condition:
+            self.seq += 1
+            if event == "done":
+                self.persisted = True
+            if event == "delta":
+                self.last_delta = self.seq
+                self.text.append(payload["text"])
+            payload.update(turn_id=self.key[1], seq=self.seq)
+            self.events.append((self.seq, _sse(event, payload)))
+            self.condition.notify_all()
+
+    def produce(self, frames):
+        try:
+            for frame in frames:
+                self.publish(frame)
+        except Exception:
+            self.publish(_sse("error", {"detail": "Stream interrupted"}))
+        finally:
+            with self.condition:
+                self.closed = True
+                self.condition.notify_all()
+            timer = Timer(180, self.expire)
+            timer.daemon = True
+            timer.start()
+
+    def expire(self):
+        with _turn_lock:
+            if _turns.get(self.key) is self:
+                del _turns[self.key]
+
+    def batch(self, after):
+        with self.condition:
+            self.condition.wait_for(lambda: self.seq > after or self.closed, timeout=10)
+            if self.events and after < self.events[0][0] - 1:
+                cursor = max(self.last_delta, self.events[0][0] - 1)
+                snapshot = _sse("snapshot", dict(turn_id=self.key[1], seq=cursor,
+                                                 text="".join(self.text), done=False))
+                return [(cursor, snapshot), *((n, e) for n, e in self.events if n > cursor)], self.closed
+            return [(n, e) for n, e in self.events if n > after], self.closed
+
+    async def read(self, after):
+        while True:
+            batch, closed = await anyio.to_thread.run_sync(self.batch, after, abandon_on_cancel=True)
+            for after, frame in batch:
+                yield frame
+            if closed:
+                return
+            if not batch:
+                yield ": keep-alive\n\n"
+
+
+def start_turn(user, session_id, message_id, context, frames):
+    key = user, message_id
+    with _turn_lock:
+        if len(_turns) >= 128:
+            victim = next((k for k, v in _turns.items() if v.closed), None)
+            if victim is None:
+                raise HTTPException(503, "Too many active turns")
+            del _turns[victim]
+        turn = TurnBuffer(key, session_id)
+        _turns[key] = turn
+    Thread(target=context.run, args=(turn.produce, frames), daemon=True).start()
+    return turn.read(0)
+
+
+def resume_turn(db, user, turn_id, after):
+    with _turn_lock:
+        turn = _turns.get((user, turn_id))
+    message = db.scalar(select(ChatMessage).where(
+        ChatMessage.id == turn_id, ChatMessage.user_id == user, ChatMessage.role == "assistant"))
+    session_id = turn.session_id if turn else message.session_id if message else None
+    if not db.scalar(select(ChatSession.id).where(ChatSession.id == session_id, ChatSession.user_id == user)):
+        raise HTTPException(404, "Turn unavailable")
+    if turn and (not turn.persisted or message):
+        return turn.read(after)
+    if not message:
+        raise HTTPException(404, "Turn unavailable")
+    return iter([_sse("snapshot", dict(turn_id=turn_id, seq=after + 1, message_id=message.id,
+                                        text=message.content, done=True))])

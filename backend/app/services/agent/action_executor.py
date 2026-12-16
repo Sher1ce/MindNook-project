@@ -49,7 +49,7 @@ def _issue(db, run, step, args, preview):
     run.status = step.status = "waiting_confirmation"
     c = action_confirm.issue(db, run, step, args, preview)
     return store.emit(db, run, step, "confirmation_required", confirmation_id=c.id,
-                      action_id=c.action_id, preview=preview, expires_at=c.expires_at.isoformat() + "Z")
+                      action_id=c.action_id, revision=c.args_hash, preview=preview, expires_at=c.expires_at.isoformat() + "Z")
 
 
 def propose_plan(db, session_id, user_id, goal, steps_spec, *, restricted=False, scope=None):
@@ -245,3 +245,37 @@ def execute(db, run_id, *, token=None, cancel=False, undo_step=None):
                 _write(path, user, before)
             raise
         return dict(status=state, events=events, verification=receipt)
+
+
+EDITABLE = {
+    "workspace_write": {"content"},
+    "workspace_patch": {"replacement"},
+    "save_note_or_card_draft": {"title", "content", "back"},
+    "upsert_lesson_content": {"title", "content_md"},
+}
+
+
+def revise(db, run_id, body):
+    from ...models import now
+    with transaction(db):
+        run = store.owned(db, run_id)
+        step, old = action_confirm.consume(db, run, body.confirmation_id, False)
+        if body.expected_revision != old.args_hash:
+            raise HTTPException(409, "Stale revision")
+        changes = body.override_payload
+        if not changes or not changes.keys() <= EDITABLE.get(step.tool_name, set()):
+            raise HTTPException(422, "Fields cannot be edited")
+        policy = enforce(db, step.tool_name)
+        raw = old.args_json["changes"] if policy.verifier == "database" else old.args_json
+        args, before, preview = _prepare(db, run.user_id, step.tool_name, raw | changes)
+        if preview["expected_version"] != old.expected_version:
+            raise HTTPException(409, "Target changed")
+        if action_confirm.digest(args) == old.args_hash:
+            raise HTTPException(409, "No changes")
+        db.delete(old)
+        db.flush()
+        _refresh(step, args, before, preview)
+        run.updated_at = now()
+        event = _issue(db, run, step, args, preview)
+        db.commit()
+        return event["payload"]

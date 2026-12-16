@@ -1,4 +1,6 @@
 // API 客户端：core 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
+import { asRecord, booleanValue, numberValue, stringList, textValue } from "./normalize";
+import { consumeWithResume, createEmptyStreamResult, type StreamCursor } from "./sseResume";
 import type {
   AgentConfirmationRequired,
   Citation,
@@ -152,6 +154,7 @@ export interface ChatStreamHandlers {
   onDrills?: (data: { message_id: string; items: unknown[] }) => void;
   onActions?: (data: { message_id: string; items: unknown[] }) => void;
   onConfirmationRequired?: (data: AgentConfirmationRequired) => void;
+  onTurnProgress?: (progress: { turnId?: string; seq: number }) => void;
   onDone?: (data: { message_id: string | null; user_message_id?: string | null; session_title?: string }) => void;
   onError?: (detail: string) => void;
 }
@@ -377,7 +380,13 @@ export async function streamMessage(
     throw new StreamUnsupportedError();
   }
 
-  return consumeEventStream(response, handlers, signal, { turnId: body.client_turn_id });
+  return consumeWithResume(
+    response,
+    (streamResponse, cursor, accumulator) =>
+      consumeEventStream(streamResponse, handlers, signal, { turnId: body.client_turn_id, cursor, accumulator }),
+    handlers,
+    signal,
+  );
 }
 
 /** 课程 tutor 与对话共用同一套 SSE 事件解析。 */
@@ -385,37 +394,50 @@ export async function consumeEventStream(
   response: Response,
   handlers: ChatStreamHandlers,
   signal?: AbortSignal,
-  options: { turnId?: string; requireMessageId?: boolean; allowEofWithContent?: boolean } = {},
+  options: {
+    turnId?: string;
+    requireMessageId?: boolean;
+    allowEofWithContent?: boolean;
+    cursor?: StreamCursor;
+    accumulator?: ChatStreamResult;
+  } = {},
 ): Promise<ChatStreamResult> {
   const requireMessageId = options.requireMessageId ?? true;
   if (!response.body) throw new StreamUnsupportedError();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  const result: ChatStreamResult = {
-    content: "",
-    citations: [],
-    web_citations: [],
-    meta: null,
-    wisdom: null,
-    message_id: null,
-    user_message_id: null,
-    done: false,
-  };
+  const result: ChatStreamResult = options.accumulator ?? createEmptyStreamResult();
+  const cursor = options.cursor;
   let buffer = "";
   let skipLF = false;
   let eventType = "message";
+  let eventId: string | null = null;
   let dataLines: string[] = [];
 
   function dispatch(): void {
     const type = eventType || "message";
+    const idField = eventId;
     const raw = dataLines.join("\n");
     const hasData = dataLines.length > 0;
     eventType = "message";
+    eventId = null;
     dataLines = [];
     if (!hasData && type === "message") return;
     const data = raw.trim() ? parseJsonObject(raw) : {};
     if (options.turnId && data.client_turn_id != null && data.client_turn_id !== options.turnId) {
-      throw new ApiError("收到其他轮次的回答，请刷新对话。", 409);
+      throw new ApiError("收到其他轮次的回答，请刷新对话。", 409, { code: "STREAM_TURN_MISMATCH" });
+    }
+    if (cursor) {
+      const incomingTurnId = typeof data.turn_id === "string" && data.turn_id.trim() ? data.turn_id.trim() : undefined;
+      if (incomingTurnId) cursor.turnId = incomingTurnId;
+      const incomingSeq = numberOrUndefined(data.seq ?? idField);
+      if (incomingSeq !== undefined) {
+        if (incomingSeq <= cursor.lastSeq) return;
+        cursor.lastSeq = incomingSeq;
+        handlers.onTurnProgress?.({ turnId: cursor.turnId, seq: cursor.lastSeq });
+      } else if (incomingTurnId) {
+        handlers.onTurnProgress?.({ turnId: cursor.turnId, seq: cursor.lastSeq });
+      }
     }
     switch (type) {
       case "stage": {
@@ -500,7 +522,7 @@ export async function consumeEventStream(
             ? data.message
             : "研究助理暂时无法回答，请稍后重试。";
         handlers.onError?.(detail);
-        throw new ApiError(detail, 200);
+        throw new ApiError(detail, 200, { code: "STREAM_SERVER_ERROR" });
       }
       default:
         break;
@@ -519,6 +541,7 @@ export async function consumeEventStream(
     let value = colon === -1 ? "" : line.slice(colon + 1);
     if (value.startsWith(" ")) value = value.slice(1);
     if (field === "event") eventType = value;
+    else if (field === "id") eventId = value;
     else if (field === "data") dataLines.push(value);
   }
 
@@ -561,27 +584,4 @@ export async function consumeEventStream(
   return result;
 }
 
-/* ---------------- B2：错题三态 / 每日计划 归一化 ---------------- *
- * 接口由后端并行实现，前端只依赖契约字段；缺失字段保留 undefined，
- * 未知结构尽量降级成可渲染对象，不因单个字段缺失打断整页。 */
-export function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-}
-
-export function textValue(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value : null;
-}
-
-export function numberValue(value: unknown): number | null {
-  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
-  return Number.isFinite(number) ? number : null;
-}
-
-export function booleanValue(value: unknown): boolean | null {
-  return typeof value === "boolean" ? value : null;
-}
-
-export function stringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-}
+export { asRecord, booleanValue, numberValue, stringList, textValue };

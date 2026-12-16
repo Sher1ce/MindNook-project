@@ -117,11 +117,6 @@ function dispatchSessionsChanged() {
   window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
 }
 
-function dispatchStreamingTitles(active: Map<string, ActiveStreamEntry>) {
-  const titles = [...active.values()].map((item) => item.sessionTitle).filter(Boolean);
-  window.dispatchEvent(new CustomEvent<string[]>("mindnook:streaming-titles", { detail: titles }));
-}
-
 export function AgentStreamProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [views, setViews] = useState<ReadonlyMap<string, StreamView>>(() => new Map());
@@ -151,7 +146,6 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
     if (active?.frame != null) cancelAnimationFrame(active.frame);
     activeRef.current.delete(sessionId);
     publish(sessionId, null);
-    dispatchStreamingTitles(activeRef.current);
   }, [publish]);
 
   const acknowledge = useCallback((turn: PendingTurn) => {
@@ -211,7 +205,6 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
       if (active.frame !== null) cancelAnimationFrame(active.frame);
     }
     activeRef.current.clear();
-    window.dispatchEvent(new CustomEvent<string[]>("mindnook:streaming-titles", { detail: [] }));
   }, []);
 
   const startStream = useCallback(async ({
@@ -259,7 +252,6 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
     const active: ActiveStreamEntry = { controller, view, frame: null, sessionTitle: current.title };
     activeRef.current.set(sessionId, active);
     publish(sessionId, view);
-    dispatchStreamingTitles(activeRef.current);
 
     if (!retry) {
       if (turn.draftText !== undefined) {
@@ -383,6 +375,13 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
           updateStream((currentView) => ({
             ...currentView,
             assistant: { ...currentView.assistant, confirmation_required: confirmation },
+          }));
+        },
+        onTurnProgress({ turnId, seq }) {
+          updateStream((currentView) => ({
+            ...currentView,
+            ...(turnId ? { turnId } : {}),
+            lastSeq: seq,
           }));
         },
       }, controller.signal);

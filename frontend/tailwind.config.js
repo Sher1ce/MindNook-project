@@ -5,10 +5,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        ground: "var(--ground)", canvas: "var(--canvas)", surface: "var(--surface)",
+        ground: "var(--ground)", canvas: "var(--canvas)", surface: "var(--surface)", sidebar: "var(--sidebar)",
         line: "var(--border)", rule: "var(--rule)", control: "var(--control-border)",
         text: "var(--text)", ink: "var(--text)", muted: "var(--muted)",
         accent: "var(--accent)", "accent-ink": "var(--accent-ink)", active: "var(--active)",
+        cinnabar: "var(--cinnabar)", "cinnabar-ink": "var(--cinnabar-ink)",
         positive: "var(--positive)", negative: "var(--negative)", warning: "var(--warning)",
       },
       borderRadius: { panel: "var(--radius-panel)", control: "var(--radius-control)", row: "var(--radius-row)", card: "var(--radius-panel)" },

@@ -300,6 +300,11 @@ def recover_processing_documents() -> int:
     return len(identifiers)
 
 
+def waiting_documents():
+    with _QUEUE_LOCK:
+        return set(_PENDING).difference(_running)
+
+
 def queue_snapshot(session, user_id):
     from sqlalchemy.orm import load_only
 

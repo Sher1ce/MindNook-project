@@ -5,7 +5,7 @@ from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Intege
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, Created, Identity, Owned, now
 
-__all__ = ['ChatSession', 'ChatMessage', 'ChatDrill', 'ChatCardDraft', 'WebUsage']
+__all__ = ['Artifact', 'ArtifactRevision', 'ChatSession', 'ChatMessage', 'ChatDrill', 'ChatCardDraft', 'WebUsage']
 
 
 class ChatSession(Identity, Owned, Created, Base):
@@ -67,3 +67,17 @@ class WebUsage(Identity, Owned, Base):
     date: Mapped[str] = mapped_column(String(10))
     count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
+
+
+class Artifact(Identity, Owned, Created, Base):
+    __tablename__ = "artifacts"
+    title: Mapped[str]
+    kind: Mapped[str]
+    current_revision_id: Mapped[str]
+
+
+class ArtifactRevision(Identity, Owned, Created, Base):
+    __tablename__ = "artifact_revisions"
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), index=True)
+    base_revision_id: Mapped[str | None]
+    content: Mapped[str | dict] = mapped_column(JSON)

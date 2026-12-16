@@ -7,8 +7,7 @@ import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { Skeleton } from "../Skeleton";
 import { AgentComposer } from "./AgentComposer";
 import { AgentStarterPrompts, AgentWelcomeHero, type AgentStarterSuggestions } from "./AgentEmptyWelcome";
-import { AgentRightPane } from "./AgentRightPane";
-import { AgentSourcePane } from "./AgentSourcePane";
+import { AgentRightPane, type RightCanvasTab } from "./AgentRightPane";
 import { AgentWorkspaceHeader } from "./AgentWorkspaceHeader";
 import { ChatMessageItem, useTurnActions } from "./ChatMessageItem";
 import { ChatMessageMinimap } from "./ChatMessageMinimap";
@@ -58,21 +57,44 @@ export function AgentWorkspace({
   const setQuotedText = (text: string) => setQuotes((old) => ({ ...old, [sessionId]: text }));
   const [source, setSource] = useState<{ sessionId: string; messageIndex: number; selectedCitation?: Citation } | null>(null);
   const [localRightOpen, setLocalRightOpen] = useState(false);
+  const [canvasTab, setCanvasTab] = useState<RightCanvasTab>(() => (rightSidebar ? "overview" : "sources"));
+
   const displayedMessages = chat.stream ? [...chat.messages, chat.stream.user, chat.stream.assistant] : chat.messages;
   const subagentTasks = extractSubagentTasks(displayedMessages, Boolean(chat.stream));
-  const hasSubagents = subagentTasks.length > 0;
   const effectiveRightOpen = onToggleRight ? rightOpen : localRightOpen;
   const handleToggleRight = onToggleRight ?? (() => setLocalRightOpen((v) => !v));
+
   const sourceMessage = source?.sessionId === sessionId ? displayedMessages[source.messageIndex] : undefined;
   const selectedCitation = sourceMessage ? source?.selectedCitation : undefined;
   const sourceTrigger = useRef<HTMLElement | null>(null);
-  const sourceClose = useRef<HTMLButtonElement>(null);
+  const canvasClose = useRef<HTMLButtonElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const empty = Boolean(sessionId) && !chat.loading && !chat.messageLoading && !chat.messageError && !displayedMessages.length && !chat.sending;
   const latestUser = [...displayedMessages].reverse().find((message) => message.role === "user");
   const defaultSubjectId = chat.current?.document_ids
     .map((id) => chat.documents.find((doc) => doc.id === id)?.subject_id)
     .find((id): id is string => !!id);
+
+  function openCanvasOn(tab: RightCanvasTab) {
+    setCanvasTab(tab);
+    if (!effectiveRightOpen) handleToggleRight();
+  }
+
+  function openSource(messageIndex: number, citation?: Citation) {
+    sourceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSource({ sessionId, messageIndex, selectedCitation: citation });
+    openCanvasOn("sources");
+  }
+
+  function closeCanvas() {
+    if (effectiveRightOpen) handleToggleRight();
+    if (canvasTab === "sources") {
+      requestAnimationFrame(() => {
+        const trigger = sourceTrigger.current;
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      });
+    }
+  }
 
   const turnActions = useTurnActions({
     openSource,
@@ -84,17 +106,17 @@ export function AgentWorkspace({
   });
 
   useEffect(() => {
-    if (source?.sessionId === sessionId) sourceClose.current?.focus({ preventScroll: true });
-  }, [source, sessionId]);
+    if (effectiveRightOpen && canvasTab === "sources" && source?.sessionId === sessionId) {
+      canvasClose.current?.focus({ preventScroll: true });
+    }
+  }, [effectiveRightOpen, canvasTab, source, sessionId]);
 
   const { scrollRef } = chat;
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const dock = dockRef.current;
     if (!scroll || !dock) return;
-
     const syncDockGutter = () => {
-      // Match the scrollbar gutter reserved on both sides of the message column.
       const gutter = (scroll.offsetWidth - scroll.clientWidth) / 2;
       dock.style.setProperty("--agent-scroll-gutter", `${gutter}px`);
     };
@@ -103,19 +125,6 @@ export function AgentWorkspace({
     observer.observe(scroll);
     return () => observer.disconnect();
   }, [scrollRef]);
-
-  function openSource(messageIndex: number, citation?: Citation) {
-    sourceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSource({ sessionId, messageIndex, selectedCitation: citation });
-  }
-
-  function closeSource() {
-    setSource(null);
-    requestAnimationFrame(() => {
-      const trigger = sourceTrigger.current;
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    });
-  }
 
   const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
   function updateSelectionQuote() {
@@ -146,24 +155,20 @@ export function AgentWorkspace({
     <div className="editorial-ui flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
       <AgentWorkspaceHeader
         current={chat.current}
-        sessions={chat.sessions}
-        activeSessionIds={chat.activeSessionIds}
         messages={chat.messages}
-        loading={chat.loading}
+        scopeCount={chat.scope.length}
+        isStreaming={Boolean(chat.stream)}
         initError={chat.initError}
         messageLoading={chat.messageLoading}
         locked={chat.locked}
-        sessionsOpen={chat.sessionsOpen}
-        setSessionsOpen={chat.setSessionsOpen}
         title={chat.title}
         setTitle={chat.setTitle}
         onInitialize={chat.initialize}
-        onChooseSession={async (session) => { setSource(null); await chat.choose(session); }}
         onRename={chat.rename}
         onRequestRemove={chat.requestRemove}
-        hasRightToggle={Boolean(onToggleRight || hasSubagents)}
         effectiveRightOpen={effectiveRightOpen}
         onToggleRight={handleToggleRight}
+        onOpenTraceTab={() => openCanvasOn("trace")}
         continueLearningHref={continueLearningHref}
         subagentTasks={subagentTasks}
       />
@@ -202,11 +207,11 @@ export function AgentWorkspace({
               tabIndex={-1}
               className="agent-message-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-8"
             >
-              <div ref={chat.scrollContentRef} className="mx-auto w-full min-w-0 max-w-3xl space-y-5 [overflow-wrap:anywhere]">
+              <div ref={chat.scrollContentRef} className="mx-auto w-full min-w-0 max-w-[72ch] space-y-5 [overflow-wrap:anywhere]">
                 {chat.loading || chat.messageLoading ? (
                   <Skeleton rowClassName="h-20" />
                 ) : chat.messageError ? (
-                  <div role="alert" className="flex items-center gap-3 py-4 text-sm text-negative">
+                  <div role="alert" className="flex items-center gap-3 py-4 text-sm text-cinnabar">
                     消息加载失败
                     <Button variant="secondary" onClick={() => chat.current && void chat.choose(chat.current)}>重试</Button>
                   </div>
@@ -239,7 +244,7 @@ export function AgentWorkspace({
               </div>
             </div>
 
-            {isDesktop && !sourceMessage && !chat.loading && !chat.messageLoading && !chat.messageError && (
+            {isDesktop && !effectiveRightOpen && !chat.loading && !chat.messageLoading && !chat.messageError && (
               <ChatMessageMinimap key={sessionId} messages={chat.messages} pendingUser={chat.stream?.user} scrollRef={chat.scrollRef} />
             )}
             <div className="pointer-events-none absolute inset-x-0 bottom-1 z-[3] flex justify-center">
@@ -272,7 +277,7 @@ export function AgentWorkspace({
               }} />
             )}
             {chat.activeWisdom?.micro_check ? (
-              <div className="mx-auto mb-2.5 w-full max-w-3xl">
+              <div className="mx-auto mb-2.5 w-full max-w-[72ch]">
                 <MicroCheckCard
                   check={chat.activeWisdom.micro_check}
                   diagnosis={chat.activeDiagnosis}
@@ -287,7 +292,7 @@ export function AgentWorkspace({
                 />
               </div>
             ) : chat.activeDiagnosis ? (
-              <div className="mx-auto mb-2.5 w-full max-w-3xl">
+              <div className="mx-auto mb-2.5 w-full max-w-[72ch]">
                 <DiagnosisProgressRail
                   diagnosis={chat.activeDiagnosis}
                   exiting={chat.exitingDiagnosis}
@@ -328,16 +333,17 @@ export function AgentWorkspace({
               unlimitedUsage={chat.unlimitedUsage}
             />
           </div>
-
         </div>
 
         <AnimatePresence initial={false}>
-          {sourceMessage && (
-            <AgentSourcePane
+          {effectiveRightOpen && (
+            <AgentRightPane
+              activeTab={canvasTab}
+              onTabChange={setCanvasTab}
+              subagentTasks={subagentTasks}
+              rightSidebar={rightSidebar}
               sourceMessage={sourceMessage}
               selectedCitation={selectedCitation}
-              closeRef={sourceClose}
-              onClose={closeSource}
               onImported={chat.documentImported}
               onSelectCitation={(citation) => {
                 if (source) setSource({ ...source, selectedCitation: citation });
@@ -347,17 +353,12 @@ export function AgentWorkspace({
                 const snippet = (citation.quote || "").trim();
                 const text = snippet ? `${header ? `【${header}】\n` : ""}${snippet.slice(0, 360)}` : header;
                 if (text) setQuotedText(text);
-                if (!isWideDesktop) closeSource();
+                if (!isWideDesktop) closeCanvas();
                 chat.textarea.current?.focus();
               }}
-            />
-          )}
-          {(rightSidebar || hasSubagents) && !sourceMessage && effectiveRightOpen && (
-            <AgentRightPane
-              subagentTasks={subagentTasks}
-              rightSidebar={rightSidebar}
+              closeRef={canvasClose}
               isWideDesktop={isWideDesktop}
-              onClose={handleToggleRight}
+              onClose={closeCanvas}
             />
           )}
         </AnimatePresence>

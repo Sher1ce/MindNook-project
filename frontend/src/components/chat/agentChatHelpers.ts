@@ -17,6 +17,8 @@ export interface StreamView {
   activeStage: ResearchStage | null;
   phase: "connecting" | "streaming" | "fallback";
   startedAt: number;
+  turnId?: string;
+  lastSeq?: number;
 }
 
 export function localId(prefix: string): string {

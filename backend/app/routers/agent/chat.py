@@ -2,7 +2,7 @@ import hashlib
 import logging
 from contextvars import copy_context
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.orm import Session
@@ -320,7 +320,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
 
 
 @router.post("/sessions/{session_id}/messages/stream")
-def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db: Session = Depends(get_db)):
+def stream_message(session_id: str, body: ChatStreamCreate, db: Session = Depends(get_db)):
     """研究助理流式回答：stage/delta/citations/drills/actions/meta/done/error 事件。"""
     session = owned(db, ChatSession, session_id)
     digest = chat_helpers.turn_digest(body)
@@ -330,7 +330,11 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         events = list(chat_helpers.replay_events(*saved, session.title))
         if pending := action_store.pending_for_message(db, saved[1]):
             events.insert(0, _sse("confirmation_required", {**pending, "client_turn_id": body.client_turn_id}))
-        return StreamingResponse(iter(events), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        replay = chat_helpers.TurnBuffer((session.user_id, saved[1].id), session.id)
+        for frame in events:
+            replay.publish(frame)
+        replay.closed = True
+        return StreamingResponse(replay.read(0), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
     active_ctx = body.context or body.page_context
     context_block, context_used = resolve_context(db, active_ctx)
     identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
@@ -347,6 +351,8 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
         images=list(body.images or []),
     )
 
+    from ...models import new_id
+    message_id = new_id()
     context = copy_context()
     bind = db.get_bind()
     user_id = session.user_id
@@ -354,10 +360,10 @@ def stream_message(session_id: str, body: ChatStreamCreate, request: Request, db
     events = chat_helpers.stream_events(
         bind, plan, body.content, active_ctx, user_id, emit=_sse, guard_output=guard_output,
         owned=owned, update_title=_update_early_title, bind_artifacts=_bind_assistant_artifacts,
-        clock=now, logger=logger, turn_id=body.client_turn_id, digest=digest,
+        clock=now, logger=logger, turn_id=body.client_turn_id, digest=digest, message_id=message_id,
     )
     return StreamingResponse(
-        chat_helpers.connected_events(request, context, events), media_type="text/event-stream",
+        chat_helpers.start_turn(user_id, session_id, message_id, context, events), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 

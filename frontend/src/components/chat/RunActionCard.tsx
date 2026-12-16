@@ -13,87 +13,31 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api } from "../../api/client";
-import type { AgentConfirmationRequired, AgentRunEvent, AgentRunStep, AgentRunVerification } from "../../api/types";
+import { api, ApiError } from "../../api/client";
+import type {
+  AgentConfirmationRequired,
+  AgentRunEvent,
+  AgentRunReviseInput,
+  AgentRunStep,
+  AgentRunVerification,
+} from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { useToast } from "../Toast";
-
-type ActionCardState = "pending" | "approved" | "cancelled" | "undone" | "expired" | "failed";
-
-// 防止流式确认后，流结束或消息刷新重挂载导致同一 confirmation_id 闪回待确认态
-const resolvedConfirmations = new Map<string, {
-  state: ActionCardState;
-  verification?: AgentRunVerification | null;
-  stepsCompleted?: number;
-}>();
-
-const TOOL_LABELS: Record<string, string> = {
-  workspace_write: "写入工作区文件",
-  workspace_patch: "修改工作区文件",
-  export_study_document: "生成学习文档",
-  create_study_course: "创建课程草稿",
-  update_course_outline: "更新课程大纲",
-  upsert_lesson_content: "编辑讲义内容",
-  save_note_or_card_draft: "保存笔记/卡片草稿",
-  save_text_to_library: "入库学习资料",
-  create_english_study_plan: "创建英语学习计划",
-  remember_learner_memory: "记录学习记忆",
-  pull_mistake_drill: "抽取错题重测",
-  grade_and_record: "批改并记录作答",
-};
-
-const EVENT_LABELS: Record<string, string> = {
-  confirmation_required: "生成预览，等待确认",
-  action_approved: "已确认执行",
-  action_cancelled: "已取消操作",
-  cancelled: "已取消操作",
-  execution_started: "正在执行写入",
-  verification_result: "已完成回读校验",
-  action_undone: "已撤销并恢复原内容",
-  step_retried: "正在重试该步骤",
-};
-
-const FIELD_LABELS: Record<string, string> = {
-  title: "标题",
-  goal: "目标",
-  kind: "类型",
-  content: "内容",
-  back: "背面",
-  summary: "摘要",
-  tier: "层级",
-  book: "词书",
-  daily_target: "每日目标",
-  course_id: "课程 ID",
-  lesson_id: "课时 ID",
-  drill_id: "练习 ID",
-  subject_id: "学科 ID",
-  lessons: "课时列表",
-};
-
-function deriveInitialState(
-  runStatus?: string | null,
-  confirmationStatus?: string | null,
-  hasPendingConfirmation?: boolean,
-): ActionCardState {
-  if (runStatus === "undone") return "undone";
-  if (runStatus === "failed") return "failed";
-  if (confirmationStatus === "expired") return "expired";
-  if (confirmationStatus === "cancelled" || runStatus === "cancelled") return "cancelled";
-  if (hasPendingConfirmation) return "pending";
-  if (confirmationStatus === "approved" || runStatus === "completed") return "approved";
-  return "approved";
-}
-
-function formatChangeValue(val: unknown): string {
-  if (typeof val === "string") return val.length > 140 ? `${val.slice(0, 140)}…` : val;
-  if (Array.isArray(val)) return `共 ${val.length} 项`;
-  if (val && typeof val === "object") return JSON.stringify(val).slice(0, 120);
-  return String(val ?? "");
-}
+import { RunReviseForm } from "./RunReviseForm";
+import {
+  deriveInitialState,
+  EVENT_LABELS,
+  FIELD_LABELS,
+  formatChangeValue,
+  resolvedConfirmations,
+  TOOL_LABELS,
+  type ActionCardState,
+} from "./runActionHelpers";
 
 function renderDiffLines(diff: string) {
   return diff.split(/\r?\n/).map((line, index) => {
@@ -107,7 +51,7 @@ function renderDiffLines(diff: string) {
           isAdd
             ? "bg-positive/10 px-2.5 text-positive"
             : isDel
-              ? "bg-negative/10 px-2.5 text-negative line-through opacity-85"
+              ? "bg-cinnabar/10 px-2.5 text-cinnabar line-through opacity-85"
               : isMeta
                 ? "bg-surface/80 px-2.5 text-[11px] font-medium text-muted"
                 : "px-2.5 text-text/85"
@@ -149,6 +93,7 @@ export function RunActionCard({
   );
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(Boolean(confirmation) && !cachedResolution);
+  const [reviseOpen, setReviseOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [events, setEvents] = useState<AgentRunEvent[]>([]);
@@ -264,16 +209,19 @@ export function RunActionCard({
           setLoadedTarget("");
           setVerification(null);
           setState("pending");
+          setReviseOpen(false);
           setExpanded(true);
           toast(`已完成「${titleText}」，请确认下一步`, "success");
         } else {
           resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "approved", verification: res.verification, stepsCompleted: nextStepsCompleted });
           setState("approved");
+          setReviseOpen(false);
           toast(`已执行「${titleText}」并通过回读校验`, "success");
         }
       } else {
         resolvedConfirmations.set(activeConfirmation.confirmation_id, { state: "cancelled" });
         setState("cancelled");
+        setReviseOpen(false);
         toast("已取消本次操作");
       }
     } catch (cause) {
@@ -283,6 +231,48 @@ export function RunActionCard({
       const detail = await loadRunDetail().catch(() => null);
       if (detail) {
         setState(deriveInitialState(detail.status, detail.confirmation_status, Boolean(detail.pending_confirmation)));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevise(payload: Omit<AgentRunReviseInput, "confirmation_id" | "step_id">) {
+    if (!activeConfirmation || busy || disabled || state !== "pending") return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.reviseAgentRun(activeConfirmation.run_id, {
+        confirmation_id: activeConfirmation.confirmation_id,
+        step_id: activeConfirmation.step_id,
+        ...payload,
+      });
+      if (res.events?.length) setEvents((prev) => [...prev, ...res.events!]);
+      const updatedConfirmation = res.next_confirmation ?? res.confirmation ?? res.pending_confirmation;
+      if (updatedConfirmation) {
+        setActiveConfirmation(updatedConfirmation);
+        setLoadedStepId(updatedConfirmation.step_id);
+        setLoadedToolName(updatedConfirmation.tool_name);
+        setReviseOpen(false);
+        setExpanded(true);
+        toast("已根据微调参数更新预览，请核对后确认。", "success");
+      } else if (res.preview) {
+        setActiveConfirmation({ ...activeConfirmation, preview: res.preview });
+        setReviseOpen(false);
+        setExpanded(true);
+        toast("已刷新预览内容，请核对后确认。", "success");
+      } else {
+        toast("已提交微调请求，但服务端暂未返回新预览；可直接确认或稍后重试。");
+      }
+    } catch (cause) {
+      if (cause instanceof ApiError && [404, 405, 501].includes(cause.status)) {
+        const msg = "当前后端版本暂未开启参数微调接口，可直接确认执行或在对话中补充要求。";
+        setError(msg);
+        toast(msg);
+      } else {
+        const msg = cause instanceof Error ? cause.message : "微调提交失败，请稍后重试";
+        setError(msg);
+        toast(msg, "error");
       }
     } finally {
       setBusy(false);
@@ -348,24 +338,26 @@ export function RunActionCard({
     <div
       role="region"
       aria-label={`操作确认与执行记录：${titleText}`}
-      className="my-3 overflow-hidden rounded-panel border border-line bg-ground shadow-card"
+      className={`my-3 overflow-hidden rounded-panel border bg-ground shadow-card ${
+        state === "pending" ? "border-cinnabar/45" : "border-line"
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface/55 px-3.5 py-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {isWorkspace ? (
-            <FileDiff size={15} className="shrink-0 text-accent" aria-hidden="true" />
+            <FileDiff size={15} className={`shrink-0 ${state === "pending" ? "text-cinnabar" : "text-accent"}`} aria-hidden="true" />
           ) : (
-            <Database size={15} className="shrink-0 text-accent" aria-hidden="true" />
+            <Database size={15} className={`shrink-0 ${state === "pending" ? "text-cinnabar" : "text-accent"}`} aria-hidden="true" />
           )}
           <span className="truncate font-mono text-xs font-semibold text-text" title={titleText}>
             {titleText}
           </span>
           {isMultiStep && (
             <Badge tone="neutral">
-              步骤 {activeStepNumber}/{stepsTotal}
+              <span className="num">步骤 {activeStepNumber}/{stepsTotal}</span>
             </Badge>
           )}
-          {state === "pending" && <Badge tone="warning">待确认</Badge>}
+          {state === "pending" && <Badge tone="negative">待审批</Badge>}
           {state === "approved" && (
             <Badge tone="positive">
               <span className="inline-flex items-center gap-1">
@@ -376,7 +368,7 @@ export function RunActionCard({
           {state === "undone" && <Badge tone="neutral">已撤销</Badge>}
           {state === "cancelled" && <Badge tone="neutral">已取消</Badge>}
           {state === "expired" && <Badge tone="warning">已过期</Badge>}
-          {state === "failed" && <Badge tone="warning">执行失败</Badge>}
+          {state === "failed" && <Badge tone="negative">执行失败</Badge>}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -429,7 +421,7 @@ export function RunActionCard({
           ) : (
             <div className="space-y-1.5 px-3.5 text-xs">
               {preview?.replaces_entire_outline && (
-                <div className="flex items-center gap-1.5 rounded-control bg-warning/10 px-2.5 py-1.5 text-warning">
+                <div className="flex items-center gap-1.5 rounded-control bg-cinnabar/10 px-2.5 py-1.5 text-cinnabar">
                   <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
                   <span>将替换完整课程大纲（当前 {preview.current_lessons?.length ?? 0} 节课时）。</span>
                 </div>
@@ -456,6 +448,16 @@ export function RunActionCard({
         </div>
       )}
 
+      {state === "pending" && activeConfirmation && reviseOpen && (
+        <RunReviseForm
+          preview={preview}
+          busy={busy}
+          disabled={disabled}
+          onCancel={() => setReviseOpen(false)}
+          onSubmit={handleRevise}
+        />
+      )}
+
       {timelineOpen && (
         <div className="space-y-2 border-b border-line bg-surface/30 px-3.5 py-2.5 text-xs">
           {timelineLoading ? (
@@ -473,7 +475,7 @@ export function RunActionCard({
                         s.status === "completed"
                           ? "border-positive/30 bg-positive/10 text-positive"
                           : s.status === "waiting_confirmation"
-                            ? "border-warning/30 bg-warning/10 text-warning"
+                            ? "border-cinnabar/35 bg-cinnabar/10 text-cinnabar"
                             : "border-line bg-ground text-muted"
                       }`}
                     >
@@ -506,7 +508,7 @@ export function RunActionCard({
       )}
 
       {error && (
-        <p role="alert" className="border-b border-line bg-negative/5 px-3.5 py-2 text-xs text-negative">
+        <p role="alert" className="border-b border-line bg-cinnabar/5 px-3.5 py-2 text-xs text-cinnabar">
           {error}
         </p>
       )}
@@ -520,20 +522,14 @@ export function RunActionCard({
                 : "确认后将写入数据库并回读校验（该操作暂不支持自动撤销）。"}
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                className="!min-h-8 !px-3 text-xs"
-                disabled={busy || disabled}
-                onClick={() => void handleConfirm("cancel")}
-              >
+              <Button variant="secondary" className="!min-h-8 !px-3 text-xs" disabled={busy || disabled} onClick={() => setReviseOpen((v) => !v)}>
+                <SlidersHorizontal size={12} aria-hidden="true" />
+                {reviseOpen ? "收起微调" : "微调参数"}
+              </Button>
+              <Button variant="secondary" className="!min-h-8 !px-3 text-xs" disabled={busy || disabled} onClick={() => void handleConfirm("cancel")}>
                 <X size={13} aria-hidden="true" />取消
               </Button>
-              <Button
-                className="!min-h-8 !px-3 text-xs"
-                busy={busy}
-                disabled={disabled}
-                onClick={() => void handleConfirm("approve")}
-              >
+              <Button className="!min-h-8 !bg-cinnabar !px-3 text-xs !text-cinnabar-ink hover:opacity-90" busy={busy} disabled={disabled} onClick={() => void handleConfirm("approve")}>
                 <CheckCircle2 size={13} aria-hidden="true" />确认修改
               </Button>
             </div>

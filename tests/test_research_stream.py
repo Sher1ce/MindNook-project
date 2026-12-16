@@ -95,7 +95,13 @@ def parse_events(response):
             elif line.startswith("data: "):
                 payload.append(line[len("data: "):])
         assert name is not None
-        events.append((name, json.loads("\n".join(payload))))
+        data = json.loads("\n".join(payload))
+        assert data.pop("seq") == len(events) + 1
+        if not events:
+            turn_id = data["turn_id"]
+            assert turn_id
+        assert data.pop("turn_id") == turn_id
+        events.append((name, data))
     return events
 
 

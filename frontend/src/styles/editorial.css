@@ -33,8 +33,7 @@ html { -webkit-tap-highlight-color: transparent; }
   .editorial-card-hover:hover::after { opacity: 1; }
 }
 
-.editorial-ui .editorial-press:active:not(:disabled),
-:root[data-theme="cartoon"] .editorial-ui .editorial-press:active:not(:disabled) { transform: scale(.985); }
+.editorial-ui .editorial-press:active:not(:disabled) { transform: scale(.985); }
 
 .editorial-ui :is(a, button, input):focus-visible {
   outline: 2px solid var(--accent) !important;
@@ -55,8 +54,7 @@ html { -webkit-tap-highlight-color: transparent; }
   .editorial-press.editorial-press,
   .auth-editorial input { transition: none; }
   .editorial-card-hover:hover,
-  .editorial-ui .editorial-press:active:not(:disabled),
-  :root[data-theme="cartoon"] .editorial-ui .editorial-press:active:not(:disabled) { transform: none; }
+  .editorial-ui .editorial-press:active:not(:disabled) { transform: none; }
   .editorial-ui .animate-spin { animation: none; }
 }
 
@@ -94,13 +92,23 @@ html { -webkit-tap-highlight-color: transparent; }
     .agent-composer .agent-send-hint { display: block; }
   }
 }
+:root {
+  --shadow-composer: 0 1px 3px rgba(20, 20, 19, 0.04), 0 4px 14px rgba(20, 20, 19, 0.035);
+}
+:root[data-theme="night"] {
+  --shadow-composer: 0 2px 6px rgba(0, 0, 0, 0.28), 0 8px 20px rgba(0, 0, 0, 0.22);
+}
+
 .agent-composer-shell {
   border-radius: calc(var(--radius-panel) + 6px);
-  transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  box-shadow: var(--shadow-composer);
+  transition: border-color 160ms var(--ease-claude), box-shadow 180ms var(--ease-claude);
 }
 .agent-composer-shell:is(:focus-within, [data-dragging="true"]) {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--control-border));
+  box-shadow:
+    var(--shadow-composer),
+    0 0 0 3px color-mix(in srgb, var(--accent) 11%, transparent);
 }
 
 .agent-dock-popover {
@@ -113,7 +121,45 @@ html { -webkit-tap-highlight-color: transparent; }
   transform-origin: var(--popover-origin-x, 24px) bottom;
 }
 
-.agent-user-bubble { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }
+.agent-user-bubble {
+  background-color: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+}
+
+/* Live 3-dot thinking pulse & trace timeline */
+.claude-pulse-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.claude-pulse-dots > span {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .claude-pulse-dots > span { animation: claude-dot-breathe 1.2s var(--ease-claude) infinite; }
+  .claude-pulse-dots > span:nth-child(2) { animation-delay: 160ms; }
+  .claude-pulse-dots > span:nth-child(3) { animation-delay: 320ms; }
+  .claude-trace-step { animation: claude-step-in 180ms var(--ease-claude) backwards; }
+  .claude-trace-step:nth-child(2) { animation-delay: 25ms; }
+  .claude-trace-step:nth-child(3) { animation-delay: 50ms; }
+  .claude-trace-step:nth-child(4) { animation-delay: 75ms; }
+  .claude-trace-step:nth-child(5) { animation-delay: 100ms; }
+}
+@keyframes claude-dot-breathe {
+  0%, 80%, 100% { opacity: 0.3; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.12); }
+}
+.claude-trace-rail { border-left: 1px solid var(--border); padding-left: 12px; }
+@keyframes claude-step-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-thinking-live[data-shimmer] { position: relative; display: inline-block; }
@@ -195,5 +241,7 @@ html { -webkit-tap-highlight-color: transparent; }
 
 @media (prefers-reduced-motion: reduce) {
   .agent-source-pane { animation: none; }
-  .agent-trace-chevron, .agent-trace-steps { transition: none; }
+  .agent-trace-chevron, .agent-trace-steps, .agent-composer-shell, .nav-link, .filter-pill { transition: none !important; }
+  .claude-pulse-dots > span, .claude-trace-step { animation: none !important; }
+  .claude-pulse-dots > span { opacity: 0.85; }
 }

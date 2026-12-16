@@ -236,6 +236,34 @@ export interface AgentRunActionResult {
   events?: AgentRunEvent[];
   verification?: AgentRunVerification | null;
   next_confirmation?: AgentConfirmationRequired | null;
+  confirmation?: AgentConfirmationRequired | null;
+  pending_confirmation?: AgentConfirmationRequired | null;
+  preview?: AgentConfirmationPreview | null;
+}
+
+export interface AgentRunReviseInput {
+  confirmation_id?: string;
+  step_id?: string;
+  title?: string;
+  outline?: string;
+  note?: string;
+  changes?: Record<string, unknown>;
+}
+
+export interface WorkflowItem {
+  id?: string;
+  workflow_id?: string;
+  run_id?: string;
+  session_id?: string | null;
+  title?: string;
+  goal?: string;
+  kind?: string;
+  status: string;
+  summary?: string | null;
+  steps_total?: number;
+  steps_completed?: number;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface ChatMessage {
