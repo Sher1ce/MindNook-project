@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Download, Ellipsis, FileText, PanelRightClose, PanelRightOpen, Pencil, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
-import type { ChatMessage, ChatSession } from "../../api/types";
+import type { ChatMessage, ChatSession, Document } from "../../api/types";
 import { Button } from "../Button";
 import { useToast } from "../Toast";
 import type { SubagentTask } from "./SubagentWorkbenchPanel";
@@ -9,6 +9,8 @@ import type { SubagentTask } from "./SubagentWorkbenchPanel";
 interface AgentWorkspaceHeaderProps {
   current: ChatSession | null;
   messages: ChatMessage[];
+  documents?: Document[];
+  scope?: string[];
   scopeCount: number;
   isStreaming: boolean;
   initError: boolean;
@@ -29,6 +31,8 @@ interface AgentWorkspaceHeaderProps {
 export function AgentWorkspaceHeader({
   current,
   messages,
+  documents = [],
+  scope = [],
   scopeCount,
   isStreaming,
   initError,
@@ -50,13 +54,33 @@ export function AgentWorkspaceHeader({
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflow = useRef<HTMLDivElement>(null);
   const overflowTrigger = useRef<HTMLButtonElement>(null);
-  const renameTrigger = useRef<HTMLButtonElement>(null);
   const overflowId = useId();
   const renaming = current !== null && renamingId === current.id;
   const canRename = current !== null && !locked;
   const canSave = canRename && Boolean(title.trim()) && title.trim() !== current.title;
   const sessionTitle = current?.title || "新对话";
   const hasSubagents = subagentTasks.length > 0;
+
+  const boundDocs = scope
+    .map((id) => documents.find((d) => d.id === id))
+    .filter((d): d is Document => Boolean(d));
+
+  const contextPillText = (() => {
+    if (boundDocs.length === 1) {
+      const doc = boundDocs[0];
+      const meta = doc.total_pages
+        ? `${doc.total_pages} 页`
+        : doc.subject_name || "";
+      return meta ? `${doc.title} · ${meta}` : doc.title;
+    }
+    if (boundDocs.length > 1) {
+      return `${boundDocs[0].title} 等 ${boundDocs.length} 份资料`;
+    }
+    if (scopeCount > 0) {
+      return `已绑定 ${scopeCount} 份资料`;
+    }
+    return `全部资料 · ${sessionTitle}`;
+  })();
 
   useEffect(() => {
     if (!overflowOpen) return;
@@ -76,7 +100,7 @@ export function AgentWorkspaceHeader({
 
   function closeRename() {
     setRenamingId(null);
-    renameTrigger.current?.focus();
+    overflowTrigger.current?.focus();
   }
 
   function exportMarkdown() {
@@ -107,49 +131,32 @@ export function AgentWorkspaceHeader({
 
   return (
     <>
-      <header className="relative z-10 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-rule bg-canvas px-3 sm:px-6">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <h1 className="hidden shrink-0 font-sans text-[12px] text-muted sm:inline">学习工作台</h1>
-          <span aria-hidden="true" className="hidden shrink-0 text-[12px] text-muted/70 sm:inline">/</span>
-          <div className="group/session flex min-w-0 items-center gap-1">
-            <span
-              onDoubleClick={beginRename}
-              title={sessionTitle}
-              className="min-w-0 max-w-[240px] truncate text-[14px] font-medium text-text sm:max-w-[340px]"
-            >
-              {sessionTitle}
-            </span>
-            {isStreaming && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">
-                <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                生成中
-              </span>
-            )}
-            {scopeCount > 0 && (
-              <span className="num hidden shrink-0 items-center gap-1 rounded-control border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted md:inline-flex">
-                <FileText size={11} aria-hidden="true" />
-                {scopeCount} 份资料
-              </span>
-            )}
-            {initError && (
-              <button type="button" onClick={() => void onInitialize()} className="shrink-0 text-xs text-cinnabar underline">
-                重试加载
-              </button>
-            )}
-            {current && (
-              <button
-                type="button"
-                ref={renameTrigger}
-                aria-label="重命名当前会话"
-                title="重命名当前会话"
-                disabled={!canRename}
-                onClick={renaming ? closeRename : beginRename}
-                className="editorial-press mn-touch-visible inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted opacity-0 hover:bg-surface hover:text-text group-hover/session:opacity-100 group-focus-within/session:opacity-100 disabled:cursor-not-allowed"
-              >
-                <Pencil size={13} aria-hidden="true" />
-              </button>
-            )}
+      <header className="relative z-10 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-rule bg-canvas px-3 sm:px-5">
+        <h1 className="sr-only">学习工作台</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <div
+            onDoubleClick={beginRename}
+            title={contextPillText}
+            className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-line/80 bg-surface px-2.5 py-1 text-[12px] font-medium text-text sm:max-w-[380px]"
+          >
+            <FileText size={12} className="shrink-0 text-accent" aria-hidden="true" />
+            <span className="truncate">{contextPillText}</span>
           </div>
+
+          {continueLearningHref && (
+            <Link
+              to={continueLearningHref}
+              className="hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-surface hover:text-accent lg:inline-flex"
+            >
+              继续复习 →
+            </Link>
+          )}
+
+          {initError && (
+            <button type="button" onClick={() => void onInitialize()} className="shrink-0 text-xs text-cinnabar underline">
+              重试加载
+            </button>
+          )}
 
           {current && (
             <div
@@ -175,6 +182,14 @@ export function AgentWorkspaceHeader({
                 <Ellipsis size={15} aria-hidden="true" />
               </button>
               <div id={overflowId} hidden={!overflowOpen} className="absolute left-0 top-full z-20 mt-1 w-max min-w-[160px] rounded-control border border-line bg-ground p-1 shadow-float">
+                <button
+                  type="button"
+                  disabled={!canRename}
+                  className="editorial-press flex min-h-8 w-full items-center gap-2 rounded-control px-2 text-[13px] text-text hover:bg-surface disabled:opacity-50"
+                  onClick={beginRename}
+                >
+                  <Pencil size={13} aria-hidden="true" /> 重命名会话
+                </button>
                 {messages.length > 0 && (
                   <button
                     type="button"
@@ -182,7 +197,7 @@ export function AgentWorkspaceHeader({
                     className="editorial-press flex min-h-8 w-full items-center gap-2 rounded-control px-2 text-[13px] text-text hover:bg-surface disabled:opacity-50"
                     onClick={() => { setOverflowOpen(false); overflowTrigger.current?.focus(); exportMarkdown(); }}
                   >
-                    <Download size={14} aria-hidden="true" /> 导出 Markdown
+                    <Download size={13} aria-hidden="true" /> 导出 Markdown
                   </button>
                 )}
                 <button
@@ -191,26 +206,35 @@ export function AgentWorkspaceHeader({
                   className="editorial-press flex min-h-8 w-full items-center gap-2 rounded-control px-2 text-[13px] text-cinnabar hover:bg-surface disabled:opacity-50"
                   onClick={() => { setOverflowOpen(false); onRequestRemove(current); }}
                 >
-                  <Trash2 size={14} aria-hidden="true" /> 删除当前会话
+                  <Trash2 size={13} aria-hidden="true" /> 删除当前会话
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {continueLearningHref && (
-            <Link to={continueLearningHref} className="editorial-press inline-flex h-7 items-center rounded-control px-2 text-[12px] font-medium text-accent hover:bg-surface">
-              继续学习
-            </Link>
-          )}
+        <div className="flex shrink-0 items-center gap-2">
+          <span
+            role="status"
+            className="hidden items-center gap-1.5 text-[12px] font-medium text-accent sm:inline-flex"
+          >
+            {isStreaming ? (
+              <>
+                <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                <span>流式输出中 · 切页不中断</span>
+              </>
+            ) : (
+              <span className="text-muted">已就绪</span>
+            )}
+          </span>
+
           {hasSubagents && onOpenTraceTab && (
             <button
               type="button"
               onClick={onOpenTraceTab}
-              className="editorial-press num inline-flex h-7 items-center gap-1 rounded-control bg-accent/10 px-2 text-[12px] font-medium text-accent hover:bg-accent/15"
+              className="editorial-press num inline-flex h-7 items-center gap-1 rounded-control bg-[var(--sidebar-active)] px-2 text-[11px] font-medium text-[var(--sidebar-active-text)] hover:opacity-90"
             >
-              协作 {subagentTasks.filter((t) => t.status === "done").length}/{subagentTasks.length}
+              轨迹 {subagentTasks.filter((t) => t.status === "done").length}/{subagentTasks.length}
             </button>
           )}
           <button

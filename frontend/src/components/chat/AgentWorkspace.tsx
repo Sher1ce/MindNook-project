@@ -98,6 +98,13 @@ export function AgentWorkspace({
   const defaultSubjectId = chat.current?.document_ids
     .map((id) => chat.documents.find((doc) => doc.id === id)?.subject_id)
     .find((id): id is string => !!id);
+  const boundDocIds = [...new Set([
+    ...chat.scope,
+    ...(selectedCitation?.document_id ? [selectedCitation.document_id] : []),
+  ])];
+  const boundDocuments = boundDocIds
+    .map((id) => chat.documents.find((doc) => doc.id === id))
+    .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc));
 
   function openCanvasOn(tab: RightCanvasTab) {
     setCanvasTab(tab);
@@ -180,6 +187,8 @@ export function AgentWorkspace({
       <AgentWorkspaceHeader
         current={chat.current}
         messages={chat.messages}
+        documents={chat.documents}
+        scope={chat.scope}
         scopeCount={chat.scope.length}
         isStreaming={Boolean(chat.stream)}
         initError={chat.initError}
@@ -372,6 +381,7 @@ export function AgentWorkspace({
               rightSidebar={rightSidebar}
               sourceMessage={sourceMessage}
               selectedCitation={selectedCitation}
+              boundDocuments={boundDocuments}
               onImported={chat.documentImported}
               onSelectCitation={(citation) => {
                 if (source) setSource({ ...source, selectedCitation: citation });

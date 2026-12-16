@@ -69,6 +69,10 @@ export interface Document extends ClassificationResponse {
   error: string | null;
   /** 后端标记索引已过期（内容更新后未重建）；旧数据可能没有该字段。 */
   stale?: boolean;
+  ocr_status?: string;
+  total_pages?: number;
+  indexed_pages?: number;
+  pending_pages?: number[];
   doc_role?: string | null;
   superseded_by?: string | null;
   folded_count?: number;

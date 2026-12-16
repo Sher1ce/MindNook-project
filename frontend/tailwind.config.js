@@ -6,6 +6,7 @@ export default {
     extend: {
       colors: {
         ground: "var(--ground)", canvas: "var(--canvas)", surface: "var(--surface)", sidebar: "var(--sidebar)",
+        "right-pane": "var(--right-pane)",
         line: "var(--border)", rule: "var(--rule)", control: "var(--control-border)",
         text: "var(--text)", ink: "var(--text)", muted: "var(--muted)",
         accent: "var(--accent)", "accent-ink": "var(--accent-ink)", active: "var(--active)",

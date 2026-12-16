@@ -360,12 +360,7 @@ function ReplyActions({ message }: { message: ChatMessage }) {
   );
 }
 
-const OPERATION_LABELS: Record<string, string> = {
-  diff: "求导",
-  equals: "等式核对",
-  solve: "求解",
-  simplify: "化简",
-};
+  const OPERATION_LABELS: Record<string, string> = { diff: "求导", equals: "等式核对", solve: "求解", simplify: "化简" };
 
 function summarizeVerificationSeal(traces: ChatToolTrace[]): { label: string; className: string } | null {
   const mathTrace = [...traces].reverse().find((item) => item.tool === "verify_math" || item.verification_status != null);
@@ -465,7 +460,7 @@ function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detai
         )}
         {streaming ? (
           <>
-            <span data-shimmer={liveText} className="agent-thinking-live truncate font-medium text-accent">
+            <span data-shimmer={liveText} className="agent-thinking-live truncate font-semibold text-accent">
               {liveText}
             </span>
             {activeToolHint && (
@@ -474,12 +469,12 @@ function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detai
           </>
         ) : message.stream_error ? (
           <>
-            <span className="shrink-0 font-medium text-cinnabar">生成已中断</span>
+            <span className="shrink-0 font-semibold text-cinnabar">生成已中断</span>
             {stageSummary && <span className="truncate text-muted">· {stageSummary}</span>}
           </>
         ) : (
           <>
-            <span className={`shrink-0 font-medium ${seal ? seal.className : "text-accent"}`}>
+            <span className={`shrink-0 font-semibold ${seal ? seal.className : "text-accent"}`}>
               {seal ? seal.label : "已完成思考"}
             </span>
             {stageSummary && <span className="truncate text-muted">· {stageSummary}</span>}
@@ -500,7 +495,7 @@ function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detai
   if (minimal || !hasDetails) {
     return (
       <div className="mb-3 w-full space-y-1.5">
-        <div className="flex w-full items-center justify-between gap-3 rounded-control border border-line bg-surface/65 px-3 py-1.5 text-[12px]">
+        <div className="flex w-full items-center justify-between gap-3 rounded-[8px] border border-[var(--trace-border)] bg-[var(--trace-bg)] px-3 py-1.5 text-[12px]">
           {statusBarContent}
         </div>
         {longWaitNotice && (
@@ -515,13 +510,13 @@ function ThinkingTrace({ message, streaming, streamStartedAt, activeStage, detai
 
   return (
     <div className="agent-trace mb-3 w-full space-y-1.5">
-      <div className="overflow-hidden rounded-control border border-line bg-surface/65">
+      <div className="overflow-hidden rounded-[8px] border border-[var(--trace-border)] bg-[var(--trace-bg)]">
         <button
           type="button"
           aria-controls={stepsId}
           aria-expanded={expanded}
           onClick={() => setExpanded((open) => !open)}
-          className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-surface"
+          className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-surface/80"
         >
           {statusBarContent}
         </button>

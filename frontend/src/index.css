@@ -17,6 +17,12 @@
 :root {
   /* 书院纸墨（paper）：宣纸画布 + 素笺侧栏 + 松烟黛青主色 + 朱砂印泥高危/审批焦点 */
   --ground: #FFFFFF; --canvas: #FAF9F6; --surface: #F3F1EB;
+  --right-pane: #F7F5F0;
+  --trace-bg: #F4F2EC; --trace-border: #E5E1D8;
+  --segment-track: #EAE6DD;
+  --source-border: #E2DFD7;
+  --composer-border: #D9D4C9;
+  --cinnabar-soft: #F9EAE7;
   --border: #E6E2D8; --rule: #ECE9E0; --control-border: #D5CFC3;
   --text: #1A1A18; --muted: #66635B;
   --accent: #1E4E68; --accent-ink: #FAF9F6;
@@ -68,6 +74,12 @@
   --shadow-float: 0 8px 24px rgba(0,0,0,.44), 0 2px 6px rgba(0,0,0,.28);
   color-scheme: dark;
   --ground: #1B1B19; --canvas: #141413; --surface: #232220;
+  --right-pane: #121211;
+  --trace-bg: #1D1C1A; --trace-border: #2D2C28;
+  --segment-track: #1B1A18;
+  --source-border: #2C2B27;
+  --composer-border: #36342F;
+  --cinnabar-soft: rgba(224, 122, 104, 0.16);
   --border: #2B2A26; --rule: #22211E; --control-border: #3B3934;
   --text: #F2F0EA; --muted: #A4A096;
   --accent: #68A8C8; --accent-ink: #10100F;
@@ -84,7 +96,7 @@
   --sidebar: #10100F; --sidebar-border: #22211E;
   --sidebar-text: #F2F0EA; --sidebar-muted: #A4A096;
   --sidebar-hover: #1E1D1B;
-  --sidebar-active: rgba(104, 168, 200, 0.15); --sidebar-active-text: #68A8C8;
+  --sidebar-active: rgba(104, 168, 200, 0.16); --sidebar-active-text: #68A8C8;
   --nav-active-surface: var(--sidebar-active);
   --nav-active-ink: var(--sidebar-active-text);
   --nav-active-icon: var(--sidebar-active-text);
@@ -201,8 +213,10 @@
   .list-hairline > * + * { border-top: 1px solid var(--rule); }
   .list-hairline-row { transition: background-color 140ms var(--ease-claude); }
   .animate-ring-fill { transition: stroke-dasharray 650ms var(--ease-out); }
-  [role="tablist"] > [role="tab"]:not(.entry-card) { border-color: transparent; background: transparent; color: var(--muted); }
-  [role="tablist"] > [role="tab"][aria-selected="true"]:not(.entry-card) { background: var(--active); color: var(--text); font-weight: 600; }
+  [role="tablist"] > [role="tab"]:not(.entry-card):not(.segmented-tab) { border-color: transparent; background: transparent; color: var(--muted); }
+  [role="tablist"] > [role="tab"][aria-selected="true"]:not(.entry-card):not(.segmented-tab) { background: var(--active); color: var(--text); font-weight: 600; }
+  .segmented-tab { color: var(--muted); background: transparent; }
+  .segmented-tab[aria-selected="true"] { background: var(--canvas); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-card); }
   .entry-card { background: var(--ground); }
   .entry-card[aria-selected="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--ground)); box-shadow: 0 0 0 1px var(--accent); }
   @media (hover: hover) and (pointer: fine) {

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
-import { Routes, Route, Navigate, useLocation, useSearchParams, type Location } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams, type Location } from "react-router-dom";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { RouteFallback } from "./components/RouteFallback";
@@ -42,6 +42,7 @@ const MemoriesPage = lazy(() => import("./pages/MemoriesPage").then(({ MemoriesP
 
 export function App() {
   const location = useLocation();
+  const navigate = useNavigate();
   const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation;
   const { loading, statusError, authEnabled, authenticated, refresh } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -67,6 +68,11 @@ export function App() {
         if (event.repeat) return;
         if (key === "k") openSearch();
         else { setSearchOpen(false); toggleQuickAsk(); }
+      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && (key === "1" || key === "2" || key === "3")) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.repeat) return;
+        navigate(key === "1" ? "/" : key === "2" ? "/library" : "/practice");
       } else if (key === "?" && !event.ctrlKey && !event.metaKey && !event.repeat) {
         const target = event.target;
         if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
@@ -76,7 +82,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [loading, authEnabled, authenticated, openSearch, toggleQuickAsk]);
+  }, [loading, authEnabled, authenticated, navigate, openSearch, toggleQuickAsk]);
 
   if (loading) {
     return (

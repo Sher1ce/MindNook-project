@@ -158,6 +158,8 @@ export const documentsApi = {
   reparse: (key: string) => request<Document>(`/documents/${id(key)}/reparse`, json("POST")).then(checkDocumentImport),
   reparseBackground: (key: string) =>
     request<Document>(`/documents/${id(key)}/reparse?background=true`, json("POST")).then(checkDocumentImport),
+  retryDocumentOcr: (key: string, pages?: number[]) =>
+    request<Document>(`/documents/${id(key)}/ocr/retry`, json("POST", pages && pages.length > 0 ? { pages } : {})),
   parseQueue: () => request<ParseQueueOut>("/documents/parse-queue"),
   reorderParseQueue: (documentIds: string[]) =>
     request<ParseQueueOut>("/documents/parse-queue/reorder", json("POST", { document_ids: documentIds })),

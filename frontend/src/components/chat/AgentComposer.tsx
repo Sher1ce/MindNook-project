@@ -1,12 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, ChevronDown, ExternalLink, Globe, ImagePlus, PenTool, Plus, Quote, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, ExternalLink, Globe, ImagePlus, PenTool, Plus, Quote, Sparkles, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Document, ResearchMode, ResponseStyle, ThoughtDetail } from "../../api/types";
 import { imageAccept } from "../../utils/imageFiles";
 import { CHAT_MODES, type ChatWebMode, type WebUsage } from "../../utils/research";
 import { Spinner } from "../Spinner";
 import { useToast } from "../Toast";
+import { attachmentPill, DockChoices, DockPopover } from "./ComposerDockControls";
 import { ScopeDocumentPicker } from "./ScopeDocumentPicker";
 import { buildTriggerOptions, ComposerTriggerMenu, detectComposerTrigger, type ComposerTrigger, type TriggerOption } from "./ComposerTriggerMenu";
 import { usePastedImages } from "./usePastedImages";
@@ -39,7 +40,6 @@ interface AgentComposerProps {
   unlimitedUsage: boolean;
 }
 
-const attachmentPill = "editorial-press inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-control px-2 text-[13px] font-medium disabled:opacity-50";
 const responseOptions = [
   { value: "auto", label: "智能" },
   { value: "concise", label: "简洁数学风" },
@@ -52,109 +52,6 @@ const thoughtOptions = [
 const webOptions = [
   { value: "auto", label: "自动联网" }, { value: "material", label: "仅用资料" }, { value: "web", label: "联网补充" },
 ] as const;
-
-function DockPopover({ label, icon, active = false, disabled, children }: {
-  label: string;
-  icon?: ReactNode;
-  active?: boolean;
-  disabled: boolean;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const reduceMotion = useReducedMotion();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const panelId = useId();
-  useLayoutEffect(() => {
-    const anchor = root.current;
-    const popover = panel.current;
-    const composer = anchor?.closest(".agent-composer");
-    if (!open || !anchor || !popover || !composer) return;
-
-    const align = () => {
-      const right = Math.min(composer.getBoundingClientRect().right, document.documentElement.clientWidth);
-      const left = anchor.getBoundingClientRect().left;
-      const width = popover.getBoundingClientRect().width;
-      popover.style.setProperty("--agent-dock-offset", `${Math.min(0, right - left - width)}px`);
-    };
-
-    align();
-    const resize = new ResizeObserver(align);
-    resize.observe(composer);
-    resize.observe(anchor);
-    return () => resize.disconnect();
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const clickOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", clickOutside);
-    return () => document.removeEventListener("pointerdown", clickOutside);
-  }, [open]);
-  return (
-    <div ref={root} className="relative min-w-0" onKeyDown={(event) => {
-      if (!open) return;
-      if (event.key === "Tab") {
-        requestAnimationFrame(() => {
-          if (!root.current?.contains(document.activeElement)) setOpen(false);
-        });
-      } else if (event.key === "Escape") {
-        event.stopPropagation();
-        setOpen(false);
-        trigger.current?.focus();
-      }
-    }}>
-      <button type="button" ref={trigger} aria-expanded={open} aria-controls={open ? panelId : undefined} disabled={disabled}
-        title={label}
-        className={`${attachmentPill} max-w-full aria-expanded:bg-active ${active
-          ? "agent-context-active bg-active text-accent"
-          : "text-muted hover:bg-surface hover:text-text"}`}
-        onClick={() => setOpen((value) => !value)}>
-        {icon}<span className="truncate">{label}</span><ChevronDown size={12} aria-hidden="true" className="shrink-0" />
-      </button>
-      <AnimatePresence>
-      {open && <motion.div ref={panel} id={panelId} className="agent-dock-popover rounded-panel border border-line bg-ground p-3 text-text shadow-float"
-        initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: reduceMotion ? 0 : 4, pointerEvents: "none" }} transition={uiSpring}>
-        {children}
-      </motion.div>}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function DockChoices<T extends string>({ title, value, choices, onChange, segmented = false }: {
-  title: string;
-  value: T;
-  choices: readonly { value: T; label: string }[];
-  onChange: (value: T) => void;
-  segmented?: boolean;
-}) {
-  const name = useId();
-  return (
-    <fieldset className="min-w-0">
-      <legend className="mb-1.5 text-[12px] font-medium text-muted">{title}</legend>
-      <div className={segmented ? "flex gap-1 rounded-control bg-surface p-1" : "flex flex-wrap gap-1"}>
-        {choices.map((option) => (
-          <label key={option.value} className={segmented ? "min-w-0 flex-1 cursor-pointer" : "cursor-pointer"}>
-            <input type="radio" name={name} value={option.value} checked={value === option.value}
-              onChange={() => onChange(option.value)} className="peer sr-only" />
-            <span
-              className={segmented
-                ? "flex min-h-7 items-center justify-center whitespace-nowrap rounded-control border border-transparent px-2 text-[12px] font-medium text-muted transition-colors hover:text-text peer-checked:border-line peer-checked:bg-ground peer-checked:text-text peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-accent"
-                : "flex min-h-8 items-center rounded-control px-2 text-[13px] hover:bg-surface peer-checked:bg-active peer-checked:text-accent peer-focus-visible:outline peer-focus-visible:outline-accent"
-              }
-            >
-              {option.label}
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 export function AgentComposer({
   sessionId,
@@ -316,7 +213,7 @@ export function AgentComposer({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         data-dragging={dragging}
-        className={`agent-composer-shell editorial-surface min-w-0 border border-line bg-ground ${!mobileToolsOpen && !hasAttachmentsOrContext ? "rounded-[24px] sm:rounded-panel" : ""}`}
+        className={`agent-composer-shell editorial-surface min-w-0 border border-[var(--composer-border)] bg-ground ${!mobileToolsOpen && !hasAttachmentsOrContext ? "rounded-[20px] sm:rounded-[12px]" : "rounded-[12px]"}`}
       >
         <input
           ref={fileInputRef}
@@ -332,13 +229,13 @@ export function AgentComposer({
         />
 
         {contextTokens.length > 0 && (
-          <ul aria-label="已选上下文" className="mx-3 mt-2 flex max-h-24 flex-wrap items-center gap-1 overflow-y-auto p-1 sm:mx-4">
+          <ul aria-label="已选上下文" className="mx-3 mt-2 flex max-h-24 flex-wrap items-center gap-1 overflow-y-auto p-0.5 sm:mx-3.5">
             {contextTokens.map(({ key, label, remove }) => (
-              <li key={key} className="agent-context-active flex min-w-0 max-w-full items-center gap-1 rounded-full bg-active pl-2 text-[13px] text-accent">
+              <li key={key} className="agent-context-active flex min-w-0 max-w-full items-center gap-1 rounded-full bg-[var(--sidebar-active)] pl-2 text-[12px] font-medium text-[var(--sidebar-active-text)]">
                 <span className="truncate" title={label}>{label}</span>
                 <button type="button" aria-label={`移除${label}`} disabled={disabled}
                   onClick={() => { remove(); textareaRef.current?.focus({ preventScroll: true }); }}
-                  className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-inherit hover:opacity-75 disabled:opacity-50">
+                  className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-inherit hover:opacity-75 disabled:opacity-50">
                   <X size={11} aria-hidden="true" />
                 </button>
               </li>
@@ -476,12 +373,12 @@ export function AgentComposer({
               }
             }}
           />
-          <div className={`peer-focus:[&_.agent-send-hint]:visible flex items-end gap-2 sm:mx-3 sm:px-0.5 sm:pb-1.5 sm:pt-1 ${
+          <div className={`peer-focus:[&_.agent-send-hint]:visible flex items-center justify-between gap-2 sm:mx-3 sm:border-t sm:border-rule/70 sm:px-0.5 sm:py-1.5 ${
             mobileToolsOpen ? "mx-2 px-0.5 pb-1.5 pt-1" : "order-3 shrink-0 pb-0.5 sm:mx-3"
           }`}>
             <div className={mobileToolsOpen
-              ? "grid min-w-0 flex-1 grid-cols-2 items-center gap-1.5 sm:flex sm:flex-wrap"
-              : "hidden min-w-0 flex-1 items-center gap-1.5 sm:flex sm:flex-wrap"
+              ? "grid min-w-0 flex-1 grid-cols-2 items-center gap-1 sm:flex sm:flex-wrap"
+              : "hidden min-w-0 flex-1 items-center gap-1 sm:flex sm:flex-wrap"
             }>
               {mobileToolsOpen && (
                 <button
@@ -495,103 +392,138 @@ export function AgentComposer({
                   <span>收起选项</span>
                 </button>
               )}
-            <DockPopover label={scope.length ? `${scope.length} 份资料` : "参考资料"} active={scope.length > 0} disabled={disabled}>
-              <p className="mb-2 text-[13px] text-muted">选择参考资料范围，留空时检索全部资料。</p>
-              <ScopeDocumentPicker documents={documents} value={scope} onChange={onScopeChange} disabled={disabled} />
-            </DockPopover>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  const next = draft.startsWith("/") ? draft : `/${draft}`;
+                  onDraftChange(next);
+                  syncTrigger(next, 1);
+                  requestAnimationFrame(() => {
+                    textareaRef.current?.focus();
+                    textareaRef.current?.setSelectionRange(1, 1);
+                  });
+                }}
+                title="快捷指令 (/)"
+                className={`${attachmentPill} text-muted hover:bg-surface hover:text-text`}
+              >
+                <span className="font-mono font-semibold text-accent">/</span>
+                <span>指令</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => fileInputRef.current?.click()}
-              title="添加或粘贴图片（Ctrl+V）"
-              className={`${attachmentPill} ${
-                images.length > 0
-                  ? "agent-context-active bg-active text-accent"
-                  : "text-muted hover:bg-surface hover:text-text"
-              }`}
-            >
-              <ImagePlus size={14} aria-hidden="true" className="shrink-0" />
-              <span className="tabular-nums truncate">{images.length > 0 ? `${images.length} 张图片` : "图片"}</span>
-            </button>
+              <DockPopover label={scope.length ? `@ ${scope.length} 份资料` : "@ 资料与学科"} active={scope.length > 0} disabled={disabled}>
+                <p className="mb-2 text-[13px] text-muted">选择参考资料范围，留空时检索全部资料。</p>
+                <ScopeDocumentPicker documents={documents} value={scope} onChange={onScopeChange} disabled={disabled} />
+              </DockPopover>
 
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={responseStyle === "visual"}
-              onClick={() => onResponseStyleChange(responseStyle === "visual" ? "auto" : "visual")}
-              title="勾选后本轮自动生成可交互演示画板"
-              className={`${attachmentPill} ${
-                responseStyle === "visual"
-                  ? "agent-context-active bg-active text-accent"
-                  : "text-muted hover:bg-surface hover:text-text"
-              }`}
-            >
-              <PenTool size={14} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">画图</span>
-            </button>
+              <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-rule sm:inline-block" />
 
-            <DockPopover label={modeLabel ?? responseLabel ?? thoughtLabel ?? "模式"} active={Boolean(modeLabel || responseLabel || thoughtLabel)}
-              icon={<Sparkles size={14} className="shrink-0" />} disabled={disabled}>
-              <div className="space-y-2.5">
-                <p className="text-[12px] leading-snug text-muted">
-                  AI 会根据你的语境自主判断回复形态，思考过程可按需展开
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => fileInputRef.current?.click()}
+                title="添加或粘贴图片（Ctrl+V）"
+                aria-label="添加图片"
+                className={`${attachmentPill} ${
+                  images.length > 0
+                    ? "agent-context-active bg-[var(--sidebar-active)] text-[var(--sidebar-active-text)]"
+                    : "text-muted hover:bg-surface hover:text-text"
+                }`}
+              >
+                <ImagePlus size={13} aria-hidden="true" className="shrink-0" />
+                {images.length > 0 && <span className="tabular-nums">{images.length}</span>}
+              </button>
+
+              <button
+                type="button"
+                disabled={disabled}
+                aria-pressed={responseStyle === "visual"}
+                onClick={() => onResponseStyleChange(responseStyle === "visual" ? "auto" : "visual")}
+                title="勾选后本轮自动生成可交互演示画板"
+                aria-label="画图演示"
+                className={`${attachmentPill} ${
+                  responseStyle === "visual"
+                    ? "agent-context-active bg-[var(--sidebar-active)] text-[var(--sidebar-active-text)]"
+                    : "text-muted hover:bg-surface hover:text-text"
+                }`}
+              >
+                <PenTool size={13} aria-hidden="true" className="shrink-0" />
+                {responseStyle === "visual" && <span>画图</span>}
+              </button>
+
+              <DockPopover
+                label={modeLabel ?? responseLabel ?? thoughtLabel ?? "模式"}
+                active={Boolean(modeLabel || responseLabel || thoughtLabel)}
+                icon={<Sparkles size={13} className="shrink-0" />}
+                disabled={disabled}
+              >
+                <div className="space-y-2.5">
+                  <p className="text-[12px] leading-snug text-muted">
+                    AI 会根据你的语境自主判断回复形态，思考过程可按需展开
+                  </p>
+                  <div className="border-t border-line/70 pt-2.5">
+                    <DockChoices segmented title="回答模式" value={answerMode} choices={CHAT_MODES} onChange={onAnswerModeChange} />
+                  </div>
+                  <div className="border-t border-line/70 pt-2.5">
+                    <DockChoices segmented title="回答风格" value={responseStyle} choices={responseOptions} onChange={onResponseStyleChange} />
+                  </div>
+                  <div className="border-t border-line/70 pt-2.5">
+                    <DockChoices segmented title="思考过程" value={thoughtDetail} choices={thoughtOptions} onChange={onThoughtDetailChange} />
+                  </div>
+                </div>
+              </DockPopover>
+
+              <DockPopover
+                label={webLabel ?? "联网"}
+                active={Boolean(webLabel)}
+                icon={<Globe size={13} className="shrink-0" />}
+                disabled={disabled}
+              >
+                <DockChoices title="联网策略" value={webMode} choices={webOptions} onChange={onWebModeChange} />
+                <p className={"mt-2 text-[13px] tabular-nums " + (exhausted ? "text-warning" : "text-muted")}>
+                  {unlimitedUsage ? "个人密钥 · 不限次" : `今日联网 ${usage.used} / ${usage.limit}`}
                 </p>
-                <div className="border-t border-line/70 pt-2.5">
-                  <DockChoices segmented title="回答模式" value={answerMode} choices={CHAT_MODES} onChange={onAnswerModeChange} />
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[12px]">
+                  <Link to="/settings?tab=llm" className="font-medium text-accent hover:underline">
+                    去设置配置 Tavily →
+                  </Link>
+                  <a
+                    href="https://app.tavily.com/home"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-muted hover:text-text hover:underline"
+                  >
+                    免费领 Key <ExternalLink size={11} aria-hidden="true" />
+                  </a>
                 </div>
-                <div className="border-t border-line/70 pt-2.5">
-                  <DockChoices segmented title="回答风格" value={responseStyle} choices={responseOptions} onChange={onResponseStyleChange} />
-                </div>
-                <div className="border-t border-line/70 pt-2.5">
-                  <DockChoices segmented title="思考过程" value={thoughtDetail} choices={thoughtOptions} onChange={onThoughtDetailChange} />
-                </div>
-              </div>
-            </DockPopover>
-            <DockPopover label={webLabel ?? "自动联网"} active={Boolean(webLabel)} icon={<Globe size={14} className="shrink-0" />} disabled={disabled}>
-              <DockChoices title="联网策略" value={webMode} choices={webOptions} onChange={onWebModeChange} />
-              <p className={"mt-2 text-[13px] tabular-nums " + (exhausted ? "text-warning" : "text-muted")}>
-                {unlimitedUsage ? "个人密钥 · 不限次" : `今日联网 ${usage.used} / ${usage.limit}`}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[12px]">
-                <Link to="/settings?tab=llm" className="font-medium text-accent hover:underline">
-                  去设置配置 Tavily →
-                </Link>
-                <a
-                  href="https://app.tavily.com/home"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-muted hover:text-text hover:underline"
-                >
-                  免费领 Key <ExternalLink size={11} aria-hidden="true" />
-                </a>
-              </div>
-            </DockPopover>
-          </div>
+              </DockPopover>
+            </div>
 
-          {draft.trim() && (
-            <span className="agent-send-hint invisible hidden shrink-0 self-center whitespace-nowrap text-[11px] text-muted">
-              Enter 发送 · Shift+Enter 换行
-            </span>
-          )}
-          <motion.button
-            type="button"
-            aria-label={sending ? "停止生成" : hasReading ? "正在读取图片" : "发送"}
-            disabled={!sending && !canSend}
-            onClick={sending ? onCancel : triggerSend}
-            whileTap={reduceMotion || (!sending && !canSend) ? undefined : { scale: 0.97 }}
-            transition={uiSpring}
-            className="relative grid h-9 min-h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-accent-ink after:absolute after:-inset-1 after:rounded-full after:content-[''] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <AnimatePresence initial={false}>
-              <motion.span key={sending ? "stop" : "send"} aria-hidden="true" className="col-start-1 row-start-1"
-                initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.86 }} animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.86 }} transition={uiSpring}>
-                {sending ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}
-              </motion.span>
-            </AnimatePresence>
-          </motion.button>
-        </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {draft.trim() && (
+                <span className="agent-send-hint invisible hidden shrink-0 self-center whitespace-nowrap text-[11px] text-muted">
+                  Enter 发送
+                </span>
+              )}
+              <motion.button
+                type="button"
+                aria-label={sending ? "停止生成" : hasReading ? "正在读取图片" : "发送"}
+                disabled={!sending && !canSend}
+                onClick={sending ? onCancel : triggerSend}
+                whileTap={reduceMotion || (!sending && !canSend) ? undefined : { scale: 0.96 }}
+                transition={uiSpring}
+                className="relative grid h-8 min-h-8 w-8 shrink-0 place-items-center rounded-[8px] bg-accent text-accent-ink after:absolute after:-inset-1 after:rounded-[10px] after:content-[''] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <AnimatePresence initial={false}>
+                  <motion.span key={sending ? "stop" : "send"} aria-hidden="true" className="col-start-1 row-start-1"
+                    initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.86 }} animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.86 }} transition={uiSpring}>
+                    {sending ? <Square size={14} fill="currentColor" /> : <ArrowUp size={16} />}
+                  </motion.span>
+                </AnimatePresence>
+              </motion.button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

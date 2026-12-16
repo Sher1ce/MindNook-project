@@ -338,11 +338,15 @@ export function RunActionCard({
     <div
       role="region"
       aria-label={`操作确认与执行记录：${titleText}`}
-      className={`my-3 overflow-hidden rounded-panel border bg-ground shadow-card ${
-        state === "pending" ? "border-cinnabar/45" : "border-line"
+      className={`my-3 overflow-hidden rounded-[10px] border border-line bg-ground shadow-card ${
+        state === "pending"
+          ? "border-l-[3px] border-l-cinnabar"
+          : state === "approved"
+            ? "border-l-[3px] border-l-accent"
+            : ""
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface/55 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3.5 py-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {isWorkspace ? (
             <FileDiff size={15} className={`shrink-0 ${state === "pending" ? "text-cinnabar" : "text-accent"}`} aria-hidden="true" />
@@ -357,7 +361,6 @@ export function RunActionCard({
               <span className="num">步骤 {activeStepNumber}/{stepsTotal}</span>
             </Badge>
           )}
-          {state === "pending" && <Badge tone="negative">待审批</Badge>}
           {state === "approved" && (
             <Badge tone="positive">
               <span className="inline-flex items-center gap-1">
@@ -371,7 +374,12 @@ export function RunActionCard({
           {state === "failed" && <Badge tone="negative">执行失败</Badge>}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {state === "pending" && (
+            <span className="inline-flex items-center rounded-full bg-[var(--cinnabar-soft)] px-2.5 py-0.5 text-[11px] font-medium text-cinnabar">
+              待确认 · 流中实时审批
+            </span>
+          )}
           {isWorkspace && workspaceUrl && (
             <Link
               to={workspaceUrl}
@@ -415,7 +423,7 @@ export function RunActionCard({
       )}
 
       {hasPreviewBody && expanded && (
-        <div className="max-h-56 overflow-y-auto border-b border-line bg-canvas/50 py-2">
+        <div className="mx-3.5 my-2.5 max-h-56 overflow-y-auto rounded-[8px] border border-rule bg-canvas py-2">
           {diff ? (
             <div className="font-mono text-[12px] leading-5">{renderDiffLines(diff)}</div>
           ) : (
@@ -529,8 +537,8 @@ export function RunActionCard({
               <Button variant="secondary" className="!min-h-8 !px-3 text-xs" disabled={busy || disabled} onClick={() => void handleConfirm("cancel")}>
                 <X size={13} aria-hidden="true" />取消
               </Button>
-              <Button className="!min-h-8 !bg-cinnabar !px-3 text-xs !text-cinnabar-ink hover:opacity-90" busy={busy} disabled={disabled} onClick={() => void handleConfirm("approve")}>
-                <CheckCircle2 size={13} aria-hidden="true" />确认修改
+              <Button className="!min-h-8 !bg-accent !px-3.5 text-xs !text-accent-ink hover:opacity-90" busy={busy} disabled={disabled} onClick={() => void handleConfirm("approve")}>
+                <CheckCircle2 size={13} aria-hidden="true" />批准执行
               </Button>
             </div>
           </>

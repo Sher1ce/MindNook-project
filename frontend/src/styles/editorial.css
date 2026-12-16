@@ -100,7 +100,7 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 .agent-composer-shell {
-  border-radius: calc(var(--radius-panel) + 6px);
+  border-radius: 12px;
   box-shadow: var(--shadow-composer);
   transition: border-color 160ms var(--ease-claude), box-shadow 180ms var(--ease-claude);
 }

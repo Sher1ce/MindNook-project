@@ -506,7 +506,11 @@ export default memo(function MarkdownAnswerBody({
               const appRoute = normalizeAppRoute(href);
               if (appRoute) return <AppRouteCard to={appRoute} label={extractText(children)} />;
               return href?.startsWith("#citation-") && citations.some((c) => c.index === Number(href.slice(10))) ? (
-                <button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 num align-super text-[13px] font-bold text-accent" onClick={() => setSelected(Number(href.slice(10)))}>
+                <button
+                  type="button"
+                  className="num mx-0.5 inline-flex items-center justify-center rounded-[4px] bg-[var(--sidebar-active)] px-1 py-0.5 align-baseline text-[11px] font-bold leading-none text-[var(--sidebar-active-text)] transition-[transform,opacity] duration-150 ease-out hover:opacity-85 active:scale-[0.96]"
+                  onClick={() => setSelected(Number(href.slice(10)))}
+                >
                   {children}
                 </button>
               ) : (
