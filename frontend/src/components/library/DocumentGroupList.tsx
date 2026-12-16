@@ -55,6 +55,7 @@ function MinimalRow({
   const { doc } = row;
   const isFailed = doc.status === "failed";
   const isProcessing = doc.status === "processing";
+  const isOcrPending = doc.ocr_status === "ocr_pending" || (doc.pending_pages?.length ?? 0) > 0;
   const hasWarning = row.anomalies.includes("warning");
   const hasDuplicate = row.anomalies.includes("duplicate");
   const typeLabel = SOURCE_TYPE_LABELS[doc.source_type] ?? doc.source_type.toUpperCase();
@@ -67,8 +68,8 @@ function MinimalRow({
   return (
     <li
       className={clsx(
-        "group/row flex min-w-0 items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-surface/65",
-        selected && "bg-active",
+        "list-hairline-row group/row flex min-w-0 items-center gap-3 px-3 py-3",
+        selected && "bg-accent-soft/60",
       )}
     >
       <input
@@ -101,7 +102,8 @@ function MinimalRow({
 
       <div className="flex shrink-0 items-center gap-2">
         {isFailed && <Badge tone="negative">解析失败</Badge>}
-        {isProcessing && <Badge tone="warning">处理中</Badge>}
+        {isProcessing && <Badge tone="accent">处理中</Badge>}
+        {!isFailed && !isProcessing && isOcrPending && <Badge tone="negative">待补扫</Badge>}
         {hasWarning && (
           <span title={doc.warnings?.slice(0, 2).join("；") || "存在可核对的解析异常"}>
             <Badge tone="warning">解析警告</Badge>
@@ -170,7 +172,7 @@ export function DocumentGroupList({
   const batchActive = selection.size > 0;
 
   return (
-    <ul className="divide-y divide-line overflow-hidden rounded-panel border border-line bg-ground">
+    <ul className="list-hairline bg-canvas">
       {flatItems.map(({ row, subjectName }) => (
         <MinimalRow
           key={row.doc.id}

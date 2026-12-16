@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { KnowledgePoint, KnowledgePrerequisite, MasteryOverview, MasteryWeak } from "../api/types";
 import { Button } from "../components/Button";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, PRACTICE_NAV } from "../components/DomainSubNav";
 import { Skeleton } from "../components/Skeleton";
 import { KnowledgeGraphView } from "../components/heatmap/KnowledgeGraphView";
 import { KnowledgeStageView } from "../components/heatmap/KnowledgeStageView";
@@ -73,6 +74,7 @@ export function KnowledgeHeatmapPage() {
 
   return (
     <>
+      <DomainSubNav label="练习与记忆导航" items={PRACTICE_NAV} />
       <PageHeader title="知识地图" secondaryActions={<Link to="/knowledge"
         className="inline-flex min-h-11 items-center text-sm font-medium text-accent">管理知识点</Link>} />
       {error ? (
@@ -93,8 +95,8 @@ export function KnowledgeHeatmapPage() {
         </section>
       ) : (
         <div className="min-w-0">
-          <div className="flex flex-col gap-2 border-b border-line bg-canvas pb-2 sm:flex-row sm:items-center sm:justify-between md:sticky md:top-0 md:z-10">
-            <div className="grid min-w-0 grid-cols-3 sm:flex" role="tablist" aria-label="知识地图视图">
+          <div className="flex flex-col gap-2 border-b border-rule bg-canvas pb-3 sm:flex-row sm:items-center sm:justify-between md:sticky md:top-0 md:z-10">
+            <div className="segmented-track min-w-0" role="tablist" aria-label="知识地图视图">
               {([
                 { key: "overview", label: "掌握分布" },
                 { key: "graph", label: "依赖关系" },
@@ -115,7 +117,7 @@ export function KnowledgeHeatmapPage() {
                       else next.set("view", tab.key);
                       return next;
                     }, { replace: true })}
-                    className={`min-h-11 border-b px-3 text-sm transition-colors sm:min-h-9 ${active ? "border-accent bg-active font-semibold text-text" : "border-transparent text-muted hover:bg-surface hover:text-text"}`}
+                    className="segmented-tab inline-flex h-8 items-center px-3 text-[13px] font-medium"
                   >
                     {tab.label}
                   </button>
@@ -145,7 +147,7 @@ export function KnowledgeHeatmapPage() {
             <h2 id="mastery-total-title" className="mb-2 text-sm font-semibold text-text">总览{subjectFilter && <span className="ml-2 font-normal text-muted">全部学科</span>}</h2>
             <MasteryTotals summary={overview.summary} weakPending={weak?.pending_learn_count ?? 0} />
             {points.length >= 500 && (
-              <p role="status" className="mt-3 rounded-row border border-line bg-surface px-3 py-2 text-xs text-muted">
+              <p role="status" className="mt-3 rounded-row border border-rule bg-right-pane px-3 py-2 text-xs text-muted">
                 当前图谱/明细按单次上限加载前 500 个知识点；如需按页查看全部知识点，请前往{" "}
                 <Link to="/knowledge" className="font-medium text-accent underline">管理知识点</Link>。
               </p>

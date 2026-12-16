@@ -28,25 +28,29 @@ export function SubjectTabs({ tab, setTab }: { tab: SubjectTab; setTab: (value: 
   return (
       <nav
         aria-label="学科内容分区"
-        className="mb-6 flex min-w-0 flex-wrap items-center gap-1 border-b border-line pb-2 sm:gap-2"
+        className="mb-6 flex min-w-0 flex-wrap items-center gap-2 border-b border-rule pb-3"
       >
-        {tabs.slice(0, 3).map(({ id, label, icon: Icon }) => (
-          <Button
-            key={id}
-            variant="ghost"
-            className={`min-h-11 shrink-0 !gap-1 !px-3 sm:!px-2 ${tab === id ? "bg-surface text-accent" : ""}`}
-            aria-current={tab === id ? "true" : undefined}
-            aria-controls={`subject-${id}`}
-            onClick={() => setTab(id)}
-          >
-            <Icon
-              size={16}
-              className="hidden shrink-0 sm:block"
-              aria-hidden="true"
-            />
-            {label}
-          </Button>
-        ))}
+        <div className="segmented-track" role="tablist" aria-label="学科常用分区">
+          {tabs.slice(0, 3).map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              aria-current={tab === id ? "true" : undefined}
+              aria-controls={`subject-${id}`}
+              onClick={() => setTab(id)}
+              className="segmented-tab inline-flex h-8 shrink-0 items-center gap-1.5 px-3 text-[13px] font-medium"
+            >
+              <Icon
+                size={14}
+                className="hidden shrink-0 sm:block"
+                aria-hidden="true"
+              />
+              {label}
+            </button>
+          ))}
+        </div>
         <ActionMenu triggerLabel={tab === "records" ? "更多 · 记录" : tab === "archives" ? "更多 · 归档" : "更多"} label={tab === "records" ? "更多：记录" : tab === "archives" ? "更多：归档" : "更多分区"}>
           {tabs.filter(({ id }) => id === "records" || id === "archives").map(({ id, label }) => <Button key={id} variant="ghost" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</Button>)}
         </ActionMenu>

@@ -15,7 +15,11 @@ export function PageTabs({ id, label, tabs }: {
     setParams(next);
   }
   return <>
-    <div role="tablist" aria-label={label} className="mb-6 flex gap-4 overflow-x-auto border-b border-line">
+    <div
+      role="tablist"
+      aria-label={label}
+      className="mb-6 inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[9px] bg-segment-track p-0.5"
+    >
       {tabs.map((tab, index) => <button key={tab.value} type="button" id={`${id}-tab-${tab.value}`} role="tab"
         aria-selected={active.value === tab.value} aria-controls={`${id}-panel-${tab.value}`} tabIndex={active.value === tab.value ? 0 : -1}
         onClick={() => select(tab.value)} onKeyDown={event => {
@@ -25,7 +29,7 @@ export function PageTabs({ id, label, tabs }: {
           event.preventDefault();
           select(tabs[target].value);
           document.getElementById(`${id}-tab-${tabs[target].value}`)?.focus();
-        }} className={`min-h-11 shrink-0 border-b-2 px-5 py-3 text-sm ${active.value === tab.value ? "border-text font-medium text-text" : "border-transparent text-muted"}`}>
+        }} className="segmented-tab min-h-8 shrink-0 px-3.5 py-1.5 text-[13px] font-medium">
         {tab.label}
       </button>)}
     </div>

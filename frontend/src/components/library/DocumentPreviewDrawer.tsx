@@ -130,9 +130,9 @@ export function DocumentPreviewDrawer({
       aria-modal="true"
       aria-label={`预览：${document.title}`}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
-      className={`fixed inset-0 z-40 flex justify-end bg-black/25 backdrop-blur-[1px] transition-opacity duration-[260ms] ${closing ? "opacity-0" : "animate-fade-in opacity-100"}`}
+      className={`fixed inset-0 z-40 flex justify-end bg-text/25 backdrop-blur-[1px] transition-opacity duration-[260ms] ${closing ? "opacity-0" : "animate-fade-in opacity-100"}`}
     >
-      <aside className={`${closing ? "animate-drawer-right-out" : "animate-drawer-right"} flex h-full w-full max-w-[560px] flex-col border-l border-line bg-ground shadow-float`}>
+      <aside className={`${closing ? "animate-drawer-right-out" : "animate-drawer-right"} flex h-full w-full max-w-[560px] flex-col border-l border-line bg-right-pane shadow-float`}>
         {/* 顶部标题区 */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0 flex-1">

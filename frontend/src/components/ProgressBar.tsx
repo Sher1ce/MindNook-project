@@ -22,12 +22,12 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
-      className={clsx("overflow-hidden rounded-control bg-surface", size === "sm" ? "h-1" : "h-1.5", className)}
+      className={clsx("overflow-hidden rounded-full bg-segment-track", size === "sm" ? "h-1" : "h-1.5", className)}
     >
       <div
         aria-hidden="true"
         className={clsx(
-          "h-full rounded-control transition-[width] duration-300 ease-out",
+          "h-full rounded-full transition-[width] duration-300 ease-out",
           tone === "positive" ? "bg-positive" : tone === "muted" ? "bg-control" : "bg-accent",
         )}
         style={{ width: `${percent}%` }}

@@ -170,8 +170,12 @@ export function LLMConfigPanel({
             <div className="text-xs text-muted">DeepSeek / OpenAI 兼容</div>
           </div>
           <input
-            type="password"
+            type="text"
             autoComplete="off"
+            spellCheck={false}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
             disabled={loading || saving}
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
@@ -308,8 +312,12 @@ export function LLMConfigPanel({
               </span>
               <div className="flex flex-wrap gap-2">
                 <input
-                  type="password"
+                  type="text"
                   autoComplete="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
                   disabled={loading || saving}
                   value={tavilyKey}
                   onChange={(event) => setTavilyKey(event.target.value)}

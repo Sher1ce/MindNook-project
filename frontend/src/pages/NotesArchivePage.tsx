@@ -9,6 +9,7 @@ import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { Skeleton } from "../components/Skeleton";
 import { SubjectMergeDialog } from "../components/SubjectMergeDialog";
 import { useToast } from "../components/Toast";
@@ -155,6 +156,7 @@ export function NotesArchivePage() {
 
   const archiveHeader = (
     <div className={tab === "workspace" ? "print:hidden" : undefined}>
+      <DomainSubNav label="资料与课程导航" items={MATERIALS_NAV} />
       <PageHeader
         title="学习档案"
         description={tab === "notes" ? "按课程整理的 AI 笔记草稿和定稿。" : "查看导出的试卷 Word/PDF、交互演示和本地暂存文件。"}
@@ -164,14 +166,14 @@ export function NotesArchivePage() {
           </Button>
         )}
       />
-      <nav aria-label="学习档案分栏" className="mb-4 grid w-full grid-cols-2 gap-1 rounded-control border border-line bg-ground p-1 sm:w-fit">
+      <nav aria-label="学习档案分栏" className="segmented-track mb-4">
         {ARCHIVE_TABS.map(({ key, label }) => {
           const params = new URLSearchParams(searchParams);
           params.set("tab", key);
           return (
             <Link key={key} to={{ search: `?${params.toString()}` }} aria-current={tab === key ? "page" : undefined}
-              className={clsx("flex min-h-10 items-center justify-center rounded-control border px-3 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-accent",
-                tab === key ? "border-line bg-active font-semibold text-text" : "border-transparent text-muted hover:bg-surface hover:text-text")}>
+              className={clsx("inline-flex h-8 items-center justify-center rounded-[7px] px-3.5 text-[13px] transition-colors",
+                tab === key ? "bg-canvas font-semibold text-accent shadow-card" : "font-medium text-muted hover:text-text")}>
               {label}
             </Link>
           );
@@ -199,12 +201,12 @@ export function NotesArchivePage() {
           <input aria-label="搜索笔记" className="w-full !pl-9" placeholder="搜索标题 / 摘要 / 要点…"
             value={q} onChange={(event) => setQ(event.target.value)} />
         </label>
-        <div className="flex min-w-0 items-center gap-1" role="group" aria-label="按状态筛选">
-          {STATUS_TABS.map((tab) => (
-            <button key={tab.key || "all"} type="button" aria-pressed={status === tab.key} onClick={() => setStatus(tab.key)}
-              className={clsx("inline-flex min-h-9 items-center rounded-control border px-3 text-[13px]",
-                status === tab.key ? "border-accent bg-active text-text" : "border-line bg-ground text-muted hover:border-control")}>
-              {tab.label}
+        <div className="segmented-track min-w-0" role="group" aria-label="按状态筛选">
+          {STATUS_TABS.map((item) => (
+            <button key={item.key || "all"} type="button" aria-pressed={status === item.key} onClick={() => setStatus(item.key)}
+              className={clsx("inline-flex h-8 items-center rounded-[7px] px-3 text-[13px] transition-colors",
+                status === item.key ? "bg-canvas font-semibold text-accent shadow-card" : "font-medium text-muted hover:text-text")}>
+              {item.label}
             </button>
           ))}
         </div>
@@ -273,7 +275,7 @@ export function NotesArchivePage() {
       {loading ? (
         <Skeleton rows={4} />
       ) : error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-cinnabar/40 bg-cinnabar-soft px-4 py-3 text-sm text-cinnabar">
           <p className="min-w-0 flex-1 break-words">{error}</p>
           <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
         </div>

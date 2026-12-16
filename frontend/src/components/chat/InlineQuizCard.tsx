@@ -80,14 +80,14 @@ export function InlineQuizCard({ source }: { source: string }) {
     <div
       role="region"
       aria-label={payload.title}
-      className="my-4 overflow-hidden rounded-panel border border-line bg-ground shadow-card"
+      className="my-4 overflow-hidden rounded-panel border border-source-border bg-ground"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-line bg-surface/55 px-4 py-3">
+      <div className="flex items-center justify-between gap-3 border-b border-rule bg-right-pane px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <HelpCircle size={15} className="shrink-0 text-accent" aria-hidden="true" />
           <span className="truncate text-sm font-semibold text-text">{payload.title}</span>
         </div>
-        <span className="shrink-0 rounded-pill border border-line bg-ground px-2.5 py-0.5 font-mono text-xs font-medium text-muted">
+        <span className="num shrink-0 rounded-control bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-soft-ink">
           {correctCount}/{total}
         </span>
       </div>
@@ -125,11 +125,11 @@ export function InlineQuizCard({ source }: { source: string }) {
                         showRight
                           ? "border-positive/45 bg-positive/10 text-text"
                           : showWrong
-                            ? "border-negative/45 bg-negative/10 text-text"
+                            ? "border-cinnabar/45 bg-cinnabar-soft text-text"
                             : isSelected
-                              ? "border-accent bg-accent/10 text-text"
+                              ? "border-accent bg-accent-soft text-text"
                               : isAnswered
-                                ? "border-line/60 bg-surface/20 text-muted"
+                                ? "border-rule bg-surface/30 text-muted"
                                 : "border-line bg-ground text-text hover:border-accent/60 hover:bg-surface/50"
                       }`}
                     >
@@ -137,8 +137,8 @@ export function InlineQuizCard({ source }: { source: string }) {
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold ${
                           isSelected
                             ? showWrong
-                              ? "border-negative bg-negative text-white"
-                              : "border-positive bg-positive text-white"
+                              ? "border-cinnabar bg-cinnabar text-cinnabar-ink"
+                              : "border-positive bg-positive text-accent-ink"
                             : showRight
                               ? "border-positive text-positive"
                               : "border-muted/50 text-muted"
@@ -156,10 +156,10 @@ export function InlineQuizCard({ source }: { source: string }) {
 
               {isAnswered && (
                 <div
-                  className={`ml-4 rounded-card border px-3 py-2 text-xs leading-5 ${
+                  className={`ml-4 rounded-row border px-3 py-2 text-xs leading-5 ${
                     isCorrect
                       ? "border-positive/30 bg-positive/5 text-text"
-                      : "border-negative/30 bg-negative/5 text-text"
+                      : "border-cinnabar/30 bg-cinnabar-soft text-text"
                   }`}
                 >
                   <div className="flex items-center gap-1.5 font-semibold">

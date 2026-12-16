@@ -350,15 +350,15 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
           </div>
 
           <div key={item.id} className="min-w-0 space-y-4">
-            <section aria-label="问题" className="rounded-panel border border-line bg-ground p-6">
+            <section aria-label="问题" className="rounded-panel border border-source-border bg-ground p-6">
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <Badge>{item.subject_name ?? "未分类"}</Badge>
-                <Badge>第 {safeIndex + 1} / {items.length} 题</Badge>
+                <Badge tone="accent">第 {safeIndex + 1} / {items.length} 题</Badge>
                 <span className="num text-xs text-muted">连续答对 {item.consecutive_correct ?? 0} 次</span>
                 {item.status === "mastered" && <Badge tone="positive">已掌握</Badge>}
               </div>
 
-              <div className="text-base font-medium leading-relaxed text-text">
+              <div className="prose-reading text-base font-medium leading-relaxed text-text">
                 <MarkdownAnswer content={item.stem} />
               </div>
 
@@ -374,7 +374,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
               )}
             </section>
 
-            <section aria-label={isTextEntry ? "作答区" : "备选项"} className="rounded-panel border border-line bg-ground p-5">
+            <section aria-label={isTextEntry ? "作答区" : "备选项"} className="rounded-panel border border-source-border bg-ground p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-text">{isTextEntry ? "作答区" : "备选项"}</h2>
                 {!feedback && (

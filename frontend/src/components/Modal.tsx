@@ -25,7 +25,7 @@ export function Modal({ title, onClose, children, compact = false }: { title: st
         e.preventDefault();
         onClose();
       }}
-      className={`app-modal ${compact ? "w-[min(420px,90vw)]" : "w-[min(720px,90vw)]"} rounded-panel border border-line bg-ground p-0 text-text shadow-float animate-panel-in backdrop:bg-black/30`}
+      className={`app-modal ${compact ? "w-[min(420px,90vw)]" : "w-[min(720px,90vw)]"} rounded-panel border border-source-border bg-ground p-0 text-text shadow-float animate-panel-in backdrop:bg-text/30`}
     >
       <div className="flex min-w-0 shrink-0 items-start justify-between gap-4 border-b border-line p-4 sm:p-6">
         <h2 id={titleId} className="min-w-0 break-words text-lg font-medium">{title}</h2>

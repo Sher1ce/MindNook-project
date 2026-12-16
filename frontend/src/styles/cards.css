@@ -62,8 +62,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .study-flip-scene:hover .study-flip-face[data-active="true"] {
-    border-color: var(--control-border);
-    box-shadow: var(--shadow-float);
+    border-color: var(--composer-border);
   }
   .study-flip-scene:hover .study-flip-back[data-active="true"] {
     border-color: color-mix(in srgb, var(--accent) 58%, var(--border));

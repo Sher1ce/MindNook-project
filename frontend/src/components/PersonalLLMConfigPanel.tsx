@@ -163,8 +163,12 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
               <label className="grid gap-2 py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
                 <span className="text-sm font-medium text-text">主模型 API 密钥</span>
                 <input
-                  type="password"
-                  autoComplete="new-password"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
                   maxLength={300}
                   value={fields.apiKey}
                   onChange={(event) => setFields({ ...fields, apiKey: event.target.value })}
@@ -236,8 +240,12 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                   </span>
                   <span className="block text-sm text-muted">{SEARCH_SOURCE_LABELS[config.tavily_effective_source]}</span>
                   <input
-                    type="password"
-                    autoComplete="new-password"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
                     maxLength={300}
                     value={fields.tavilyKey}
                     onChange={(event) => setFields({ ...fields, tavilyKey: event.target.value })}

@@ -7,6 +7,7 @@ import type {
   WisdomOverviewResponse,
 } from "../api/types";
 import { Button } from "../components/Button";
+import { DomainSubNav, PRACTICE_NAV } from "../components/DomainSubNav";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { AllMemoriesPanel } from "../components/wisdom/AllMemoriesPanel";
@@ -239,26 +240,23 @@ export function MemoriesPage() {
 
   return (
     <div className="space-y-5">
+      <DomainSubNav label="练习与记忆导航" items={PRACTICE_NAV} />
       {/* 顶栏克制单行：标题 + 轻量分段切换 + 学科切换器 + 右侧次按钮 */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line/60 pb-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3.5">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-medium tracking-tight text-text">智慧库</h1>
 
           <div
             role="tablist"
             aria-label="智慧库视图"
-            className="inline-flex items-center rounded-control border border-line/70 bg-surface/80 p-0.5"
+            className="segmented-track"
           >
             <button
               type="button"
               role="tab"
               aria-selected={viewTab === "spine"}
               onClick={() => switchTab("spine")}
-              className={`h-7 rounded-[6px] px-2.5 text-xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                viewTab === "spine"
-                  ? "bg-ground font-medium text-text shadow-xs"
-                  : "text-muted hover:text-text"
-              }`}
+              className="segmented-tab inline-flex h-7 items-center px-3 text-xs font-medium"
             >
               学科脉络
             </button>
@@ -267,11 +265,7 @@ export function MemoriesPage() {
               role="tab"
               aria-selected={viewTab === "memories"}
               onClick={() => switchTab("memories")}
-              className={`h-7 rounded-[6px] px-2.5 text-xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                viewTab === "memories"
-                  ? "bg-ground font-medium text-text shadow-xs"
-                  : "text-muted hover:text-text"
-              }`}
+              className="segmented-tab inline-flex h-7 items-center px-3 text-xs font-medium"
             >
               全部记忆
             </button>
@@ -280,11 +274,7 @@ export function MemoriesPage() {
               role="tab"
               aria-selected={viewTab === "portrait"}
               onClick={() => switchTab("portrait")}
-              className={`h-7 rounded-[6px] px-2.5 text-xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                viewTab === "portrait"
-                  ? "bg-ground font-medium text-text shadow-xs"
-                  : "text-muted hover:text-text"
-              }`}
+              className="segmented-tab inline-flex h-7 items-center px-3 text-xs font-medium"
             >
               AI 眼中的你
             </button>
@@ -294,7 +284,7 @@ export function MemoriesPage() {
             aria-label="切换学科"
             value={subjectId}
             onChange={(e) => handleSubjectChange(e.target.value)}
-            className="h-8 rounded-control border border-control bg-ground px-2.5 text-xs text-text"
+            className="h-8 rounded-control border border-composer-border bg-ground px-2.5 text-xs text-text"
           >
             <option value="">{viewTab === "spine" ? "默认学科" : "全部学科"}</option>
             {subjectOptions.map((s) => (
@@ -305,8 +295,8 @@ export function MemoriesPage() {
           </select>
 
           {viewTab === "spine" && (overview?.urgent_count ?? 0) > 0 && (
-            <span className="num inline-flex items-center gap-1.5 text-xs text-muted">
-              <span className="h-1.5 w-1.5 rounded-full bg-negative" aria-hidden="true" />
+            <span className="num inline-flex items-center gap-1.5 rounded-control bg-cinnabar-soft px-2 py-0.5 text-xs font-medium text-cinnabar">
+              <span className="h-1.5 w-1.5 rounded-full bg-cinnabar" aria-hidden="true" />
               {overview?.urgent_count} 项加急
             </span>
           )}
@@ -396,7 +386,7 @@ export function MemoriesPage() {
             </div>
           </div>
         ) : overviewError ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-cinnabar/40 bg-cinnabar-soft px-4 py-3 text-sm text-cinnabar">
             <span className="min-w-0 break-words">{overviewError}</span>
             <Button variant="secondary" onClick={() => void loadOverview(subjectId)}>重新加载</Button>
           </div>

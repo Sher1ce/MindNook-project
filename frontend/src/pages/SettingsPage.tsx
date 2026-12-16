@@ -210,7 +210,14 @@ export function SettingsPage() {
             type="search"
             name="settings-filter"
             autoComplete="off"
+            spellCheck={false}
+            readOnly
+            onFocus={(event) => {
+              event.currentTarget.readOnly = false;
+            }}
             data-lpignore="true"
+            data-1p-ignore="true"
+            data-bwignore="true"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="搜索设置…"
@@ -246,8 +253,8 @@ export function SettingsPage() {
                       onClick={() => selectSection(item.id)}
                       className={`flex min-h-10 w-full items-center justify-between gap-2.5 rounded-row px-2.5 py-1.5 text-left text-[13px] transition-colors ${
                         active
-                          ? "bg-active font-semibold text-text"
-                          : "text-muted hover:bg-ground/80 hover:text-text"
+                          ? "bg-accent-soft font-semibold text-accent-soft-ink"
+                          : "text-muted hover:bg-surface hover:text-text"
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -272,14 +279,14 @@ export function SettingsPage() {
         role="dialog"
         aria-modal="true"
         aria-label="设置"
-        className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 backdrop-blur-[2px] md:items-center md:p-6"
+        className="fixed inset-0 z-50 flex items-end justify-center bg-text/30 p-0 backdrop-blur-[2px] md:items-center md:p-6"
         onClick={(event) => {
           if (event.target === event.currentTarget) closeSettings();
         }}
       >
-        <div className="flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-ground shadow-2xl md:h-[min(86vh,760px)] md:max-w-[980px] md:flex-row md:rounded-2xl">
+        <div className="flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-source-border bg-canvas shadow-float md:h-[min(86vh,760px)] md:max-w-[980px] md:flex-row md:rounded-2xl">
           {(!mobile || showMobileList) && (
-            <aside className="flex h-full w-full shrink-0 flex-col border-b border-line bg-surface/65 md:w-[244px] md:border-b-0 md:border-r">
+            <aside className="flex h-full w-full shrink-0 flex-col border-b border-line bg-sidebar md:w-[244px] md:border-b-0 md:border-r">
               {mobile && (
                 <div className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
                   <span className="text-sm font-semibold text-text">设置</span>
@@ -298,8 +305,8 @@ export function SettingsPage() {
           )}
 
           {(!mobile || !showMobileList) && (
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground">
-              <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2.5 md:px-6">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
+              <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-rule px-4 py-2.5 md:px-6">
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   {mobile && (
                     <button

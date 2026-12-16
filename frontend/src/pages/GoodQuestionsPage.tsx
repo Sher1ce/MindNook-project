@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { GoodQuestion, GoodQuestionCategory, GoodQuestionScan, Subject } from "../api/types";
+import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { MathText } from "../components/MathText";
@@ -77,10 +78,23 @@ export function GoodQuestionsPage({ embedded = false }: { embedded?: boolean }) 
       secondaryActions={embedded ? <Button variant="secondary" busy={busy} disabled={loading} onClick={() => void scan()}>手动扫描</Button> : undefined}
     />
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <nav aria-label="好题分类" className="flex flex-wrap gap-2">
-        {categories.map(tab => <Button key={tab.value} variant="secondary" aria-pressed={category === tab.value}
-          disabled={busy} className={category === tab.value ? "!border-text !text-text" : "text-muted"}
-          onClick={() => setCategory(tab.value)}>{tab.label}</Button>)}
+      <nav aria-label="好题分类" className="segmented-track">
+        {categories.map(tab => (
+          <button
+            key={tab.value}
+            type="button"
+            aria-pressed={category === tab.value}
+            disabled={busy}
+            onClick={() => setCategory(tab.value)}
+            className={`inline-flex h-8 items-center rounded-[7px] px-3 text-[13px] transition-colors disabled:opacity-50 ${
+              category === tab.value
+                ? "bg-canvas font-semibold text-accent shadow-card"
+                : "font-medium text-muted hover:text-text"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </nav>
       <label className="flex items-center gap-2 text-sm text-muted">学科
         <select aria-label="好题学科" value={subject} disabled={busy} className="max-w-full" onChange={event => setSubject(event.target.value)}>
@@ -90,7 +104,7 @@ export function GoodQuestionsPage({ embedded = false }: { embedded?: boolean }) 
       </label>
     </div>
     {subjectError && <p role="alert" className="mb-4 text-sm text-negative">{subjectError} <Button variant="ghost" onClick={() => void loadSubjects()}>重试学科</Button></p>}
-    {scanResult && <section aria-label="扫描结果" className="mb-6 rounded-lg border border-line p-4 text-sm">
+    {scanResult && <section aria-label="扫描结果" className="mb-6 rounded-panel border border-line bg-right-pane p-4 text-sm">
       <p role="status">已扫描 {scanResult.scanned} 题，新增建议 {scanResult.suggested} 题</p>
       <p className="mt-2 text-muted">判定版本 {scanResult.version}。有效样本满 5 次后，错误率参与评分。</p>
       {scanResult.decisions.some(row => row.outcome === "skipped") && <details className="mt-2">
@@ -104,9 +118,12 @@ export function GoodQuestionsPage({ embedded = false }: { embedded?: boolean }) 
       <section aria-label="好题列表" className="space-y-4">
         {items.map(item => <Card key={item.id}>
           <article className="min-w-0 space-y-4">
-            <div className="flex flex-wrap justify-between gap-2 text-sm text-muted">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
               <span>{categories.find(tab => tab.value === item.category)?.label} · {subjects.find(s => s.id === item.subject_id)?.name ?? "未指定学科"}</span>
-              <span>{item.status === "accepted" ? "已采纳" : "待采纳"} · 综合分 {item.score.toFixed(2)}</span>
+              <div className="flex items-center gap-2">
+                <Badge tone={item.status === "accepted" ? "accent" : "neutral"}>{item.status === "accepted" ? "已采纳" : "待采纳"}</Badge>
+                <span className="num text-xs text-muted">综合分 {item.score.toFixed(2)}</span>
+              </div>
             </div>
             <h2 className="max-w-[68ch] break-words font-sans text-[15px] font-medium leading-relaxed text-text"><MathText content={item.stem} /></h2>
             <p className="whitespace-pre-wrap break-words text-sm text-muted">{item.reason}</p>

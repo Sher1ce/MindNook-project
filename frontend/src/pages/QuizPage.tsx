@@ -5,6 +5,7 @@ import { ApiError, api, examApi } from "../api/client";
 import type { Document, ExamEstimate, QuestionType, Quiz, QuizResult, QuizSummary } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { ProgressBar } from "../components/ProgressBar";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { Skeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
@@ -274,7 +275,10 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                   </span>
                   <span className="num">已作答 {completed} 题</span>
                 </div>
-                <progress className="h-2 w-full accent-accent" value={completed} max={questions.length} />
+                <ProgressBar
+                  value={questions.length ? (completed / questions.length) * 100 : 0}
+                  label="答题进度"
+                />
               </div>
             </>
           )}
@@ -354,22 +358,24 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
       ) : historyError ? (
         <EmptyState title="历史加载失败" action={<Button variant="secondary" onClick={() => void loadHistory()}>重试</Button>} />
       ) : history.length ? (
-        <div className="stagger-list space-y-2">
+        <ul className="stagger-list list-hairline">
           {history.map((item) => (
-            <Card key={item.id} className="flex items-center justify-between gap-3">
+            <li key={item.id} className="list-hairline-row flex items-center justify-between gap-3 px-2 py-3.5">
               <div className="min-w-0">
-                <p className="font-medium">{item.title}</p>
-                <p className="num mt-1 text-[13px] text-muted">
+                <p className="truncate font-medium text-text">{item.title}</p>
+                <p className="num mt-0.5 text-[13px] text-muted">
                   {new Date(item.created_at).toLocaleString("zh-CN")} · {item.question_count} 题 ·{" "}
-                  {item.last_score === null ? "未提交" : `${item.last_score} 分`}
+                  <span className={item.last_score !== null ? "font-medium text-accent" : undefined}>
+                    {item.last_score === null ? "未提交" : `${item.last_score} 分`}
+                  </span>
                 </p>
               </div>
               <Button variant="secondary" className="shrink-0 whitespace-nowrap" disabled={busy || examRunning} onClick={() => open(item.id)}>
                 查看
               </Button>
-            </Card>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
         <EmptyState
           title="还没有自测记录"

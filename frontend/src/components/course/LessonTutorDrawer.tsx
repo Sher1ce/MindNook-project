@@ -23,7 +23,7 @@ export function LessonTutorDrawer({ courseId, lessonId, lessonTitle, open, prese
       aria-label="本节 AI 助教"
       onClick={event => { if (open && event.target === event.currentTarget) onClose(); }}
       className={open
-        ? "fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 sm:items-center sm:p-4 xl:static xl:z-auto xl:block xl:min-w-0 xl:bg-transparent xl:p-0"
+        ? "fixed inset-0 z-50 flex items-end justify-center bg-text/30 p-0 sm:items-center sm:p-4 xl:static xl:z-auto xl:block xl:min-w-0 xl:bg-transparent xl:p-0"
         : "hidden min-w-0 xl:block"}
     >
       <div className={open

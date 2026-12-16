@@ -1,4 +1,5 @@
 import { Button } from "../components/Button";
+import { DomainSubNav, PRACTICE_NAV } from "../components/DomainSubNav";
 import { PageHeader } from "../components/PageHeader";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -18,10 +19,11 @@ export function EnglishPage() {
     }
   }, [tab, params, setParams]);
   return <>
+    <DomainSubNav label="练习与记忆导航" items={PRACTICE_NAV} />
     <PageHeader
       title="英语学习"
       segments={
-        <div role="tablist" aria-label="英语学习" className="inline-flex items-center gap-0.5 rounded-control bg-surface p-0.5 text-[13px]">
+        <div role="tablist" aria-label="英语学习" className="segmented-track text-[13px]">
           {([["words", "单词"], ["writing", "写作"]] as const).map(([value, label]) => (
             <button
               key={value}
@@ -34,9 +36,7 @@ export function EnglishPage() {
                 next.set("tab", value);
                 setParams(next);
               }}
-              className={`min-h-8 rounded-control px-3 transition-[background-color,color] duration-150 ${
-                tab === value ? "bg-ground font-medium text-text" : "text-muted hover:text-text"
-              }`}
+              className="segmented-tab inline-flex h-8 items-center px-3 font-medium"
             >
               {label}
             </button>

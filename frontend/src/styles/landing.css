@@ -7,7 +7,7 @@
   --landing-console-line: #3b3732;
   --landing-console-text: #f1eee7;
   --landing-console-muted: #b4ada2;
-  --landing-console-accent: #a8d1bc;
+  --landing-console-accent: #68A8C8;
   min-height: 100svh;
   background: var(--canvas);
   color: var(--text);
@@ -20,7 +20,7 @@
   --landing-console-line: #353d48;
   --landing-console-text: #f3f5f8;
   --landing-console-muted: #a3aebe;
-  --landing-console-accent: #6ee7b7;
+  --landing-console-accent: #68A8C8;
 }
 
 .landing-wrap {
@@ -418,9 +418,9 @@ html:has(.landing-auth-dialog[open]) { overflow: hidden; }
 .landing-auth-header { display: flex; min-height: 2.75rem; align-items: center; justify-content: space-between; gap: .5rem; }
 .landing-auth-card :is(h1, h2) { margin-top: .6rem; font: 400 clamp(1.8rem, 5vw, 2.6rem)/1.2 var(--landing-display); }
 .landing-auth-subtitle { margin-top: .3rem; color: var(--muted); }
-.landing-auth-modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .25rem; margin-block: .9rem; padding: .22rem; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--surface); }
-.landing-auth-modes button { min-height: 2.75rem; border: 1px solid transparent; border-radius: var(--radius-control); color: var(--muted); font-size: .875rem; }
-.landing-auth-modes button[aria-pressed="true"] { border-color: var(--border); background: var(--ground); color: var(--text); font-weight: 600; }
+.landing-auth-modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .2rem; margin-block: .9rem; padding: .2rem; border-radius: 9px; background: var(--segment-track); }
+.landing-auth-modes button { min-height: 2.5rem; border: 0; border-radius: 7px; color: var(--muted); font-size: .875rem; font-weight: 500; transition: background-color 140ms ease, color 140ms ease; }
+.landing-auth-modes button[aria-pressed="true"] { background: var(--canvas); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-card); }
 .landing-auth-fields { display: grid; gap: .6rem; }
 .landing-auth-fields label { display: block; font-size: .875rem; font-weight: 500; }
 .landing-auth-fields input { display: block; width: 100%; min-height: 2.75rem; margin-top: .22rem; font-size: 1rem; scroll-margin-block: 1rem; }
@@ -433,7 +433,7 @@ html:has(.landing-auth-dialog[open]) { overflow: hidden; }
 .landing-password-field { position: relative; margin-top: .22rem; }
 .landing-password-field input { margin-top: 0; padding-inline-end: 2.9rem !important; }
 .landing-password-field button { position: absolute; inset: 0 0 0 auto; width: 2.75rem; display: grid; place-items: center; }
-.landing-auth-error { margin-top: .65rem; color: var(--negative); overflow-wrap: anywhere; }
+.landing-auth-error { margin-top: .65rem; padding: .5rem .75rem; border-radius: var(--radius-control); border: 1px solid color-mix(in srgb, var(--cinnabar) 35%, transparent); background: var(--cinnabar-soft); color: var(--cinnabar); font-size: .875rem; overflow-wrap: anywhere; }
 .landing-auth-submit { width: 100%; margin-top: .95rem; }
 .landing-auth-privacy { display: flex; align-items: center; gap: .45rem; margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .8125rem; }
 .landing-auth-privacy svg { color: var(--accent); }

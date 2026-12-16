@@ -13,6 +13,7 @@ import { CourseWizardModal } from "../components/CourseWizardModal";
 import { currentGeneration, useCourseGeneration } from "../components/course/useCourseGeneration";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { useToast } from "../components/Toast";
 import { courseErrorMessage } from "../utils/courses";
 
@@ -93,13 +94,14 @@ export function CoursesPage() {
 
   return (
     <>
+      <DomainSubNav label="资料与课程导航" items={MATERIALS_NAV} />
       <PageHeader
         title="课程"
         description={headerDescription}
         primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
 
-      {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3">
+      {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-right-pane px-4 py-3">
         <p className="flex min-w-0 items-center gap-2 text-sm text-text">
           <CircleAlert size={16} className="shrink-0 text-warning" aria-hidden="true" />
           <span className="min-w-0">上一次生成的结果还没确认，可以沿用原请求恢复，不会重复创建。</span>

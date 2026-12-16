@@ -63,7 +63,7 @@ export const THEMES: readonly Theme[] = [
     darkSidebar: true,
     radius: "面板 8 / 行 6",
     displayFont: "无衬线 · 等宽数字",
-    swatch: { canvas: "#141413", ground: "#1B1B19", accent: "#68A8C8", text: "#F2F0EA", sidebar: "#10100F" },
+    swatch: { canvas: "#141413", ground: "#1C1B19", accent: "#68A8C8", text: "#F2F0EA", sidebar: "#10100F" },
     copy: {
       greeting: "深夜学习，也留一盏灯。",
       empty: "灯还亮着，先放一份资料再开始。",

@@ -507,7 +507,7 @@ export function LessonPage() {
           <div
             role="region"
             aria-label="课时进度操作"
-            className="lesson-sticky-actions sticky bottom-[calc(var(--mobile-bottom-nav-height,0px)+8px+env(safe-area-inset-bottom))] z-20 rounded-panel border border-line bg-ground/95 px-3.5 py-2.5 shadow-float backdrop-blur-sm sm:px-4 sm:py-3 md:bottom-4"
+            className="lesson-sticky-actions sticky bottom-[calc(var(--mobile-bottom-nav-height,0px)+8px+env(safe-area-inset-bottom))] z-20 rounded-panel border border-source-border bg-ground/95 px-3.5 py-2.5 shadow-card backdrop-blur-sm sm:px-4 sm:py-3 md:bottom-4"
           >
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <div className="min-w-0">
@@ -555,7 +555,7 @@ export function LessonPage() {
             <div
               role="region"
               aria-label="课后笔记归纳提示"
-              className="flex flex-col gap-3 rounded-panel border border-line bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-panel border border-line bg-right-pane px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <p className="text-sm text-text">本节学习已完成，需要现在归纳本节笔记吗？</p>
               <div className="flex flex-wrap items-center gap-2">

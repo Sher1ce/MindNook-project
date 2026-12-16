@@ -146,7 +146,7 @@ export function DocumentDetailPage() {
       </nav>
 
       {error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-ground px-4 py-3 text-sm text-negative">
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-panel border border-cinnabar/40 bg-cinnabar-soft px-4 py-3 text-sm text-cinnabar">
           <p className="min-w-0 flex-1 break-words">{error}</p>
           <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>重试</Button>
         </div>
@@ -156,7 +156,7 @@ export function DocumentDetailPage() {
         <div className={qaOpen ? "lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_400px]" : ""}>
           <div className="min-w-0 space-y-4">
             {(targetPage || targetChunk) && (
-              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-accent/30 bg-surface px-4 py-2.5 text-xs text-text">
+              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-accent/25 bg-accent-soft px-4 py-2.5 text-xs text-accent-soft-ink">
                 <span>
                   引用定位：
                   {targetPage ? `第 ${targetPage} 页` : ""}
@@ -185,14 +185,14 @@ export function DocumentDetailPage() {
             />
 
             {document.error && (
-              <p role="alert" className="flex items-start gap-2 rounded-panel border border-line bg-ground px-4 py-3 text-[13px] text-negative">
+              <p role="alert" className="flex items-start gap-2 rounded-panel border border-cinnabar/40 bg-cinnabar-soft px-4 py-3 text-[13px] text-cinnabar">
                 <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
                 <span className="min-w-0 break-words">{document.error}</span>
               </p>
             )}
 
             {/* L3：修复与整理，默认收起；删除走二次确认。 */}
-            <details className="rounded-panel border border-line bg-ground">
+            <details className="rounded-panel border border-line bg-right-pane">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-muted">
                 <span className="min-w-0 flex-1">修复与整理</span>
                 <span className="hidden text-muted sm:block">重解析 · 重建索引 · 移动 · 关联知识点 · 删除</span>
@@ -227,7 +227,7 @@ export function DocumentDetailPage() {
                 />
               </div>
               <div
-                className="fixed inset-0 z-40 flex justify-end bg-black/40 lg:hidden"
+                className="fixed inset-0 z-40 flex justify-end bg-text/30 lg:hidden"
                 onClick={() => setQaOpen(false)}
               >
                 <div

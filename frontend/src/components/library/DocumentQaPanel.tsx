@@ -188,7 +188,7 @@ export function DocumentQaPanel({
   return (
     <aside
       aria-label="当前资料伴读问答"
-      className="flex h-full min-h-[420px] flex-col overflow-hidden rounded-panel border border-line bg-ground lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)]"
+      className="flex h-full min-h-[420px] flex-col overflow-hidden rounded-panel border border-line bg-right-pane lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)]"
     >
       <header className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
         <div className="min-w-0">
@@ -264,7 +264,7 @@ export function DocumentQaPanel({
                     </span>
                   ) : null}
                   {entry.error && (
-                    <div role="alert" className="rounded-control border border-negative/30 bg-negative/5 px-2.5 py-2 text-xs text-negative">
+                    <div role="alert" className="rounded-control border border-cinnabar/35 bg-cinnabar-soft px-2.5 py-2 text-xs text-cinnabar">
                       {entry.error}
                     </div>
                   )}
@@ -275,8 +275,8 @@ export function DocumentQaPanel({
         )}
       </div>
 
-      <div className="border-t border-line bg-ground p-2.5">
-        <div className="flex items-end gap-2 rounded-control border border-control bg-canvas px-2.5 py-1.5 focus-within:border-accent">
+      <div className="border-t border-rule bg-right-pane p-2.5">
+        <div className="flex items-end gap-2 rounded-control border border-composer-border bg-ground px-2.5 py-1.5 focus-within:border-accent">
           <textarea
             ref={inputRef}
             rows={2}

@@ -1,5 +1,6 @@
 import { Badge } from "../components/Badge";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -197,36 +198,37 @@ export function OcrPage() {
     <option value="">未分类</option>
     {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.icon} {subject.name}</option>)}
   </>;
-  const modeButtonClass = "min-h-9 rounded-control px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:bg-active aria-pressed:font-medium aria-pressed:text-text";
+  const modeButtonClass = "inline-flex h-8 items-center rounded-[7px] px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:bg-canvas aria-pressed:font-semibold aria-pressed:text-accent aria-pressed:shadow-card";
 
   return (
     <>
-      <PageHeader title="识图" />
+      <DomainSubNav label="资料与课程导航" items={MATERIALS_NAV} />
+      <PageHeader title="识图" description="上传或粘贴题目、板书与公式截图，快速识别并入库提问" />
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-line py-2">
-          <span id="ocr-mode-label" className="text-sm text-muted">识别模式</span>
-          <div className="flex min-w-0 flex-wrap items-center gap-1" role="group" aria-labelledby="ocr-mode-label">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-rule py-2.5">
+          <span id="ocr-mode-label" className="text-[13px] text-muted">识别模式</span>
+          <div className="segmented-track min-w-0" role="group" aria-labelledby="ocr-mode-label">
             <button type="button" aria-pressed={ocrMode === "fast"} disabled={locked || recognizing}
-              onClick={() => setOcrMode("fast")} className={`${modeButtonClass} text-muted hover:bg-surface hover:text-text`}>
+              onClick={() => setOcrMode("fast")} className={`${modeButtonClass} font-medium text-muted hover:text-text`}>
               极速本地
             </button>
             <button type="button" aria-pressed={ocrMode === "vision"} disabled={locked || recognizing || !capabilities.vision_available}
               title={capabilities.vision_available ? `使用视觉模型：${capabilities.vision_model ?? "Vision"}` : "未配置 VISION_MODEL 环境变量，暂不可用"}
-              onClick={() => setOcrMode("vision")} className={`${modeButtonClass} text-muted hover:bg-surface hover:text-text`}>
+              onClick={() => setOcrMode("vision")} className={`${modeButtonClass} font-medium text-muted hover:text-text`}>
               公式高精度 (Vision){!capabilities.vision_available ? " · 未配置" : ""}
             </button>
           </div>
         </div>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <section aria-labelledby="ocr-image-title" className="min-w-0 border-b border-line pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
+          <section aria-labelledby="ocr-image-title" className="min-w-0 border-b border-rule pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
             <h2 id="ocr-image-title" className="mb-3 text-base font-semibold">选图</h2>
             <input ref={fileInput} aria-label="选择图片" type="file" accept={imageAccept} disabled={locked} className="hidden" onChange={(event) => {
               selectFile(event.target.files?.[0]);
               event.target.value = "";
             }} />
             <button type="button" aria-label={file ? "重新选择" : "上传图片"} aria-describedby="ocr-upload-help" disabled={locked}
-              className={`upload-zone flex min-h-36 w-full flex-col items-center justify-center gap-2 rounded-row border border-dashed px-3 py-4 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${drag ? "border-accent bg-active" : "border-control bg-surface"}`}
+              className={`upload-zone flex min-h-36 w-full flex-col items-center justify-center gap-2 rounded-panel border border-dashed px-3 py-5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${drag ? "border-accent bg-accent-soft" : "border-composer-border bg-right-pane"}`}
               onClick={() => fileInput.current?.click()}
               onDragOver={(event) => { event.preventDefault(); if (!operation.current) setDrag(true); }}
               onDragLeave={() => setDrag(false)}
@@ -267,7 +269,7 @@ export function OcrPage() {
                   </p>
                 )}
                 {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-warning">没有识别到文字，试试更清晰的截图或手动输入</p>}
-                {ocrFailed && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-negative">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
+                {ocrFailed && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-row border border-cinnabar/40 bg-cinnabar-soft px-3.5 py-2.5 text-sm text-cinnabar">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
               </div>
               <label className="block text-sm">识别文本（可编辑）
                 <textarea className="mt-2 min-h-56 w-full" value={text} disabled={recognizing || locked} onChange={(event) => setText(event.target.value)} placeholder="可在这里手动修正或输入文字" />
@@ -310,7 +312,7 @@ export function OcrPage() {
               <h3 className="font-medium">直接用这张图提问</h3>
               <label className="block text-sm">学科（可选）<select className="mt-2 w-full" value={questionSubjectId} disabled={locked} onChange={(event) => setQuestionSubjectId(event.target.value)}>{subjectOptions}</select></label>
               <label className="block text-sm">问题<textarea required className="mt-2 min-h-24 w-full" value={question} disabled={locked} onChange={(event) => setQuestion(event.target.value)} placeholder="例如：请解释图中这道题的解题步骤" /></label>
-              <Button type="submit" variant="secondary" busy={busy === "ask"} disabled={!file || recognizing || locked || !question.trim()}>直接用这张图提问</Button>
+              <Button type="submit" busy={busy === "ask"} disabled={!file || recognizing || locked || !question.trim()}>直接用这张图提问</Button>
             </form>
           </div>
           {saved && <p role="status" className="mt-4 text-sm text-positive">资料已保存。<Link to="/library" className="ml-2 underline">去资料库查看</Link></p>}

@@ -4,6 +4,7 @@ import { Layers, RotateCw } from "lucide-react";
 import { api } from "../api/client";
 import type { Card as NoteCard, Document } from "../api/types";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, PRACTICE_NAV } from "../components/DomainSubNav";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
@@ -107,18 +108,21 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <>
       {!embedded && (
-        <PageHeader
-          title="学习卡片"
-          description="提炼重点问答，翻面自测回忆"
-          secondaryActions={
-            <Link to="/knowledge" className="text-sm text-accent underline">
-              返回知识点
-            </Link>
-          }
-        />
+        <>
+          <DomainSubNav label="练习与记忆导航" items={PRACTICE_NAV} />
+          <PageHeader
+            title="学习卡片"
+            description="提炼重点问答，翻面自测回忆"
+            secondaryActions={
+              <Link to="/knowledge" className="text-sm text-accent underline">
+                返回知识点
+              </Link>
+            }
+          />
+        </>
       )}
 
-      <Card className="mb-5 p-4 sm:p-5">
+      <Card variant="subtle" className="mb-5 p-4 sm:p-5">
         <div ref={form}>
           <form
             onSubmit={(e) => {

@@ -57,16 +57,16 @@ export function DocumentContent({
   const unknownCount = useMemo(() => (text.match(/⟦\?⟧/g) ?? []).length, [text]);
 
   return (
-    <section aria-labelledby="content-title" className="rounded-panel border border-line bg-ground p-4">
+    <section aria-labelledby="content-title" className="rounded-panel border border-source-border bg-ground p-5">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h2 id="content-title" className="min-w-0 flex-1 text-sm font-medium text-text">内容</h2>
-        <div role="tablist" aria-label="内容视图" className="flex min-w-0 items-center gap-1">
+        <div role="tablist" aria-label="内容视图" className="segmented-track min-w-0">
           <button
             type="button"
             role="tab"
             aria-selected={tab === "clean"}
             onClick={() => { userPickedTab.current = true; setTab("clean"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
-            className={`inline-flex min-h-9 items-center rounded-control border px-3 text-[13px] ${tab === "clean" ? "border-accent bg-active text-text" : "border-line bg-ground text-muted hover:border-control"}`}
+            className="segmented-tab inline-flex h-8 items-center px-3 text-[13px] font-medium"
           >
             净化后
           </button>
@@ -75,7 +75,7 @@ export function DocumentContent({
             role="tab"
             aria-selected={tab === "raw"}
             onClick={() => { userPickedTab.current = true; setTab("raw"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
-            className={`inline-flex min-h-9 items-center rounded-control border px-3 text-[13px] ${tab === "raw" ? "border-accent bg-active text-text" : "border-line bg-ground text-muted hover:border-control"}`}
+            className="segmented-tab inline-flex h-8 items-center px-3 text-[13px] font-medium"
           >
             原文
           </button>
@@ -93,12 +93,12 @@ export function DocumentContent({
         {loading ? (
           <div role="status" aria-label="正在加载正文"><Skeleton rows={4} /></div>
         ) : error ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-negative/40 bg-surface px-4 py-3 text-sm text-negative">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-cinnabar/40 bg-cinnabar-soft px-4 py-3 text-sm text-cinnabar">
             <span className="min-w-0 break-words">{error}</span>
             {onRetry && <Button variant="secondary" onClick={onRetry}>重试加载正文</Button>}
           </div>
         ) : tab === "clean" && !hasClean ? (
-          <div className="flex items-start gap-2 rounded-row bg-surface px-4 py-3 text-[13px] leading-6 text-muted">
+          <div className="flex items-start gap-2 rounded-row border border-rule bg-right-pane px-4 py-3 text-[13px] leading-6 text-muted">
             <FileWarning size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
             <span className="min-w-0 break-words">
               这份资料还没有净化稿（老数据未回填清洗层）。先看「原文」；等后端回填后这里会自动显示净化正文。
@@ -106,13 +106,13 @@ export function DocumentContent({
           </div>
         ) : tab === "clean" ? (
           // 净化正文按段落交给 Markdown 渲染（结构化，不直出原始长文）
-          <div className="space-y-3">
+          <div className="prose-reading space-y-3">
             {shown.map((block, index) => (
               <div key={index} className="min-w-0"><MarkdownAnswer content={block} /></div>
             ))}
           </div>
         ) : (
-          <RawBlocks blocks={shown} />
+          <div className="prose-reading"><RawBlocks blocks={shown} /></div>
         )}
       </div>
 

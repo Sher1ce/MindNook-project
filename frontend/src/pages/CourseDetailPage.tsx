@@ -210,7 +210,7 @@ export function CourseDetailPage() {
               )}
             </div>
             <p className="mt-4 flex items-baseline gap-2">
-              <span className="num text-[32px] font-normal leading-none text-text">{percent}%</span>
+              <span className="num text-[32px] font-medium leading-none text-accent">{percent}%</span>
               <span className="text-sm text-muted">总进度</span>
             </p>
             <ProgressBar
@@ -246,14 +246,14 @@ export function CourseDetailPage() {
         </div>
       </Card>
 
-      {v4 && <Card className="mb-6 space-y-2" aria-label="讲义生成">
+      {v4 && <Card variant="subtle" className="mb-6 space-y-2" aria-label="讲义生成">
         <CourseGenerationProgress counts={generation?.counts ?? courseGenerationCounts(course)} total={total} />
         <GenerationQuery error={results[courseId]?.error} onRefresh={() => refreshGeneration()} />
       </Card>}
 
       {(course.bootstrap_meta?.scope_boundary || course.bootstrap_meta?.coverage_gaps?.length
         || course.source_document_ids.length > 0 || course.bootstrap_meta?.degraded || course.bootstrap_meta?.partial_fallback) && (
-        <details className="mb-6 rounded-row border border-line bg-ground px-4 py-3 text-sm">
+        <details className="mb-6 rounded-panel border border-line bg-right-pane px-4 py-3 text-sm">
           <summary className="cursor-pointer py-1 font-medium">
             课程依据
             {(course.bootstrap_meta?.degraded || course.bootstrap_meta?.partial_fallback) && (

@@ -27,20 +27,28 @@ export function PracticeEntryCards({ tab, onSelect }: { tab: string; onSelect: (
           type="button"
           aria-current={active ? "true" : undefined}
           onClick={() => onSelect(value)}
-          className={`flex min-w-0 flex-col items-start gap-1 rounded-row border p-3 text-left transition-colors ${
-            active ? "border-accent bg-active" : value === "quiz" ? "border-line bg-surface hover:border-accent" : "border-line bg-ground hover:bg-surface"
+          className={`flex min-w-0 flex-col items-start gap-1 rounded-panel border p-3.5 text-left transition-colors ${
+            active
+              ? "border-accent bg-accent-soft/65"
+              : "border-line bg-right-pane hover:border-composer-border hover:bg-ground"
           }`}
         >
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Icon size={17} aria-hidden="true" className={active || value === "quiz" ? "text-accent" : "text-muted"} />
-            <span className="text-sm font-semibold text-text">{label}</span>
+            <Icon size={16} aria-hidden="true" className={active ? "text-accent" : "text-muted"} />
+            <span className={`text-sm font-semibold ${active ? "text-accent" : "text-text"}`}>{label}</span>
             {count != null && count > 0 && (
-              <span className="num rounded-control bg-accent px-1.5 text-[13px] font-medium text-accent-ink">
+              <span
+                className={`num rounded-control px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                  value === "review"
+                    ? "bg-cinnabar-soft text-cinnabar"
+                    : "bg-accent text-accent-ink"
+                }`}
+              >
                 {count}<span className="sr-only"> 项待办</span>
               </span>
             )}
           </span>
-          <span className="text-[13px] text-muted">{hint}</span>
+          <span className="text-[12px] text-muted">{hint}</span>
         </button>
       ))}
     </nav>

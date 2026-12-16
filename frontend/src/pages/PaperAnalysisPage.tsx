@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { PaperAnalysis, PaperChecks, Subject } from "../api/types";
 import { Button } from "../components/Button";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { Skeleton } from "../components/Skeleton";
 import { MarkdownAnswer } from "../components/MarkdownAnswer";
 import { paperNote, paperSections, paperSourceLink } from "../utils/papers";
@@ -101,14 +102,15 @@ function PaperAnalysisResult() {
     finally { setBusy(null); }
   }
   return <>
+    <DomainSubNav label="资料与课程导航" items={MATERIALS_NAV} />
     <PageHeader title="论文研究" description={paper?.title}
       backTo="/library"
       primaryAction={<Button onClick={() => setImportOpen(true)}>导入论文</Button>}
       segments={
-        <nav aria-label="论文研究" className="inline-flex flex-wrap items-center gap-0.5 rounded-control bg-surface p-0.5 text-[13px]">
-          <Link aria-current="page" to="/papers" className="inline-flex min-h-8 items-center rounded-control bg-ground px-2.5 font-medium text-text shadow-card">分析</Link>
-          <Link to="/papers/compare" className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">对比</Link>
-          <button type="button" onClick={() => setPacksOpen(true)} className="inline-flex min-h-8 items-center rounded-control px-2.5 text-muted transition-colors hover:text-text">知识包</button>
+        <nav aria-label="论文研究" className="segmented-track text-[13px]">
+          <Link aria-current="page" to="/papers" className="inline-flex h-8 items-center rounded-[7px] bg-canvas px-3 font-semibold text-accent shadow-card">分析</Link>
+          <Link to="/papers/compare" className="inline-flex h-8 items-center rounded-[7px] px-3 font-medium text-muted transition-colors hover:text-text">对比</Link>
+          <button type="button" onClick={() => setPacksOpen(true)} className="inline-flex h-8 items-center rounded-[7px] px-3 font-medium text-muted transition-colors hover:text-text">知识包</button>
         </nav>
       }
       overflowActions={<PaperCompareActions paper={paper} />} />

@@ -20,6 +20,7 @@ import { LargeUploadDialog } from "../components/library/LargeUploadDialog";
 import { ParseQueueModal } from "../components/library/ParseQueueModal";
 import { AutoOrganizeModal } from "../components/library/AutoOrganizeModal";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { Skeleton } from "../components/Skeleton";
 import { Spinner } from "../components/Spinner";
 import { EmptyState } from "../components/EmptyState";
@@ -269,6 +270,7 @@ export function LibraryPage() {
         if (files.length) void uploadFiles(files);
       }} />
       {requestedDocument && <p role="status" className="mb-4 text-sm text-muted">正在打开资料详情…</p>}
+      <DomainSubNav label="资料与课程导航" items={MATERIALS_NAV} />
       <PageHeader
         title="资料库"
         description={`${scopeLabel} · ${visibleDocs.length} 份`}
@@ -336,7 +338,7 @@ export function LibraryPage() {
         }
         if (item.phase === "failed") {
           return (
-            <div key={doc.id} role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-negative/40 bg-ground px-3.5 py-2.5 text-sm text-negative">
+            <div key={doc.id} role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-cinnabar/40 bg-cinnabar-soft px-3.5 py-2.5 text-sm text-cinnabar">
               <span className="min-w-0 flex-1 break-words">
                 <strong className="font-medium">{doc.title}</strong>：{item.error || "后台解析失败，请重试"}
               </span>
@@ -400,7 +402,7 @@ export function LibraryPage() {
           <Button variant="secondary" disabled={busy} onClick={() => void uploadFiles([failure.file])}>重试上传</Button>
         </div>)}
       </section>}
-      <div role="toolbar" aria-label="资料库工具栏" className="mb-3 flex flex-wrap items-center gap-2 rounded-panel border border-line bg-ground px-3 py-2">
+      <div role="toolbar" aria-label="资料库工具栏" className="mb-3 flex flex-wrap items-center gap-2 rounded-panel border border-source-border bg-ground px-3 py-2">
         <label className="relative min-w-[180px] flex-1">
           <Search size={15} className="absolute left-3 top-2.5 text-muted" aria-hidden="true" />
           <input

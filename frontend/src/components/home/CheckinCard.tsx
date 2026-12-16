@@ -23,13 +23,13 @@ function drawPosterPng(poster: CheckinPoster): string | null {
   if (!ctx) return null;
 
   const grad = ctx.createLinearGradient(0, 0, 960, 1200);
-  grad.addColorStop(0, "#184d27");
-  grad.addColorStop(0.55, "#1f6132");
-  grad.addColorStop(1, "#133a1e");
+  grad.addColorStop(0, "#1E4E68");
+  grad.addColorStop(0.55, "#255D7A");
+  grad.addColorStop(1, "#163B4F");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 960, 1200);
 
-  ctx.fillStyle = "rgba(255,255,255,0.06)";
+  ctx.fillStyle = "rgba(250,249,246,0.06)";
   ctx.beginPath();
   ctx.arc(840, 140, 210, 0, Math.PI * 2);
   ctx.fill();
@@ -37,25 +37,25 @@ function drawPosterPng(poster: CheckinPoster): string | null {
   ctx.arc(110, 1080, 170, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = "rgba(255,255,255,0.96)";
+  ctx.fillStyle = "#FAF9F6";
   ctx.beginPath();
   ctx.roundRect(56, 56, 848, 1088, 36);
   ctx.fill();
 
-  ctx.fillStyle = "#14801b";
+  ctx.fillStyle = "#1E4E68";
   ctx.font = "600 28px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   ctx.fillText("MindNook · 学习打卡周报", 104, 134);
 
-  ctx.fillStyle = "#637259";
+  ctx.fillStyle = "#66635B";
   ctx.font = "400 22px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   ctx.fillText(`${poster.since} — ${poster.until}`, 104, 174);
 
-  ctx.fillStyle = "#1f241b";
+  ctx.fillStyle = "#1A1A18";
   ctx.font = "700 84px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   ctx.fillText(`${poster.current_streak}`, 104, 294);
   const streakWidth = ctx.measureText(`${poster.current_streak}`).width;
   ctx.font = "500 28px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
-  ctx.fillStyle = "#515f47";
+  ctx.fillStyle = "#66635B";
   ctx.fillText("天连续学习", 118 + streakWidth, 286);
 
   const metrics: [string, string][] = [
@@ -69,30 +69,30 @@ function drawPosterPng(poster: CheckinPoster): string | null {
     const row = Math.floor(idx / 2);
     const x = 104 + col * 384;
     const y = 348 + row * 144;
-    ctx.fillStyle = "#f2f7ec";
+    ctx.fillStyle = "#F3F1EB";
     ctx.beginPath();
     ctx.roundRect(x, y, 360, 120, 20);
     ctx.fill();
-    ctx.fillStyle = "#515f47";
+    ctx.fillStyle = "#66635B";
     ctx.font = "500 22px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
     ctx.fillText(label, x + 28, y + 46);
-    ctx.fillStyle = "#1f241b";
+    ctx.fillStyle = "#1A1A18";
     ctx.font = "700 38px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
     ctx.fillText(val, x + 28, y + 96);
   });
 
-  ctx.fillStyle = "#515f47";
+  ctx.fillStyle = "#66635B";
   ctx.font = "600 22px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   ctx.fillText("近 7 天节奏", 104, 680);
   const days = (poster.calendar ?? []).slice(-7);
   days.forEach((day, i) => {
     const x = 104 + i * 108;
     const y = 706;
-    ctx.fillStyle = day.checked_in ? "#14801b" : "#e5eee0";
+    ctx.fillStyle = day.checked_in ? "#1E4E68" : "#EAE6DD";
     ctx.beginPath();
     ctx.roundRect(x, y, 88, 88, 20);
     ctx.fill();
-    ctx.fillStyle = day.checked_in ? "#ffffff" : "#6b7962";
+    ctx.fillStyle = day.checked_in ? "#FAF9F6" : "#66635B";
     ctx.font = "600 24px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(`周${dayLabel(day.date)}`, x + 44, y + 52);
@@ -100,11 +100,11 @@ function drawPosterPng(poster: CheckinPoster): string | null {
   ctx.textAlign = "left";
 
   const quote = poster.highlight_quote || "把零散的资料，沉淀成真正掌握的知识。";
-  ctx.fillStyle = "#eff5e7";
+  ctx.fillStyle = "#F1EFE9";
   ctx.beginPath();
   ctx.roundRect(104, 838, 752, 164, 22);
   ctx.fill();
-  ctx.fillStyle = "#1f241b";
+  ctx.fillStyle = "#1A1A18";
   ctx.font = "500 25px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   const maxChars = 24;
   const line1 = quote.slice(0, maxChars);
@@ -112,7 +112,7 @@ function drawPosterPng(poster: CheckinPoster): string | null {
   ctx.fillText(`“${line1}${line2 ? "" : "”"}`, 136, 902);
   if (line2) ctx.fillText(`${line2}”`, 136, 944);
 
-  ctx.fillStyle = "#7a8970";
+  ctx.fillStyle = "#66635B";
   ctx.font = "400 20px 'Instrument Sans', 'Microsoft YaHei', sans-serif";
   ctx.fillText("mindnook.cn · 你的专属 AI 学习空间", 104, 1088);
   return canvas.toDataURL("image/png");

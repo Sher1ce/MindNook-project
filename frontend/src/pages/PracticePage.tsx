@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { DomainSubNav, PRACTICE_NAV } from "../components/DomainSubNav";
 import { PracticeEntryCards } from "../components/practice/PracticeEntryCards";
 import { Skeleton } from "../components/Skeleton";
 import { TodayPage } from "./TodayPage";
@@ -283,6 +284,7 @@ const planTabs = [
 function PracticeNavigation({ tab, onSelect }: { tab: string; onSelect: (value: string) => void }) {
   return (
     <>
+      <DomainSubNav label="练习与记忆导航" items={PRACTICE_NAV} />
       <PageHeader
         title="巩固自测"
         description="检验掌握程度，复习错题和到期任务"
@@ -298,20 +300,24 @@ function PracticeSubnav({ tab, onSelect }: { tab: string; onSelect: (value: stri
   const tabs = inQuestions ? questionTabs : planTabs;
   if (!tabs.some(({ value }) => value === tab)) return null;
   return (
-    <nav aria-label={inQuestions ? "错题与好题" : "复习计划"} className="mb-4 flex flex-wrap gap-1 border-b border-line">
-      {tabs.map(({ value, label }) => (
-        <button
-          key={value}
-          type="button"
-          aria-current={tab === value ? "page" : undefined}
-          onClick={() => onSelect(value)}
-          className={`min-h-10 border-b-2 px-3 text-sm transition-colors ${
-            tab === value ? "border-accent font-semibold text-text" : "border-transparent text-muted hover:bg-surface hover:text-text"
-          }`}
-        >
-          {label}
-        </button>
-      ))}
+    <nav aria-label={inQuestions ? "错题与好题" : "复习计划"} className="mb-4">
+      <div className="segmented-track">
+        {tabs.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-current={tab === value ? "page" : undefined}
+            onClick={() => onSelect(value)}
+            className={`inline-flex h-8 items-center rounded-[7px] px-3.5 text-[13px] transition-colors ${
+              tab === value
+                ? "bg-canvas font-semibold text-accent shadow-card"
+                : "font-medium text-muted hover:text-text"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
     </nav>
   );
 }
