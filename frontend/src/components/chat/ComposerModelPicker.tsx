@@ -29,8 +29,8 @@ function presetsForBaseUrl(baseUrl: string, currentModel: string, fastModel: str
           { id: "o3-mini", label: "o3-mini", tag: "推理" },
         ]
       : [
-          { id: "deepseek-chat", label: "DeepSeek V3", tag: "极速对话" },
-          { id: "deepseek-reasoner", label: "DeepSeek R1", tag: "深度推理" },
+          { id: "deepseek-chat", label: "deepseek-chat", tag: "标准对话" },
+          { id: "deepseek-reasoner", label: "deepseek-reasoner", tag: "深度推理" },
         ];
   const seen = new Set(base.map((p) => p.id));
   const extras: ModelPreset[] = [];
@@ -47,8 +47,6 @@ function presetsForBaseUrl(baseUrl: string, currentModel: string, fastModel: str
 
 function formatPillLabel(model: string, source: string): string {
   if (!model && source === "none") return "未配置模型";
-  if (model === "deepseek-reasoner") return "DeepSeek R1";
-  if (model === "deepseek-chat") return "DeepSeek V3";
   return model || "默认模型";
 }
 
