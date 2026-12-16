@@ -1,48 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronDown, Cpu, Search, Settings2 } from "lucide-react";
+import { Check, ChevronDown, Cpu, RefreshCw, Search, Settings2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { api } from "../../api/client";
-import type { ThoughtDetail, UserLLMConfig } from "../../api/types";
+import type { AvailableModelsOut, ThoughtDetail, UserLLMConfig } from "../../api/types";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../Toast";
 import { uiSpring } from "./motion";
 
-interface ModelPreset {
+interface ModelOption {
   id: string;
   label: string;
   tag?: string;
 }
 
-function presetsForBaseUrl(baseUrl: string, currentModel: string, fastModel: string): ModelPreset[] {
-  const lower = baseUrl.toLowerCase();
-  const base: ModelPreset[] = lower.includes("bigmodel") || lower.includes("zhipu")
-    ? [
-        { id: "glm-4-flash", label: "GLM-4-Flash", tag: "免费快模型" },
-        { id: "glm-4-plus", label: "GLM-4-Plus", tag: "旗舰" },
-        { id: "glm-z1-flash", label: "GLM-Z1-Flash", tag: "推理" },
-      ]
-    : lower.includes("openai.com")
-      ? [
-          { id: "gpt-4o-mini", label: "GPT-4o mini", tag: "轻量" },
-          { id: "gpt-4o", label: "GPT-4o", tag: "通用" },
-          { id: "o3-mini", label: "o3-mini", tag: "推理" },
-        ]
-      : [
-          { id: "deepseek-chat", label: "deepseek-chat", tag: "标准对话" },
-          { id: "deepseek-reasoner", label: "deepseek-reasoner", tag: "深度推理" },
-        ];
-  const seen = new Set(base.map((p) => p.id));
-  const extras: ModelPreset[] = [];
-  if (currentModel && !seen.has(currentModel)) {
-    seen.add(currentModel);
-    extras.push({ id: currentModel, label: currentModel, tag: "当前" });
-  }
-  if (fastModel && !seen.has(fastModel)) {
-    seen.add(fastModel);
-    extras.push({ id: fastModel, label: fastModel, tag: "快模型" });
-  }
-  return [...extras, ...base];
+function modelTag(id: string, currentModel: string, fastModel: string): string | undefined {
+  if (id === currentModel) return "当前";
+  if (id === fastModel) return "快模型";
+  if (id.includes("reasoner") || id.includes("r1")) return "深度推理";
+  if (id.includes("flash") || id.includes("mini")) return "轻量";
+  return undefined;
 }
 
 function formatPillLabel(model: string, source: string): string {
@@ -66,21 +43,29 @@ export function ComposerModelPicker({
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [probing, setProbing] = useState(false);
   const [query, setQuery] = useState("");
   const [config, setConfig] = useState<UserLLMConfig | null>(null);
+  const [probe, setProbe] = useState<AvailableModelsOut | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    api.getMyLLMConfig()
-      .then((res: UserLLMConfig) => {
-        if (!cancelled) setConfig(res);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+  const loadModels = useCallback(async () => {
+    setProbing(true);
+    try {
+      const [cfg, avail] = await Promise.all([
+        api.getMyLLMConfig().catch(() => null),
+        api.getAvailableModels().catch(() => null),
+      ]);
+      if (cfg) setConfig(cfg);
+      if (avail) setProbe(avail);
+    } finally {
+      setProbing(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadModels();
+  }, [loadModels]);
 
   useEffect(() => {
     if (!open) return;
@@ -93,17 +78,26 @@ export function ComposerModelPicker({
     return () => document.removeEventListener("pointerdown", onOutside);
   }, [open]);
 
-  const currentModel = config?.model || "";
-  const source = config?.effective_source || "shared";
-  const presets = useMemo(
-    () => presetsForBaseUrl(config?.base_url || "", currentModel, config?.fast_model || ""),
-    [config?.base_url, currentModel, config?.fast_model],
-  );
+  const currentModel = config?.model || probe?.current_model || "";
+  const fastModel = config?.fast_model || "";
+  const source = config?.effective_source || "none";
+  const options = useMemo<ModelOption[]>(() => {
+    const rawIds = probe?.models?.length
+      ? probe.models
+      : [currentModel, fastModel].filter(Boolean);
+    const unique = Array.from(new Set([currentModel, fastModel, ...rawIds].filter(Boolean)));
+    return unique.map((id) => ({
+      id,
+      label: id,
+      tag: modelTag(id, currentModel, fastModel),
+    }));
+  }, [probe?.models, currentModel, fastModel]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return presets;
-    return presets.filter((p) => p.id.toLowerCase().includes(q) || p.label.toLowerCase().includes(q));
-  }, [presets, query]);
+    if (!q) return options;
+    return options.filter((p) => p.id.toLowerCase().includes(q));
+  }, [options, query]);
 
   async function selectModel(nextModel: string) {
     const trimmed = nextModel.trim();
@@ -123,7 +117,8 @@ export function ComposerModelPicker({
         const updated = await api.updateMyLLMConfig({ model: trimmed });
         setConfig(updated);
       }
-      toast(`已切换模型为 ${formatPillLabel(trimmed, source)}`, "success");
+      setProbe((prev) => (prev ? { ...prev, current_model: trimmed } : prev));
+      toast(`已切换模型为 ${trimmed}`, "success");
       setQuery("");
       setOpen(false);
     } catch (err) {
@@ -141,7 +136,7 @@ export function ComposerModelPicker({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         title={currentModel ? `当前模型：${currentModel}` : "选择或切换对话模型"}
-        className="editorial-press inline-flex h-7 max-w-[160px] items-center gap-1 rounded-[6px] border border-line/80 bg-surface/75 px-2 text-[11.5px] font-medium text-text transition-colors hover:border-accent/40 hover:bg-[var(--sidebar-active)] hover:text-[var(--sidebar-active-text)] disabled:opacity-50"
+        className="editorial-press inline-flex h-7 max-w-[180px] items-center gap-1 rounded-[6px] border border-line/80 bg-surface/75 px-2 text-[11.5px] font-medium text-text transition-colors hover:border-accent/40 hover:bg-[var(--sidebar-active)] hover:text-[var(--sidebar-active-text)] disabled:opacity-50"
       >
         <Cpu size={12} aria-hidden="true" className="shrink-0 text-accent" />
         <span className="truncate">{formatPillLabel(currentModel, source)}</span>
@@ -155,7 +150,7 @@ export function ComposerModelPicker({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: reduceMotion ? 0 : 4, pointerEvents: "none" }}
             transition={uiSpring}
-            className="absolute bottom-full right-0 z-40 mb-2 w-[300px] max-w-[calc(100vw-2rem)] rounded-panel border border-line bg-ground p-2.5 text-text shadow-float"
+            className="absolute bottom-full right-0 z-40 mb-2 w-[310px] max-w-[calc(100vw-2rem)] rounded-panel border border-line bg-ground p-2.5 text-text shadow-float"
           >
             <div className="mb-2 flex items-center gap-1.5 border-b border-line pb-2">
               <Search size={13} className="shrink-0 text-muted" aria-hidden="true" />
@@ -175,9 +170,24 @@ export function ComposerModelPicker({
                 }}
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-text placeholder:text-muted focus:outline-none"
               />
+              <button
+                type="button"
+                disabled={probing}
+                onClick={() => void loadModels()}
+                title="使用当前密钥重新拉取可用模型"
+                aria-label="刷新可用模型"
+                className="rounded p-1 text-muted hover:bg-surface hover:text-text disabled:opacity-40"
+              >
+                <RefreshCw size={12} className={probing ? "animate-spin" : ""} />
+              </button>
             </div>
 
-            <div className="max-h-48 space-y-0.5 overflow-y-auto">
+            <div className="max-h-52 space-y-0.5 overflow-y-auto">
+              {filtered.length === 0 && !query.trim() && (
+                <p className="px-2 py-3 text-center text-[11.5px] text-muted">
+                  暂未检测到模型，请先在设置中配置个人密钥，或直接输入模型 ID 回车。
+                </p>
+              )}
               {filtered.map((item) => {
                 const active = item.id === currentModel;
                 return (
@@ -219,7 +229,7 @@ export function ComposerModelPicker({
             <div className="mt-2 border-t border-line pt-2">
               <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
                 <span>思考过程深度</span>
-                <span>{source === "personal" ? "个人密钥" : source === "shared" ? "站点共享" : "未配置"}</span>
+                <span>{probe?.source === "key_probe" ? "已从 Key 拉取" : config?.configured ? "个人密钥" : "未配置"}</span>
               </div>
               <div className="flex gap-1 rounded-control bg-surface p-0.5">
                 {thoughtOptions.map((opt) => (

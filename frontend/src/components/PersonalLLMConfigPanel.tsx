@@ -43,6 +43,7 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const toast = useToast();
   const baseUrlHintId = useId();
   const [config, setConfig] = useState<UserLLMConfig>();
+  const [showBaseUrl, setShowBaseUrl] = useState(false);
   const [fields, setFields] = useState<ReturnType<typeof configFields>>();
   const [attempt, setAttempt] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -153,7 +154,10 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                 <Button
                   key={label}
                   variant="secondary"
-                  onClick={() => setFields({ ...fields, baseUrl, model, visionEnabled: vision })}
+                  onClick={() => {
+                    setFields({ ...fields, baseUrl, model, visionEnabled: vision });
+                    if (label === "OpenAI 兼容") setShowBaseUrl(true);
+                  }}
                 >
                   {label}
                 </Button>
@@ -176,21 +180,32 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                   className="h-9 w-full min-w-0 text-sm"
                 />
               </label>
-              <label className="grid gap-2 py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
-                <span>
-                  <span className="block text-sm font-medium text-text">接口地址 (Base URL)</span>
-                  <span id={baseUrlHintId} className="mt-1 block text-sm text-muted">云端自定义地址须使用 https://</span>
-                </span>
-                <input
-                  type="url"
-                  aria-describedby={baseUrlHintId}
-                  maxLength={300}
-                  value={fields.baseUrl}
-                  onChange={(event) => setFields({ ...fields, baseUrl: event.target.value })}
-                  placeholder="https://api.deepseek.com"
-                  className="h-9 w-full min-w-0 text-sm"
-                />
-              </label>
+              <div className="py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowBaseUrl((v) => !v)}
+                  className="text-xs font-medium text-accent hover:underline"
+                >
+                  {showBaseUrl ? "收起自定义接口地址" : "自定义接口地址 / 中转端点（可选）"}
+                </button>
+                {showBaseUrl && (
+                  <label className="mt-2.5 grid gap-2 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
+                    <span>
+                      <span className="block text-sm font-medium text-text">接口地址 (Base URL)</span>
+                      <span id={baseUrlHintId} className="mt-1 block text-sm text-muted">云端自定义地址须使用 https://</span>
+                    </span>
+                    <input
+                      type="url"
+                      aria-describedby={baseUrlHintId}
+                      maxLength={300}
+                      value={fields.baseUrl}
+                      onChange={(event) => setFields({ ...fields, baseUrl: event.target.value })}
+                      placeholder="https://api.deepseek.com"
+                      className="h-9 w-full min-w-0 text-sm"
+                    />
+                  </label>
+                )}
+              </div>
               <label className="grid gap-2 py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
                 <span className="text-sm font-medium text-text">主模型名称</span>
                 <input

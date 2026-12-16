@@ -1,3 +1,4 @@
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -140,6 +141,52 @@ def delete_my_llm_config(db: Session = Depends(get_db)) -> UserLLMConfigOut:
     delete_user_secret(db, current_user_id())
     db.commit()
     return _my_llm_config_out(None)
+
+
+@router.get("/system/available-models")
+def available_models() -> dict:
+    effective = resolve_effective_llm_config()
+    fallback = [m for m in dict.fromkeys([effective.model.strip(), effective.fast_model.strip()]) if m]
+    api_key = effective.api_key.strip()
+    base = effective.base_url.strip().rstrip("/")
+    if not api_key or not base:
+        return {
+            "models": fallback,
+            "current_model": effective.model.strip(),
+            "base_url": base,
+            "source": "unconfigured",
+        }
+    urls = [f"{base}/models"]
+    if not base.endswith("/v1"):
+        urls.append(f"{base}/v1/models")
+    headers = {"Authorization": f"Bearer {api_key}"}
+    for url in urls:
+        try:
+            resp = httpx.get(url, headers=headers, timeout=5.0)
+            if resp.status_code == 200:
+                payload = resp.json()
+                raw_data = payload.get("data") if isinstance(payload, dict) else None
+                if isinstance(raw_data, list):
+                    ids = [
+                        str(item["id"]).strip()
+                        for item in raw_data
+                        if isinstance(item, dict) and isinstance(item.get("id"), str) and str(item["id"]).strip()
+                    ]
+                    merged = list(dict.fromkeys([*fallback, *ids]))
+                    return {
+                        "models": merged,
+                        "current_model": effective.model.strip(),
+                        "base_url": base,
+                        "source": "key_probe",
+                    }
+        except (httpx.HTTPError, ValueError):
+            continue
+    return {
+        "models": fallback,
+        "current_model": effective.model.strip(),
+        "base_url": base,
+        "source": "fallback",
+    }
 
 
 @router.get("/health", response_model=HealthOut)

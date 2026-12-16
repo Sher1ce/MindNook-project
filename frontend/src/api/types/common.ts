@@ -82,6 +82,13 @@ export interface UserLLMConfig {
   tavily_key_masked: string;
 }
 
+export interface AvailableModelsOut {
+  models: string[];
+  current_model: string;
+  base_url: string;
+  source: "key_probe" | "fallback" | "unconfigured";
+}
+
 export interface UserLLMConfigUpdate {
   api_key?: string | null;
   clear_api_key?: boolean;

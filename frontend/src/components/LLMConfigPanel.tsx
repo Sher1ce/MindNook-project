@@ -32,6 +32,7 @@ export function LLMConfigPanel({
   const [visionEnabled, setVisionEnabled] = useState(false);
   const [allowSharedFallback, setAllowSharedFallback] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(true);
+  const [showBaseUrl, setShowBaseUrl] = useState(false);
   const [tavilyKey, setTavilyKey] = useState("");
   const [confirmClear, setConfirmClear] = useState<"api" | "tavily" | null>(null);
 
@@ -109,14 +110,12 @@ export function LLMConfigPanel({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-text">模型与 API 密钥</h2>
-            <Badge tone={isSiteShared ? "warning" : "neutral"}>
-              {isSiteShared ? "站点共享配置" : "本机配置"}
+            <Badge tone="neutral">
+              {isSiteShared ? "默认配置" : "本机配置"}
             </Badge>
           </div>
           <p className="mt-1 text-xs text-muted">
-            {isSiteShared
-              ? "当前编辑的是全站共享默认密钥与体验额度开关，保存后对全站成员热生效。"
-              : "当前编辑的是当前设备本地密钥，驱动教学、识图与记忆工具链，保存后热生效。"}
+            填入你自己的 API 密钥与模型名称，保存后热生效；官方服务无需手动填写接口地址。
           </p>
         </div>
         <span
@@ -152,6 +151,7 @@ export function LLMConfigPanel({
               setBaseUrl(preset.baseUrl);
               setModel(preset.model);
               setVisionEnabled(preset.vision);
+              if (preset.label === "OpenAI 兼容") setShowBaseUrl(true);
             }}
             className="rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-text transition-colors hover:border-accent"
           >
@@ -188,19 +188,30 @@ export function LLMConfigPanel({
           />
         </div>
 
-        <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">
-          <div>
-            <div className="text-sm font-medium text-text">接口地址 (Base URL)</div>
-            <div className="text-xs text-muted">默认兼容官方端点</div>
-          </div>
-          <input
-            type="url"
-            disabled={loading || saving}
-            value={baseUrl}
-            onChange={(event) => setBaseUrl(event.target.value)}
-            placeholder="https://api.deepseek.com"
-            className="h-9 w-full text-sm"
-          />
+        <div className="py-2.5">
+          <button
+            type="button"
+            onClick={() => setShowBaseUrl((v) => !v)}
+            className="text-xs font-medium text-accent hover:underline"
+          >
+            {showBaseUrl ? "收起自定义接口地址" : "自定义接口地址 / 中转端点（可选）"}
+          </button>
+          {showBaseUrl && (
+            <div className="mt-2.5 grid gap-2 sm:grid-cols-[180px_1fr] sm:items-center">
+              <div>
+                <div className="text-sm font-medium text-text">接口地址 (Base URL)</div>
+                <div className="text-xs text-muted">官方预设已自动匹配，中转站可在此修改</div>
+              </div>
+              <input
+                type="url"
+                disabled={loading || saving}
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder="https://api.deepseek.com"
+                className="h-9 w-full text-sm"
+              />
+            </div>
+          )}
         </div>
 
         <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">

@@ -2,7 +2,7 @@
 import { id, json, request } from "./core";
 import type {
   FeedbackCreateIn, FeedbackItem, FeedbackStatus, Health, KnowledgePack, LLMConfig, LLMConfigUpdate, LearnerProfile,
-  PackInstallResult, PackPreview, Stats, TrialStatus, UserLLMConfig, UserLLMConfigUpdate,
+  PackInstallResult, PackPreview, Stats, TrialStatus, UserLLMConfig, UserLLMConfigUpdate, AvailableModelsOut,
 } from "../types";
 
 export const miscApi = {
@@ -20,6 +20,7 @@ export const miscApi = {
   getLLMConfig: () => request<LLMConfig>("/system/llm-config"),
   updateLLMConfig: (body: LLMConfigUpdate) => request<LLMConfig>("/system/llm-config", json("PUT", body)),
   getMyLLMConfig: () => request<UserLLMConfig>("/system/my-llm-config"),
+  getAvailableModels: () => request<AvailableModelsOut>("/system/available-models"),
   updateMyLLMConfig: (body: UserLLMConfigUpdate) => request<UserLLMConfig>("/system/my-llm-config", json("PUT", body)),
   deleteMyLLMConfig: () => request<UserLLMConfig>("/system/my-llm-config", { method: "DELETE" }),
   getTrialStatus: () => request<TrialStatus>("/system/trial-status"),
