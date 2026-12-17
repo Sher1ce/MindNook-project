@@ -300,7 +300,9 @@ export function useAgentChat() {
   const [searchParams] = useSearchParams();
   const { key: locationKey } = useLocation();
   const deepLinkSession = searchParams.get("session");
+  const deepLinkPrompt = searchParams.get("prompt");
   const deepLinkChosen = useRef<string | null>(null);
+  const deepLinkPromptApplied = useRef<string | null>(null);
 
   useEffect(() => {
     if (!deepLinkSession || deepLinkChosen.current === locationKey) return;
@@ -309,6 +311,12 @@ export function useAgentChat() {
     deepLinkChosen.current = locationKey;
     if (current?.id !== target.id) void choose(target);
   }, [deepLinkSession, locationKey, sessions, current?.id, choose]);
+
+  useEffect(() => {
+    if (!deepLinkPrompt || !current?.id || deepLinkPromptApplied.current === locationKey) return;
+    deepLinkPromptApplied.current = locationKey;
+    setSessionDraft(current.id, deepLinkPrompt);
+  }, [deepLinkPrompt, current?.id, locationKey, setSessionDraft]);
 
   const initialize = useCallback(async () => {
     setLoading(true);

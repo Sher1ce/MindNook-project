@@ -15,15 +15,20 @@ from app.services.agent import research
 PROFILE = {"goal": "考研", "level": "基础薄弱", "preference": "直接答案", "daily_minutes": 45}
 
 
+def legacy_fields(client):
+    data = client.get("/api/profile").json()
+    return {key: data[key] for key in PROFILE}
+
+
 def test_profile_defaults_persistence_and_isolation(client, monkeypatch):
-    assert client.get("/api/profile").json() == {
+    assert legacy_fields(client) == {
         "goal": "期末", "level": "未设置", "preference": "先思路", "daily_minutes": 30,
     }
     with db.SessionLocal() as session:
         assert session.scalar(select(func.count()).select_from(LearnerProfile)) == 0
     assert client.put("/api/profile", json=PROFILE).json() == PROFILE
     db.init_db()  # 重复启动的建表不会覆盖已保存档案。
-    assert client.get("/api/profile").json() == PROFILE
+    assert legacy_fields(client) == PROFILE
     updated = {**PROFILE, "goal": "四六级", "level": "  四级水平  "}
     assert client.put("/api/profile", json=updated).json()["level"] == "四级水平"
     monkeypatch.setattr(get_settings(), "default_user_id", "other")
@@ -41,7 +46,7 @@ def test_profile_defaults_persistence_and_isolation(client, monkeypatch):
 def test_profile_rejects_invalid_values(client, field, value):
     client.put("/api/profile", json=PROFILE)
     assert client.put("/api/profile", json={**PROFILE, field: value}).status_code == 422
-    assert client.get("/api/profile").json() == PROFILE
+    assert legacy_fields(client) == PROFILE
 
 
 @pytest.fixture

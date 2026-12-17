@@ -27,3 +27,4 @@ export type * from "./types/memory";
 export type * from "./types/wisdom";
 export type * from "./types/checkin";
 export type * from "./types/artifact";
+export type * from "./types/home";

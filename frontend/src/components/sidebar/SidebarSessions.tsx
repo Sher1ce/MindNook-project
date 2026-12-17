@@ -324,7 +324,7 @@ export function SidebarSessions({
           <p className="px-2.5 py-2 text-[12px] text-muted/80">暂无对话，点击右上角 + 开始</p>
         ) : (
           displayedSessions.map((session) => {
-            const active = (pathname === "/" || pathname.startsWith("/chat")) && activeSessionId === session.id;
+            const active = pathname.startsWith("/chat") && activeSessionId === session.id;
             const isEditing = !manageMode && editingSessionId === session.id;
             const isPinned = pinnedSet.has(session.id);
             const isStreaming = streamingSessionIds.has(session.id);
@@ -382,7 +382,7 @@ export function SidebarSessions({
                       type="button"
                       onClick={() => {
                         onNavigate?.();
-                        navigate(`/?session=${encodeURIComponent(session.id)}`);
+                        navigate(`/chat?session=${encodeURIComponent(session.id)}`);
                       }}
                       title={session.title}
                       className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-inherit"
@@ -473,7 +473,7 @@ export function SidebarSessions({
                       type="button"
                       onClick={() => {
                         onNavigate?.();
-                        navigate(`/?session=${encodeURIComponent(session.id)}`);
+                        navigate(`/chat?session=${encodeURIComponent(session.id)}`);
                       }}
                       title={session.title}
                       className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[12px]"

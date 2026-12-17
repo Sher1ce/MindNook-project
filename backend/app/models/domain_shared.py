@@ -6,7 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..services.platform.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
-__all__ = ['User', 'LearnerProfile', 'Subject', 'UserSettings', 'AiHintLedger', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
+__all__ = ['TodayIntent', 'User', 'LearnerProfile', 'Subject', 'UserSettings', 'AiHintLedger', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
 
 
 class User(Identity, Owned, Created, Base):
@@ -20,6 +20,25 @@ class LearnerProfile(Base):
     level: Mapped[str] = mapped_column(String(100), default="未设置")
     preference: Mapped[str] = mapped_column(String(20), default="先思路")
     daily_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    onboarding_status: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending")
+    major: Mapped[str | None] = mapped_column(Text)
+    grade: Mapped[str | None] = mapped_column(Text)
+    learning_needs_json: Mapped[dict | None] = mapped_column(JSON)
+    exam_target: Mapped[str | None] = mapped_column(Text)
+    exam_date: Mapped[str | None] = mapped_column(Text)
+    daily_budget_minutes: Mapped[int | None] = mapped_column(Integer)
+    teaching_preference: Mapped[str | None] = mapped_column(Text)
+    english_stage: Mapped[str | None] = mapped_column(Text)
+
+
+class TodayIntent(Base):
+    __tablename__ = "today_intents"
+    user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    intent_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    subject_id: Mapped[str | None] = mapped_column(ForeignKey("subjects.id", ondelete="SET NULL"))
+    goal_type: Mapped[str] = mapped_column(String(20), default="free")
+    budget_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: now(), onupdate=lambda: now())
 
 
 class Subject(Identity, Owned, Created, Base):

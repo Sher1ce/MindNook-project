@@ -15,6 +15,7 @@ import { r7PlanEnabled } from "./utils/r7";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })));
 const AuthPage = lazy(() => import("./pages/AuthPage").then(({ AuthPage }) => ({ default: AuthPage })));
 const HomePage = lazy(() => import("./pages/HomePage").then(({ HomePage }) => ({ default: HomePage })));
+const OnboardingPage = lazy(() => import("./pages/OnboardingPage").then(({ OnboardingPage }) => ({ default: OnboardingPage })));
 
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then(({ LibraryPage }) => ({ default: LibraryPage })));
 const DocumentDetailPage = lazy(() => import("./pages/DocumentDetailPage").then(({ DocumentDetailPage }) => ({ default: DocumentDetailPage })));
@@ -73,7 +74,7 @@ export function App() {
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.repeat) return;
-        navigate(key === "1" ? "/" : key === "2" ? "/library" : "/practice");
+        navigate(key === "1" ? "/" : key === "2" ? "/courses" : "/report");
       } else if (key === "?" && !event.ctrlKey && !event.metaKey && !event.repeat) {
         const target = event.target;
         if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
@@ -150,6 +151,7 @@ export function App() {
         <Route path="chat" element={<ChatPage />} />
         <Route path="ocr" element={<OcrPage />} />
         <Route path="cards" element={<CardsPage />} />
+        <Route path="report" element={<MemoriesPage />} />
         <Route path="memories" element={<MemoriesPage />} />
         <Route path="wisdom" element={<MemoriesPage />} />
         <Route path="workspace" element={<Navigate to="/notes/archive?tab=workspace" replace />} />
@@ -174,6 +176,14 @@ export function App() {
           }
         />
       </Route>
+      <Route
+        path="/onboarding"
+        element={
+          <Suspense fallback={<RouteFallback />}>
+            <OnboardingPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/settings"
         element={

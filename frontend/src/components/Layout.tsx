@@ -90,7 +90,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
     };
   }, []);
 
-  const isFullBleed = pathname === "/" || pathname.startsWith("/chat");
+  const isFullBleed = pathname.startsWith("/chat");
 
   return (
     <MotionConfig reducedMotion="user">
@@ -124,14 +124,16 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
         id="page-main"
         tabIndex={-1}
         className={`min-h-[calc(100dvh-var(--mobile-header-height))] min-w-0 bg-canvas transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:min-h-dvh ${
-          sidebarCollapsed ? "md:pl-14" : "md:pl-56"
+          sidebarCollapsed ? "md:pl-14" : "md:pl-[210px]"
         }`}
       >
         <div
           className={
             isFullBleed
               ? "flex h-[calc(100dvh-var(--mobile-header-height))] w-full min-w-0 flex-col overflow-hidden md:h-dvh"
-              : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
+              : pathname === "/"
+                ? "mx-auto w-full min-w-0 max-w-[1040px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+72px+env(safe-area-inset-bottom))] pt-5 md:px-7 md:pb-16 md:pt-7"
+                : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
           }
         >
           {Boolean(trial?.expires_at) && (

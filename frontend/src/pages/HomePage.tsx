@@ -1,298 +1,249 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, BookMarked, BookOpen, Clock, FileText, FolderOpen, Sparkles } from "lucide-react";
-import { api } from "../api/client";
-import type { Course, Document, Stats, WordbookStats } from "../api/types";
-import { AssistantHints } from "../components/assistant/AssistantHints";
-import { AgentWorkspace } from "../components/chat/AgentWorkspace";
-import { CheckinCard } from "../components/home/CheckinCard";
-import { QuickReviewCard } from "../components/home/QuickReviewCard";
-import { courseHeroItem } from "../components/home/ContinueLearningStrip";
-import { OnboardingGuide } from "../components/OnboardingGuide";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { api, ApiError } from "../api/client";
+import type { HomePayload, TodayIntentUpdate } from "../api/types";
+import { useAuth } from "../contexts/AuthContext";
+import { Skeleton } from "../components/Skeleton";
 import { SubjectModal } from "../components/SubjectModal";
+import { useToast } from "../components/Toast";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
-import { DAILY_XP_GOAL, readTodayXp, touchToday } from "../utils/streak";
+import { HomeToolsGrid } from "../components/home/HomeToolsGrid";
+import { PrimaryRecommendationCard } from "../components/home/PrimaryRecommendationCard";
+import { ProfileSummaryCard } from "../components/home/ProfileSummaryCard";
+import { TodayGreetingBar } from "../components/home/TodayGreetingBar";
+import { TodaySubjectsSection } from "../components/home/TodaySubjectsSection";
+import { buildFallbackHomePayload } from "../components/home/homeFallback";
+import { readLocalOnboardingResolved } from "../components/onboarding/onboardingOptions";
 
-const RIGHT_PANE_PREF_KEY = "ai_learner_right_pane_open_v1";
-const WIDE_DESKTOP_QUERY = "(min-width: 1200px)";
-
-function readInitialRightOpen(): boolean {
-  if (typeof window === "undefined") return false;
-  if (!window.matchMedia(WIDE_DESKTOP_QUERY).matches) return false;
-  try {
-    const saved = localStorage.getItem(RIGHT_PANE_PREF_KEY);
-    if (saved === "0") return false;
-    if (saved === "1") return true;
-  } catch {
-    /* ignore */
-  }
-  return true;
+function isUnavailableEndpoint(error: unknown): boolean {
+  return error instanceof ApiError && [404, 405, 501].includes(error.status);
 }
 
-const taskLinkClass = "mn-press flex min-h-10 items-center justify-between gap-2 rounded-row px-2 text-[13px] transition-colors hover:bg-surface/60 hover:underline";
-const statLinkClass = "mn-press min-w-0 px-2 py-2.5 text-center transition-colors hover:bg-surface/65";
-
-/** 首页（/）：全屏工作台风格对话主画布 + 右侧滑出学习总览检查栏。 */
+/** 「今天学什么」个性化新首页（/）：4 层摊开式紧凑桌面工作台。 */
 export function HomePage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const toast = useToast();
+  const { authEnabled, authenticated } = useAuth();
   useQuickAskRegister(null);
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [statsChecked, setStatsChecked] = useState(false);
-  const [knowledgeCount, setKnowledgeCount] = useState<number | null>(null);
-  const [wordbookStats, setWordbookStats] = useState<WordbookStats | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [documents, setDocuments] = useState<Document[]>([]);
-  const [subjectCount, setSubjectCount] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [creatingSubject, setCreatingSubject] = useState(false);
-  const [rightOpen, setRightOpen] = useState<boolean>(readInitialRightOpen);
-  const [xp, setXp] = useState(0);
-  const [streakInfo, setStreakInfo] = useState({ streak: 1, weekDays: 1 });
 
-  const handleToggleRight = useCallback(() => {
-    setRightOpen((prev) => {
-      const next = !prev;
-      if (typeof window !== "undefined" && window.matchMedia(WIDE_DESKTOP_QUERY).matches) {
-        try {
-          localStorage.setItem(RIGHT_PANE_PREF_KEY, next ? "1" : "0");
-        } catch {
-          /* ignore */
+  const initialSubjectId = searchParams.get("subject_id");
+  const [home, setHome] = useState<HomePayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [activeSubjectId, setActiveSubjectId] = useState<string | null>(initialSubjectId);
+  const [altIndex, setAltIndex] = useState(0);
+  const [switchingAlt, setSwitchingAlt] = useState(false);
+  const [savingIntent, setSavingIntent] = useState(false);
+  const [creatingSubject, setCreatingSubject] = useState(false);
+  const requestSeq = useRef(0);
+
+  const fetchHome = useCallback(async (subjectId: string | null, alternativeIndex: number, silent = false) => {
+    const seq = ++requestSeq.current;
+    if (!silent) setLoading(true);
+    setLoadError(false);
+    try {
+      const payload = await api.getHome({
+        subject_id: subjectId,
+        alternative_index: alternativeIndex,
+      });
+      if (seq !== requestSeq.current) return;
+
+      const canOnboard = !authEnabled || authenticated;
+      if (canOnboard && payload.onboarding_status === "pending" && !readLocalOnboardingResolved()) {
+        navigate("/onboarding", { replace: true });
+        return;
+      }
+      setHome(payload);
+      if (subjectId === null && payload.today_intent.subject_id) {
+        setActiveSubjectId(payload.today_intent.subject_id);
+      }
+    } catch (error) {
+      if (seq !== requestSeq.current) return;
+      if (isUnavailableEndpoint(error)) {
+        const fallback = await buildFallbackHomePayload(subjectId, alternativeIndex);
+        if (seq !== requestSeq.current) return;
+        setHome(fallback);
+      } else {
+        setLoadError(true);
+        if (!home) {
+          const fallback = await buildFallbackHomePayload(subjectId, alternativeIndex).catch(() => null);
+          if (seq === requestSeq.current && fallback) setHome(fallback);
         }
       }
-      return next;
+    } finally {
+      if (seq === requestSeq.current) {
+        setLoading(false);
+        setSwitchingAlt(false);
+      }
+    }
+  }, [authEnabled, authenticated, navigate, home]);
+
+  useEffect(() => {
+    void fetchHome(initialSubjectId, 0, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleSaveIntent(patch: TodayIntentUpdate) {
+    setSavingIntent(true);
+    const nextSubjectId = patch.subject_id !== undefined ? patch.subject_id : activeSubjectId;
+    try {
+      const updated = await api.updateTodayIntent(patch);
+      setActiveSubjectId(updated.subject_id ?? null);
+      setAltIndex(0);
+      setHome((prev) => (prev ? { ...prev, today_intent: updated } : prev));
+      await fetchHome(updated.subject_id ?? null, 0, true);
+      toast("已更新今日学习意愿", "success");
+    } catch (error) {
+      if (isUnavailableEndpoint(error)) {
+        setActiveSubjectId(nextSubjectId ?? null);
+        setAltIndex(0);
+        setHome((prev) => (
+          prev
+            ? {
+                ...prev,
+                today_intent: {
+                  ...prev.today_intent,
+                  subject_id: nextSubjectId ?? null,
+                  goal: patch.goal !== undefined ? patch.goal : prev.today_intent.goal,
+                  daily_budget_minutes: patch.daily_budget_minutes ?? prev.today_intent.daily_budget_minutes,
+                },
+              }
+            : prev
+        ));
+        await fetchHome(nextSubjectId ?? null, 0, true);
+      } else {
+        toast(error);
+      }
+    } finally {
+      setSavingIntent(false);
+    }
+  }
+
+  function handleSelectSubject(subjectId: string | null) {
+    setActiveSubjectId(subjectId);
+    setAltIndex(0);
+    if (subjectId) {
+      setSearchParams({ subject_id: subjectId }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+    void handleSaveIntent({
+      subject_id: subjectId,
+      daily_budget_minutes: home?.today_intent.daily_budget_minutes ?? 30,
+      goal: home?.today_intent.goal ?? null,
     });
-  }, []);
+  }
 
-  const loadHome = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
-    setStreakInfo(touchToday());
-    setXp(readTodayXp());
-    const results = await Promise.allSettled([
-      api.listDocuments(),
-      api.listSubjects(),
-      api.courses(),
-      api.stats(),
-      api.listKnowledgePoints(),
-      api.wordbookStats(),
-    ]);
-    const [docsRes, subjectsRes, coursesRes, statsRes, kpRes, wbRes] = results;
-    if (docsRes.status === "fulfilled") setDocuments(docsRes.value);
-    if (subjectsRes.status === "fulfilled") setSubjectCount(subjectsRes.value.length);
-    if (coursesRes.status === "fulfilled") setCourses(coursesRes.value);
-    if (statsRes.status === "fulfilled") setStats(statsRes.value);
-    if (kpRes.status === "fulfilled") setKnowledgeCount(kpRes.value.length);
-    if (wbRes.status === "fulfilled") setWordbookStats(wbRes.value);
-    if (results.some((r) => r.status === "rejected")) setLoadError(true);
-    setStatsChecked(true);
-    setLoading(false);
-  }, []);
+  function handleSwitchAlternative() {
+    const total = home?.recommendation?.alternatives_total ?? 3;
+    const nextIdx = total > 1 ? (altIndex + 1) % total : altIndex + 1;
+    setAltIndex(nextIdx);
+    setSwitchingAlt(true);
+    void fetchHome(activeSubjectId, nextIdx, true);
+  }
 
-  useEffect(() => { void loadHome(); }, [loadHome]);
+  if (loading && !home) {
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center justify-between border-b border-line pb-4">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-8 w-40 rounded-full" />
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <Skeleton className="h-52 rounded-panel lg:col-span-2" />
+          <Skeleton className="h-52 rounded-panel lg:col-span-1" />
+        </div>
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+          <Skeleton className="h-32 rounded-panel" />
+          <Skeleton className="h-32 rounded-panel" />
+          <Skeleton className="h-32 rounded-panel" />
+        </div>
+        <Skeleton className="h-28 rounded-panel" />
+      </div>
+    );
+  }
 
-  const heroCourse = courseHeroItem(courses);
-  const activeCourse =
-    courses.find((c) => c.total_lessons > 0 && c.completed_lessons < c.total_lessons)
-    ?? courses[0]
-    ?? null;
-  const courseProgress = activeCourse && activeCourse.total_lessons > 0
-    ? Math.round((activeCourse.completed_lessons / activeCourse.total_lessons) * 100)
-    : 0;
-  const pendingConfirm = documents.filter((d) => d.needs_confirmation || d.classification?.needs_confirmation).length;
-  const failedDocs = documents.filter((d) => d.status === "failed").length;
-  const reviewDue = stats?.review_due ?? 0;
-  const recentDocs = [...documents]
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    .slice(0, 4);
+  if (!home) {
+    return (
+      <div className="rounded-panel border border-line bg-ground p-6 text-center">
+        <p className="text-[14px] text-text">暂时无法加载今日学习首页</p>
+        <button
+          type="button"
+          onClick={() => void fetchHome(activeSubjectId, altIndex, false)}
+          className="button-primary mt-3 inline-flex h-9 items-center rounded-control px-4 text-[13px] font-medium"
+        >
+          重新加载
+        </button>
+      </div>
+    );
+  }
 
-  const rightPanel = (
-    <div className="home-editorial editorial-ui mx-auto w-full max-w-xl space-y-5 px-1 pt-3">
-      <header className="border-b border-line pb-4">
-        <h2 className="font-display text-2xl font-normal leading-tight tracking-[-0.02em]">
-          今天，继续学习
-        </h2>
-        <p className="mt-1 text-[13px] leading-relaxed text-muted">接续课程，查看今天的练习与进度。</p>
-      </header>
+  const activeSubject = home.subjects.find((item) => item.id === activeSubjectId) ?? null;
 
+  return (
+    <div className="space-y-6">
       {loadError && (
-        <div role="alert" className="flex items-center justify-between gap-2 rounded-row border border-warning/40 bg-surface px-3 py-2 text-[13px] text-text">
-          <span>部分学情数据加载失败，当前展示可能不完整。</span>
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-row border border-amber/40 bg-amber-soft/50 px-3.5 py-2 text-[12px] text-text"
+        >
+          <span>部分今日推荐数据同步失败，已展示可用内容。</span>
           <button
             type="button"
-            onClick={() => void loadHome()}
-            className="editorial-press shrink-0 font-medium text-accent hover:underline"
+            onClick={() => void fetchHome(activeSubjectId, altIndex, false)}
+            className="shrink-0 font-medium text-accent hover:underline"
           >
-            重新加载
+            重试
           </button>
         </div>
       )}
 
-      <OnboardingGuide
-        documentCount={stats?.documents ?? null}
-        subjectCount={subjectCount}
-        loading={loading || !statsChecked}
+      {/* 1. 顶栏问候与当日意愿条 */}
+      <TodayGreetingBar
+        greeting={home.greeting}
+        intent={home.today_intent}
+        subjects={home.subjects}
+        saving={savingIntent}
+        onSaveIntent={handleSaveIntent}
+      />
+
+      {/* 2. 2:1 黄金焦点区：左 AI 今日首要建议卡 + 右 我的学习画像摘要卡 */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <PrimaryRecommendationCard
+          recommendation={home.recommendation}
+          switching={switchingAlt}
+          onSwitchAlternative={handleSwitchAlternative}
+        />
+        <ProfileSummaryCard summary={home.profile_summary} />
+      </div>
+
+      {/* 3. 「今天想学什么？」区：学科胶囊 + 3 列均匀课程续学卡 */}
+      <TodaySubjectsSection
+        subjects={home.subjects}
+        courses={home.courses}
+        activeSubjectId={activeSubjectId}
+        switchingSubject={savingIntent}
+        onSelectSubject={handleSelectSubject}
         onCreateSubject={() => setCreatingSubject(true)}
-        onImport={() => navigate("/library", { state: { onboardingImport: true } })}
       />
 
-      {/* 1. 继续学习（含下一讲具体标题） */}
-      <section className="editorial-surface mn-card-lift rounded-panel border border-line bg-ground p-3.5">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="font-sans text-[13px] font-medium text-muted">继续学习</h3>
-          {activeCourse && <span className="tabular-nums shrink-0 text-[13px] font-medium text-accent">{courseProgress}%</span>}
-        </div>
-        {heroCourse ? (
-          <>
-            <p className="line-clamp-2 break-words text-sm font-medium text-text">{heroCourse.title}</p>
-            {heroCourse.meta && <p className="tabular-nums mt-1 line-clamp-2 break-words text-[13px] text-muted">{heroCourse.meta}</p>}
-            <div className="mt-3 h-1 overflow-hidden rounded-full bg-surface">
-              <div className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out" style={{ width: `${courseProgress}%` }} />
-            </div>
-            <Link
-              to={heroCourse.href}
-              className="editorial-press mt-2 inline-flex min-h-8 items-center gap-1 text-[13px] font-medium text-accent hover:underline"
-            >
-              {heroCourse.action}课程 <ArrowRight size={12} />
-            </Link>
-          </>
-        ) : (
-          <Link to="/courses" className="editorial-press inline-flex min-h-8 items-center gap-1 text-[13px] font-medium text-accent hover:underline">
-            前往课程选择 <ArrowRight size={12} />
-          </Link>
-        )}
-      </section>
-
-      {/* 2. 每日打卡与学习海报 */}
-      <CheckinCard
-        xp={xp}
-        xpGoal={DAILY_XP_GOAL}
-        fallbackStreak={streakInfo.streak}
-        fallbackWeekDays={streakInfo.weekDays}
+      {/* 4. 常用学习工具区：4×2 紧凑细线网格 */}
+      <HomeToolsGrid
+        toolOrder={home.tool_order}
+        activeSubjectName={activeSubject?.name ?? home.today_intent.subject_name}
       />
 
-      {/* 3. 今日待办 */}
-      <section>
-        <h3 className="mb-1 flex items-center gap-1.5 font-sans text-sm font-medium text-text">
-          <Clock size={14} className="text-muted" aria-hidden="true" /> 今日待办
-        </h3>
-        <div className="divide-y divide-line border-y border-line">
-          <Link
-            to="/practice"
-            className={taskLinkClass}
-          >
-            <span className="text-text">到期错题复习</span>
-            <span className="tabular-nums shrink-0 font-medium text-accent">{reviewDue} 题</span>
-          </Link>
-          <Link
-            to="/english"
-            className={taskLinkClass}
-          >
-            <span className="inline-flex items-center gap-1.5 text-text"><BookMarked size={12} className="text-muted" aria-hidden="true" /> 单词打卡</span>
-            <span className="tabular-nums shrink-0 text-muted">{wordbookStats?.total ?? 0} 词</span>
-          </Link>
-          <Link
-            to="/practice?tab=quiz"
-            className={taskLinkClass}
-          >
-            <span className="text-text">考试自测</span>
-            <span className="shrink-0 font-medium text-accent">生成新题</span>
-          </Link>
-          {(pendingConfirm > 0 || failedDocs > 0) && (
-            <Link
-              to="/library"
-              className={taskLinkClass}
-            >
-              <span className="text-text">资料待处理</span>
-              <span className="tabular-nums shrink-0 font-medium text-warning">{pendingConfirm + failedDocs} 份</span>
-            </Link>
-          )}
-        </div>
-      </section>
-
-      {/* 4. 学习概览 */}
-      <section>
-        <h3 className="mb-2 font-sans text-sm font-medium text-text">学习概览</h3>
-        <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-panel border border-line bg-ground">
-          <Link to="/library" className={statLinkClass}>
-            <div className="inline-flex items-center justify-center gap-1 text-muted">
-              <FolderOpen size={12} aria-hidden="true" />
-              <span className="text-[12px]">资料</span>
-            </div>
-            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{stats?.documents ?? documents.length}</p>
-          </Link>
-          <Link to="/knowledge/heatmap" className={statLinkClass}>
-            <div className="inline-flex items-center justify-center gap-1 text-muted">
-              <BookOpen size={12} aria-hidden="true" />
-              <span className="text-[12px]">知识点</span>
-            </div>
-            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{knowledgeCount !== null ? knowledgeCount : "—"}</p>
-          </Link>
-          <Link to="/english" className={statLinkClass}>
-            <div className="inline-flex items-center justify-center gap-1 text-muted">
-              <Sparkles size={12} aria-hidden="true" />
-              <span className="text-[12px]">生词本</span>
-            </div>
-            <p className="tabular-nums mt-0.5 break-words text-base font-medium text-text">{wordbookStats?.total ?? 0}</p>
-          </Link>
-        </div>
-      </section>
-
-      {/* 5. 最近资料快捷列表 */}
-      <section className="pb-2">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="font-sans text-sm font-medium text-text">最近资料</h3>
-          <Link to="/library" className="editorial-press tabular-nums text-[13px] text-accent hover:underline">
-            全部 ({documents.length})
-          </Link>
-        </div>
-        {!recentDocs.length ? (
-          <p className="text-[13px] text-muted">暂无资料，去资料库上传一份即可开始。</p>
-        ) : (
-          <ul className="divide-y divide-line border-y border-line text-[13px]">
-            {recentDocs.map((doc) => (
-              <li key={doc.id}>
-                <Link
-                  to={`/library?document=${encodeURIComponent(doc.id)}`}
-                  title={doc.title}
-                  className="editorial-press flex min-h-10 items-center gap-2 rounded-row px-2 text-text hover:underline"
-                >
-                  <FileText size={12} className="shrink-0 text-muted" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{doc.title}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <AssistantHints />
-    </div>
-  );
-
-  return (
-    <>
-      <AgentWorkspace
-        topContent={<QuickReviewCard />}
-        embedded
-        rightOpen={rightOpen}
-        continueLearningHref={heroCourse?.href ?? "/courses"}
-        starterSuggestions={{
-          course: heroCourse ? {
-            title: heroCourse.lessonTitle ? `继续${heroCourse.lessonTitle}` : `${heroCourse.action}课程｜${heroCourse.title}`,
-            href: heroCourse.href,
-          } : undefined,
-          review: reviewDue > 0 ? { title: `复习 ${reviewDue} 道到期题`, href: "/practice?tab=review" } : undefined,
-        }}
-        onToggleRight={handleToggleRight}
-        rightSidebar={rightPanel}
-      />
       {creatingSubject && (
         <SubjectModal
           onClose={() => setCreatingSubject(false)}
-          onSaved={() => { setCreatingSubject(false); void loadHome(); }}
+          onSaved={() => {
+            setCreatingSubject(false);
+            window.dispatchEvent(new CustomEvent("mindnook:subjects-changed"));
+            void fetchHome(activeSubjectId, altIndex, true);
+          }}
         />
       )}
-    </>
+    </div>
   );
 }

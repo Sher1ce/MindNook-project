@@ -11,7 +11,7 @@ from ...models import (
 from . import daily_plan as legacy
 from ..review.due_service import KIND_RANK, KINDS, scan_due
 from ..knowledge.mastery_policy import level_index, progress_percent
-from ..knowledge.profile import read_profile
+from ..knowledge.profile import plan_preferences
 from ..review.srs import next_slot, review_date
 
 
@@ -269,7 +269,7 @@ def build_daily_plan(db, *, user_id, day=None, subject_id=None, course_id=None, 
             row = db.get(model, identifier)
             if row is None or row.user_id != user_id:
                 raise legacy.error(404, "NOT_FOUND", "未找到指定记录")
-    budget = max(1, int(read_profile(db).daily_minutes or 30))
+    budget, subject_id = plan_preferences(db, user_id, day, subject_id)
     completions = read_completions(db, user_id, day)
     done_keys = set().union(*(canonical_keys(row.task_snapshot or {}) for row in completions))
     completed = sum(max(0, row.minutes) for row in completions)
@@ -317,11 +317,17 @@ def build_daily_plan(db, *, user_id, day=None, subject_id=None, course_id=None, 
                                                task["obligations"][0]["ref_id"]))
         groups.extend([task] for task in recommendations)
     pending = []
+    global_remaining = remaining
     for group in groups:
         group = [task for task in group if not canonical_keys(task) & done_keys]
         if not group:
             continue
         required = sum(task["minutes"] for task in group)
+        # Preserve the all-day accounting independently of scoped allocation.
+        if required <= global_remaining:
+            global_remaining -= required
+        if subject_id is not None and group[0].get("subject_id") != subject_id:
+            continue
         if required > remaining:
             notes.append(_note(_identity(group[0], user_id, day), "budget", required,
                                f"整组需要 {required} 分钟，今日剩余 {remaining} 分钟",
@@ -336,7 +342,7 @@ def build_daily_plan(db, *, user_id, day=None, subject_id=None, course_id=None, 
     restored = [{"id": row.task_id, **(row.task_snapshot or {}), "task_token": None,
                  "status": "completed", "minutes": row.minutes, "completed_minutes": row.minutes}
                 for row in completions]
-    total = completed + sum(task["minutes"] for task in pending)
+    total = budget - min(global_remaining, remaining) if completed <= budget else completed
     tasks = [task for task in restored + pending if legacy._kept(task, subject_id, course_id)]
     global_notes = [note for note in notes if note.get("subject_id") is None]
     if subject_id is not None or course_id is not None:

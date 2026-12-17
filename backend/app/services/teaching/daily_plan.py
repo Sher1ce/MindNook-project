@@ -10,7 +10,7 @@
 * 任务分钟由服务端按任务级别与材料长度估算，并写入签名 task_token；GET 预览不写库。
 
 `/learning/plan` 与 `/learning/suggest` 共用 `resolve_learning_target`，保证“当前课时”
-一致；计划先形成全学科稳定顺序，再按学科/课程过滤展示，不按过滤重新分配预算。
+一致；学科过滤先于预算分配，全日汇总独立计算。
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from ...config import get_settings
 from ...models import (
     DailyTaskCompletion, IdempotentRequest, now,
 )
-from ..knowledge.profile import read_profile
+from ..knowledge.profile import plan_preferences
 from ..review.srs import review_date
 
 from .daily_plan_tasks import (  # noqa: F401
@@ -52,7 +52,7 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
                         course_id=course_id, mode=mode)
     timestamp = now()
     day = day or review_date(timestamp)
-    budget = max(1, int(read_profile(db).daily_minutes or 30))
+    budget, subject_id = plan_preferences(db, user_id, day, subject_id)
     completions = list(db.scalars(select(DailyTaskCompletion).where(
         DailyTaskCompletion.user_id == user_id, DailyTaskCompletion.day == day,
     ).order_by(DailyTaskCompletion.completed_at, DailyTaskCompletion.task_id)))
@@ -83,6 +83,7 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
         groups.append([extra])
 
     pending: list[dict] = []
+    global_remaining = remaining
     for group in groups:
         # 已完成的任务从候选里剔除（不重复扣分钟）；配对里剩一半时另一半仍然保留。
         identifiers = [task_id_for(user_id, day, task.kind, task.key) for task in group]
@@ -91,6 +92,11 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
         if not open_tasks:
             continue
         required = sum(task.minutes for task in open_tasks)
+        # Preserve the all-day accounting independently of scoped allocation.
+        if required <= global_remaining:
+            global_remaining -= required
+        if subject_id is not None and open_tasks[0].subject_id != subject_id:
+            continue
         if required > remaining:
             deferred_rows.append(deferred(
                 identifiers[0], "budget", required,
@@ -108,8 +114,8 @@ def build_daily_plan(db: Session, *, user_id: str, day: date | None = None,
         task["completed_minutes"] = row.minutes
         task.setdefault("minutes", row.minutes)
         restored.append(task)
-    # 分钟汇总是全日口径：先算完整个计划再按学科/课程过滤展示，不为过滤重新分预算。
-    total_minutes = completed_minutes + sum(task["minutes"] for task in pending)
+    # 分钟汇总是全日口径：学科候选独立分配，已完成分钟始终全局扣除。
+    total_minutes = budget - min(global_remaining, remaining) if completed_minutes <= budget else completed_minutes
     tasks = restored + pending
     tasks, deferred_rows = _filter(tasks, deferred_rows, subject_id, course_id)
     return {
@@ -230,7 +236,8 @@ def complete_task(db: Session, *, user_id: str, task_id: str, task_token: str,
 
 
 def _budget(db: Session) -> int:
-    return max(1, int(read_profile(db).daily_minutes or 30))
+    from ..platform.auth_context import current_user_id
+    return plan_preferences(db, current_user_id(), review_date(now()), None)[0]
 
 
 def _save_claim(db: Session, user_id: str, key: str | None, fingerprint: str,
