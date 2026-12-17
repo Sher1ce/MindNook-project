@@ -18,7 +18,8 @@ from typing import Literal
 
 _OPERATIONS = ("simplify", "diff", "integrate", "limit", "solve", "equals")
 _EXPRESSION_SIZE = 384
-_WORKER_TIMEOUT = 1.8
+# Windows starts a fresh isolated interpreter and preloads SymPy on every call.
+_WORKER_TIMEOUT = 4.0 if sys.platform == "win32" else 1.8
 _MEMORY_BYTES = 384 * 1024 * 1024
 _FUNCTIONS = {"sin": 1, "cos": 1, "tan": 1, "sqrt": 1, "exp": 1,
               "log": (1, 2), "Abs": 1, "asin": 1, "acos": 1, "atan": 1}

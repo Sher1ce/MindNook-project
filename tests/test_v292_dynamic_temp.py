@@ -197,7 +197,7 @@ def test_agent_final_answer_preserves_collected_cards(db_session, monkeypatch, f
             next(generator)
     result = stop.value.value
     assert result.chunks == (REPLY,)
-    assert result.drills == ({"drill_id": "drill1", "stem": "请写出下一步"},)
+    assert result.drills == ()  # Unconfirmed writes cannot produce a drill.
     assert result.actions == (action,)
     assert [(temp, allow) for temp, allow, _ in requests] == [(0.15, True), (expected, not forced_close)]
     assert "不可外泄" not in str(requests[-1][2])
@@ -247,5 +247,5 @@ def test_wisdom_prompt_anchors_learning_and_preserves_boundaries():
         "卡住时", "pull_mistake_drill", "suggest_workspace_actions", "save_note_or_card_draft",
     ))
     assert "allow_answer_reveal" in prompt and "不得泄露原题答案" in prompt
-    board = prompt.split("\n7. ", 1)[1]
+    board = prompts.VISUAL_GUIDANCE
     assert all(part in board for part in ("interactive-html", "禁止黑底或深色背景", "外链 CDN", "</script>", "遵守第 2 条"))

@@ -144,9 +144,15 @@ def test_asgi_disconnect_closes_stream_without_partial_rows(client, paths, monke
         assert not any("event: done\n" in chunk for chunk in sent)
 
     anyio.run(exercise)
-    assert client.get(paths[0]).json() == []
-    if boundary != "stage":
-        assert closed.is_set()
+    # Resumable streams continue generating after the transport disconnects.
+    assert closed.wait(3)
+    from time import monotonic, sleep
+    until = monotonic() + 3
+    while not (rows := client.get(paths[0]).json()) and monotonic() < until:
+        sleep(0.02)
+    assert [(row["role"], row["content"]) for row in rows] == [
+        ("user", "题目"), ("assistant", "已输出的回答剩余回答"),
+    ]
 
 
 class ProviderStream:
@@ -229,7 +235,7 @@ def test_concurrent_streams_bill_once_per_researched_message(client, monkeypatch
 
     def send(path):
         barrier.wait(timeout=5)
-        return single(parse_events(client.post(path, json={"content": "题目"})), "meta")
+        return single(parse_events(client.post(path, json={"content": "题目", "web_search": "fallback"})), "meta")
 
     with ThreadPoolExecutor(max_workers=8) as executor:
         metas = list(executor.map(send, paths))

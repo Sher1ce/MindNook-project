@@ -18,11 +18,12 @@ def test_english_plan_persists_without_wordbook_and_reuses_goal(client, db_sessi
     monkeypatch.setattr(wordbook, "load_words", dict)
     args = {"book": "CET6", "target_per_week": 75}
     result = ai_tools.call("create_english_study_plan", args, user_id="local")
-    assert result["status"] == "ok", result
-    data = result["data"]
+    assert result["status"] == "forbidden"
+    from test_agent_harness_p1 import confirmed_result
+    data = confirmed_result(client, "create_english_study_plan", args)
     assert data["action_url"] == "/english"
     assert "CET6" in data["summary"] and "75" in data["summary"]
-    assert ai_tools.call("create_english_study_plan", {}, user_id="local")["data"] == data
+    assert confirmed_result(client, "create_english_study_plan", {}) == data
     rows = list(db_session.scalars(select(WordGoal)))
     assert [(row.id, row.user_id, row.status) for row in rows] == [(data["plan_id"], "local", "active")]
     plan = client.get("/api/words/plan", params={"date": word_plan.today()}).json()
@@ -72,7 +73,11 @@ def test_main_chat_exposes_tools_and_attaches_links(client, monkeypatch, stream,
     assert result.status_code == 200, result.text
     if stream:
         assert "event: done" in result.text and "agent_tools" in result.text and tool in result.text
-    assert f"]({link})" in client.get(path).json()[-1]["content"]
+        assert f"]({link})" in client.get(path).json()[-1]["content"]
+    else:
+        from test_agent_harness_p1 import approve
+        assert f"]({link})" not in result.json()["assistant_message"]["content"]
+        assert approve(client, result.json()["confirmation_required"])["verification"]["result"]["action_url"] == link
 
 
 def test_retrieval_expands_ranked_child_with_safe_section_context(db_session, monkeypatch):

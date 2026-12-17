@@ -189,7 +189,7 @@ def test_stream_auto_with_documents_uses_material(client, document, stream_path,
 def test_stream_auto_without_documents_uses_tutor(client, stream_path, stream_llm):
     stub = stream_llm(TUTOR_ANSWER)
     events = parse_events(client.post(stream_path, json={
-        "content": "求 x^2 在 x=1 处的导数", "web_search": "off",
+        "content": "讲解幂函数的导数定义与例题", "web_search": "off",
     }))
     meta = single(events, "meta")
 
@@ -244,7 +244,7 @@ def test_tutor_mode_still_researches_web(client, document, stream_path, stream_l
                                   "网页给出了求导方法[W1]，再代入求值。")
     stub = stream_llm(answer)
     events = parse_events(client.post(stream_path, json={
-        "content": "资料外的求导题", "document_ids": [document["id"]], "mode": "tutor",
+        "content": "资料外的数学教学方法", "web_search": "fallback", "document_ids": [document["id"]], "mode": "tutor",
     }))
     meta = single(events, "meta")
 
@@ -278,7 +278,7 @@ def test_non_stream_auto_with_documents_uses_material(client, document, messages
 
 def test_non_stream_auto_without_documents_uses_tutor(client, messages_path, chat_llm):
     stub = chat_llm(TUTOR_ANSWER)
-    result = client.post(messages_path, json={"content": "求 x^2 在 x=1 处的导数"}).json()
+    result = client.post(messages_path, json={"content": "讲解幂函数的导数定义与例题"}).json()
 
     assert result["mode_used"] == "tutor"
     assert result["assistant_message"]["content"] == TUTOR_ANSWER
@@ -404,7 +404,7 @@ def test_tutor_embeds_one_short_reference_example():
 def test_tutor_answer_carries_full_structure(client, stream_path, stream_llm):
     stub = stream_llm(TUTOR_ANSWER)
     events = parse_events(client.post(stream_path, json={
-        "content": "求 x^2 在 x=1 处的导数", "web_search": "off",
+        "content": "讲解幂函数的导数定义与例题", "web_search": "off",
     }))
     answer = deltas(events)
     positions = [answer.index(heading) for heading in TUTOR_HEADINGS]
@@ -421,7 +421,7 @@ def test_tutor_answer_carries_full_structure(client, stream_path, stream_llm):
 def test_fake_tutor_v2_structure_through_chat_endpoints(client, stream_path, streaming):
     path = stream_path if streaming else stream_path.removesuffix("/stream")
     response = client.post(path, json={
-        "content": "求 x^2 在 x=1 处的导数", "mode": "tutor", "web_search": "off",
+        "content": "讲解幂函数的导数定义与例题", "mode": "tutor", "web_search": "off",
     })
     if streaming:
         events = parse_events(response)

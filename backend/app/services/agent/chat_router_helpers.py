@@ -14,11 +14,11 @@ from urllib.parse import urlparse
 
 import anyio
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ...llm import FakeLLM, LLMError
-from ...models import ChatMessage, ChatSession, LearningEvent
+from ...models import Document, Subject, now, ChatMessage, ChatSession, LearningEvent
 from ...schemas import ChatOut, MessageOut
 from ...schemas.agent_actions import ChatMessageCreate, ChatStreamCreate
 from ...schemas.content import ResponseStyle
@@ -44,37 +44,39 @@ _STYLE_RULES = {
     ),
     "visual": (
         "【已开启画图模式】本轮必须优先生成直观的交互画板：先用 2–3 句讲清核心模型，"
-        "随后必须输出一个完整的 ```html ... ``` 交互演示代码围栏（Canvas/SVG + 滑块或按钮交互，"
+        "随后必须输出一个完整的 ```interactive-html ... ``` 交互演示代码围栏（Canvas/SVG + 滑块或按钮交互，"
         "复用宿主预设的 .card/.controls/.btn/.stage 样式与 MindNookViz 接口，代码精炼 <= 120 行），"
         "禁止只写纯文字推导而不画图。"
     ),
 }
 
 
-_VISUAL_DRAW_INTENT = None  # lazy regex below
-
-
 def has_explicit_draw_request(question: str) -> bool:
-    import re
-
     return bool(re.search(r"画图|重新画图|画[一个张幅]?图|画出来|可视化|交互演示", question or ""))
 
 
 def chat_rules(response_style: ResponseStyle, question: str = "") -> str:
-    extra = ""
-    if response_style != "visual" and has_explicit_draw_request(question):
-        extra = f"\n{_STYLE_RULES['visual']}"
-    return f"{agent_engine.SESSION_RULES}\n{INTERACTIVE_ANIMATION_RULE}\n{_STYLE_RULES.get(response_style, '')}{extra}\n\n"
+    layers = [agent_engine.SESSION_RULES, _STYLE_RULES.get(response_style, "")]
+    if response_style == "visual" or has_explicit_draw_request(question):
+        from ..platform.prompts import VISUAL_GUIDANCE
+        layers.append(INTERACTIVE_ANIMATION_RULE)
+        layers.append(VISUAL_GUIDANCE)
+        if response_style != "visual":
+            layers.append(_STYLE_RULES["visual"])
+    return "\n".join(filter(None, layers)) + "\n\n"
 
 
 def recent_history(db: Session, session_id: str | None, user_id: str) -> list[dict]:
     if session_id is None:
         return []
-    history = db.scalars(select(ChatMessage).where(
+    history = db.execute(select(ChatMessage.role, ChatMessage.content).where(
         ChatMessage.session_id == session_id, ChatMessage.user_id == user_id,
-    ).order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(40))
-    recent = [{"role": item.role, "content": item.content} for item in history]
-    return compact_history(list(reversed(recent)), agent_engine.MAX_HISTORY_BYTES)
+    ).order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).execution_options(yield_per=128))
+    recent = []
+    for batch in history.partitions(128):
+        older = [{"role": item.role, "content": item.content} for item in reversed(batch)]
+        recent = compact_history(older + recent, agent_engine.MAX_HISTORY_BYTES)
+    return recent
 
 
 def _sse(event: str, data: dict) -> str:
@@ -189,20 +191,12 @@ def wisdom_payload(route: WisdomRouteResult, action: str, reason_code: str, micr
 
 def prepare_prompt_messages(
     db: Session, session: ChatSession, mode_used: str, hits, w_route: WisdomRouteResult, sources, prompt_context, prompts,
-    response_style: ResponseStyle = "auto",
+    response_style: ResponseStyle = "auto", question: str = "",
 ) -> list[dict]:
-    if w_route.wisdom_active:
-        sys_msg = prompts.wisdom_chat_system(
-            mode_used,
-            hits,
-            w_route.brief.text,
-            f"action={w_route.decision.action} ({w_route.decision.reason_code})",
-        )
-    else:
-        sys_msg = prompts.chat_system(mode_used, hits) + prompt_context(db)
-    messages = [{"role": "system", "content": chat_rules(response_style) + sys_msg}]
-    if sources:
-        messages[0]["content"] += "\n" + prompts.chat_web_suffix(mode_used)
+    from .chat_context import assemble_system
+    system = assemble_system(prompts, mode_used, hits, w_route, response_style, question,
+                             lambda: prompt_context(db), bool(sources))
+    messages = [{"role": "system", "content": system}]
     messages.extend(recent_history(db, session.id, session.user_id))
     if sources:
         # 网页只进入低信任的数据消息，不能成为 system 指令，也不携带工具配置。
@@ -251,7 +245,7 @@ class CitationFilter:
 
 def strip_invalid_citations(content: str, available: dict, sources: list[dict], web_search: str,
                             response_style: ResponseStyle = "auto") -> str:
-    web = {source["index"] for source in sources} if (sources or web_search == "fallback") else None
+    web = {source["index"] for source in sources} if web_search != "off" else set()
     return CitationFilter(set(available), web, response_style).filter(content)
 
 
@@ -259,9 +253,12 @@ def turn_digest(body: ChatMessageCreate | ChatStreamCreate) -> str | None:
     if not body.client_turn_id:
         return None
     # Both transports can submit the same turn. Hash each attachment separately to bound allocations.
-    data = body.model_dump(mode="json", exclude={"images", "web_search"})
+    data = body.model_dump(mode="json", exclude={"images", "web_search", "session_id"})
     data["images"] = [hashlib.sha256(image.encode()).hexdigest() for image in body.images]
     data["web_enabled"] = body.web_search != "off"
+    for key, default in (("skill", None), ("skill_args", None), ("thinking_depth", "auto")):
+        if data.get(key) == default:
+            data.pop(key, None)
     data["explicit_scope"] = "document_ids" in body.model_fields_set
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
@@ -384,18 +381,74 @@ def stream_events(
             stream_db.rollback()
             logger.exception("研究助理流式回答失败")
             detail = str(exc) if isinstance(exc, LLMError) and str(exc) else "研究助理处理失败，请稍后重试"
+            if isinstance(exc, HTTPException) and exc.status_code == 413:
+                detail = exc.detail
             yield emit("error", {"detail": detail})
         finally:
             stream_db.rollback()
 
 
 def document_scope(
-    body: ChatMessageCreate | ChatStreamCreate, session: ChatSession,
-) -> tuple[list[str], list[str] | None]:
-    # Omitted scope inherits the session; an explicit empty list requests the full library.
-    if "document_ids" in body.model_fields_set:
-        return body.document_ids, body.document_ids
-    return session.document_ids, None
+    body: ChatMessageCreate | ChatStreamCreate, session: ChatSession, db: Session,
+) -> tuple[list[str] | None, list[str] | None]:
+    if session.scope_mode == "off":
+        return None, []
+    explicit = "document_ids" in body.model_fields_set
+    ids = body.document_ids if explicit else session.document_ids
+    if session.scope_mode == "library" and not explicit:
+        ids = []
+    if not ids and session.scope_mode in {"pinned", "selected"}:
+        return None, []
+    if session.subject_id or session.excluded_ids:
+        query = select(Document.id).where(Document.user_id == session.user_id,
+            Document.status == "ready", Document.superseded_by.is_(None),
+            Document.id.not_in(session.excluded_ids))
+        if session.subject_id:
+            query = query.where(Document.subject_id == session.subject_id)
+        ids = list(db.scalars(query.where(Document.id.in_(ids)) if ids else query))
+        return ids or None, ids
+    return ids, ids if explicit else None
+
+
+def change_sessions(db, uid, action, ids):
+    stmt = update(ChatSession).where(ChatSession.user_id == uid)
+    if ids is None:
+        stmt = stmt.where(~select(ChatMessage.id).where(ChatMessage.session_id == ChatSession.id).exists())
+    else:
+        stmt = stmt.where(ChatSession.id.in_(list(map(str, ids))))
+    if action == "restore":
+        stmt = stmt.where(ChatSession.deleted_at.is_not(None) | ChatSession.archived_at.is_not(None))
+        stmt = stmt.values(deleted_at=None, archived_at=None)
+    else:
+        stmt = stmt.where(ChatSession.deleted_at.is_(None))
+        if action == "archive":
+            stmt = stmt.where(ChatSession.archived_at.is_(None)).values(archived_at=now())
+        else:
+            stmt = stmt.values(deleted_at=now())
+    changed = list(db.scalars(stmt.returning(ChatSession.id)))
+    db.commit()
+    return changed
+
+
+def patch_scope(db, session, body):
+    from ..materials.documents import owned, validate_documents
+
+    fields = body.model_fields_set
+    for name in ("document_ids", "excluded_ids"):
+        if name in fields:
+            ids = list(dict.fromkeys(map(str, getattr(body, name))))
+            validate_documents(db, ids)
+            setattr(session, name, ids)
+    if "subject_id" in fields:
+        session.subject_id = None if body.subject_id is None else owned(db, Subject, str(body.subject_id)).id
+    if "scope_mode" in fields:
+        session.scope_mode = body.scope_mode
+    elif "document_ids" in fields:
+        session.scope_mode = "pinned" if session.document_ids else "off"
+    if session.scope_mode in {"off", "library"}:
+        session.document_ids = []
+    session.updated_at = now()
+    db.commit()
 
 
 def chat_out(user: ChatMessage, assistant: ChatMessage, mode_used: str, wisdom: dict | None, web_status: dict) -> ChatOut:
@@ -501,7 +554,8 @@ def resume_turn(db, user, turn_id, after):
     message = db.scalar(select(ChatMessage).where(
         ChatMessage.id == turn_id, ChatMessage.user_id == user, ChatMessage.role == "assistant"))
     session_id = turn.session_id if turn else message.session_id if message else None
-    if not db.scalar(select(ChatSession.id).where(ChatSession.id == session_id, ChatSession.user_id == user)):
+    if not db.scalar(select(ChatSession.id).where(ChatSession.id == session_id, ChatSession.user_id == user,
+                                              ChatSession.deleted_at.is_(None))):
         raise HTTPException(404, "Turn unavailable")
     if turn and (not turn.persisted or message):
         return turn.read(after)

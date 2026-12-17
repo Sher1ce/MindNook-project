@@ -416,6 +416,8 @@ def call(name: str, arguments: Any, *, user_id: str,
                         args_hash, user_id, budget)
     if name in POLICIES:
         return _failure(name, started, as_of, CODE_FORBIDDEN, args_hash, user_id, budget)
+    if timeout is None and name == "verify_math":
+        timeout = ai_tool_math._WORKER_TIMEOUT + 0.2
     if timeout is None and name == "web_search":
         timeout = WEB_SEARCH_TIMEOUT_SECONDS
     effective_timeout = normalize_timeout(timeout)

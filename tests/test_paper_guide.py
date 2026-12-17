@@ -1,6 +1,6 @@
 """F1 论文四阶段导读：阶段推进/回退、幂等计费、用户隔离、开关兼容、降级与 404/422。
 F01–F07 修复验收在 test_paper_guide_concurrency.py。"""
-from pathlib import Path
+from test_documents import pdf_bytes
 
 import pytest
 from sqlalchemy import func, select
@@ -12,9 +12,8 @@ from app.models import PaperAnalysis, PaperGuide
 
 @pytest.fixture
 def paper_document(client):
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     result = client.post("/api/documents/upload", files={
-        "file": (path.name, path.read_bytes(), "application/pdf"),
+        "file": ("sample.pdf", pdf_bytes(), "application/pdf"),
     })
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "ready"

@@ -168,3 +168,11 @@ def test_registry_blocks_direct_writes(db_session):
         assert policy.confirmation and policy.effect == "write"
         with pytest.raises(ToolError):
             ai_tools.TOOLS[name].handler(db_session, "local", None)
+
+
+def confirmed_result(client, name, args):
+    from app import db
+    sid = client.post("/api/chat/sessions", json={}).json()["id"]
+    with db.SessionLocal() as session:
+        pending = proposal(session, sid, name, args)
+    return approve(client, pending)["verification"]["result"]

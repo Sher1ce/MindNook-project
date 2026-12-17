@@ -1,5 +1,4 @@
 """资料正文级搜索 `GET /api/documents/search` 测试（FTS5 优先，LIKE 降级）。"""
-import pytest
 from sqlalchemy import text
 
 from app.models import Chunk, Document, Subject
@@ -71,7 +70,7 @@ def test_no_results_and_empty_query(client):
 def test_limit_boundaries(client):
     for index in range(3):
         add_document(client, f"同源资料{index}",
-                     "同源标记词用于正文级检索验证。" * 40)
+                     f"同源标记词用于正文级检索验证，样本{index}。" * 40)
     assert len(search(client, q="同源标记词", limit=2).json()) == 2
     assert len(search(client, q="同源标记词").json()) == 3
     assert search(client, q="同源标记词", limit=21).status_code == 422

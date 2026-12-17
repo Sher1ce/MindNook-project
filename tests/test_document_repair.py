@@ -213,10 +213,20 @@ def test_targeted_unresolved_page_warns_below_document_threshold(client, monkeyp
     assert client.get(url).json()["warnings"] == result["warnings"]
 
 
+def _legacy_crosspage(db, document_id):
+    first, second = db.scalars(select(Chunk).where(Chunk.document_id == document_id).order_by(Chunk.ordinal))
+    first.text += "\n\n" + second.text
+    db.execute(text("DELETE FROM chunk_fts WHERE document_id=:id"), {"id": document_id})
+    db.delete(second)
+    curation_changes._fts(db, first)
+    db.commit()
+    return first
+
+
 def test_repair_keeps_the_tail_of_a_legacy_chunk_that_spans_pages(client, db_session, monkeypatch):
     monkeypatch.setattr(get_settings(), "pdf_ocr_fallback", False)
     url, original = _upload_pdf(client, False, False)
-    chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == original["id"]))
+    chunk = _legacy_crosspage(db_session, original["id"])
     assert chunk.locator == "p.1#1"
     first, second = chunk.text.split("\n\n")
     repaired_text = first + "\nAdditional readable text in the first page."
@@ -232,7 +242,7 @@ def test_crosspage_repair_indexes_second_page_once(client, db_session, monkeypat
     monkeypatch.setattr(get_settings(), "pdf_ocr_fallback", False)
     url, original = _upload_pdf(client, False, RECOVERED)
     document = db_session.get(Document, original["id"])
-    chunk = db_session.scalar(select(Chunk).where(Chunk.document_id == document.id))
+    chunk = _legacy_crosspage(db_session, document.id)
     first, second = chunk.text.split("\n\n")
     assert "".join(second.split()) == "".join(RECOVERED.split())
     original_id = chunk.id

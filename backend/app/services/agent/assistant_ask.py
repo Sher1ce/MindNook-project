@@ -126,15 +126,15 @@ def ask(db, user_id, body):
         cited = bool(result["citations"])
         if not degraded:
             from ..wisdom.wisdom_observations import emit_domain_signal
-            anchors = body.anchors or {}
+            anchors = body.anchors.model_dump()
             emit_domain_signal(
                 db,
                 user_id,
                 origin_kind="assistant",
                 origin_key=f"assistant:{body.surface}:{hash(body.question) & 0xffffffff}",
-                focus_key=str(anchors.get("knowledge_point_id") or anchors.get("subject_id") or body.surface),
+                focus_key=str(anchors.get("point_id") or anchors.get("subject_id") or body.surface),
                 subject_id=anchors.get("subject_id"),
-                point_ids=[anchors["knowledge_point_id"]] if anchors.get("knowledge_point_id") else None,
+                point_ids=[anchors["point_id"]] if anchors.get("point_id") else None,
                 detail_json={"surface": body.surface, "cited": cited},
             )
             db.commit()

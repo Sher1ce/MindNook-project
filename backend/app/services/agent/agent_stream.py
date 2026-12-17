@@ -183,6 +183,15 @@ def propose_action(requests, db, session_id, user_id, goal, restricted, scope=No
     from .action_policy import POLICIES
     from .action_executor import propose, propose_plan
     writes = [r for r in requests if not r.error and r.call.name in POLICIES]
+    for request in writes:
+        if request.call.name == "create_study_course":
+            from .course_intent import interpret
+            intent = interpret(goal)
+            if intent.direct_title:
+                request.arguments.update(title=intent.direct_title, goal=intent.preferences.goal_type or intent.direct_title)
+            preferences = intent.preferences.model_dump(mode="json", exclude_defaults=True)
+            if preferences:
+                request.arguments["course_spec"] = preferences
     if len(writes) == 1:
         return propose(db, session_id, user_id, goal, writes[0].call.name,
                        writes[0].arguments, restricted=restricted, scope=scope)

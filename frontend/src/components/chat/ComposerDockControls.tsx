@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { uiSpring } from "./motion";
 
 export const attachmentPill =
-  "editorial-press inline-flex h-7 min-w-0 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium transition-colors disabled:opacity-50";
+  "editorial-press inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium transition-colors disabled:opacity-50";
 
 export function DockPopover({ label, icon, active = false, disabled, children }: {
   label: string;
@@ -52,7 +52,7 @@ export function DockPopover({ label, icon, active = false, disabled, children }:
   return (
     <div
       ref={root}
-      className="relative min-w-0"
+      className="relative shrink-0"
       onKeyDown={(event) => {
         if (!open) return;
         if (event.key === "Tab") {

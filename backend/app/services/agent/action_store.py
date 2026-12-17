@@ -8,7 +8,7 @@ from ..platform.auth_context import current_user_id
 
 def check_session(db, session_id, user_id):
     session = db.get(ChatSession, session_id) if session_id else None
-    if not session or session.user_id != user_id or user_id != current_user_id():
+    if not session or session.deleted_at is not None or session.user_id != user_id or user_id != current_user_id():
         raise HTTPException(404, "Session unavailable")
 
 
@@ -27,7 +27,7 @@ def metadata(run):
 
 def recent(db, session_id, status, limit):
     query = select(AgentRun).join(ChatSession, AgentRun.session_id == ChatSession.id).where(
-        ChatSession.user_id == current_user_id(), AgentRun.user_id == current_user_id())
+        ChatSession.user_id == current_user_id(), ChatSession.deleted_at.is_(None), AgentRun.user_id == current_user_id())
     if session_id is not None:
         query = query.where(AgentRun.session_id == session_id)
     if status is not None:

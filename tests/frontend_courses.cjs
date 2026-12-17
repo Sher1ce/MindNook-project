@@ -57,6 +57,7 @@ const ui = await bundle(`
   build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ loader: 'js', contents: `
     const navigate = () => {};
     export const useParams = () => global.__courseParams();
+    export const useLocation = () => ({ pathname: "/courses", search: "", hash: "" });
     export const useNavigate = () => navigate;
     export const Link = 'a';
   ` }));

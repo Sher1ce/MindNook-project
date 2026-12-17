@@ -22,7 +22,7 @@ def test_chat_citations_and_session_crud(client, document):
     assert len(client.get(f"/api/chat/sessions/{identifier}/messages").json()) == 2
     assert len(client.get("/api/chat/sessions").json()) == 1
     assert client.patch(f"/api/chat/sessions/{identifier}", json={"title": "复习"}).json()["title"] == "复习"
-    assert client.delete(f"/api/chat/sessions/{identifier}").json() == {"ok": True}
+    assert client.delete(f"/api/chat/sessions/{identifier}").json() == {"ok": True, "deleted_id": identifier, "can_undo": True}
     assert client.get(f"/api/chat/sessions/{identifier}/messages").status_code == 404
 
 
@@ -85,7 +85,7 @@ def test_llm_retries(monkeypatch, succeeds):
         with pytest.raises(LLMError):
             instance.chat([])
     assert len(attempts) == 3 and sleeps == [1, 3]
-    assert instance.client.timeout == 60 and instance.client.max_retries == 0
+    assert instance.client.timeout == 120 and instance.client.max_retries == 0
     instance.client.close()
 
 
@@ -102,17 +102,18 @@ def test_whitespace_only_stream_emits_error_and_does_not_save_messages(client, m
     response = client.post(f"{path}/stream", json={"content": "请讲解导数"})
     assert response.status_code == 200, response.text
     events = response.text.strip().split("\n\n")
-    assert "event: delta\ndata: " + json.dumps({"text": " \n\t"}) in events
+    delta = next(frame for frame in events if frame.startswith("event: delta"))
+    assert json.loads(delta.splitlines()[1].removeprefix("data: "))["text"] == " \n\t"
     assert events[-1].splitlines()[0] == "event: error"
-    assert json.loads(events[-1].splitlines()[1].removeprefix("data: ")) == {
-        "detail": "模型返回了空内容，请重试",
-    }
+    error = json.loads(events[-1].splitlines()[1].removeprefix("data: "))
+    assert error["detail"] == "模型返回了空内容，请重试"
+    assert error["turn_id"] and error["seq"] > 0
     assert not any(event.startswith(("event: meta\n", "event: done\n")) for event in events)
     assert client.get(path).json() == []
 
 
 @pytest.mark.parametrize("web_search, expected", [
-    ("off", "引用[1][W1][W9]"),
+    ("off", "引用[1]"),
     ("fallback", "引用[1][W1]"),
 ])
 def test_citation_cleanup_keeps_local_and_web_indices_separate(web_search, expected):

@@ -361,7 +361,7 @@ def test_q9_delete_chat_message_truncates_and_respects_exam_lock(client, db_sess
     db_session.add(drill)
     db_session.commit()
 
-    res = client.delete(f"/api/chat/sessions/{sess.id}/messages/{msgs[0].id}?truncate_after=true")
+    res = client.delete(f"/api/chat/sessions/{sess.id}/messages/{msgs[0].id}?cascade=true")
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["ok"] is True and body["deleted_count"] == 4
@@ -520,7 +520,9 @@ def test_followup_actions_reach_chat_clients_without_agent(client, monkeypatch, 
             event.removeprefix("event: "): json.loads(data.removeprefix("data: "))
             for event, data in (block.splitlines() for block in response.text.strip().split("\n\n"))
         }
-        assert events["meta"]["skip_reason"] == "not_needed"
+        assert events["meta"]["skip_reason"] == "off"
+        assert events["actions"].pop("seq") < events["done"]["seq"]
+        assert events["actions"].pop("turn_id") == events["done"]["turn_id"]
         assert events["actions"] == action and events["done"]["message_id"] == stored["id"]
         assert stored["web_search_skipped_reason"] == "off"
     else:

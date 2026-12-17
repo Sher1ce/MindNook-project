@@ -11,9 +11,10 @@ from ...config import get_settings
 from ...db import get_db
 from ...llm import FakeLLM, get_llm
 from ...models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, CourseSpecDraft, now
-from ...schemas import ChatOut, MessageOut, OK, SessionIn, SessionOut, TitleIn
+from ...schemas.content import SessionBatch, ScopePatch
+from ...schemas import ChatOut, MessageOut, SessionIn, SessionOut, TitleIn
 from ...schemas.agent_actions import (
-    ChatMessageCreate, ChatStreamCreate, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
+    ChatMessageCreate, ChatStreamCreate, ChatTurn, StreamTurn, DraftOut, DrillGrade, DrillSubmit, SaveDraft,
 )
 from ...services.agent import action_store, agent_actions, chat_images, research, websearch
 from ...services.platform import prompts
@@ -24,7 +25,7 @@ from ...services.platform.auth_context import current_user_id
 from ...services.platform.auth_service import check_and_reserve_chat_quota
 from ...services.platform.user_llm_secrets import resolve_effective_llm_config
 from ...services.platform.coverage import coverage
-from ...services.agent.chat_context import prepend_context, resolve_context
+from ...services.agent.chat_context import prepend_context, resolve_context, skill_context
 from ...services.materials.documents import owned, validate_documents
 from ...services.teaching.exam_guard import guard_output
 from ...services.agent.llm import resolve_plan_temperature
@@ -74,10 +75,11 @@ def _session_message_count(db: Session, session: ChatSession) -> int:
     ))
 
 
-def session_out(db: Session, session: ChatSession):
+def session_out(db: Session, session: ChatSession, count=None):
     return SessionOut(
-        **{key: getattr(session, key) for key in SessionOut.model_fields if key != "message_count"},
-        message_count=_session_message_count(db, session),
+        **{key: getattr(session, key) for key in SessionOut.model_fields if key not in {"message_count", "archived"}},
+        archived=session.archived_at is not None,
+        message_count=_session_message_count(db, session) if count is None else count,
     )
 
 
@@ -103,10 +105,14 @@ def create_session(body: SessionIn, db: Session = Depends(get_db)):
 
 @router.get("/sessions", response_model=list[SessionOut])
 def list_sessions(db: Session = Depends(get_db)):
-    sessions = db.scalars(select(ChatSession).where(
-        ChatSession.user_id == current_user_id()
-    ).order_by(ChatSession.updated_at.desc()))
-    return [session_out(db, session) for session in sessions]
+    counts = select(ChatMessage.session_id, func.count().label("total")).where(
+        ChatMessage.user_id == current_user_id()
+    ).group_by(ChatMessage.session_id).subquery()
+    rows = db.execute(select(ChatSession, func.coalesce(counts.c.total, 0)).outerjoin(
+        counts, counts.c.session_id == ChatSession.id
+    ).where(ChatSession.user_id == current_user_id(), ChatSession.deleted_at.is_(None))
+        .order_by(ChatSession.updated_at.desc()))
+    return [session_out(db, session, count) for session, count in rows]
 
 
 @router.get("/sessions/{session_id}", response_model=SessionOut)
@@ -151,6 +157,16 @@ def _update_early_title(db: Session, session: ChatSession, question: str, answer
         session.title = _generate_session_title(question, answer, llm)
 
 
+@router.post("", response_model=ChatOut)
+def chat_turn(body: ChatTurn, db: Session = Depends(get_db)):
+    return send_message(body.session_id, body, db)
+
+
+@router.post("/stream")
+def stream_turn(body: StreamTurn, db: Session = Depends(get_db)):
+    return stream_message(body.session_id, body, db)
+
+
 @router.post("/sessions/{session_id}/messages", response_model=ChatOut)
 def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
@@ -158,14 +174,16 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     saved = chat_helpers.saved_turn(db, session, body.client_turn_id, digest)
     if saved:
         guard_output(db)
-        identifiers, _ = chat_helpers.document_scope(body, session)
+        identifiers, _ = chat_helpers.document_scope(body, session, db)
         response = chat_helpers.chat_out(*saved, research.resolve_mode(body.mode, identifiers), None, {})
         response.confirmation_required = action_store.pending_for_message(db, saved[1])
         return response
     active_ctx = body.context or body.page_context
     context_block, _ = resolve_context(db, active_ctx)
-    identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
-    validate_documents(db, identifiers)
+    identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session, db)
+    if identifiers:
+        validate_documents(db, identifiers)
+    context_block = skill_context(body) + context_block
     check_and_reserve_chat_quota(db)
     mode_used = research.resolve_mode(body.mode, identifiers)
     w_route = wisdom_router.route_wisdom(
@@ -174,7 +192,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         body.content,
         session_id=session_id,
         explicit_doc_ids=explicit_doc_ids,
-        session_doc_ids=session.document_ids,
+        session_doc_ids=identifiers, retrieval_off=identifiers is None,
         page_context=context_block,
         allow_answer_reveal=True,
     )
@@ -241,7 +259,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                 eff_reason = "no_valid_probe_degraded"
         wisdom_payload = chat_helpers.wisdom_payload(w_route, eff_action, eff_reason, mc_public)
     else:
-        hits = retrieve(db, body.content, identifiers)
+        hits = [] if identifiers is None else retrieve(db, body.content, identifiers)
     settings = get_settings()
     local_coverage = coverage(body.content, [hit.chunk.text for hit in hits])
     local_ok = bool(hits) and local_coverage >= settings.chat_web_coverage_threshold
@@ -262,13 +280,14 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                 skipped_reason = "timeout" if exc.timed_out else "error"
     web_citations = [{key: value for key, value in source.items() if key != "snippet"} for source in sources]
     messages = chat_helpers.prepare_prompt_messages(
-        db, session, mode_used, hits, w_route, sources, prompt_context, prompts, body.response_style,
+        db, session, mode_used, hits, w_route, sources, prompt_context, prompts, body.response_style, body.content,
     )
     staged_images = chat_images.stage_chat_images(list(body.images or []), user_id=session.user_id)
     user_text = prepend_context(body.content or "请帮我分析图片里的内容", context_block)
     messages.append({"role": "user", "content": chat_images.build_multimodal_user_content(user_text, staged_images)})
     plan = research.Plan(
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
+        retrieval_off=identifiers is None, thinking_depth=body.thinking_depth, skill=body.skill,
         mode=mode_used, response_style=body.response_style, web_search=body.web_search,
         hits=hits, sources=sources, llm=llm, messages=messages,
         wisdom_route=w_route, explicit_doc_ids=explicit_doc_ids,
@@ -337,17 +356,20 @@ def stream_message(session_id: str, body: ChatStreamCreate, db: Session = Depend
         return StreamingResponse(replay.read(0), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
     active_ctx = body.context or body.page_context
     context_block, context_used = resolve_context(db, active_ctx)
-    identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session)
-    validate_documents(db, identifiers)
+    identifiers, explicit_doc_ids = chat_helpers.document_scope(body, session, db)
+    if identifiers:
+        validate_documents(db, identifiers)
+    context_block = skill_context(body) + context_block
     check_and_reserve_chat_quota(db)
     plan = research.Plan(
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
+        retrieval_off=identifiers is None, thinking_depth=body.thinking_depth, skill=body.skill,
         web_search=body.web_search,
         mode=research.resolve_mode(body.mode, identifiers),
         response_style=body.response_style,
         page_context=context_block, context_used=context_used,
         explicit_doc_ids=explicit_doc_ids,
-        session_doc_ids=session.document_ids,
+        session_doc_ids=identifiers,
         images=list(body.images or []),
     )
 
@@ -398,15 +420,54 @@ def patch_session(session_id: str, body: TitleIn, db: Session = Depends(get_db))
     return session_out(db, session)
 
 
-@router.delete("/sessions/{session_id}", response_model=OK)
-def delete_session(session_id: str, db: Session = Depends(get_db)):
-    db.delete(owned(db, ChatSession, session_id))
+def _including_deleted(db, session_id):
+    session = db.scalar(select(ChatSession).where(
+        ChatSession.id == session_id, ChatSession.user_id == current_user_id()))
+    if session is None:
+        raise HTTPException(404, "会话不存在")
+    return session
+
+
+@router.delete("/sessions/{session_id}")
+def delete_session(session_id: str, permanent: bool = False, db: Session = Depends(get_db)):
+    session = _including_deleted(db, session_id)
+    if permanent:
+        db.delete(session)
+    else:
+        session.deleted_at = now()
     db.commit()
-    return OK()
+    return {"ok": True, "deleted_id": session_id, "can_undo": not permanent}
+
+
+@router.post("/sessions/{session_id}/restore")
+def restore_session(session_id: str, db: Session = Depends(get_db)):
+    session = _including_deleted(db, session_id)
+    session.deleted_at = None
+    db.commit()
+    return {"ok": True, "session": session_out(db, session)}
+
+
+@router.post("/sessions/batch")
+def batch_sessions(body: SessionBatch, db: Session = Depends(get_db)):
+    ids = chat_helpers.change_sessions(db, current_user_id(), body.action, body.session_ids)
+    return {"ok": True, "affected": len(ids), "deleted_ids": ids if body.action == "delete" else []}
+
+
+@router.post("/sessions/cleanup-empty")
+def cleanup_empty(db: Session = Depends(get_db)):
+    ids = chat_helpers.change_sessions(db, current_user_id(), "delete", None)
+    return {"ok": True, "deleted_count": len(ids)}
+
+
+@router.patch("/sessions/{session_id}/scope", response_model=SessionOut)
+def patch_scope(session_id: str, body: ScopePatch, db: Session = Depends(get_db)):
+    session = owned(db, ChatSession, session_id)
+    chat_helpers.patch_scope(db, session, body)
+    return session_out(db, session)
 
 
 @router.delete("/sessions/{session_id}/messages/{message_id}")
-def delete_chat_message(session_id: str, message_id: str, truncate_after: bool = True,
+def delete_chat_message(session_id: str, message_id: str, cascade: bool = False,
                         db: Session = Depends(get_db)):
     session = owned(db, ChatSession, session_id)
     scope = (ChatMessage.session_id == session.id, ChatMessage.user_id == session.user_id)
@@ -415,7 +476,7 @@ def delete_chat_message(session_id: str, message_id: str, truncate_after: bool =
         raise HTTPException(404, "消息不存在")
     research.guard_chat_persist(db)
     order = (ChatMessage.created_at, ChatMessage.id)
-    match = tuple_(*order) >= (target.created_at, target.id) if truncate_after else ChatMessage.id == target.id
+    match = tuple_(*order) >= (target.created_at, target.id) if cascade else ChatMessage.id == target.id
     messages = select(ChatMessage.id).where(*scope, match)
     deleted_ids = list(db.scalars(messages.order_by(*order)))
     for artifact in (ChatDrill, ChatCardDraft):

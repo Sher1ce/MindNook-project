@@ -76,7 +76,10 @@ class LLMClient:
                       max_tokens=max_tokens, timeout=timeout)
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        if self.disable_thinking:
+        if hasattr(self, "thinking_depth"):
+            from .services.agent.llm import thinking_options
+            kwargs.update(thinking_options(self))
+        elif getattr(self, "disable_thinking", False):
             kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         response = self.client.chat.completions.create(**kwargs)
         choice = response.choices[0]
@@ -93,6 +96,9 @@ class LLMClient:
         )
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if hasattr(self, "thinking_depth"):
+            from .services.agent.llm import thinking_options
+            kwargs.update(thinking_options(self))
         for attempt in range(3):
             try:
                 content = self.client.chat.completions.create(**kwargs).choices[0].message.content
@@ -125,11 +131,12 @@ class LLMClient:
 
     def chat_stream(self, messages, temperature=0.3, max_tokens=8192):
         """逐段产出模型增量；已经开始输出后不再重试，避免重复正文。"""
+        from .services.agent.llm import thinking_options
         stream = None
         try:
             stream = self.client.chat.completions.create(
                 model=self.model, messages=messages, temperature=temperature,
-                max_tokens=max_tokens, stream=True,
+                max_tokens=max_tokens, stream=True, **(thinking_options(self) if hasattr(self, "thinking_depth") else {}),
             )
             finished = False
             for chunk in stream:

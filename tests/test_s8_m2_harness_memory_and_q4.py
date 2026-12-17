@@ -229,7 +229,9 @@ def test_course_tool_offline_stays_retryable_without_saving_and_rejects_outside_
     response = client.post("/api/ai/tools/create_study_course", json={"arguments": arguments})
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["status"] == "ok" and result["data"]["status"] == "needs_confirmation"
+    assert result["status"] == "forbidden"
+    from test_agent_harness_p1 import confirmed_result
+    assert confirmed_result(client, "create_study_course", arguments)["status"] == "needs_confirmation"
     assert calls == []
     assert db_session.scalars(select(Course.id)).all() == []
 
@@ -240,7 +242,7 @@ def test_course_tool_offline_stays_retryable_without_saving_and_rejects_outside_
     assert db_session.scalars(select(Course.id)).all() == []
 
 
-def test_chat_agent_exposes_course_tool_and_uses_persisted_link(db_session, monkeypatch):
+def test_chat_agent_exposes_course_tool_and_uses_persisted_link(client, db_session, monkeypatch):
     actual_call = ai_tools.call
 
     def call(name, arguments, *, timeout, **kwargs):
@@ -261,20 +263,29 @@ def test_chat_agent_exposes_course_tool_and_uses_persisted_link(db_session, monk
 
     messages = [{"role": "system", "content": "你是学习助手。"},
                 {"role": "user", "content": "请帮我创建一门微积分课程，按默认快速建课。"}]
-    events = agent_engine.run_agent(db_session, Model(), messages, user_id="local", question=messages[-1]["content"])
+    sid = client.post("/api/chat/sessions", json={}).json()["id"]
+    events = agent_engine.run_agent(db_session, Model(), messages, user_id="local", session_id=sid,
+                                    question=messages[-1]["content"])
     stages = []
     while True:
         try:
-            stages.append(next(events)["stage"])
+            event = next(events)
+            stages.append(event["stage"])
         except StopIteration as end:
             result = end.value
             break
-    assert stages == ["agent_plan", "agent_tools", "agent_plan"]
-    courses = list(db_session.scalars(select(Course)))
-    assert len(courses) == 1 and result.chunks == (f"/courses/{courses[0].id}",)
+    assert stages == ["agent_plan", "confirmation_required"]
+    assert result.pending_run_id == event["run_id"]
+    from test_agent_harness_p1 import approve
+    assert not list(db_session.scalars(select(Course)))
+    data = approve(client, event)["verification"]["result"]
+    path = f"/api/courses/spec-drafts/{data['draft_id']}/confirm"
+    created = client.post(path, json={"expected_version": 1, "mode": "defaults"}).json()
+    assert client.get(f"/api/courses/{created['id']}").json()["id"] == created["id"]
 
 
 def test_animation_rule_reaches_chat():
-    prompt = chat_router_helpers.chat_rules("detailed")
+    assert INTERACTIVE_ANIMATION_RULE not in chat_router_helpers.chat_rules("detailed")
+    prompt = chat_router_helpers.chat_rules("detailed", "请画图")
     assert INTERACTIVE_ANIMATION_RULE in prompt
     assert all(value in prompt for value in ("```interactive-html", "唯一", "内联", "禁止外部 CDN", "不要输出裸"))

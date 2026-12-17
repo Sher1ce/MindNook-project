@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { api } from "../../api/client";
+import { api, ApiError } from "../../api/client";
 import type {
   ChatMessage,
   ChatSession,
@@ -170,6 +170,26 @@ export function useAgentChat() {
 
   const changeWebMode = (next: ChatWebMode) => { setWebMode(next); saveChatWebMode(next); };
   const changeMode = (next: ResearchMode) => { setAnswerMode(next); saveChatMode(next); };
+  const changeScope = useCallback((nextIds: string[]) => {
+    const unique = [...new Set(nextIds)];
+    const scopeMode = unique.length > 0 ? "selected" : "off";
+    setScope(unique);
+    const activeId = currentIdRef.current;
+    if (!activeId) return;
+    setCurrent((old) => (old?.id === activeId ? { ...old, document_ids: unique, scope_mode: scopeMode } : old));
+    setSessions((list) => list.map((item) => (
+      item.id === activeId ? { ...item, document_ids: unique, scope_mode: scopeMode } : item
+    )));
+    void api.updateSessionScope(activeId, { document_ids: unique, scope_mode: scopeMode })
+      .then((updated) => {
+        setCurrent((old) => (old?.id === updated.id ? updated : old));
+        setSessions((list) => list.map((item) => (item.id === updated.id ? updated : item)));
+      })
+      .catch((error) => {
+        if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return;
+        toast(error);
+      });
+  }, [toast]);
   const documentImported = (doc: Document) => {
     setDocuments((old) => [doc, ...old.filter((item) => item.id !== doc.id)]);
   };
@@ -431,6 +451,27 @@ export function useAgentChat() {
       }
       setPendingDelete(null);
       notifySessionsChanged();
+      toast(`已删除会话「${session.title}」`, "success", {
+        durationMs: 5000,
+        actionLabel: "撤销",
+        onAction: async () => {
+          try {
+            await api.restoreSession(session.id);
+            const refreshed = (await api.sessions()).filter((item) => item.title !== QUICK_ASK_TITLE);
+            setSessions(refreshed);
+            const restored = refreshed.find((item) => item.id === session.id);
+            if (restored) await choose(restored);
+            notifySessionsChanged();
+            toast(`已恢复会话「${session.title}」`, "success");
+          } catch (restoreError) {
+            if (restoreError instanceof ApiError && [404, 405, 501].includes(restoreError.status)) {
+              toast("当前服务暂未启用会话恢复接口", "error");
+            } else {
+              toast(restoreError);
+            }
+          }
+        },
+      });
     } catch (error) {
       toast(error);
     } finally {
@@ -494,7 +535,7 @@ export function useAgentChat() {
   const exhausted = !unlimitedUsage && usage.used >= usage.limit;
 
   return {
-    sessions, current, documents, scope, setScope,
+    sessions, current, documents, scope, setScope, changeScope,
     messages: stream ? messages.filter((item) => item.client_turn_id !== stream.user.client_turn_id) : messages,
     answerMode, changeMode, webMode, changeWebMode, usage, exhausted, unlimitedUsage,
     responseStyle, thoughtDetail,

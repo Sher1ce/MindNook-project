@@ -15,7 +15,7 @@ from app.llm import FakeLLM, LLMError
 from app.main import app
 from app.models import (
     ArchiveJob, Chunk, Document, IdempotentRequest, KnowledgePoint,
-    KnowledgePointQuestion, Quiz, QuizAttempt,
+    KnowledgePointQuestion, Question, Quiz, QuizAttempt,
     ReviewItem, Subject, WordReview, WritingSubmission, WritingTask, now,
 )
 from app.services.materials import archive, embeddings, packs
@@ -246,6 +246,11 @@ def test_review_api_returns_conflict_if_state_changes_while_grading(client, quiz
     submit_wrong(client, quiz)
     item = client.get("/api/review/items").json()[0]
 
+    # Only subjective grading releases the SQLite write lock for model work.
+    review = db_session.get(ReviewItem, item["id"])
+    db_session.get(Question, review.question_id).type = "short_answer"
+    db_session.commit()
+
     def grade(question, answer):
         with db.SessionLocal() as writer:
             current = writer.get(ReviewItem, item["id"])
@@ -253,12 +258,13 @@ def test_review_api_returns_conflict_if_state_changes_while_grading(client, quiz
             writer.commit()
         return Grade(False, 0, "incorrect")
 
-    monkeypatch.setattr(router_review, "grade_question", grade)
+    monkeypatch.setattr(router_review.review_attempt, "grade_question", grade)
     response = client.post(f"/api/review/items/{item['id']}/attempt", json={"answer": "answer"})
     assert response.status_code == 409
     db_session.refresh(point)
     assert point.review_count == 0
     saved = db_session.get(ReviewItem, item["id"])
+    db_session.refresh(saved)
     assert saved.interval_days == 1 and saved.wrong_count == 1
 
 

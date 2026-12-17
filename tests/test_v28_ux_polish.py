@@ -29,7 +29,7 @@ def test_image_upload_persists_and_round_trips(client, db_session, messages_url,
     if empty_scope:
         route = SimpleNamespace(
             wisdom_active=True, scope_kind="empty", degraded=True, degraded_reply="未找到资料",
-            degraded_reason="scope_empty", decision=SimpleNamespace(action="DIRECT_EXPLAIN", reason_code="scope_empty"),
+            degraded_reason="scope_empty", decision=SimpleNamespace(action="DIRECT_EXPLAIN", reason_code="scope_empty", allow_answer_reveal=False),
             stage="general", subject_id=None, matched_document_ids=[], diagnosis=None,
         )
         monkeypatch.setattr(wisdom_router, "route_wisdom", lambda *args, **kwargs: route)

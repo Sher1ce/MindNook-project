@@ -94,7 +94,7 @@ def owned(session: Session, model, identifier: str):
     result = session.scalar(select(model).where(
         model.id == identifier, model.user_id == current_user_id()
     ))
-    if result is None:
+    if result is None or getattr(result, "deleted_at", None) is not None:
         raise HTTPException(404, "未找到指定记录")
     return result
 

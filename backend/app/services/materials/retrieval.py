@@ -50,7 +50,7 @@ class Hit:
             "document_id": self.chunk.document_id,
             "document_title": self.document_title,
             "locator": self.chunk.locator,
-            "text": with_semantic_anchor(self.chunk.text, self.chunk.heading, self.chunk.locator or ""),
+            "text": with_semantic_anchor(self.chunk.text, getattr(self.chunk, "heading", None), self.chunk.locator or ""),
         }
         if self.parent_context:
             source["parent_context"] = self.parent_context

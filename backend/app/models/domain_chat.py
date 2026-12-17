@@ -12,6 +12,11 @@ class ChatSession(Identity, Owned, Created, Base):
     __tablename__ = "chat_sessions"
     title: Mapped[str] = mapped_column(Text, default="新对话")
     document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime)
+    scope_mode: Mapped[str] = mapped_column(String(16), default="auto", server_default="auto")
+    excluded_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    subject_id: Mapped[str | None] = mapped_column(String(64))
     wisdom_llm_calls: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )

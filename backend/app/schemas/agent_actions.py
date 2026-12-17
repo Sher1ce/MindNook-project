@@ -138,6 +138,14 @@ class ChatStreamCreate(StreamMessageIn):
     images: list[str] = Field(default_factory=list, max_length=MAX_CHAT_IMAGES)
 
 
+class ChatTurn(ChatMessageCreate):
+    session_id: Identifier
+
+
+class StreamTurn(ChatStreamCreate):
+    session_id: Identifier
+
+
 class AgentMessageOut(MessageOut):
     actions: WorkspaceActions | None = None
     drills: list[InChatDrill] = Field(default_factory=list)

@@ -16,6 +16,7 @@ import { api, ApiError, normalizeWisdomEvent, streamMessage, StreamUnsupportedEr
 import type {
   ChatMessage,
   ChatSession,
+  ChatSkill,
   InChatDrill,
   ResearchMeta,
   ResearchMode,
@@ -43,6 +44,8 @@ export interface SendStreamOptions {
   images?: string[];
   quote?: string;
   edited?: boolean;
+  skill?: ChatSkill;
+  skillArgs?: Record<string, unknown>;
   onCommitted?: () => void;
 }
 
@@ -55,6 +58,8 @@ export interface PendingTurn {
   webSearch: ReturnType<typeof webSearchValue>;
   selectedMode: ResearchMode;
   style: ResponseStyle;
+  skill?: ChatSkill;
+  skillArgs?: Record<string, unknown>;
   draftText?: string;
   onCommitted?: () => void;
 }
@@ -220,6 +225,7 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
     const previous = retry ?? [...pendingRef.current.values()].find((item) =>
       item.sessionId === sessionId && item.content === content && item.images.length === images.length &&
       item.style === responseStyle && item.selectedMode === (options.mode ?? answerMode) &&
+      item.skill === options.skill &&
       item.webSearch === webSearchValue(webMode) && item.documentIds.length === scope.length &&
       item.documentIds.every((id, i) => id === scope[i]) &&
       item.images.every((image, i) => image === images[i]));
@@ -230,6 +236,8 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
       id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join(""),
       sessionId, images, content, documentIds: scope, webSearch: webSearchValue(webMode),
       selectedMode: options.mode ?? answerMode, style: responseStyle,
+      ...(options.skill ? { skill: options.skill } : {}),
+      ...(options.skill && options.skillArgs ? { skillArgs: options.skillArgs } : {}),
       draftText: options.content === undefined ? draft : options.edited && !draft ? content : undefined,
       onCommitted: options.onCommitted,
     };
@@ -309,6 +317,8 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
         response_style: style,
         client_turn_id: turn.id,
         ...(images.length > 0 ? { images } : {}),
+        ...(turn.skill ? { skill: turn.skill } : {}),
+        ...(turn.skill && turn.skillArgs ? { skill_args: turn.skillArgs } : {}),
       }, {
         onStage(event) {
           const stage = { ...event, at: performance.now() - started };
@@ -419,7 +429,7 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
           activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
         }));
         try {
-          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, style, images, turn.id);
+          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, style, images, turn.id, turn.skill, turn.skillArgs);
           if (controller.signal.aborted) return;
           acknowledge(turn);
           const assistantMessage = normalizeFallbackAssistant(result, usedMode);

@@ -2,9 +2,8 @@
 生成租约恢复与累计计费、答案揭示显式化。"""
 import json
 import threading
-import time
 from datetime import timedelta
-from pathlib import Path
+from test_documents import pdf_bytes
 
 import pytest
 from sqlalchemy import func, select
@@ -30,9 +29,8 @@ CUSTOM_RESULT = {
 
 @pytest.fixture
 def paper_document(client):
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     result = client.post("/api/documents/upload", files={
-        "file": (path.name, path.read_bytes(), "application/pdf"),
+        "file": ("sample.pdf", pdf_bytes(), "application/pdf"),
     })
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "ready"

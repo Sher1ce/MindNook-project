@@ -157,6 +157,11 @@ def ensure_wisdom_schema(target_engine) -> None:
         }
         for table, column, definition in (
             ("documents", "wisdom_source_revision", "INTEGER NOT NULL DEFAULT 0"),
+            ("chat_sessions", "deleted_at", "TIMESTAMP"),
+            ("chat_sessions", "archived_at", "TIMESTAMP"),
+            ("chat_sessions", "scope_mode", "VARCHAR(16) NOT NULL DEFAULT 'auto'"),
+            ("chat_sessions", "excluded_ids", "JSON NOT NULL DEFAULT '[]'"),
+            ("chat_sessions", "subject_id", "VARCHAR(64)"),
             ("chat_sessions", "wisdom_llm_calls", "INTEGER NOT NULL DEFAULT 0"),
             ("learner_memories", "wisdom_node_id", "VARCHAR(36) REFERENCES wisdom_nodes(id) ON DELETE SET NULL"),
             ("learner_memories", "sub_skill_id", "VARCHAR(36) REFERENCES wisdom_subskills(id) ON DELETE SET NULL"),
@@ -405,6 +410,11 @@ def init_db() -> None:
         ("user_words", "examples", "JSON NOT NULL DEFAULT '[]'"),
         ("mistake_states", "error_tag", "VARCHAR(20)"),
         ("documents", "wisdom_source_revision", "INTEGER NOT NULL DEFAULT 0"),
+        ("chat_sessions", "deleted_at", "TIMESTAMP"),
+        ("chat_sessions", "archived_at", "TIMESTAMP"),
+        ("chat_sessions", "scope_mode", "VARCHAR(16) NOT NULL DEFAULT 'auto'"),
+        ("chat_sessions", "excluded_ids", "JSON NOT NULL DEFAULT '[]'"),
+        ("chat_sessions", "subject_id", "VARCHAR(64)"),
         ("chat_sessions", "wisdom_llm_calls", "INTEGER NOT NULL DEFAULT 0"),
         ("learner_memories", "wisdom_node_id", "VARCHAR(36) REFERENCES wisdom_nodes(id) ON DELETE SET NULL"),
         ("learner_memories", "sub_skill_id", "VARCHAR(36) REFERENCES wisdom_subskills(id) ON DELETE SET NULL"),

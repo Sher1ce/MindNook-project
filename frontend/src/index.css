@@ -15,28 +15,30 @@
 @tailwind utilities;
 
 :root {
-  /* 书院纸墨（paper）：宣纸画布 + 素笺侧栏 + 松烟黛青主色 + 朱砂印泥高危/审批焦点 */
+  /* 书院纸墨（paper）：四阶纸墨表面 + 四组克制矿物强调色 */
   --ground: #FFFFFF; --canvas: #FAF9F6; --surface: #F3F1EB;
   --right-pane: #F7F5F0;
   --trace-bg: #F4F2EC; --trace-border: #E5E1D8;
   --segment-track: #EAE6DD;
-  --source-border: #E2DFD7;
+  --source-border: #E5E1D8;
   --composer-border: #D9D4C9;
-  --cinnabar-soft: #F9EAE7;
-  --border: #E6E2D8; --rule: #ECE9E0; --control-border: #D5CFC3;
+  --border: #E5E1D8; --rule: #ECE9E0; --control-border: #D5CFC3;
   --text: #1A1A18; --muted: #66635B;
-  --accent: #1E4E68; --accent-ink: #FAF9F6;
-  --cinnabar: #B84A39; --cinnabar-ink: #FAF9F6;
+  /* 矿物四色：松烟黛青 / 竹石青 / 秋香琥珀 / 朱砂印泥 */
+  --accent: #1E4E68; --accent-soft: #E5E9EC; --accent-ink: #FAF9F6;
+  --jade: #2F6B57; --jade-soft: #EAF2EE; --jade-ink: #FAF9F6;
+  --amber: #A67228; --amber-soft: #F7F0E2; --amber-ink: #FAF9F6;
+  --cinnabar: #B84A39; --cinnabar-soft: #F9EAE7; --cinnabar-ink: #FAF9F6;
   --active: #E8E5DC;
   --mobile-bottom-nav-height: 0px;
-  --subject-blue: #3D6480; --subject-purple: #6F5D82; --subject-teal: #3B6F6B;
-  --subject-ochre: #856B42; --subject-rose: #945B6B; --subject-slate: #5A6E7B;
-  --status-positive: #3D6E52; --status-negative: #B84A39; --status-warning: #8C6326;
-  /* 错题三态：待验证用警示色、已订正用中性蓝、已复做对用正向绿；各皮肤按自己的色系覆盖。 */
-  --status-corrected: #1E4E68;
-  /* 六档掌握度：灰 → 浅蓝 → 蓝 → 绿 → 深绿 → 金。只用 ink，底色在组件里按皮肤 ground 混出。 */
-  --mastery-0-ink: #66635B; --mastery-1-ink: #356782; --mastery-2-ink: #1E4E68;
-  --mastery-3-ink: #2A7347; --mastery-4-ink: #1B5A38; --mastery-5-ink: #855900;
+  --subject-blue: #3D6480; --subject-purple: #6F5D82; --subject-teal: #2F6B57;
+  --subject-ochre: #A67228; --subject-rose: #945B6B; --subject-slate: #5A6E7B;
+  --status-positive: var(--jade); --status-negative: var(--cinnabar); --status-warning: var(--amber);
+  /* 错题三态：待验证用琥珀、已订正用黛青、已复做对用竹石青 */
+  --status-corrected: var(--accent);
+  /* 六档掌握度：灰 → 浅蓝 → 琥珀（能跟做）→ 竹石青（能独立做/熟练稳定）→ 黛青 */
+  --mastery-0-ink: #66635B; --mastery-1-ink: #356782; --mastery-2-ink: var(--amber);
+  --mastery-3-ink: var(--jade); --mastery-4-ink: var(--jade); --mastery-5-ink: var(--accent);
   --positive: var(--status-positive); --negative: var(--status-negative); --warning: var(--status-warning);
   --font-sans: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-display: "Instrument Serif", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
@@ -48,16 +50,16 @@
   --sidebar: #F1EFE9; --sidebar-border: #E5E1D8;
   --sidebar-text: #1A1A18; --sidebar-muted: #66635B;
   --sidebar-hover: #E7E4DC;
-  --sidebar-active: #E5E9EC; --sidebar-active-text: #1E4E68;
+  --sidebar-active: var(--accent-soft); --sidebar-active-text: var(--accent);
   --nav-active-surface: var(--sidebar-active);
   --nav-active-ink: var(--sidebar-active-text);
   --nav-active-icon: var(--sidebar-active-text);
   --sidebar-accent: var(--accent);
   --sidebar-width: 240px; --gap: 16px; --pad: 20px;
   --border-strong: var(--border); --ring-track: var(--border); --star: #D49B1A;
-  /* 插画默认档（paper）：墨线细描边、克制的低饱和填色。 */
+  /* 轻量插画令牌 */
   --illus-outline: #2E2F2C; --illus-paper: #FAF9F6; --illus-shine: #FFFFFF;
-  --illus-green: #64785A; --illus-yellow: #C5A059; --illus-orange: #B84A39;
+  --illus-green: #2F6B57; --illus-yellow: #A67228; --illus-orange: #B84A39;
   --illus-red: #B84A39; --illus-blue: #1E4E68; --illus-purple: #6F5D82;
   --illus-cream: #F1EFE9; --xp-ink: #3D2B00;
   --illus-scale: .9;
@@ -68,44 +70,45 @@
   --ease-claude: cubic-bezier(.22,1,.36,1);
 }
 
-/* 夜幕（night）：墨黑画布 + 沉墨侧栏 + 松烟青强调 + 朱砂高危焦点 */
+/* 夜幕（night）：四阶沉墨表面 + 矿物四色暗阶 */
 :root[data-theme="night"] {
   --shadow-card: 0 1px 2px rgba(0,0,0,.18);
   --shadow-float: 0 8px 24px rgba(0,0,0,.44), 0 2px 6px rgba(0,0,0,.28);
   color-scheme: dark;
   --ground: #1C1B19; --canvas: #141413; --surface: #232220;
   --right-pane: #121211;
-  --trace-bg: #1D1C1A; --trace-border: #2D2C28;
+  --trace-bg: #1D1C1A; --trace-border: #2A2926;
   --segment-track: #1B1A18;
-  --source-border: #2C2B27;
+  --source-border: #2A2926;
   --composer-border: #36342F;
-  --cinnabar-soft: rgba(224, 122, 104, 0.16);
-  --border: #2B2A26; --rule: #22211E; --control-border: #3B3934;
+  --border: #2A2926; --rule: #22211E; --control-border: #3B3934;
   --text: #F2F0EA; --muted: #A4A096;
-  --accent: #68A8C8; --accent-ink: #10100F;
-  --cinnabar: #E07A68; --cinnabar-ink: #141413;
+  --accent: #68A8C8; --accent-soft: #1E2C34; --accent-ink: #10100F;
+  --jade: #64B596; --jade-soft: #1B2B25; --jade-ink: #10100F;
+  --amber: #D9A654; --amber-soft: #2E261A; --amber-ink: #10100F;
+  --cinnabar: #E07A68; --cinnabar-soft: #2F1D1A; --cinnabar-ink: #141413;
   --active: #2A2926;
-  --status-positive: #67D7A3; --status-negative: #E07A68; --status-warning: #EBBF6E;
-  --status-corrected: #68A8C8;
-  --mastery-0-ink: #A5ADBB; --mastery-1-ink: #8ED3ED; --mastery-2-ink: #68A8C8;
-  --mastery-3-ink: #6CE1AE; --mastery-4-ink: #83D08E; --mastery-5-ink: #EBBF6E;
+  --status-positive: var(--jade); --status-negative: var(--cinnabar); --status-warning: var(--amber);
+  --status-corrected: var(--accent);
+  --mastery-0-ink: #A5ADBB; --mastery-1-ink: #8ED3ED; --mastery-2-ink: var(--amber);
+  --mastery-3-ink: var(--jade); --mastery-4-ink: var(--jade); --mastery-5-ink: var(--accent);
   --border-strong: var(--control-border);
   --font-display: "Instrument Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: var(--font-code);
   --radius-panel: 8px; --radius-control: 6px; --radius-row: 6px;
-  --sidebar: #10100F; --sidebar-border: #22211E;
+  --sidebar: #10100F; --sidebar-border: #2A2926;
   --sidebar-text: #F2F0EA; --sidebar-muted: #A4A096;
   --sidebar-hover: #1E1D1B;
-  --sidebar-active: rgba(104, 168, 200, 0.16); --sidebar-active-text: #68A8C8;
+  --sidebar-active: var(--accent-soft); --sidebar-active-text: var(--accent);
   --nav-active-surface: var(--sidebar-active);
   --nav-active-ink: var(--sidebar-active-text);
   --nav-active-icon: var(--sidebar-active-text);
-  --sidebar-accent: #68A8C8;
+  --sidebar-accent: var(--accent);
   /* 夜幕：暖米灰线性插画 + 松烟青点缀；无霓虹发光。 */
   --illus-outline: #D4CFC5; --illus-paper: transparent; --illus-shine: #68A8C8;
   --illus-green: transparent; --illus-yellow: transparent; --illus-orange: transparent;
   --illus-red: transparent; --illus-blue: transparent; --illus-purple: transparent;
-  --illus-cream: transparent; --star: #EBBF6E;
+  --illus-cream: transparent; --star: #D9A654;
   --illus-scale: .9;
   --illus-stroke-strong: 2.2; --illus-stroke-main: 1.8; --illus-stroke-line: 1.3; --illus-stroke-detail: 1;
   --illus-glow: none;
@@ -203,10 +206,11 @@
   .nav-link { @apply text-muted; transition: background-color 140ms var(--ease-claude), color 140ms var(--ease-claude), border-color 140ms var(--ease-claude); }
   .filter-pill { transition: background-color 140ms var(--ease-claude), border-color 140ms var(--ease-claude), color 140ms var(--ease-claude); }
   .filter-pill[aria-pressed="true"] { border-color: transparent; background: var(--sidebar-active); color: var(--sidebar-active-text); font-weight: 600; }
-  .badge-accent { color: var(--sidebar-active-text); background: var(--sidebar-active); }
-  .badge-positive { color: var(--positive); background: color-mix(in srgb, var(--positive) 10%, var(--canvas)); }
-  .badge-negative { color: var(--cinnabar); background: var(--cinnabar-soft); }
-  .badge-warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 10%, var(--canvas)); }
+  .badge-accent { color: var(--accent); background: var(--accent-soft); }
+  .badge-jade, .badge-positive { color: var(--jade); background: var(--jade-soft); }
+  .badge-amber, .badge-warning { color: var(--amber); background: var(--amber-soft); }
+  .badge-cinnabar, .badge-negative { color: var(--cinnabar); background: var(--cinnabar-soft); }
+  .focus-cinnabar-bar { border-left: 3px solid var(--cinnabar); }
   /* 书院克制容器：1px 细边 + 极轻层次，去卡片墙；普通列表使用 .list-hairline 细分割线。 */
   .b-card { border: 1px solid var(--source-border); border-radius: var(--radius-panel); background: var(--ground); }
   .b-panel { border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--right-pane); }
@@ -236,11 +240,7 @@
   .word-level-cet6 { --word-level-color: var(--subject-purple); }
   .word-practice-card { transition: border-color 200ms var(--ease-out); }
   .word-practice-card[data-raised="true"] { border-color: var(--accent); }
-  /* 卡通游戏化：进度条圆角 + 高光、金色奖励徽章（仅 cartoon 渲染对应元素）。 */
-  .cartoon-progress { height: 10px; background: color-mix(in srgb, var(--subject-color, var(--accent)) 16%, var(--ground)); }
-  .cartoon-progress > div { position: relative; background: var(--subject-color, var(--accent)); }
-  .cartoon-progress > div::after { content: ""; position: absolute; left: 6px; right: 6px; top: 2px; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, .48); }
-  .cartoon-medal { background: var(--star); color: var(--xp-ink); border: 2px solid var(--illus-outline); }
+  .cartoon-medal { background: var(--amber-soft); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); }
 }
 
 /* 跨皮肤插画：所有皮肤共用同一套 SVG，只换 CSS 变量（颜色 / 描边粗细 / 尺寸 / 发光）。 */
@@ -397,37 +397,14 @@ dialog::backdrop { animation: fade-in 160ms var(--ease-out) both; }
 .flip-face { grid-area: 1 / 1; backface-visibility: hidden; }
 .flip-back { transform: rotateY(180deg); }
 
-/* 卡通动效：徽章回弹、星星闪烁、火箭漂浮、完成撒星星粒子。 */
+/* 克制轻弹微动效 */
 @keyframes cartoon-badge-pop {
-  0% { opacity: 0; transform: scale(.55) rotate(-6deg); }
-  55% { opacity: 1; transform: scale(1.14) rotate(3deg); }
-  78% { transform: scale(.96); }
-  100% { opacity: 1; transform: scale(1) rotate(0); }
+  0% { opacity: 0; transform: scale(.86); }
+  65% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
 }
-@keyframes cartoon-float-soft {
-  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
-  50% { transform: translateY(-9px) rotate(2deg); }
-}
-@keyframes cartoon-star-twinkle {
-  0%, 100% { opacity: .5; transform: rotate(-8deg) scale(.94); }
-  50% { opacity: 1; transform: rotate(9deg) scale(1.18); }
-}
-@keyframes cartoon-star-scatter {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(0); }
-  22% { opacity: 1; }
-  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -40px))) scale(1.05) rotate(var(--rot, 20deg)); }
-}
-.cartoon-pop { animation: cartoon-badge-pop 380ms var(--ease-out) both; }
+.cartoon-pop { animation: cartoon-badge-pop 220ms var(--ease-out) both; }
 .cartoon-float, .cartoon-twinkle { animation: none; }
-.star-particles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.star-particle {
-  position: absolute;
-  left: 50%;
-  top: 38%;
-  opacity: 0;
-  animation: cartoon-star-scatter 900ms var(--ease-out) forwards;
-  animation-delay: calc(var(--i, 0) * 35ms);
-}
 
 
 @media (prefers-reduced-motion: reduce) {

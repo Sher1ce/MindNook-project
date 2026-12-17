@@ -11,7 +11,7 @@ from app.models.wisdom_models import WisdomObservation
 def test_emit_domain_signal_idempotent_and_health_v26(client, db_session):
     health = client.get("/api/health")
     assert health.status_code == 200
-    assert health.json()["version"] == "v2.9.5"
+    assert health.json()["version"] == "v3.9"
 
     subj = Subject(user_id="local", name="高等数学")
     db_session.add(subj)
@@ -85,7 +85,9 @@ def test_review_and_chat_drill_emit_to_s1_wisdom(client, db_session):
 
     pulled = client.post("/api/ai/tools/pull_mistake_drill", json={"arguments": {"knowledge_point_id": kp.id}})
     assert pulled.status_code == 200
-    drill_id = pulled.json()["data"]["items"][0]["drill_id"]
+    assert pulled.json()["status"] == "forbidden"
+    from test_agent_harness_p1 import confirmed_result
+    drill_id = confirmed_result(client, "pull_mistake_drill", {"knowledge_point_id": kp.id})["items"][0]["drill_id"]
     sub = client.post(
         f"/api/chat/sessions/drills/{drill_id}/submit",
         json={"answer": "B"},
@@ -121,8 +123,8 @@ def test_writing_grade_emits_to_s1_wisdom(db_session):
 
 def test_wisdom_build_messages_preserves_chat_history(db_session):
     from types import SimpleNamespace
-    from backend.app.models import ChatMessage, ChatSession
-    from backend.app.services.agent import research
+    from app.models import ChatMessage, ChatSession
+    from app.services.agent import research
 
     sess = ChatSession(user_id="local", title="泰勒展开讨论")
     db_session.add(sess)

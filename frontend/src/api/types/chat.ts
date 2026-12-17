@@ -2,10 +2,52 @@
 import type { Classification, Document } from "./document";
 import type { WisdomStreamEvent } from "./wisdom";
 
+export type SessionScopeMode = "auto" | "selected" | "off";
+
+export type ChatSkill = "draw" | "quiz" | "summary" | "course" | "wrong_review";
+
+export type SessionBatchAction = "delete" | "archive" | "restore";
+
+export interface UpdateSessionScopeInput {
+  document_ids: string[];
+  scope_mode?: SessionScopeMode;
+}
+
+export interface SessionBatchInput {
+  session_ids: string[];
+  action: SessionBatchAction;
+}
+
+export interface SessionBatchResult {
+  ok?: boolean;
+  affected?: number;
+  affected_ids?: string[];
+  deleted_ids?: string[];
+  archived_ids?: string[];
+  restored_ids?: string[];
+  sessions?: ChatSession[];
+}
+
+export interface CleanupEmptySessionsResult {
+  ok?: boolean;
+  deleted_count?: number;
+  removed_count?: number;
+  deleted_ids?: string[];
+}
+
+export interface RestoreSessionResult {
+  ok?: boolean;
+  id?: string;
+  session?: ChatSession;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
   document_ids: string[];
+  scope_mode?: SessionScopeMode | null;
+  archived?: boolean;
+  archived_at?: string | null;
   created_at: string;
   updated_at: string;
   message_count: number;
@@ -112,6 +154,8 @@ export interface SendMessageInput {
   response_style?: ResponseStyle;
   context?: ChatContext;
   images?: string[];
+  skill?: ChatSkill;
+  skill_args?: Record<string, unknown>;
 }
 
 export interface LegacySendMessageInput {
@@ -123,6 +167,8 @@ export interface LegacySendMessageInput {
   response_style?: ResponseStyle;
   context?: ChatContext;
   images?: string[];
+  skill?: ChatSkill;
+  skill_args?: Record<string, unknown>;
 }
 
 export interface WebCitation {

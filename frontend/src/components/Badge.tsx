@@ -1,5 +1,15 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
+export type BadgeTone =
+  | "neutral"
+  | "accent"
+  | "jade"
+  | "amber"
+  | "cinnabar"
+  | "positive"
+  | "negative"
+  | "warning";
+
 export function Badge({
   children,
   danger = false,
@@ -8,10 +18,10 @@ export function Badge({
 }: {
   children: ReactNode;
   danger?: boolean;
-  tone?: "neutral" | "accent" | "positive" | "negative" | "warning";
+  tone?: BadgeTone;
   className?: string;
 }) {
-  const status = danger ? "negative" : tone;
+  const status: BadgeTone = danger ? "cinnabar" : tone;
   return (
     <span
       className={clsx(
@@ -19,9 +29,9 @@ export function Badge({
         {
           "bg-surface text-muted": status === "neutral",
           "badge-accent": status === "accent",
-          "badge-positive": status === "positive",
-          "badge-negative": status === "negative",
-          "badge-warning": status === "warning",
+          "badge-jade": status === "jade" || status === "positive",
+          "badge-amber": status === "amber" || status === "warning",
+          "badge-cinnabar": status === "cinnabar" || status === "negative",
         },
         className,
       )}

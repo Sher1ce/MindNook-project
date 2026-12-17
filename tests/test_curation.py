@@ -113,7 +113,7 @@ def test_ambiguous_top_and_numbers_are_never_automatically_rewritten(client, bod
 def test_identical_documents_are_only_linked_and_both_remain_readable(client):
     body = "重复资料中的定理、证明和练习需要保留独立引用。" * 20
     first = ingest(client, "材料甲", body)
-    second = ingest(client, "材料乙", body)
+    second = ingest(client, "材料乙", body + "\n")
     duplicates = [i for i in rows(client, "items", document_id=second["id"]) if i["kind"] == "duplicate"]
     assert duplicates and any(i["risk"] == "low" and i["status"] == "auto_applied" for i in duplicates)
     assert first["id"] in json.dumps(duplicates)

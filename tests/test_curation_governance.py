@@ -127,7 +127,7 @@ def test_version_reads_are_user_scoped(client):
 
 def test_version_detail_is_scoped_to_its_own_document(client):
     first = ingest(client, "版本归属甲")
-    second = ingest(client, "版本归属乙")
+    second = ingest(client, "版本归属乙", PLAIN + "另一份资料。")
     version = client.get(f"/api/documents/{second['id']}/versions").json()["items"][0]
     # 本人的版本号挂到另一份文档下同样 404：文档与版本必须成对匹配。
     assert client.get(f"/api/documents/{first['id']}/versions/{version['id']}").status_code == 404

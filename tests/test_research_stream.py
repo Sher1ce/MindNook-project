@@ -21,7 +21,6 @@ FETCH_TEXT = (
     "颁奖仪式将于 12 月在斯德哥尔摩举行。"
 )
 
-
 # ---------- 测试替身 ----------
 
 class SearchStub:
@@ -118,7 +117,6 @@ def single(events, name):
     assert len(values) == 1, (name, event_names(events))
     return values[0]
 
-
 # ---------- fixtures ----------
 
 @pytest.fixture
@@ -170,14 +168,13 @@ def rewritten(monkeypatch):
         return values
     return install
 
-
 # ---------- 1. 事件序列 ----------
 
 def test_stream_event_sequence_and_persistence(client, document, stream_path, messages_path, llm):
     answer = "应力集中是局部应力增大的现象[1]。"
     stub = llm(answer)
     response = client.post(stream_path, json={
-        "content": "应力集中是什么？", "document_ids": [document["id"]],
+        "content": "应力集中是什么？", "web_search": "auto", "document_ids": [document["id"]],
     })
     events = parse_events(response)
     names = event_names(events)
@@ -216,7 +213,6 @@ def test_stream_event_sequence_and_persistence(client, document, stream_path, me
     assert history[1]["citations"] == citations["citations"]
     assert history[1]["web_search_skipped_reason"] == "hit_local"
     assert stub.calls and "资料上下文" in stub.calls[0][0]["content"]
-
 
 # ---------- 2. off / 覆盖度足够不联网 ----------
 
@@ -263,14 +259,13 @@ def test_sufficient_local_coverage_skips_web(
     llm("应力集中是局部应力增大的现象[1]。")
     web_search.error = AssertionError("覆盖度足够不得联网")
     page_fetch.error = AssertionError("覆盖度足够不得抓取")
-    response = client.post(stream_path, json={"content": "应力集中是什么？"})
+    response = client.post(stream_path, json={"content": "应力集中是什么？", "web_search": "auto"})
     meta = single(parse_events(response), "meta")
 
     assert web_search.calls == [] and page_fetch.calls == []
     assert meta["skip_reason"] == "hit_local"
     assert meta["coverage"] >= 0.34
     assert meta["web_search_used"] is False
-
 
 # ---------- 3. 搜索 + 抓取 + 引用 ----------
 
@@ -285,7 +280,7 @@ def test_insufficient_coverage_searches_and_reads_page(
     }]
     answer = "2026 年诺贝尔物理学奖授予三位科学家[W1][W9][9]。"
     stub = llm(answer)
-    response = client.post(stream_path, json={"content": QUESTION})
+    response = client.post(stream_path, json={"content": QUESTION, "web_search": "auto"})
     events = parse_events(response)
     meta = single(events, "meta")
 
@@ -339,7 +334,7 @@ def test_two_searches_count_as_one_message(
         [{"title": "二", "url": "https://two.example/b", "snippet": "摘要二", "score": 0.8}],
     ]
     llm("两个网页的结论[W1][W2]。")
-    response = client.post(stream_path, json={"content": QUESTION})
+    response = client.post(stream_path, json={"content": QUESTION, "web_search": "auto"})
     events = parse_events(response)
     meta = single(events, "meta")
 
@@ -354,7 +349,6 @@ def test_two_searches_count_as_one_message(
     ))
     assert usage == 1
 
-
 # ---------- 4. 额度 ----------
 
 def test_budget_exceeded_skips_network_and_still_answers(
@@ -366,7 +360,7 @@ def test_budget_exceeded_skips_network_and_still_answers(
     llm("仅使用本地资料回答")
     web_search.error = AssertionError("额度用尽不得联网")
     page_fetch.error = AssertionError("额度用尽不得抓取")
-    response = client.post(stream_path, json={"content": QUESTION})
+    response = client.post(stream_path, json={"content": QUESTION, "web_search": "auto"})
     events = parse_events(response)
     meta = single(events, "meta")
 
@@ -392,8 +386,8 @@ def test_budget_limit_stops_second_message(
     web_search.results = [{"title": "一", "url": WEB_URL, "snippet": "摘要", "score": 0.9}]
     llm("联网回答[W1]。")
 
-    first = single(parse_events(client.post(stream_path, json={"content": QUESTION})), "meta")
-    second_response = client.post(stream_path, json={"content": QUESTION})
+    first = single(parse_events(client.post(stream_path, json={"content": QUESTION, "web_search": "auto"})), "meta")
+    second_response = client.post(stream_path, json={"content": QUESTION, "web_search": "auto"})
     second_events = parse_events(second_response)
     second = single(second_events, "meta")
 
@@ -413,7 +407,6 @@ def test_web_usage_limit_configuration(monkeypatch):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, web_usage_daily_limit=-1)
 
-
 # ---------- 5. 失败降级 ----------
 
 def test_fetch_failure_degrades_to_local_answer(
@@ -423,7 +416,7 @@ def test_fetch_failure_degrades_to_local_answer(
     web_search.results = [{"title": "一", "url": WEB_URL, "snippet": "摘要", "score": 0.9}]
     page_fetch.error = websearch.PageFetchError("网页抓取超时", reason="timeout")
     llm("网页抓取失败，改用本地资料。")
-    response = client.post(stream_path, json={"content": QUESTION})
+    response = client.post(stream_path, json={"content": QUESTION, "web_search": "auto"})
     events = parse_events(response)
     meta = single(events, "meta")
 
@@ -446,7 +439,7 @@ def test_search_failure_degrades_to_local_answer(
     rewritten()
     web_search.error = websearch.WebSearchError("搜索失败", timed_out=timed_out)
     llm("搜索失败后的本地回答。")
-    events = parse_events(client.post(stream_path, json={"content": QUESTION}))
+    events = parse_events(client.post(stream_path, json={"content": QUESTION, "web_search": "auto"}))
     meta = single(events, "meta")
 
     assert meta["skip_reason"] == reason
@@ -470,7 +463,7 @@ def test_partial_fetch_failure_uses_remaining_pages(
     ]
     page_fetch.overrides[urls[0]] = websearch.PageFetchError("抓取失败", reason="error")
     llm("依据后两页回答[W1][W2]。")
-    events = parse_events(client.post(stream_path, json={"content": QUESTION}))
+    events = parse_events(client.post(stream_path, json={"content": QUESTION, "web_search": "auto"}))
     meta = single(events, "meta")
 
     assert meta["pages_read"] == 2
@@ -478,7 +471,6 @@ def test_partial_fetch_failure_uses_remaining_pages(
     assert meta["skip_reason"] is None
     assert [item["index"] for item in single(events, "citations")["web_citations"]] == [1, 2]
     assert [item["url"] for item in single(events, "citations")["web_citations"]] == urls[1:]
-
 
 # ---------- 6. 引用校验 / 改写 ----------
 
@@ -555,7 +547,7 @@ def test_two_web_searches_share_a_deadline(monkeypatch):
 
 def test_literal_keyword_skips_query_rewrite(client, stream_path, web_config, web_search, llm):
     llm("没有找到相关网页。")
-    events = parse_events(client.post(stream_path, json={"content": "NumPy"}))
+    events = parse_events(client.post(stream_path, json={"content": "NumPy", "web_search": "auto"}))
     assert "query_rewrite" not in [data["stage"] for name, data in events if name == "stage"]
     assert web_search.calls == [{"query": "NumPy", "max_results": 5, "timeout": 8.0}]
 
@@ -572,7 +564,6 @@ def test_select_paragraphs_prefers_query_terms_and_caps_size():
     assert "天气" not in selected
     long_text = "\n".join(f"第{i}段 " + "内容" * 500 for i in range(20))
     assert len(research.select_paragraphs("内容", long_text)) <= research.MAX_PAGE_EXCERPT
-
 
 # ---------- 7. 错误事件 / 非流式兼容 ----------
 

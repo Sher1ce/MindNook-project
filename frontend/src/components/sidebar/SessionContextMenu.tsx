@@ -25,6 +25,18 @@ export function useSessionPrefs(userKey: string) {
     });
   }, [archiveKey]);
 
+  const setArchivedBatch = useCallback((ids: string[], archived: boolean) => {
+    if (!ids.length) return;
+    setArchivedIds((prev) => {
+      const idSet = new Set(ids);
+      const next = archived
+        ? [...ids.filter((id) => !prev.includes(id)), ...prev]
+        : prev.filter((item) => !idSet.has(item));
+      try { localStorage.setItem(archiveKey, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, [archiveKey]);
+
   const togglePin = useCallback((id: string) => {
     setPinnedIds((prev) => {
       const next = prev.includes(id) ? prev.filter((item) => item !== id) : [id, ...prev];
@@ -37,6 +49,7 @@ export function useSessionPrefs(userKey: string) {
     archivedSet: new Set(archivedIds),
     pinnedSet: new Set(pinnedIds),
     toggleArchive,
+    setArchivedBatch,
     togglePin,
   };
 }

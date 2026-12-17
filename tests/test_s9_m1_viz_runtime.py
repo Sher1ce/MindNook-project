@@ -24,7 +24,8 @@ def test_viz_scene_and_theme_harmonization_rules():
 
 
 def test_system_rules_and_temperature_include_viz_scene():
-    rules = chat_rules("auto")
+    assert "viz-scene" not in chat_rules("auto")
+    rules = chat_rules("auto", "请画图演示")
     assert "viz-scene" in rules
     assert resolve_chat_temperature(question="帮我画一个 viz-scene 演示") == 0.40
     assert resolve_chat_temperature(question="讲解 self-attention", assistant_preview="```viz-scene\n{}\n```") == 0.40

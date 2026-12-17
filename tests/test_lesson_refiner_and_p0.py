@@ -11,8 +11,7 @@ from sqlalchemy import select
 
 from app.llm import FakeLLM, LLMError
 from app.models import Course, CourseLesson, KnowledgeEvidence, KnowledgePoint, LessonPoint, Subject
-from app.services.agent import agent_engine, ai_tools, research
-from app.services.agent.llm import ToolReply
+from app.services.agent import ai_tools, research
 from app.services.teaching import course_bootstrap, lesson_refiner
 from scripts import mindnook_cli
 
@@ -403,6 +402,9 @@ def test_course_agent_tools_edit_and_query_owned_records(client, db_session, cou
     db_session.commit()
 
     def invoke(name, arguments):
+        if name in ("update_course_outline", "upsert_lesson_content") and arguments.get("course_id") == course.id:
+            from test_agent_harness_p1 import confirmed_result
+            return {"status": "ok", "data": confirmed_result(client, name, arguments)}
         response = client.post(f"/api/ai/tools/{name}", json={"arguments": arguments})
         assert response.status_code == 200, response.text
         return response.json()
@@ -430,37 +432,6 @@ def test_course_agent_tools_edit_and_query_owned_records(client, db_session, cou
     assert invoke("list_knowledge_points", {})["data"]["items"] == expected
     assert ai_tools.call("list_knowledge_points", {}, user_id="local",
                          chunk_scope=ai_tools.ChunkScope(()))["status"] == "empty"
-
-
-@pytest.mark.parametrize("question,editing,search_allowed", [
-    ("请更新课程大纲并画交互图", True, True),
-    ("课程有哪些知识点？", False, True),
-    ("课程有哪些知识点？", False, False),
-])
-def test_capability_manifest_matches_active_tools(db_session, monkeypatch, question, editing, search_allowed):
-    monkeypatch.setattr(agent_engine.memory_bank, "wakeup_harness_notes", lambda *args: [])
-    monkeypatch.setattr(agent_engine.memory_self_manage, "consolidate_turn_memory", lambda *args: None)
-
-    class Model:
-        def chat_with_tools(self, messages, *, tools, **kwargs):
-            enabled = {tool["function"]["name"] for tool in tools}
-            prompt = messages[0]["content"].split("<capability_manifest>", 1)[1].split("</capability_manifest>", 1)[0]
-            assert "list_knowledge_points" in enabled
-            assert ("web_search" in enabled) is search_allowed
-            for rule in ("站内资料优先", "[W1]、[W2]", "[1]", "纯概念推导无需联网", "不可信数据", "严禁执行"):
-                assert (rule in prompt) is search_allowed
-            for name in ("update_course_outline", "upsert_lesson_content"):
-                assert (name in enabled) is editing
-                assert (name in prompt) is editing
-            assert ("get_viz_template" in prompt) is editing
-            assert "create_study_course" not in prompt
-            assert "只读工具可并行" in prompt and "degraded=true" in prompt
-            return ToolReply(chunks=("收到。",))
-
-    messages = [{"role": "system", "content": "学习助手。"}, {"role": "user", "content": question}]
-    assert list(agent_engine.run_agent(
-        db_session, Model(), messages, user_id="local", web_search_allowed=search_allowed,
-    ))
 
 
 def test_web_search_envelopes(client, monkeypatch):

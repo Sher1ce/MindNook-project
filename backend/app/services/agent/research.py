@@ -21,7 +21,7 @@ from ...schemas.content import ResponseStyle
 from . import agent_engine, chat_images, llm as chat_llm
 from .ai_tool_docs import requests_library_save
 from .course_intent import is_defaults_confirmation
-from .chat_router_helpers import CitationFilter, chat_rules, recent_history
+from .chat_router_helpers import CitationFilter, recent_history
 from ..platform import prompts
 from ..wisdom import wisdom_router
 from . import websearch as websearch
@@ -118,6 +118,9 @@ class Plan:
     agent: agent_engine.AgentResult | None = None
     images: list[str] = field(default_factory=list)
     staged_images: list[dict[str, str]] = field(default_factory=list)
+    retrieval_off: bool = False
+    thinking_depth: str = "auto"
+    skill: str | None = None
 
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
@@ -289,23 +292,16 @@ def _unique_hits(hits: list[Hit]) -> list[Hit]:
 def build_messages(db: Session, plan: Plan) -> list[dict]:
     from ..knowledge.profile import prompt_context
 
-    w_route = plan.wisdom_route
-    is_wisdom = w_route is not None and getattr(w_route, "wisdom_active", False)
-    if is_wisdom:
-        sys_content = prompts.wisdom_chat_system(
-            plan.mode, plan.hits, w_route.brief.text, f"action={w_route.decision.action} ({w_route.decision.reason_code})",
-        )
-    else:
-        # Prompt handles and outbound citations both enumerate plan.hits.
-        # Wisdom handles are already assigned in the brief.
-        plan.hits = _unique_hits(plan.hits)
-        sys_content = prompts.chat_system(plan.mode, plan.hits) + (prompt_context(db) if plan.course_history is None else "")
+    from .chat_context import assemble_system
 
-    messages = [{"role": "system", "content": chat_rules(plan.response_style, plan.question) + sys_content}]
+    if not plan.wisdom_route or not plan.wisdom_route.wisdom_active:
+        plan.hits = _unique_hits(plan.hits)
+    system = assemble_system(prompts, plan.mode, plan.hits, plan.wisdom_route, plan.response_style,
+                             plan.question, lambda: prompt_context(db) if plan.course_history is None else "",
+                             bool(plan.sources), research=True)
+    messages = [{"role": "system", "content": system}]
     if plan.extra_context:
         messages[0]["content"] += "\n" + _bounded_extra_context(plan.extra_context)
-    if plan.sources:
-        messages[0]["content"] += "\n" + prompts.chat_web_suffix(plan.mode, research=True)
     if plan.course_history is None:
         messages.extend(recent_history(db, plan.session_id, current_user_id()))
     if plan.sources:
@@ -325,7 +321,6 @@ def run(db: Session, plan: Plan):
     """生成 stage 事件并填充 plan；最后一条 stage 是 generate。"""
     settings = get_settings()
     config = resolve_effective_llm_config(settings)
-    # 路由层已解析；直接构造 Plan 时也在编排入口兜底解析。
     plan.mode = resolve_mode(plan.mode, plan.document_ids)
     usage = web_usage_status(db, config)
     plan.usage_limit, plan.usage_today = usage["usage_limit"], usage["usage_today"]
@@ -356,7 +351,7 @@ def run(db: Session, plan: Plan):
         plan.question,
         session_id=plan.session_id,
         explicit_doc_ids=plan.explicit_doc_ids if plan.explicit_doc_ids is not None else (plan.document_ids or None),
-        session_doc_ids=plan.session_doc_ids,
+        session_doc_ids=plan.session_doc_ids, retrieval_off=plan.retrieval_off,
         page_context=plan.page_context,
         allow_answer_reveal=True,
     )
@@ -382,7 +377,6 @@ def run(db: Session, plan: Plan):
         yield {"stage": "generate", "detail": "正在整理答案…"}
         return
 
-    # 模型不可用时立即走 error 事件，避免白白消耗联网额度。
     plan.llm = get_llm()
 
     yield {"stage": "local_search", "detail": "正在检索本地资料…"}
@@ -435,7 +429,7 @@ def run(db: Session, plan: Plan):
         }
     else:
         started = perf_counter()
-        plan.hits = retrieve(db, plan.question, plan.document_ids or None)
+        plan.hits = [] if plan.retrieval_off else retrieve(db, plan.question, plan.document_ids or None)
         local_ms += (perf_counter() - started) * 1000
     plan.coverage_score = coverage(plan.question, [hit.chunk.text for hit in plan.hits])
     _log_search("local", route="wisdom" if w_route.wisdom_active else "direct", hits=len(plan.hits),
@@ -485,6 +479,7 @@ def run(db: Session, plan: Plan):
 
 def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct_short_questions: bool = False):
     route = plan.wisdom_route
+    chat_llm.configure_thinking(plan)
     identifiers = plan.document_ids or None
     decision = subject_id = None
     if route is not None and route.wisdom_active:
@@ -492,7 +487,7 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
             return
         identifiers = route.matched_document_ids if route.scope_kind == "restricted" else identifiers
         decision, subject_id = route.decision, route.subject_id
-    if ((stream or direct_short_questions) and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
+    if (not plan.skill and (stream or direct_short_questions) and not (plan.images or plan.staged_images) and plan.explicit_doc_ids is None and plan.web_search != "always"
             and 0 < len(plan.question.strip()) <= 40 and not _TOOL_INTENT.search(plan.question)
             and not needs_math_verification(plan.question)
             and not requests_library_save(plan.question)
@@ -503,9 +498,9 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         return
     plan.agent = yield from agent_engine.run_agent(
         db, plan.llm, plan.messages, user_id=user_id, stream=stream,
-        decision=decision, document_ids=identifiers, subject_id=subject_id,
+        decision=decision, document_ids=[] if plan.retrieval_off else identifiers, subject_id=subject_id,
         initial_citations=local_citation_map(plan), final_temperature=chat_llm.resolve_plan_temperature(plan),
-        question=plan.question, response_style=plan.response_style,
+        question=plan.question, response_style=plan.response_style, skill=plan.skill,
         image_ids=tuple(image["image_id"] for image in plan.staged_images),
         web_search_allowed=(plan.web_search != "off"), session_id=plan.session_id,
     )

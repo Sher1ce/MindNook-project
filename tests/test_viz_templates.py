@@ -1,6 +1,6 @@
 import re
 
-from app.services.platform.prompts import WISDOM_TUTOR_SYSTEM
+from app.services.platform.prompts import VISUAL_GUIDANCE
 from app.services.agent.viz_templates import VizTemplateArgs, get_viz_template
 
 
@@ -21,7 +21,7 @@ def test_math_plot_has_two_paired_parameters_and_clipped_animation():
 def test_visualization_guidance_describes_pairing_animation_and_clipping():
     result = get_viz_template(None, "local", VizTemplateArgs(category="math_plot"))
     assert {".param-group", ".slider", ".num-input"} <= result.data["skin_classes"].keys()
-    rule = WISDOM_TUTOR_SYSTEM.split("\n7. ", 1)[1]
+    rule = VISUAL_GUIDANCE
     guidance = result.data["guidance"]
     assert '<input type="range" class="slider">' in guidance
     assert ".slider" in rule

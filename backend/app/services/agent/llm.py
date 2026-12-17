@@ -113,6 +113,7 @@ class ToolCall:
     id: str
     name: str
     arguments: str
+    reasoning: str = ""
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,7 @@ def _reply(chunks, calls, reason):
 
 
 def _stream_reply(stream, deadline, on_delta=None, *, allow_tools=True):
-    chunks, calls = [], {}
+    chunks, calls, reasoning = [], {}, []
     text_started = False
     reason = None
     with stream:
@@ -142,6 +143,7 @@ def _stream_reply(stream, deadline, on_delta=None, *, allow_tools=True):
             choice = event.choices[0]
             parts = choice.delta.tool_calls or ()
             tool_frame = bool(parts) or choice.finish_reason == "tool_calls"
+            reasoning.append(getattr(choice.delta, "reasoning_content", None) or "")
             if tool_frame and not allow_tools:
                 raise LLMError("正文回复中出现了意外的工具调用")
             if choice.delta.content and not (tool_frame or calls):
@@ -162,7 +164,27 @@ def _stream_reply(stream, deadline, on_delta=None, *, allow_tools=True):
                         call[1] = part.function.name
                     call[2] += part.function.arguments or ""
             reason = choice.finish_reason or reason
-    return _reply(chunks, [ToolCall(*calls[index]) for index in sorted(calls)], reason)
+    return _reply(chunks, [ToolCall(*calls[index], reasoning="".join(reasoning)) for index in sorted(calls)], reason)
+
+
+def configure_thinking(plan):
+    if isinstance(plan.llm, LLMClient):
+        depth = plan.thinking_depth
+        if depth == "auto":
+            depth = "high" if _PRECISION_INTENT.search(plan.question) else "off"
+        plan.llm.thinking_depth = depth
+
+
+def thinking_options(llm):
+    model = llm.model.lower()
+    if not model.startswith(("deepseek-v4", "deepseek-flash", "deepseek-pro")):
+        return {}
+    depth = getattr(llm, "thinking_depth", "off")
+    enabled = depth in {"high", "max"} and not getattr(llm, "disable_thinking", False)
+    options = {"extra_body": {"thinking": {"type": "enabled" if enabled else "disabled"}}}
+    if enabled:
+        options["reasoning_effort"] = depth
+    return options
 
 
 def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
@@ -176,7 +198,7 @@ def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
         response = llm.client.chat.completions.create(
             model=llm.model, messages=messages, tools=tools,
             tool_choice="auto" if allow_tools else "none",
-            extra_body={"thinking": {"type": "disabled"}},
+            **thinking_options(llm),
             max_tokens=8192, temperature=temperature, timeout=timeout, stream=stream,
         )
         if stream:
@@ -186,7 +208,7 @@ def chat_with_tools(llm: LLMClient, messages: list[dict], *, tools: list[dict],
             return _stream_reply(response, deadline, on_delta, allow_tools=allow_tools)
         choice = response.choices[0]
         message = choice.message
-        calls = [ToolCall(call.id, call.function.name, call.function.arguments)
+        calls = [ToolCall(call.id, call.function.name, call.function.arguments, getattr(message, "reasoning_content", "") or "")
                  for call in message.tool_calls or ()]
         return _reply([message.content or ""], calls, choice.finish_reason)
     except APITimeoutError as exc:

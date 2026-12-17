@@ -1,10 +1,9 @@
 """F1 论文四阶段导读 F01–F07 修复验收：并发生成只计一次费、供应商请求预算、
 逐字引用、降级必成、终态拒绝、并发判分版本校验、公开文本内容边界。"""
-import json
 import threading
 import time
 from datetime import timedelta
-from pathlib import Path
+from test_documents import pdf_bytes
 
 import pytest
 from fastapi import HTTPException
@@ -18,9 +17,8 @@ from app.services.materials import paper_guide as guide_service
 
 @pytest.fixture
 def paper_document(client):
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     result = client.post("/api/documents/upload", files={
-        "file": (path.name, path.read_bytes(), "application/pdf"),
+        "file": ("sample.pdf", pdf_bytes(), "application/pdf"),
     })
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "ready"

@@ -8,6 +8,7 @@ from app.models import Course, CourseLesson, KnowledgePoint, Question, Quiz, Qui
 from app.schemas import ChatContext
 from app.services.platform import prompts
 from app.services.agent import research
+from app.services.agent.chat_router_helpers import chat_rules
 from app.services.agent.chat_context import HEADER, resolve_context
 from app.services.knowledge.profile import prompt_context
 
@@ -112,7 +113,7 @@ def test_context_ids_require_ownership(client, references, chat_endpoint, field,
 
 def test_context_uses_authoritative_text_in_user_only(client, db_session, references, chat_endpoint):
     endpoint, history, llm = chat_endpoint
-    original_system = prompts.chat_system("tutor", []) + prompt_context(db_session)
+    original_system = chat_rules("auto") + prompts.chat_system("tutor", []) + prompt_context(db_session)
     response = post(client, endpoint, {"page": "lesson", **references["local"]})
     assert_success(response, endpoint, ["page", *ID_FIELDS])
     messages = llm.calls[0]
@@ -193,7 +194,7 @@ def test_no_context_keeps_original_messages(client, db_session, chat_endpoint, e
     response = client.post(endpoint, json={"content": "请帮我理解", "web_search": "off", **extra})
     assert_success(response, endpoint, [])
     assert llm.calls[0] == [
-        {"role": "system", "content": prompts.chat_system("tutor", []) + prompt_context(db_session)},
+        {"role": "system", "content": chat_rules("auto") + prompts.chat_system("tutor", []) + prompt_context(db_session)},
         {"role": "user", "content": "请帮我理解"},
     ]
     assert [item["content"] for item in client.get(history).json()] == ["请帮我理解", "测试回答"]

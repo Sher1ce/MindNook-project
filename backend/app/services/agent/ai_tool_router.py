@@ -4,7 +4,7 @@ import re
 
 _CORE = {
     "search_chunks", "search_knowledge_points", "get_mastery", "get_mistakes", "get_topic_snapshot",
-    "query_learner_memory", "remember_learner_memory", "suggest_workspace_actions",
+    "query_learner_memory", "suggest_workspace_actions",
     "get_learning_path", "get_review_due", "get_wisdom_status", "list_courses", "list_documents",
     "get_document_outline", "read_document_section", "navigate_to_page",
 }
@@ -18,6 +18,7 @@ _DOMAINS = (
                 re.I), {"grade_english_essay", "lookup_vocab"}),
 )
 _INTENTS = (
+    (re.compile(r"记住|记下|偏好|我喜欢|我习惯|我不会|我总是|remember", re.I), {"remember_learner_memory"}),
     (re.compile(r"导出|下载|打印|文档|pdf|docx|word|markdown|\.md\b|export", re.I), {"export_study_document"}),
     (re.compile(r"画[一幅张个图]|画图|图像|曲线|动画|演示|可视化|交互|\bplot\b", re.I), {"get_viz_template"}),
     (re.compile(r"工作[区台]|笔记|复习卡|卡片|存[下进到成]|归档|总结|整理|\bworkspace\b", re.I),
@@ -77,7 +78,7 @@ def inherits_tool_intent(messages: list[dict], question: str) -> bool:
 
 
 def select_tool_labels(messages: list[dict], labels: dict[str, str], *, question: str | None = None,
-                       subject_name: str | None = None, document_limited: bool = False) -> dict[str, str]:
+                       subject_name: str | None = None, document_limited: bool = False, skill: str | None = None) -> dict[str, str]:
     content = messages[-1]["content"] if messages else ""
     text = (question if question is not None else _text(content)).strip()
     text = text.split("\n\n[附带原图 ID:", 1)[0]
@@ -92,6 +93,10 @@ def select_tool_labels(messages: list[dict], labels: dict[str, str], *, question
     if not domain and subject_name:
         domain = _matches(subject_name, _DOMAINS)
     selected = _CORE | intents
+    if skill == "wrong_review":
+        selected.update({"get_mistakes", "pull_mistake_drill"})
+    if skill == "draw":
+        selected.add("get_viz_template")
     if _ENGLISH_PLAN.search(text) or (
         _ACTION_FOLLOWUP.fullmatch(text) and _ENGLISH_PLAN.search(_user_history(messages))
     ):

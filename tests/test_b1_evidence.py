@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from app import db
 from app.models import (Base, BlockAttempt, Course, CourseLesson, KnowledgeEvidence, KnowledgePoint,
@@ -10,7 +10,7 @@ from app.models import (Base, BlockAttempt, Course, CourseLesson, KnowledgeEvide
     SessionTurn, Subject, TeachingSession, now)
 from app.services.knowledge.knowledge import link_question, merge_points
 from app.services.knowledge.knowledge_evidence import (
-    add_evidence, backfill_point, calculate_understanding, evidence_for_points, recompute_all,
+    add_evidence, evidence_for_points, recompute_all,
     recompute_understanding, record_question_evidence,
 )
 
@@ -163,7 +163,7 @@ def test_quiz_history_mirror_dedup_and_independence_unknown(client, db_session, 
     assert result["understanding_status"] == "能跟做"
     rows = client.get(f"/api/knowledge-points/{point.id}/evidence").json()
     assert rows[0]["dedupe_key"] == f"quiz:{attempt.id}:{question.id}"
-    assert rows[0]["detail"]["answer"] == "true"
+    assert "answer" not in rows[0]["detail"]
     assert rows[0]["independent"] is None and rows[0]["question_summary"] == question.stem
     assert client.post(f"/api/knowledge-points/{point.id}/recompute").json() == result
 

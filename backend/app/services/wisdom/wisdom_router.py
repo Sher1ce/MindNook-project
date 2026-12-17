@@ -153,6 +153,7 @@ def route_wisdom(
     explicit_stuck: bool = False,
     has_active_check: bool = False,
     is_assessment_locked: bool = False,
+    retrieval_off: bool = False,
     allow_answer_reveal: bool = False,
 ) -> WisdomRouteResult:
     """执行 WisdomRouter 四步确定性路由、1-hop 有界传播与 8 KiB 简报序列化（0 次 LLM）。"""
@@ -206,7 +207,8 @@ def route_wisdom(
         if subj_node_cnt == 0:
             rebuild_subject_spine(db, uid, resolved_subject_id)
 
-    scope = resolve_document_scope(
+    from .wisdom_router_helpers import DocumentScope
+    scope = DocumentScope("restricted", {}, {}, set(), False, None) if retrieval_off else resolve_document_scope(
         db, uid, resolved_subject_id, is_explicit_subject, subject_id,
         explicit_non_empty, session_non_empty, requested_stage,
     )
@@ -323,7 +325,9 @@ def route_wisdom(
     if scope_kind != "empty" and target_skill is not None:
         decision = _apply_policy_tiebreak(db, uid, target_skill.id, decision)
     safe_only = safe_only or decision.action != "DIRECT_EXPLAIN"
-    if scope_kind == "empty":
+    if retrieval_off:
+        final_hits = []
+    elif scope_kind == "empty":
         final_hits = retrieve(db, question, [], user_id=uid, strict_document_scope=True, safe_chunks_only=safe_only)
     else:
         queries = [question]

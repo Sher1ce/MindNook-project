@@ -321,6 +321,23 @@ class SessionOut(Output):
     created_at: Timestamp
     updated_at: Timestamp
     message_count: int
+    scope_mode: str = "auto"
+    excluded_ids: list[str] = Field(default_factory=list)
+    subject_id: str | None = None
+    archived_at: Timestamp | None = None
+    archived: bool = False
+
+
+class SessionBatch(BaseModel):
+    session_ids: list[str | int] = Field(max_length=1000)
+    action: Literal["delete", "archive", "restore"]
+
+
+class ScopePatch(BaseModel):
+    scope_mode: Literal["off", "pinned", "auto", "library", "selected"] = "auto"
+    document_ids: list[str | int] = Field(default_factory=list)
+    excluded_ids: list[str | int] = Field(default_factory=list)
+    subject_id: str | int | None = None
 
 
 class Citation(Output):
@@ -362,7 +379,23 @@ class ChatContext(BaseModel):
 ResponseStyle = Literal["auto", "concise", "detailed", "visual"]
 
 
-class MessageIn(BaseModel):
+class ChatOptions(BaseModel):
+    skill: Literal["draw", "quiz", "summary", "course", "wrong_review", "web_search"] | None = None
+    skill_args: dict | None = None
+    thinking_depth: Literal["auto", "off", "high", "max"] = "auto"
+
+    @model_validator(mode="after")
+    def apply_skill(self):
+        if len(self.content.encode("utf-8")) > 58 * 1024:
+            raise ValueError("输入超出本轮上下文预算，请分段发送")
+        if self.skill == "draw":
+            self.response_style = "visual"
+        if self.skill == "web_search" and "web_search" not in self.model_fields_set:
+            self.web_search = "fallback"
+        return self
+
+
+class MessageIn(ChatOptions):
     client_turn_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
@@ -372,13 +405,13 @@ class MessageIn(BaseModel):
     response_style: ResponseStyle = "auto"
 
 
-class StreamMessageIn(BaseModel):
+class StreamMessageIn(ChatOptions):
     client_turn_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     """研究助理流式请求；默认 auto，显式 off 时绝不联网。"""
 
     content: Nonempty
     document_ids: list[str] = Field(default_factory=list)
-    web_search: Literal["auto", "off", "fallback"] = "auto"
+    web_search: Literal["auto", "off", "fallback"] = "off"
     mode: Literal["auto", "material", "tutor"] = "auto"
     context: ChatContext | None = None
     response_style: ResponseStyle = "auto"

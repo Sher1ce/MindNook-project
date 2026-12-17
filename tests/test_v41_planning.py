@@ -142,7 +142,12 @@ def test_agent_turn_authorizes_two_digit_custom_size(manual_client, recordings, 
     response = manual_client.post(path, json={"content": "请创建一门微积分课程，基础：零基础，目标：系统吃透原理，"
                                                          "教法：严谨推导，12节课，5小时。"})
     assert response.status_code == 200, response.text
-    assert len(seen[-1]["data"]["lesson_titles"]) == 12 and len(recordings) == 1
+    from test_agent_harness_p1 import approve
+    assert not seen and not recordings
+    result = approve(manual_client, response.json()["confirmation_required"])["verification"]["result"]
+    detail = manual_client.post(f"/api/courses/spec-drafts/{result['draft_id']}/confirm",
+                                json={"mode": "defaults", "expected_version": 1}).json()
+    assert len(detail["lessons"]) == 12 and len(recordings) == 1
 
 
 def test_large_model_output_and_deadline_allow_at_most_two_attempts(manual_client, db_session, monkeypatch):

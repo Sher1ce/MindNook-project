@@ -3,24 +3,20 @@
 import json
 import threading
 import time
-from datetime import timedelta
-from pathlib import Path
+from test_documents import pdf_bytes
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.config import get_settings
 from app.llm import FakeLLM, LLMError
-from app.models import PaperGuide, PaperAnalysis, new_id, now
-from app.services.materials import paper_guide as guide_service
+from app.models import PaperGuide, PaperAnalysis, new_id
 
 
 @pytest.fixture
 def paper_document(client):
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     result = client.post("/api/documents/upload", files={
-        "file": (path.name, path.read_bytes(), "application/pdf"),
+        "file": ("sample.pdf", pdf_bytes(), "application/pdf"),
     })
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "ready"

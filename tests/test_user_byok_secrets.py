@@ -133,7 +133,7 @@ def test_personal_credentials_bypass_only_their_quotas(admin, members, monkeypat
     def post(url, *, json, timeout):
         seen.append(json["api_key"])
         return httpx.Response(200, json={"results": [
-            {"title": "Example", "url": "https://example.com", "content": "study note"},
+            {"title": "Example", "url": "https://example.com", "content": "A substantive study note with sufficient context for a usable search result. " * 4},
         ]}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(websearch.httpx, "post", post)

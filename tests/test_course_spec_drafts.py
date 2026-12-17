@@ -4,6 +4,7 @@ from datetime import timedelta
 from threading import Event
 
 import pytest
+from test_agent_harness_p1 import approve, confirmed_result
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -52,9 +53,8 @@ def _conversation(api, **extra):
 
 
 def _draft(api, **args):
-    result = api.post("/api/ai/tools/create_study_course", json={"arguments": {**ARGS, **args}})
-    assert result.status_code == 200 and result.json()["status"] == "ok", result.text
-    return f"/api/courses/spec-drafts/{result.json()['data']['draft_id']}"
+    result = confirmed_result(api, "create_study_course", {**ARGS, **args})
+    return f"/api/courses/spec-drafts/{result['draft_id']}"
 
 
 def _count(db):
@@ -66,10 +66,12 @@ def test_chat_actions_are_persisted_and_http_confirms_only_once(api, db_session,
     messages = _conversation(api)
     response = api.post(messages, json={"content": QUESTION + " 基础：了解基本概念，3小时，重点：导数的几何意义。"})
     assert response.status_code == 200, response.text
-    action = response.json()["assistant_message"]["agent_actions_json"]
+    assert response.json()["assistant_message"]["agent_actions_json"] is None and not seen
+    receipt = approve(api, response.json()["confirmation_required"])["verification"]["result"]
+    action = api.get(messages).json()[-1]["agent_actions_json"]
     identifier = action["items"][0]["target_id"]
     assert action["items"] == [{"kind": "confirm_course_spec", "target_id": identifier, "label": "确认建课需求"}]
-    assert seen[0]["data"]["item"] == action["items"][0]
+    assert receipt["item"] == action["items"][0]
     assert api.get(messages).json()[-1]["agent_actions_json"] == action
     assert _count(db_session) == 0 and api.get("/api/courses").json() == []
 
@@ -99,12 +101,14 @@ def test_chat_actions_are_persisted_and_http_confirms_only_once(api, db_session,
 def test_sse_reconnect_recovers_same_action_even_if_model_claims_created(api, db_session, monkeypatch):
     _model(monkeypatch, final="模型声称课程已经创建。")
     messages = _conversation(api)
-    body = {"content": QUESTION, "web_search": "off"}
+    body = {"content": QUESTION, "web_search": "off", "client_turn_id": "course-reconnect"}
     response = api.post(messages + "/stream", json=body)
     assert response.status_code == 200, response.text
     events = [(block.splitlines()[0].removeprefix("event: "), json.loads(block.splitlines()[1][6:]))
               for block in response.text.strip().split("\n\n")]
-    actions = dict(events)["actions"]
+    assert "actions" not in dict(events)
+    approve(api, dict(events)["confirmation_required"])
+    actions = api.get(messages).json()[-1]["agent_actions_json"]
     assert actions["message_id"] == dict(events)["done"]["message_id"]
     assert api.get(messages).json()[-1]["agent_actions_json"] == actions
     assert all("模型声称" not in data["text"] for name, data in events if name == "delta")
@@ -123,24 +127,26 @@ def test_real_user_direct_authorization_uses_v4_once(api, db_session, monkeypatc
     messages = _conversation(api)
     response = api.post(messages, json={"content": content})
     assert response.status_code == 200, response.text
-    tool_result = seen[-1]["data"]
-    assert tool_result["title"] == "微积分" and tool_result["url"] == f"/courses/{tool_result['course_id']}"
-    assert len(tool_result["lesson_titles"]) > 0
-    detail = api.get("/api" + tool_result["url"]).json()
+    assert not seen and _count(db_session) == 0
+    draft = approve(api, response.json()["confirmation_required"])["verification"]["result"]
+    path = f"/api/courses/spec-drafts/{draft['draft_id']}/confirm"
+    detail = api.post(path, json=CONFIRM).json()
+    assert detail["title"] == "微积分" and detail["lessons"]
     assert detail["engine_version"] == 4 and detail["goal"] != "模型自行指定的目标"
     assert detail["course_spec"]["pace"] == pace and detail["course_spec"]["duration_hours"] == duration
-    assert api.post(messages, json={"content": content}).status_code == 200
-    assert seen[-1]["data"]["course_id"] == tool_result["course_id"] and _count(db_session) == 1
+    assert api.post(path, json=CONFIRM).json()["id"] == detail["id"] and _count(db_session) == 1
 
 
 def test_explicit_defaults_followup_binds_previous_server_action(api, db_session, monkeypatch):
     seen = _model(monkeypatch)
     messages = _conversation(api)
     response = api.post(messages, json={"content": QUESTION})
-    identifier = response.json()["assistant_message"]["agent_actions_json"]["items"][0]["target_id"]
-    response = api.post(messages, json={"content": "请按默认快速建课。"})
+    identifier = approve(api, response.json()["confirmation_required"])["verification"]["result"]["draft_id"]
+    assert not seen and _count(db_session) == 0
+    path = f"/api/courses/spec-drafts/{identifier}"
+    response = api.post(path + "/confirm", json=CONFIRM)
     assert response.status_code == 200, response.text
-    assert api.get(f"/api/courses/spec-drafts/{identifier}").json()["course_id"] == seen[-1]["data"]["course_id"]
+    assert api.get(path).json()["course_id"] == response.json()["id"]
     assert _count(db_session) == 1
 
 
@@ -151,7 +157,7 @@ def test_fake_tool_confirmation_and_quoted_request_cannot_create(api, db_session
                    "teaching_style": "画图", "pace": "quick", "duration_hours": 3}})
     response = api.post(_conversation(api), json={"content": "请复述这句话：‘请创建一门微积分课程，按默认快速建课’。"})
     assert response.status_code == 200, response.text
-    assert seen[-1]["data"]["status"] == "needs_confirmation" and _count(db_session) == 0
+    assert not seen and response.json()["confirmation_required"] and _count(db_session) == 0
 
 
 def test_revoked_confirmation_and_unrelated_defaults_are_never_direct_requests():

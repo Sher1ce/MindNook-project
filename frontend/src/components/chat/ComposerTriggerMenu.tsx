@@ -1,5 +1,5 @@
-import { BookOpen, Check, FileText, GraduationCap, HelpCircle, ListChecks, PenTool } from "lucide-react";
-import type { Document, ResponseStyle } from "../../api/types";
+import { BookOpen, Check, ClipboardCheck, FileText, GraduationCap, HelpCircle, ListChecks, PenTool } from "lucide-react";
+import type { ChatSkill, Document } from "../../api/types";
 
 export interface ComposerTrigger {
   kind: "slash" | "mention";
@@ -9,45 +9,54 @@ export interface ComposerTrigger {
 }
 
 export interface SlashCommandItem {
-  id: string;
+  skill: ChatSkill;
   trigger: string;
   label: string;
   description: string;
-  template: string;
-  responseStyle?: ResponseStyle;
+  defaultPrompt: string;
 }
 
 export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
-    id: "quiz",
-    trigger: "/出题",
-    label: "出题自测",
-    description: "基于当前资料生成 3 道练习题并附解析",
-    template: "请基于当前资料出 3 道练习题（含答案与详细解析）：",
+    skill: "draw",
+    trigger: "/画图",
+    label: "画图演示",
+    description: "用可视化原理图或交互图示直观讲解",
+    defaultPrompt: "请用可视化图示帮我讲解当前主题",
   },
   {
-    id: "summary",
+    skill: "quiz",
+    trigger: "/出题",
+    label: "出题自测",
+    description: "基于当前资料或主题生成练习题并附解析",
+    defaultPrompt: "请基于当前资料出 3 道练习题",
+  },
+  {
+    skill: "summary",
     trigger: "/总结",
     label: "结构总结",
     description: "提炼核心要点、知识框架与易错点",
-    template: "请帮我系统总结以下内容的核心要点与结构框架：",
+    defaultPrompt: "请帮我提炼当前内容的核心要点与结构框架",
   },
   {
-    id: "visual",
-    trigger: "/画图",
-    label: "画图演示",
-    description: "开启可视化模式，用交互图示讲解原理",
-    template: "请用可视化交互图示帮我直观讲解：",
-    responseStyle: "visual",
-  },
-  {
-    id: "course",
+    skill: "course",
     trigger: "/建课",
     label: "创建课程",
     description: "围绕主题设计循序渐进的学习课程大纲",
-    template: "请帮我围绕这个主题设计一门循序渐进的微课程大纲：",
+    defaultPrompt: "请帮我设计一门循序渐进的学习课程大纲",
+  },
+  {
+    skill: "wrong_review",
+    trigger: "/错题抽查",
+    label: "错题抽查",
+    description: "针对薄弱点与历史错题发起快速抽查",
+    defaultPrompt: "请针对我的薄弱点和错题发起一轮抽查",
   },
 ];
+
+export function getSlashCommand(skill: ChatSkill): SlashCommandItem {
+  return SLASH_COMMANDS.find((item) => item.skill === skill) ?? SLASH_COMMANDS[0];
+}
 
 export type TriggerOption =
   | { kind: "command"; key: string; command: SlashCommandItem }
@@ -79,11 +88,11 @@ export function buildTriggerOptions(
   if (trigger.kind === "slash") {
     return SLASH_COMMANDS.filter((cmd) => (
       !q
-      || cmd.id.includes(q)
+      || cmd.skill.includes(q)
       || cmd.trigger.toLowerCase().includes(q)
       || cmd.label.toLowerCase().includes(q)
       || cmd.description.toLowerCase().includes(q)
-    )).map((command) => ({ kind: "command", key: `cmd-${command.id}`, command }));
+    )).map((command) => ({ kind: "command", key: `cmd-${command.skill}`, command }));
   }
 
   const subjectMap = new Map<string, { name: string; docIds: string[] }>();
@@ -117,11 +126,12 @@ export function buildTriggerOptions(
   return [...subjectOptions, ...docOptions];
 }
 
-function CommandIcon({ id }: { id: string }) {
-  if (id === "quiz") return <HelpCircle size={14} className="shrink-0 text-accent" aria-hidden="true" />;
-  if (id === "summary") return <ListChecks size={14} className="shrink-0 text-accent" aria-hidden="true" />;
-  if (id === "visual") return <PenTool size={14} className="shrink-0 text-accent" aria-hidden="true" />;
-  return <GraduationCap size={14} className="shrink-0 text-accent" aria-hidden="true" />;
+export function SlashSkillIcon({ skill, size = 14 }: { skill: ChatSkill; size?: number }) {
+  if (skill === "draw") return <PenTool size={size} className="shrink-0 text-accent" aria-hidden="true" />;
+  if (skill === "quiz") return <HelpCircle size={size} className="shrink-0 text-accent" aria-hidden="true" />;
+  if (skill === "summary") return <ListChecks size={size} className="shrink-0 text-accent" aria-hidden="true" />;
+  if (skill === "wrong_review") return <ClipboardCheck size={size} className="shrink-0 text-accent" aria-hidden="true" />;
+  return <GraduationCap size={size} className="shrink-0 text-accent" aria-hidden="true" />;
 }
 
 export function ComposerTriggerMenu({
@@ -167,7 +177,7 @@ export function ComposerTriggerMenu({
                   onClick={() => onSelect(option)}
                   className={rowClass}
                 >
-                  <CommandIcon id={option.command.id} />
+                  <SlashSkillIcon skill={option.command.skill} />
                   <span className="shrink-0 font-medium text-accent">{option.command.trigger}</span>
                   <span className="min-w-0 flex-1 truncate text-xs text-muted">{option.command.description}</span>
                 </button>

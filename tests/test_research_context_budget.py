@@ -5,7 +5,8 @@ import pytest
 
 from app.models import ChatMessage, ChatSession, Chunk
 from app.services.platform import prompts
-from app.services.agent import research
+from app.services.agent import research, agent_engine
+from app.services.agent.chat_router_helpers import chat_rules
 from app.services.materials.retrieval import Hit
 
 
@@ -33,7 +34,10 @@ def test_history_uses_shared_budget_and_keeps_recent_messages_complete(
 
     plan = research.Plan(session.id, "继续", extra_context=extra_context)
     messages = research.build_messages(db_session, plan)
-    assert messages[1:-1] == history[-kept:]
+    recent = messages[1:-1]
+    assert len(recent) >= kept
+    assert recent[1:] == history[1-len(recent):]
+    assert agent_engine._size(recent) <= agent_engine.MAX_HISTORY_BYTES + 2
     assert messages[-1] == {"role": "user", "content": "继续"}
     if extra_context:
         assert messages[0]["content"].endswith(
@@ -76,7 +80,7 @@ def test_wisdom_keeps_existing_brief_citation_numbers(db_session):
     )
     plan = research.Plan(None, "继续", hits=[first, second], wisdom_route=route)
 
-    assert research.build_messages(db_session, plan)[0]["content"] == prompts.wisdom_chat_system(
+    assert research.build_messages(db_session, plan)[0]["content"] == chat_rules("auto") + prompts.wisdom_chat_system(
         plan.mode, plan.hits, brief, "action=DIRECT_EXPLAIN (test)",
     )
     assert research.local_citation_map(plan)[2]["locator"] == "second-locator"

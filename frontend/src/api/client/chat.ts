@@ -1,6 +1,6 @@
 // API 客户端：chat 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, remove, request } from "./core";
-import type { AgentRunActionResult, AgentRunDetail, AgentRunEvent, AgentRunReviseInput, AgentRunSummary, ArxivResult, ChatContext, ChatMessage, ChatSession, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, ResponseStyle, SendMessageResponse, WebResult, WorkflowItem } from "../types";
+import type { AgentRunActionResult, AgentRunDetail, AgentRunEvent, AgentRunReviseInput, AgentRunSummary, ArxivResult, ChatContext, ChatMessage, ChatSession, ChatSkill, CleanupEmptySessionsResult, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, ResponseStyle, RestoreSessionResult, SendMessageResponse, SessionBatchInput, SessionBatchResult, UpdateSessionScopeInput, WebResult, WorkflowItem } from "../types";
 
 export const chatApi = {
   sessions: () => request<ChatSession[]>("/chat/sessions"),
@@ -26,15 +26,50 @@ export const chatApi = {
   }) => request<{ draft_id: string; kind: "note" | "card"; status: "draft" }>(
     "/chat/sessions/drafts/save", json("POST", body),
   ),
-  send: (key: string, content: string, document_ids: string[], webSearch: LegacyWebSearchMode = "off", mode?: ResearchMode, context?: ChatContext, signal?: AbortSignal, response_style?: ResponseStyle, images?: string[], client_turn_id?: string) =>
+  send: (
+    key: string,
+    content: string,
+    document_ids: string[],
+    webSearch: LegacyWebSearchMode = "off",
+    mode?: ResearchMode,
+    context?: ChatContext,
+    signal?: AbortSignal,
+    response_style?: ResponseStyle,
+    images?: string[],
+    client_turn_id?: string,
+    skill?: ChatSkill,
+    skill_args?: Record<string, unknown>,
+  ) =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
-      { ...json("POST", { client_turn_id, content, document_ids, web_search: webSearch, ...(mode ? { mode } : {}), ...(context ? { context } : {}), ...(response_style ? { response_style } : {}), ...(images?.length ? { images } : {}) } satisfies LegacySendMessageInput), signal },
+      {
+        ...json("POST", {
+          client_turn_id,
+          content,
+          document_ids,
+          web_search: webSearch,
+          ...(mode ? { mode } : {}),
+          ...(context ? { context } : {}),
+          ...(response_style ? { response_style } : {}),
+          ...(images?.length ? { images } : {}),
+          ...(skill ? { skill } : {}),
+          ...(skill && skill_args ? { skill_args } : {}),
+        } satisfies LegacySendMessageInput),
+        signal,
+      },
     ),
   webUsage: () => request<{ usage_today: number; usage_limit: number | null }>("/research/web-usage"),
   researchIngest: (body: ResearchIngestInput) => request<ResearchIngestResult>("/research/ingest", json("POST", body)),
   renameSession: (key: string, title: string) => request<ChatSession>(`/chat/sessions/${id(key)}`, json("PATCH", { title })),
+  updateSessionScope: (key: string, body: UpdateSessionScopeInput) =>
+    request<ChatSession>(`/chat/sessions/${id(key)}/scope`, json("PATCH", body)),
   deleteSession: (key: string) => remove(`/chat/sessions/${id(key)}`),
+  restoreSession: (key: string) =>
+    request<RestoreSessionResult | ChatSession>(`/chat/sessions/${id(key)}/restore`, json("POST", {})),
+  batchSessions: (body: SessionBatchInput) =>
+    request<SessionBatchResult>("/chat/sessions/batch", json("POST", body)),
+  cleanupEmptySessions: () =>
+    request<CleanupEmptySessionsResult>("/chat/sessions/cleanup-empty", json("POST", {})),
   deleteChatMessage: (sessionId: string, messageId: string, truncateAfter = true) =>
     request<{ ok: boolean; deleted_ids: string[]; deleted_count: number }>(
       `/chat/sessions/${id(sessionId)}/messages/${id(messageId)}?truncate_after=${truncateAfter}`,

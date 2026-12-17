@@ -355,11 +355,7 @@ export function AgentWorkspace({
               onCancel={() => chat.cancelStream(sessionId)}
               documents={chat.documents}
               scope={chat.scope}
-              onScopeChange={chat.setScope}
-              answerMode={chat.answerMode}
-              onAnswerModeChange={chat.changeMode}
-              responseStyle={chat.responseStyle}
-              onResponseStyleChange={chat.changeResponseStyle}
+              onScopeChange={chat.changeScope}
               thoughtDetail={chat.thoughtDetail}
               onThoughtDetailChange={chat.changeThoughtDetail}
               webMode={chat.webMode}

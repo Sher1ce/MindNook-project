@@ -12,7 +12,7 @@ from app.services.platform import prompts
 from app.services.agent.viz_templates import VizTemplateArgs, get_viz_template
 
 LEGACY_CATEGORIES = {"memory_stack", "data_structure", "math_plot", "step_flow", "physics_vector", "wave_motion"}
-CATEGORIES = LEGACY_CATEGORIES | {"gradient_descent", "sorting_compare", "calculus_tangent_riemann"}
+CATEGORIES = LEGACY_CATEGORIES | {"prob_dist_lab", "physics_vector_circuit", "gradient_descent", "sorting_compare", "calculus_tangent_riemann"}
 SKIN_CLASSES = {
     ".card", ".controls", ".param-group", ".slider", ".btn", ".btn-primary", ".badge", ".stage",
     ".num-input", ".seg", ".legend", ".step-note", ".code-pane",
@@ -67,7 +67,7 @@ def test_tool_registry_uses_default_category():
 
 
 def test_tutor_prompt_allows_custom_offline_visualizations():
-    prompt = prompts.WISDOM_TUTOR_SYSTEM.split("\n7. ", 1)[1]
+    prompt = prompts.VISUAL_GUIDANCE
     assert "```interactive-html" in prompt
     assert "`get_viz_template`" in prompt
     assert "禁止黑底或深色背景" in prompt

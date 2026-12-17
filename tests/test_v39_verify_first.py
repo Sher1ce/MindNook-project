@@ -121,7 +121,7 @@ def test_unsupported_extremum_degrades_without_automatic_web_search(client, monk
     _model(monkeypatch, model)
     monkeypatch.setattr(get_settings(), "tavily_api_key", "test-key")
     monkeypatch.setattr(research.websearch, "search_for_chat", lambda *args, **kwargs: pytest.fail("不需要预检索"))
-    events = _events(client.post(_messages_path(client) + "/stream", json={"content": "求 x^2 的极值"}))
+    events = _events(client.post(_messages_path(client) + "/stream", json={"content": "求 x^2 的极值", "web_search": "auto"}))
     metadata = next(data for name, data in events if name == "meta")
     assert metadata["skip_reason"] == "not_needed"
     assert metadata["tool_trace"][0]["verification_status"] == "unknown"

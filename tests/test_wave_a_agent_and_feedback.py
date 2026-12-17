@@ -108,7 +108,8 @@ def test_context_retains_twenty_turns_and_prioritizes_review(db_session, client,
     assert 23 * 1024 < agent_engine._size(clipped[0]["content"]) <= 24 * 1024
     streamed = client.post(f"{path}/stream", json=request)
     assert "event: done" in streamed.text
-    assert model.requests[-1][3]["content"] == "第 2 步"
+    assert model.requests[-1][1]["content"] == first
+    assert model.requests[-1][3]["content"] == "第 1 步"
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -173,10 +174,15 @@ def test_agent_saves_and_indexes_real_owned_document(client, db_session, monkeyp
     monkeypatch.setattr(chat, "get_llm", SavingLLM)
     result = client.post(path, json={"content": "把拉格朗日余项笔记存到资料库"}, headers=headers)
     assert result.status_code == 200, result.text
-    assert len(received) == 1
-    info = received[0]
+    assert not received
+    pending = result.json()["confirmation_required"]
+    receipt = client.post(f"/api/agent/runs/{pending['run_id']}/confirm", headers=headers, json={
+        "confirmation_id": pending["confirmation_id"], "decision": "approve",
+    }).json()["verification"]
+    assert receipt["verified"]
+    info = receipt["result"]
     assert info["title"] == title and info["chunk_count"] >= 1
-    assert info["document_id"] in result.json()["assistant_message"]["content"]
+    assert info["document_id"] not in result.json()["assistant_message"]["content"]
     document = db_session.get(Document, info["document_id"])
     assert (document.user_id, document.subject_id, document.tags) == ("owner", "math-owner", ["微积分"])
     query_path = "/api/documents/search?q=PeanoMemoWaveA"

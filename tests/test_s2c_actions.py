@@ -45,8 +45,9 @@ def test_pull_drill_answer_isolation_and_atomic_idempotent_grade(client, db_sess
     db_session.commit()
 
     pulled = _tool(client, "pull_mistake_drill", {"knowledge_point_id": kp.id, "limit": 2})
-    assert pulled["status"] == "ok"
-    drill = pulled["data"]["items"][0]
+    assert pulled["status"] == "forbidden"
+    from test_agent_harness_p1 import confirmed_result
+    drill = confirmed_result(client, "pull_mistake_drill", {"knowledge_point_id": kp.id, "limit": 2})["items"][0]
     assert "answer" not in drill
     assert "explanation" not in drill
     assert drill["question_id"] == q.id

@@ -164,7 +164,7 @@ def test_auto_organize_preview_prioritizes_and_scopes_review(client, db_session,
     db_session.commit()
     body = "A note with teh introduction and an example for sampling."
     primary = ingest(client, "未命名资料", body, subject.id)
-    copy = ingest(client, "抽样参考", body, subject.id)
+    copy = ingest(client, "抽样参考", body + "\n", subject.id)
     degraded = ingest(client, "未命名笔记", "Separate revision material.", subject.id)
     folded = ingest(client, "文档", "Folded material.", subject.id)
     assert merge(client, copy, folded).status_code == 200
@@ -208,7 +208,7 @@ def test_auto_organize_apply_folds_and_uses_only_confirmed_draft_with_cas(client
     monkeypatch.setattr(document_assistant, "get_llm", lambda: model)
     body = "Use teh example to spot a mispell in this handout."
     primary = ingest(client, "扫描件", body)
-    copy = ingest(client, "课程材料", body)
+    copy = ingest(client, "课程材料", body + "\n")
     stale = ingest(client, "未命名资料", "Independent material requires a review.")
     url = "/api/documents/auto-organize"
     preview = client.post(url + "/preview", json={"max_analyze": 2})

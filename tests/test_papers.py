@@ -1,7 +1,7 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from test_documents import pdf_bytes
 from threading import Barrier, Event
 
 import httpx
@@ -19,9 +19,8 @@ from app.services.materials.parsing import ParseError
 
 @pytest.fixture
 def paper_document(client):
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     result = client.post("/api/documents/upload", files={
-        "file": (path.name, path.read_bytes(), "application/pdf"),
+        "file": ("sample.pdf", pdf_bytes(), "application/pdf"),
     })
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "ready"
@@ -81,9 +80,8 @@ def test_url_import_reuses_existing_source(client, db_session, monkeypatch):
 
 
 def test_url_pdf_detection_without_extension(client, monkeypatch):
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     monkeypatch.setattr(papers, "download", lambda url: httpx.Response(
-        200, content=path.read_bytes(), headers={"content-type": "application/pdf"},
+        200, content=pdf_bytes(), headers={"content-type": "application/pdf"},
         request=httpx.Request("GET", url)))
     result = client.post("/api/papers/analyze", json={"url": "https://papers.example/download?id=5"})
     assert result.status_code == 200, result.text
@@ -292,9 +290,8 @@ def test_bounded_work_timeout_and_busy_do_not_write(client, monkeypatch):
 
 def test_url_slow_parse_uses_separate_parse_budget(client, monkeypatch):
     """P-B：解析不再挤占 30s 下载预算——慢解析（>下载预算、<解析预算）不再 504。"""
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     monkeypatch.setattr(papers, "download", lambda value: httpx.Response(
-        200, content=path.read_bytes(), headers={"content-type": "application/pdf"},
+        200, content=pdf_bytes(), headers={"content-type": "application/pdf"},
         request=httpx.Request("GET", value)))
     monkeypatch.setattr(papers, "DOWNLOAD_BUDGET", 0.5)
     monkeypatch.setattr(papers, "PARSE_BUDGET", 20.0)
@@ -312,9 +309,8 @@ def test_url_slow_parse_uses_separate_parse_budget(client, monkeypatch):
 
 def test_url_parse_beyond_parse_budget_times_out(client, db_session, monkeypatch):
     """P-B：解析超过自身预算仍 504，且不写入任何 Document/Analysis 记录。"""
-    path = next((Path(__file__).resolve().parents[1] / "samples").rglob("*.pdf"))
     monkeypatch.setattr(papers, "download", lambda value: httpx.Response(
-        200, content=path.read_bytes(), headers={"content-type": "application/pdf"},
+        200, content=pdf_bytes(), headers={"content-type": "application/pdf"},
         request=httpx.Request("GET", value)))
     monkeypatch.setattr(papers, "PARSE_BUDGET", 0.5)
 

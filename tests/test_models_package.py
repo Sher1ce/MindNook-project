@@ -24,6 +24,8 @@ assert all(hasattr(models, name) for name in models.__all__)
         capture_output=True, text=True, check=True,
     )
     assert set(json.loads(result.stdout)) == set("""
+        agent_confirmations agent_events agent_runs agent_steps artifact_revisions artifacts
+        chat_card_drafts chat_drills course_discussions course_spec_drafts
         analogies answer_corrections archive_jobs block_attempts cards chapters
         chat_messages chat_sessions chunks course_lessons courses daily_quotes
         daily_task_completions documents good_questions idempotent_requests

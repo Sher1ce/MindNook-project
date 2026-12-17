@@ -170,7 +170,7 @@ def test_report_normal_submit_entry_and_top_five(client, db_session, report_data
         "question_id": "objective", "answer": "A", "duration_ms": 12345, "idempotency_key": "report-real-submit",
     })
     assert response.status_code == 200, response.text
-    result = client.get("/api/learning/report", params={"subject_id": subject.id}).json()
+    result = client.get("/api/learning/report", params={"subject_id": subject.id, "since": "2026-11-01"}).json()
     assert result["stats"]["answered"] == 5
     assert result["stats"]["duration_ms"] == 582345
     weak = result["markdown"].split("## 薄弱点")[1].split("## 练习记录")[0]
