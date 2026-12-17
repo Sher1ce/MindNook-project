@@ -240,8 +240,11 @@ def direct_question_skills(db: Session, user_id: str, question_id: str) -> list[
 def is_formal_success(evidence: KnowledgeEvidence) -> bool:
     detail = getattr(evidence, "detail", None)
     return (
-        evidence.source in {"quiz", "photo"} and evidence.correct is True and getattr(evidence, "independent", None) is True
+        (evidence.source in {"quiz", "photo"} or (evidence.source == "review" and
+         isinstance(detail, dict) and detail.get("promotion_eligible") is True)) and evidence.correct is True and getattr(evidence, "independent", None) is True
         and not evidence.used_hint and not evidence.used_answer
+        and (not isinstance(detail, dict) or (detail.get("promotion_eligible", True) is True
+             and detail.get("self_reported_guess") not in (True, "guess")))
         and (not isinstance(detail, dict) or detail.get("confidence_level") not in ("guessed", "eliminated"))
     )
 

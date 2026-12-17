@@ -323,6 +323,15 @@ def migrate_course_generation(target_engine) -> None:
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as conn:
+            for table, column, spec in [
+                ("profiles","revision","INTEGER NOT NULL DEFAULT 0"),
+                ("subjects","layout_json","JSON"), ("subjects","stage","TEXT"),
+                ("wisdom_policy_logs","intervention_id","VARCHAR(36)"),
+            ]:
+                if column not in {c["name"] for c in inspect(conn).get_columns(table)}:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {spec}"))
     migrate_course_generation(engine)
     ensure_smart_library_columns(engine)
     from .exam_migration import migrate_exam_schema

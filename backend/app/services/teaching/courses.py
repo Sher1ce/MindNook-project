@@ -305,7 +305,9 @@ def course_detail(db: Session, course: Course) -> CourseDetail:
     lessons = course_lessons(db, course)
     current = compute_progress(course, lessons)
     model = CourseV4Detail if course.engine_version == 4 else CourseDetail
+    from ..knowledge.mastery_map import LearningDecisionService
     return model(
+        active_weaknesses=LearningDecisionService(db, course.subject_id, course.id).active_weaknesses if course.subject_id else [],
         **course_out(db, course, lessons).model_dump(),
         lessons=[lesson_out(item, current, include_generation=course.engine_version == 4) for item in lessons],
     )

@@ -362,6 +362,9 @@ def stream_events(
             )
             user.client_turn_id = assistant.client_turn_id = turn_id
             user.turn_digest = digest
+            if plan.wisdom_route:
+                from ..wisdom.wisdom_spine import log_action
+                log_action(stream_db,session,plan.wisdom_route)
             stream_db.add_all([user, assistant])
             stream_db.flush()
             drills, actions = bind_artifacts(stream_db, session.user_id, assistant, plan)

@@ -142,7 +142,9 @@ function Navigation({
   const activeSessionId = new URLSearchParams(search).get("session");
   const activeSubjectId = pathname.startsWith("/subjects/")
     ? decodeURIComponent(pathname.slice("/subjects/".length).split("/")[0] || "")
-    : new URLSearchParams(search).get("subject_id");
+    : pathname.startsWith("/courses/")
+      ? decodeURIComponent(pathname.slice("/courses/".length).split("/")[0] || "")
+      : new URLSearchParams(search).get("subject_id");
 
   const loadSubjects = useCallback(() => {
     void api.listSubjects()
@@ -295,7 +297,7 @@ function Navigation({
                     return (
                       <Link
                         key={subject.id}
-                        to={`/subjects/${encodeURIComponent(subject.id)}`}
+                        to={`/courses/${encodeURIComponent(subject.id)}`}
                         onClick={onNavigate}
                         title={subject.name}
                         className={`flex h-7 items-center gap-2 rounded-row px-2.5 text-[13px] transition-colors ${

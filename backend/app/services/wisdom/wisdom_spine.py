@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 import hashlib
+import re
+import unicodedata
+from ...models import QuestionVariant
+from ...models.wisdom_models import WisdomPolicyLog as Log
 import heapq
 import json
 from typing import Any
@@ -295,9 +299,11 @@ def collect_subskill_evidences(db: Session, user_id: str, sub_skill_id: str) -> 
         seen_dedupe: set[str] = set()
         for ev in db.scalars(select(KnowledgeEvidence).where(
             KnowledgeEvidence.user_id == user_id, KnowledgeEvidence.question_id.in_(direct_qids),
-            KnowledgeEvidence.source.in_(("quiz", "photo")), KnowledgeEvidence.correct.is_not(None),
+            KnowledgeEvidence.source.in_(("quiz", "photo", "review")), KnowledgeEvidence.correct.is_not(None),
             KnowledgeEvidence.independent.is_(True),
         ).order_by(KnowledgeEvidence.created_at.asc())):
+            if ev.source == "review" and not (ev.detail or {}).get("promotion_eligible"):
+                continue
             dkey = ev.dedupe_key or ev.id
             if dkey in seen_dedupe:
                 continue
@@ -308,7 +314,7 @@ def collect_subskill_evidences(db: Session, user_id: str, sub_skill_id: str) -> 
                 is_correct=bool(ev.correct), weight_q=0.0 if (assisted or is_guess) else 1.0,
                 age_days=max(0.0, (stamp - (ev.created_at or stamp)).total_seconds() / 86400.0),
                 is_micro=False, is_direct=True, is_assisted=assisted, is_guess=is_guess,
-                family_id=f"q:{ev.question_id}", error_signature=(ev.detail or {}).get("matched_signature"),
+                family_id=(ev.detail or {}).get("family_id") or f"q:{ev.question_id}", error_signature=(ev.detail or {}).get("matched_signature"),
                 observed_at=ev.created_at or stamp, event_id=dkey,
             ))
     return items
@@ -443,3 +449,148 @@ def prune_empty_wisdom_nodes(db: Session, user_id: str, subject_id: str) -> dict
     deleted_count = _delete_node_rows(db, user_id, empty_ids)
     remaining_count = max(0, len(overview["nodes"]) - deleted_count)
     return {"deleted_count": deleted_count, "remaining_count": remaining_count}
+
+
+def bind(db, p, q):
+    if not p.subject_id:
+        return None
+    match = select(WisdomSubskill).where(
+        WisdomSubskill.user_id == p.user_id,
+        WisdomSubskill.subject_id == p.subject_id,
+        WisdomSubskill.status != "archived",
+    )
+    skill = db.scalar(
+        match.join(WisdomQuestionSkill)
+        .where(WisdomQuestionSkill.question_id == q.id, WisdomQuestionSkill.attribution == "direct")
+        .order_by(WisdomSubskill.id)
+    )
+    if skill:
+        return skill.id
+    choices = list(
+        db.scalars(
+            match.join(WisdomNodeSkill)
+            .join(WisdomNodePoint, WisdomNodePoint.node_id == WisdomNodeSkill.node_id)
+            .where(WisdomNodePoint.point_id == p.id)
+        ).unique()
+    )
+    key = "point:" + p.id
+    skill = (
+        choices[0]
+        if len(choices) == 1
+        else db.scalar(match.where(WisdomSubskill.canonical_key == key))
+    )
+    if not skill:
+        if db.scalar(
+            select(WisdomSubskill.id).where(
+                WisdomSubskill.user_id == p.user_id,
+                WisdomSubskill.subject_id == p.subject_id,
+                WisdomSubskill.canonical_key == key,
+            )
+        ):
+            return None
+        skill = WisdomSubskill(
+            user_id=p.user_id,
+            subject_id=p.subject_id,
+            canonical_key=key,
+            operation="apply",
+            title=p.name,
+            status="candidate",
+        )
+        db.add(skill)
+        db.flush()
+    if not db.get(WisdomQuestionSkill, (q.id, skill.id)):
+        db.add(WisdomQuestionSkill(question_id=q.id, sub_skill_id=skill.id, attribution="direct"))
+        db.flush()
+        return skill.id
+
+
+def family(db, q):
+    original = db.scalar(
+        select(Question)
+        .join(QuestionVariant, QuestionVariant.original_question_id == Question.id)
+        .where(
+            QuestionVariant.quiz_id == q.quiz_id,
+            QuestionVariant.user_id == q.user_id,
+            Question.user_id == q.user_id,
+        )
+    )
+    stem = unicodedata.normalize("NFKC", (original or q).stem).casefold()
+    template = re.sub(r"\d+(?:\.\d+)?", "@", re.sub(r"\s+", "", stem))
+    return "stem:" + hashlib.sha256(template.encode()).hexdigest()[:32]
+
+
+def enrich(db, p, q, source, independent, detail):
+    skill = bind(db, p, q)
+    fid = family(db, q)
+    eligible = (
+        independent is True
+        and detail.get("confidence_level") not in ("guessed", "eliminated")
+        and detail.get("self_reported_guess") not in (True, "guess")
+    )
+    if source == "review":
+        prior = db.scalars(
+            select(KnowledgeEvidence).where(
+                KnowledgeEvidence.user_id == p.user_id,
+                KnowledgeEvidence.knowledge_point_id == p.id,
+                KnowledgeEvidence.question_id.is_not(None),
+            )
+        )
+        eligible = eligible and not any(
+            e.question_id == q.id or (e.detail or {}).get("family_id") == fid
+            for e in prior
+        )
+    return dict(
+        detail, direct_subskill_id=skill, family_id=fid, promotion_eligible=eligible
+    )
+
+
+def log_action(db, session, route):
+    if (
+        route.wisdom_active
+        and route.target_subskill_id
+        and route.decision.action
+        in ("SCAFFOLD_HINT", "DIRECT_EXPLAIN", "CONTRAST_DRILL")
+    ):
+        last = db.scalar(
+            select(KnowledgeEvidence)
+            .where(
+                KnowledgeEvidence.user_id == session.user_id,
+                KnowledgeEvidence.detail["direct_subskill_id"].as_string()
+                == route.target_subskill_id,
+            )
+            .order_by(KnowledgeEvidence.created_at.desc())
+        )
+        db.add(
+            Log(
+                user_id=session.user_id,
+                session_id=session.id,
+                sub_skill_id=route.target_subskill_id,
+                action=route.decision.action,
+                family_id=(last.detail.get("family_id") if last else "") or "",
+            )
+        )
+
+
+def followup(db, row):
+    d = row.detail
+    if (
+        not d.get("direct_subskill_id")
+        or not d.get("promotion_eligible")
+        or row.correct is None
+    ):
+        return
+    log = db.scalar(
+        select(Log)
+        .where(
+            Log.user_id == row.user_id,
+            Log.sub_skill_id == d["direct_subskill_id"],
+            Log.family_id != d["family_id"],
+            Log.created_at < row.created_at,
+            Log.followup_outcome.is_(None),
+            Log.action != "MICRO_VERIFY",
+        )
+        .order_by(Log.created_at.desc())
+    )
+    if log:
+        log.followup_outcome = "pass" if row.correct else "fail"
+        log.next_unprompted_new_family_pass = row.correct

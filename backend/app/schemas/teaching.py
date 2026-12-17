@@ -187,6 +187,7 @@ class CourseOut(Output):
 
 
 class CourseDetail(CourseOut):
+    active_weaknesses: list[dict] = []
     lessons: list[CourseLessonOut]
 
 

@@ -97,9 +97,12 @@ def _generate_quiz(body, db):
                 activity_kind="summative" if get_settings().exam_mode_enabled else None)
     db.add(quiz)
     db.flush()
+    from ...services.knowledge.knowledge import bind_generated_question
     for ordinal, item in enumerate(generated, 1):
-        db.add(Question(quiz_id=quiz.id, ordinal=ordinal, difficulty=body.difficulty, **item.model_dump()))
-    db.flush()
+        question = Question(quiz_id=quiz.id, ordinal=ordinal, difficulty=body.difficulty, **item.model_dump())
+        db.add(question)
+        db.flush()
+        bind_generated_question(db, question)
     return quiz_out(db, quiz)
 
 

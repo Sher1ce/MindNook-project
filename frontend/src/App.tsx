@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
-import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams, type Location } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearchParams, type Location } from "react-router-dom";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { RouteFallback } from "./components/RouteFallback";
@@ -26,7 +26,7 @@ const PaperComparePage = lazy(() => import("./pages/PaperComparePage").then(({ P
 const SubjectDetailPage = lazy(() => import("./pages/SubjectDetailPage").then(({ SubjectDetailPage }) => ({ default: SubjectDetailPage })));
 const ChatPage = lazy(() => import("./pages/ChatPage").then(({ ChatPage }) => ({ default: ChatPage })));
 const CoursesPage = lazy(() => import("./pages/CoursesPage").then(({ CoursesPage }) => ({ default: CoursesPage })));
-const CourseDetailPage = lazy(() => import("./pages/CourseDetailPage").then(({ CourseDetailPage }) => ({ default: CourseDetailPage })));
+const CourseOrSubjectRoute = lazy(() => import("./pages/CourseOrSubjectRoute").then(({ CourseOrSubjectRoute }) => ({ default: CourseOrSubjectRoute })));
 const LessonPage = lazy(() => import("./pages/LessonPage").then(({ LessonPage }) => ({ default: LessonPage })));
 const LearningPage = lazy(() => import("./pages/LearningPage").then(({ LearningPage }) => ({ default: LearningPage })));
 const TeachingSessionPage = lazy(() => import("./pages/TeachingSessionPage").then(({ TeachingSessionPage }) => ({ default: TeachingSessionPage })));
@@ -41,6 +41,7 @@ const ToolsPage = lazy(() => import("./pages/ToolsPage").then(({ ToolsPage }) =>
 const NotesArchivePage = lazy(() => import("./pages/NotesArchivePage").then(({ NotesArchivePage }) => ({ default: NotesArchivePage })));
 const NoteDetailPage = lazy(() => import("./pages/NoteDetailPage").then(({ NoteDetailPage }) => ({ default: NoteDetailPage })));
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage").then(({ MemoriesPage }) => ({ default: MemoriesPage })));
+const WisdomReportPage = lazy(() => import("./pages/WisdomReportPage").then(({ WisdomReportPage }) => ({ default: WisdomReportPage })));
 
 export function App() {
   const location = useLocation();
@@ -144,14 +145,15 @@ export function App() {
         <Route path="knowledge" element={<KnowledgePage />} />
         <Route path="knowledge/heatmap" element={<KnowledgeHeatmapPage />} />
         <Route path="courses" element={<CoursesPage />} />
-        <Route path="courses/:courseId" element={<CourseDetailPage />} />
+        <Route path="courses/:courseId" element={<CourseOrSubjectRoute />} />
         <Route path="courses/:courseId/lessons/:lessonId" element={<LessonPage />} />
+        <Route path="learn/:lessonId" element={<LearnLessonRedirect />} />
         <Route path="english" element={<EnglishPage />} />
         <Route path="words" element={<Navigate to="/english?tab=words" replace />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="ocr" element={<OcrPage />} />
         <Route path="cards" element={<CardsPage />} />
-        <Route path="report" element={<MemoriesPage />} />
+        <Route path="report" element={<WisdomReportPage />} />
         <Route path="memories" element={<MemoriesPage />} />
         <Route path="wisdom" element={<MemoriesPage />} />
         <Route path="workspace" element={<Navigate to="/notes/archive?tab=workspace" replace />} />
@@ -229,4 +231,15 @@ function ReviewRedirect() {
   if (item) next.set("item", item);
   if (subjectId) next.set("subject_id", subjectId);
   return <Navigate to={`/practice?${next.toString()}`} replace />;
+}
+
+/** /learn/:lessonId 快捷深链：带 course_id 时直达对应课时，否则回退至课程列表。 */
+function LearnLessonRedirect() {
+  const { lessonId = "" } = useParams<{ lessonId: string }>();
+  const [params] = useSearchParams();
+  const courseId = params.get("course_id") || params.get("courseId");
+  if (courseId && lessonId) {
+    return <Navigate to={`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`} replace />;
+  }
+  return <Navigate to="/courses" replace />;
 }

@@ -328,6 +328,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     research.guard_chat_persist(db)
     user.client_turn_id = assistant.client_turn_id = body.client_turn_id
     user.turn_digest = digest
+    from ...services.wisdom.wisdom_spine import log_action
+    log_action(db, session, w_route)
     db.add_all([user, assistant])
     db.flush()
     _bind_assistant_artifacts(db, session.user_id, assistant, plan)

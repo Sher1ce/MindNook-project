@@ -80,7 +80,7 @@ SAFE_EVIDENCE_DETAIL_KEYS = frozenset({
     "duration_ms", "difficulty", "assisted", "self_reported_guess",
     "used_hint", "used_answer", "graded", "source", "verdict",
     "hint_level_used", "semantic_verification", "confidence_level",
-    "quality", "legacy", "legacy_correct",
+    "quality", "legacy", "legacy_correct", "promotion_eligible",
 })
 
 
@@ -98,7 +98,18 @@ def sanitize_evidence_detail(detail: dict | None) -> dict:
 
 def calculate_understanding(evidence, explained_at=None):
     rows = unique_evidence(evidence)
-    successes = [row for row in rows if is_formal_success(row)]
+    successes = []
+    misses = 0
+    for row in rows:
+        if is_formal_success(row):
+            successes.append(row)
+            misses = 0
+        elif (row.source in {"quiz", "photo", "review"} and row.correct is False
+              and row.independent is True and not row.used_hint and not row.used_answer
+              and (getattr(row, "detail", None) or {}).get("promotion_eligible", True)):
+            misses += 1
+            if misses >= 2:
+                successes.clear()
     count = len(successes)
     spaced = count >= 2 and _utc(successes[-1].created_at) - _utc(successes[0].created_at) >= SPACED_INTERVAL
     level = 1 if rows else 0
@@ -120,7 +131,8 @@ def retest_guidance(point, records):
     """Only independent formal evidence can start the 24-hour mastery window."""
     summary = calculate_understanding(records, point.explained_at)
     summary["calibrated"] = summary["calibrated"] and point.calibrated
-    successes = [row for row in unique_evidence(records) if is_formal_success(row)]
+    count = summary["independent_correct_count"]
+    successes = [row for row in unique_evidence(records) if is_formal_success(row)][-count:] if count else []
     due = None
     if records and max(records, key=lambda r: (_utc(r.created_at), r.id)).correct is False:
         action = "relearn"
@@ -224,12 +236,19 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
         question_id = None
     if used_hint or used_answer:
         independent = False
+    from ..wisdom import wisdom_spine as formal
+    if question_id and source in {"quiz", "photo", "review"}:
+        detail = formal.enrich(db, point, question, source, independent, detail or {})
     row = KnowledgeEvidence(user_id=point.user_id, knowledge_point_id=point.id,
         question_id=question_id, source=source, dedupe_key=dedupe_key, correct=correct,
         independent=independent, used_hint=used_hint, used_answer=used_answer,
         duration_ms=duration_ms, difficulty=difficulty, created_at=created_at or now(), detail=detail or {})
     db.add(row)
     db.flush()
+    if question_id and source in {"quiz", "photo", "review"}:
+        formal.followup(db, row)
+    from .mastery_map import evolve
+    evolve(db, point, row)
     resolve_solid_question_skills(db, row)
     return row
 
@@ -244,7 +263,7 @@ def record_question_evidence(db, question, *, source, correct, used_hint=False,
                              confidence_level=None, self_note=None, self_reported_guess=None):
     from .knowledge import points_for_question
     key = dedupe_key or "answer:" + str(uuid4())
-    lucky_guess = correct is True and confidence_level in {"guessed", "eliminated"}
+    lucky_guess = confidence_level in {"guessed", "eliminated"}
     independent = not (used_hint or used_answer or lucky_guess or is_reported_guess(self_reported_guess))
     merged_detail = sanitize_evidence_detail(detail)
     if confidence_level is not None:

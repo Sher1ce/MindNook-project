@@ -339,6 +339,7 @@ class WisdomPolicyLog(Identity, Owned, Created, Base):
     """教学主动作签发与后测效果追踪日志。"""
 
     __tablename__ = "wisdom_policy_logs"
+    intervention_id: Mapped[str | None] = mapped_column(String(36), default=new_id)
     __table_args__ = (
         CheckConstraint(
             "action IN ('DIRECT_EXPLAIN', 'EXAM_SPRINT_PLAN', 'SCAFFOLD_HINT', "

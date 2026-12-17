@@ -76,6 +76,15 @@ export function TodaySubjectsSection({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {selectedSubject && (
+            <Link
+              to={`/courses/${encodeURIComponent(selectedSubject.id)}`}
+              className="inline-flex h-7 items-center gap-1 rounded-control border border-accent/35 bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:border-accent/60"
+            >
+              <span>进入{selectedSubject.name}工作区</span>
+              <ArrowRight size={12} aria-hidden="true" />
+            </Link>
+          )}
           <button
             type="button"
             onClick={onCreateSubject}
@@ -213,10 +222,10 @@ export function TodaySubjectsSection({
             {activeSubjectId ? "该学科还没有生成的课程，可以去课程页或上传课件自动生成。" : "还没有进行中的课程，从一份资料或课程向导开始吧。"}
           </div>
           <Link
-            to="/courses"
+            to={activeSubjectId ? `/courses/${encodeURIComponent(activeSubjectId)}` : "/courses"}
             className="button-secondary inline-flex h-8 items-center gap-1 rounded-control px-3 text-[12px] font-medium"
           >
-            前往我的课程 <ArrowRight size={12} aria-hidden="true" />
+            {activeSubjectId ? "进入学科工作区" : "前往我的课程"} <ArrowRight size={12} aria-hidden="true" />
           </Link>
         </div>
       )}

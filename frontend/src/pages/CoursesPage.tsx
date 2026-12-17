@@ -14,6 +14,7 @@ import { currentGeneration, useCourseGeneration } from "../components/course/use
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
+import { DualTrackSubjectGrid } from "../components/courses/DualTrackSubjectGrid";
 import { useToast } from "../components/Toast";
 import { courseErrorMessage } from "../utils/courses";
 
@@ -96,10 +97,12 @@ export function CoursesPage() {
     <>
       <DomainSubNav label="资料与课程导航" items={MATERIALS_NAV} />
       <PageHeader
-        title="课程"
+        title="我的课程"
         description={headerDescription}
         primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
+
+      <DualTrackSubjectGrid />
 
       {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-right-pane px-4 py-3">
         <p className="flex min-w-0 items-center gap-2 text-sm text-text">

@@ -6,14 +6,27 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..services.platform.auth_context import current_user_id
 from .base import Base, Created, Identity, Owned, new_id, now
 
-__all__ = ['TodayIntent', 'User', 'LearnerProfile', 'Subject', 'UserSettings', 'AiHintLedger', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
+__all__ = ['LearnerAdjustment', 'TodayIntent', 'User', 'LearnerProfile', 'Subject', 'UserSettings', 'AiHintLedger', 'IdempotentRequest', 'DailyQuote', 'QuoteFavorite', 'QuotePreference', 'LearningEvent']
 
 
 class User(Identity, Owned, Created, Base):
     __tablename__ = "users"
 
 
+class LearnerAdjustment(Identity, Owned, Created, Base):
+    __tablename__ = "learner_adjustments"
+    action: Mapped[str]
+    scope: Mapped[str]
+    scope_id: Mapped[str | None]
+    field: Mapped[str]
+    value: Mapped[object] = mapped_column(JSON)
+    reason: Mapped[str | None]
+    origin: Mapped[str] = mapped_column(default="user")
+    undo_id: Mapped[str | None] = mapped_column(unique=True)
+
+
 class LearnerProfile(Base):
+    revision: Mapped[int] = mapped_column(default=0, server_default="0")
     __tablename__ = "profiles"
     user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     goal: Mapped[str] = mapped_column(String(20), default="期末")
@@ -42,6 +55,8 @@ class TodayIntent(Base):
 
 
 class Subject(Identity, Owned, Created, Base):
+    stage: Mapped[str | None]
+    layout_json: Mapped[list | None] = mapped_column(JSON)
     __tablename__ = "subjects"
     __table_args__ = (UniqueConstraint("user_id", "name"),)
     name: Mapped[str] = mapped_column(String(100))

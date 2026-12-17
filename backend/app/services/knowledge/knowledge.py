@@ -134,6 +134,9 @@ def link_document(kp, document_id):
 
 def link_question(kp, question_id):
     _link(kp, question_id, KnowledgePointQuestion, Question, "question_id")
+    from ..wisdom.wisdom_spine import bind
+    db = object_session(kp)
+    bind(db, kp, db.get(Question, question_id))
 
 
 def upsert_points(db, user_id, subject_id, document_id, items) -> list[KnowledgePoint]:
@@ -389,3 +392,16 @@ def record_quiz_errors(db, questions, user_id, *, subject_id=None):
         statement = statement.where(KnowledgePoint.subject_id == subject_id)
     db.execute(statement.values(wrong_count=wrong, version=KnowledgePoint.version + 1,
              last_activity_at=now(), mastery=mastery).execution_options(synchronize_session=False))
+
+
+def bind_generated_question(db, question):
+    """Only attribute a generated item to a unique source-supported point."""
+    doc = db.get(Document, question.source_document_id)
+    if not doc or doc.user_id != question.user_id or not doc.subject_id:
+        return
+    candidates = [p for p in points_for_document(db, doc) if p.subject_id == doc.subject_id]
+    if len(candidates) != 1:
+        text = normalized_name(question.stem + " " + (question.source_quote or ""))
+        candidates = [p for p in candidates if normalized_name(p.name) in text]
+    if len(candidates) == 1:
+        link_question(candidates[0], question.id)

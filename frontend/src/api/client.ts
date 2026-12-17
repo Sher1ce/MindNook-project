@@ -25,6 +25,7 @@ export * from "./client/workspace";
 export * from "./client/checkin";
 export * from "./client/artifacts";
 export * from "./client/home";
+export * from "./client/wisdomReport";
 
 import { coursesApi } from "./client/courses";
 import { documentsApi } from "./client/documents";
@@ -51,12 +52,14 @@ import { authApi } from "./client/auth";
 import { checkinApi } from "./client/checkin";
 import { artifactsApi } from "./client/artifacts";
 import { homeApi } from "./client/home";
+import { wisdomReportApi } from "./client/wisdomReport";
 
 export const api = {
   ...authApi,
   ...checkinApi,
   ...artifactsApi,
   ...homeApi,
+  ...wisdomReportApi,
   ...coursesApi,
   ...documentsApi,
   ...writingApi,

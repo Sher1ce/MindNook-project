@@ -6,7 +6,9 @@ from typing import Annotated, Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints
 from fastapi import HTTPException
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
+from ...models import LearnerAdjustment as A, LearnerProfile as P
+from ...models.effective_profile import resolve, serialize
 from sqlalchemy.orm import Session
 
 from ..platform.auth_context import current_user_id
@@ -296,14 +298,14 @@ def home(db, subject_id, index):
                          completed_lessons=done, progress_percent=round(100 * done / total) if total else 0,
                          href="/courses/" + cid)
                     for sub, cid, title, total, done in reversed(course_rows)]
-    cards = [subject_card(s, profile["english_stage"], courses.get(s.id)) for s in owned_subjects(db)]
+    cards = [subject_card(s, s.stage or profile["english_stage"], courses.get(s.id)) for s in owned_subjects(db)]
     for card in cards:
         matching = [item for item in course_cards if item["subject_id"] == card["id"]]
         card["course_count"] = len(matching)
         if matching:
             card["progress_pct"] = matching[0]["progress_percent"]
         if card["kind"] == "general_english":
-            card["english_stage"] = profile["english_stage"]
+            card["english_stage"] = db.get(Subject,card["id"]).stage or profile["english_stage"]
     kind = next((s["kind"] for s in cards if s["id"] == sid), None)
     first = {"general_math": "photo", "general_english": "cards", "general_cs": "quiz"}.get(kind, "upload")
     tools = [dict(id=k, key=k, label=TOOLS[k][0], route=TOOLS[k][1]) for k in sorted(TOOLS, key=lambda k: k != first)]
@@ -367,3 +369,90 @@ def home(db, subject_id, index):
     summary["self_reported"].update(days_left=days, target_date=exam,
                                     daily_budget_minutes=profile["daily_budget_minutes"])
     return result
+
+
+SCOPES = {"subject": Subject, "course": Course, "knowledge_point": KnowledgePoint}
+
+
+def history(db):
+    return list(
+        db.scalars(
+            select(A)
+            .where(A.user_id == current_user_id())
+            .order_by(A.created_at.desc(), A.id.desc())
+        )
+    )
+
+
+def effective_profile(db, context=None, temporary=None, baseline=None, rows=None):
+    context = context or {}
+    rows = history(db) if rows is None else rows
+    p = db.get(P, current_user_id())
+    return resolve(p,rows,context,temporary,baseline)
+
+
+def context_for(db, scope, scope_id):
+    if scope == "global" and scope_id is None:
+        return {}
+    model = SCOPES.get(scope)
+    if not model or scope_id is None:
+        raise HTTPException(422, "调节范围不完整")
+    obj = db.get(model, str(scope_id))
+    if not obj or obj.user_id != current_user_id():
+        raise HTTPException(404, "找不到调节对象")
+    return {"subject": getattr(obj, "subject_id", None), scope: obj.id}
+
+
+def append(db, body=None, undo=None, origin="user"):
+    uid = current_user_id()
+    db.execute(insert(P).values(user_id=uid).on_conflict_do_nothing())
+    if undo:
+        old = db.scalar(
+            select(A).where(A.user_id == uid, A.id == undo, A.undo_id.is_(None))
+        )
+        if not old:
+            raise HTTPException(404, "找不到调节记录")
+        if db.scalar(select(A.id).where(A.user_id == uid, A.undo_id == undo)):
+            raise HTTPException(409, "已经撤销")
+        a = A(
+            user_id=uid,
+            scope=old.scope,
+            scope_id=old.scope_id,
+            action="undo",
+            field=old.field,
+            value=old.value,
+            undo_id=old.id,
+        )
+    else:
+        data = body.model_dump()
+        if data["scope_id"] is not None:
+            data["scope_id"] = str(data["scope_id"])
+        a = A(user_id=uid, origin=origin, **data)
+    ctx = context_for(db, a.scope, a.scope_id)
+    db.add(a)
+    db.execute(update(P).where(P.user_id == uid).values(revision=P.revision + 1))
+    db.flush()
+    out = dict(
+        ok=True, adjustment=serialize(a), effective_profile=effective_profile(db, ctx)
+    )
+    out["state"] = out["effective_profile"]
+    db.commit()
+    return out
+
+
+def calibrate_difficulty(db, point, facts):
+    """One local calibration per five independent results, within the answer transaction."""
+    if not point.subject_id or len(facts)<5 or len(facts)%5:
+        return
+    sample=facts[:5]
+    if len({(e.detail or {}).get("family_id") for e in sample} - {None})<3:
+        return
+    passes=sum(e.correct for e in sample)
+    if passes not in (0,1,5):
+        return
+    uid=point.user_id
+    value=4 if passes==5 else 2
+    db.execute(insert(P).values(user_id=uid).on_conflict_do_nothing())
+    db.add(A(user_id=uid,origin="ai",action="prefer",scope="subject",scope_id=point.subject_id,
+             field="difficulty_level",value=value,reason=f"最近五次独立作答通过 {passes} 次"))
+    db.execute(update(P).where(P.user_id==uid).values(revision=P.revision+1))
