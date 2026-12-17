@@ -196,9 +196,17 @@ def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
                         [identifier for identifier in document_ids if identifier in scope.document_ids])
         if not document_ids:
             return _empty(empty)
+    state = scope.retrieval_snapshot if scope else None
+    limit = min(max(args.limit * 3, args.limit), 60)
+    if state:
+        from ..materials.retrieval_router import reserve_tool_round
+
+        limit = reserve_tool_round(state, args.limit)
+        if not limit:
+            return _empty(empty)
     try:
         hits = retrieve(db, args.query, document_ids=document_ids,
-                        k=min(max(args.limit * 3, args.limit), 60),
+                        k=limit,
                         user_id=user_id, subject_id=subject_id, safe_chunks_only=scope is not None)
     except SQLAlchemyError:
         _LOGGER.warning("AI 工具检索失败", exc_info=True)
@@ -214,7 +222,11 @@ def search_chunks(db: Session, user_id: str, args: SearchChunksArgs,
     output = _format_chunks(hits, documents, versions, clip=_clip, text_limit=CHUNK_TEXT_CHARS,
                             title_limit=CHUNK_TITLE_CHARS, locator_limit=LOCATOR_CHARS, empty=_empty)
     for hit, item in zip(hits, output.data["items"], strict=True):
-        if hit.parent_context:
+        if state:
+            from ..materials.retrieval_router import record_tool_hit
+
+            record_tool_hit(state, hit, item)
+        elif hit.parent_context:
             item["parent_context"] = hit.parent_context
     return output
 

@@ -19,7 +19,7 @@ from ..platform.auth_context import current_user_id, safe_user_slug
 from ..platform.heavy_work import HeavyWorkBusy, PDF_WORK, heavy_work_slot
 from . import embeddings, text_clean, parsing
 from ..platform.limits import check_bytes
-from .chunking import chunk_pages
+from .chunking import chunk_pages, index_text
 from .parsing import ParsedPage, ParseError, parse_failure, parse_file
 from .pdf_quality import filter_actionable_warnings, summarize_document_warnings
 
@@ -262,13 +262,13 @@ def _chunk_index_state(chunk):
 
 
 def _repair_fts(session: Session, document_id: str, chunks) -> None:
-    from .curation_changes import _fts
+    from .curation_changes import _fts, indexed_text
 
     actual = list(session.execute(text(
         "SELECT chunk_id, text, heading, locator, document_id FROM chunk_fts WHERE document_id=:id OR "
         "chunk_id IN (SELECT id FROM chunks WHERE document_id=:id)"
     ), {"id": document_id}))
-    expected = {(chunk.id, chunk.text, chunk.heading, chunk.locator, document_id) for chunk in chunks}
+    expected = {(chunk.id, indexed_text(session, chunk), chunk.heading, chunk.locator, document_id) for chunk in chunks}
     if set(actual) != expected or len(actual) != len(expected):
         _clear_fts(session, document_id)
         for chunk in chunks:
@@ -293,7 +293,7 @@ def raw_pages(session: Session, document: Document, ai_enhance: bool = False) ->
     return parse_file(path, document.source_type)
 
 
-def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
+def prepare_index(pages: list[ParsedPage], title="", subject="") -> PreparedIndex:
     """原始层分页 → 清洗层 → 切片/向量；索引只基于清洗后的正文。"""
     source_chars = sum(len(page.text) for page in pages)
     clean_pages, clean_stats = text_clean.clean_pages(pages)
@@ -302,7 +302,7 @@ def prepare_index(pages: list[ParsedPage]) -> PreparedIndex:
         if any(page.source == "ocr_pending" for page in pages):
             raise ParseError("OCR 超时或达到识别页数上限，请拆卷后重试")
         raise ParseError("未提取到有效文字")
-    vectors = embeddings.embed([piece.text for piece in pieces]) or []
+    vectors = embeddings.embed([index_text(piece, title, subject) for piece in pieces]) or []
     if vectors and len(vectors) != len(pieces):
         raise ParseError("向量数量与文档片段不匹配")
     content_clean = "\n\n".join(page.text for page in clean_pages)
@@ -340,7 +340,7 @@ def _index_document(session: Session, document: Document, *, commit: bool, prepa
                 upload = _stored_upload_path(document)
                 if upload is not None:
                     upload_hash = _hash_file(upload)
-        prepared = prepared if prepared is not None else prepare_index(pages)
+        prepared = prepared if prepared is not None else prepare_index(pages, document.title, session.scalar(select(Subject.name).where(Subject.id == document.subject_id)))
         pages, pieces, vectors = prepared.pages, prepared.pieces, prepared.vectors
         if commit and session.get_bind().dialect.name == "sqlite":
             session.execute(text("BEGIN IMMEDIATE"))

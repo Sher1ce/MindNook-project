@@ -2,7 +2,7 @@
 import type { Classification, Document } from "./document";
 import type { WisdomStreamEvent } from "./wisdom";
 
-export type SessionScopeMode = "auto" | "selected" | "off";
+export type SessionScopeMode = "auto" | "selected" | "off" | "pinned" | "library";
 
 export type ChatSkill = "draw" | "quiz" | "summary" | "course" | "wrong_review";
 
@@ -11,6 +11,8 @@ export type SessionBatchAction = "delete" | "archive" | "restore";
 export interface UpdateSessionScopeInput {
   document_ids: string[];
   scope_mode?: SessionScopeMode;
+  excluded_ids?: string[];
+  subject_id?: string | null;
 }
 
 export interface SessionBatchInput {
@@ -45,7 +47,9 @@ export interface ChatSession {
   id: string;
   title: string;
   document_ids: string[];
+  excluded_ids?: string[];
   scope_mode?: SessionScopeMode | null;
+  subject_id?: string | null;
   archived?: boolean;
   archived_at?: string | null;
   created_at: string;
@@ -59,6 +63,29 @@ export interface Citation {
   document_title: string;
   locator?: string | null;
   quote: string;
+  chunk_id?: string | null;
+  page?: number | null;
+}
+
+export type RetrievalSourceStatus = "cited" | "used" | "searched";
+
+export interface RetrievalSourceItem {
+  id: string | number;
+  source_type?: string;
+  title: string;
+  page?: number | null;
+  chunk_id?: string | null;
+  status: RetrievalSourceStatus;
+  locator?: string | null;
+  quote?: string | null;
+}
+
+export interface RetrievalSnapshot {
+  mode?: string;
+  rounds?: number;
+  expanded?: boolean;
+  reason?: string | null;
+  items: RetrievalSourceItem[];
 }
 
 /** 流式接口接受的联网策略：off 不联网；auto 由后端按覆盖度判定；fallback 为旧版「联网兜底」取值。 */
@@ -127,6 +154,7 @@ export interface ResearchMeta {
   tool_trace?: ChatToolTrace[];
   /** 后端实际生效的回答模式；旧后端可能不返回。 */
   mode_used?: ResearchMode;
+  retrieval_snapshot?: RetrievalSnapshot | null;
 }
 
 /**
@@ -149,6 +177,7 @@ export interface SendMessageInput {
   client_turn_id?: string;
   content: string;
   document_ids: string[];
+  exclude_document_ids?: (number | string)[];
   web_search?: WebSearchMode;
   mode?: ResearchMode;
   response_style?: ResponseStyle;
@@ -162,6 +191,7 @@ export interface LegacySendMessageInput {
   client_turn_id?: string;
   content: string;
   document_ids: string[];
+  exclude_document_ids?: (number | string)[];
   web_search?: LegacyWebSearchMode;
   mode?: ResearchMode;
   response_style?: ResponseStyle;
@@ -346,6 +376,7 @@ export interface ChatMessage {
   trace_elapsed_ms?: number;
   /** 回答实际采用的模式（本地发送时记录，或由后端 meta 补全）。 */
   mode_used?: ResearchMode;
+  retrieval_snapshot?: RetrievalSnapshot | null;
   created_at: string;
 }
 
@@ -356,6 +387,7 @@ export interface SendMessageResponse {
   web_search_used?: boolean;
   web_search_skipped_reason?: string | null;
   wisdom?: WisdomStreamEvent | null;
+  retrieval_snapshot?: RetrievalSnapshot | null;
 }
 
 export interface ResearchIngestInput {

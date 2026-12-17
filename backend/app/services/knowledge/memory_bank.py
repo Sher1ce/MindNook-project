@@ -200,6 +200,9 @@ def consolidate_memories(
         chapter_row, resolved_count = record_practice_outcome(db, practice_batch, user_id=uid)
         chapter_snapshot = MemoryOut.model_validate(chapter_row)
 
+    from .memory_self_manage import fold_old_events
+
+    fold_old_events(db, uid, now())
     promoted_subject, promoted_core = memory_bank_ops.promote_error_patterns(
         db, uid, subject_id, threshold=CONSOLIDATION_THRESHOLD, clock=now,
     )

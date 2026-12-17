@@ -259,6 +259,8 @@ def turn_digest(body: ChatMessageCreate | ChatStreamCreate) -> str | None:
     for key, default in (("skill", None), ("skill_args", None), ("thinking_depth", "auto")):
         if data.get(key) == default:
             data.pop(key, None)
+    if not data.get("exclude_document_ids"):
+        data.pop("exclude_document_ids", None)
     data["explicit_scope"] = "document_ids" in body.model_fields_set
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
@@ -286,7 +288,7 @@ def replay_events(user: ChatMessage, assistant: ChatMessage, title: str):
         if items:
             yield _sse(name, {**turn, "message_id": assistant.id,
                               "items": items.get("items", []) if isinstance(items, dict) else items})
-    yield _sse("done", {**turn, "message_id": assistant.id, "user_message_id": user.id, "session_title": title})
+    yield _sse("done", {**turn, "message_id": assistant.id, "user_message_id": user.id, "session_title": title, "retrieval_snapshot": assistant.retrieval_snapshot})
 
 
 def stream_events(
@@ -294,6 +296,7 @@ def stream_events(
     emit, guard_output, owned, update_title, bind_artifacts, clock, logger, turn_id=None, digest=None, message_id=None,
 ) -> Generator[str, None, None]:
     from . import research
+    from ..materials.retrieval_router import mark_cited
 
     session_id = plan.session_id
     if turn_id:
@@ -335,6 +338,7 @@ def stream_events(
             plan.usage_today = research.usage_today(stream_db)
             metadata = research.meta(plan)
             tool_trace = list(plan.agent.tool_trace) if plan.agent else []
+            metadata["retrieval_snapshot"] = mark_cited(plan.retrieval_snapshot, citations)
             metadata["tool_trace"] = tool_trace
             guard_output(stream_db)
             yield emit("meta", metadata)
@@ -354,7 +358,7 @@ def stream_events(
             assistant = ChatMessage(
                 id=message_id, session_id=session_id, role="assistant", content=content,
                 citations=citations, web_citations=web_citations,
-                tool_trace=tool_trace,
+                retrieval_snapshot=mark_cited(plan.retrieval_snapshot, citations), tool_trace=tool_trace,
                 web_search_used=bool(plan.sources), web_search_query=plan.search_query,
                 web_search_local_coverage=round(plan.coverage_score, 4),
                 # SSE meta 提供细分原因，消息历史使用既有响应枚举。
@@ -379,7 +383,7 @@ def stream_events(
                 yield emit("drills", {"message_id": assistant.id, "items": drills})
             if actions:
                 yield emit("actions", {"message_id": assistant.id, "items": actions})
-            yield emit("done", {"message_id": assistant.id, "user_message_id": user.id, "session_title": session.title})
+            yield emit("done", {"message_id": assistant.id, "user_message_id": user.id, "session_title": session.title, "retrieval_snapshot": assistant.retrieval_snapshot})
         except Exception as exc:
             stream_db.rollback()
             logger.exception("研究助理流式回答失败")
@@ -402,10 +406,15 @@ def document_scope(
         ids = []
     if not ids and session.scope_mode in {"pinned", "selected"}:
         return None, []
-    if session.subject_id or session.excluded_ids:
+    if session.scope_mode in {"pinned", "selected"}:
+        ids = [i for i in ids if i in session.document_ids]
+        if not ids:
+            return None, []
+    excluded = set(session.excluded_ids or []) | set(map(str, body.exclude_document_ids))
+    if session.subject_id or excluded:
         query = select(Document.id).where(Document.user_id == session.user_id,
             Document.status == "ready", Document.superseded_by.is_(None),
-            Document.id.not_in(session.excluded_ids))
+            Document.id.not_in(excluded))
         if session.subject_id:
             query = query.where(Document.subject_id == session.subject_id)
         ids = list(db.scalars(query.where(Document.id.in_(ids)) if ids else query))
@@ -456,6 +465,7 @@ def patch_scope(db, session, body):
 
 def chat_out(user: ChatMessage, assistant: ChatMessage, mode_used: str, wisdom: dict | None, web_status: dict) -> ChatOut:
     return ChatOut(
+        retrieval_snapshot=assistant.retrieval_snapshot,
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),
         mode_used=mode_used,

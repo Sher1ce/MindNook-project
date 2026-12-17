@@ -52,6 +52,7 @@ from .research_web import (
     search_and_fetch,
 )
 from ..materials.retrieval import Hit, retrieve
+from ..materials.retrieval_router import stream_route
 from ..wisdom.wisdom_micro_checks import issue_micro_check
 from ..wisdom.wisdom_observations import record_urgent_diagnostic_memory
 
@@ -118,10 +119,11 @@ class Plan:
     agent: agent_engine.AgentResult | None = None
     images: list[str] = field(default_factory=list)
     staged_images: list[dict[str, str]] = field(default_factory=list)
+    retrieval_snapshot: dict = field(default_factory=dict)
+    excluded: list = field(default_factory=list)
     retrieval_off: bool = False
     thinking_depth: str = "auto"
     skill: str | None = None
-
 
 def resolve_mode(requested: str, document_ids: list[str] | None) -> str:
     """auto 仅在指定了资料范围时走材料答疑，否则按解题辅导。"""
@@ -296,6 +298,9 @@ def build_messages(db: Session, plan: Plan) -> list[dict]:
 
     if not plan.wisdom_route or not plan.wisdom_route.wisdom_active:
         plan.hits = _unique_hits(plan.hits)
+        for item in plan.retrieval_snapshot.get("items", []):
+            if not any(h.chunk.id == item["chunk_id"] for h in plan.hits):
+                item["status"] = "searched"
     system = assemble_system(prompts, plan.mode, plan.hits, plan.wisdom_route, plan.response_style,
                              plan.question, lambda: prompt_context(db) if plan.course_history is None else "",
                              bool(plan.sources), research=True)
@@ -382,7 +387,7 @@ def run(db: Session, plan: Plan):
     yield {"stage": "local_search", "detail": "正在检索本地资料…"}
     if w_route.wisdom_active:
         plan.wisdom_route = w_route
-        plan.hits = w_route.hits
+        plan.hits = stream_route(db, plan, w_route.hits)
         mc_public = None
         eff_action = w_route.decision.action
         eff_reason = w_route.decision.reason_code
@@ -429,7 +434,7 @@ def run(db: Session, plan: Plan):
         }
     else:
         started = perf_counter()
-        plan.hits = [] if plan.retrieval_off else retrieve(db, plan.question, plan.document_ids or None)
+        plan.hits = stream_route(db, plan)
         local_ms += (perf_counter() - started) * 1000
     plan.coverage_score = coverage(plan.question, [hit.chunk.text for hit in plan.hits])
     _log_search("local", route="wisdom" if w_route.wisdom_active else "direct", hits=len(plan.hits),
@@ -437,7 +442,7 @@ def run(db: Session, plan: Plan):
     local_ok = bool(plan.hits) and plan.coverage_score >= settings.chat_web_coverage_threshold
     key = config.tavily_api_key
 
-    if plan.web_search == "off" or suppress_web_for_wisdom(w_route):
+    if plan.retrieval_snapshot.get("mode") == "off" or plan.web_search == "off" or suppress_web_for_wisdom(w_route):
         plan.skip_reason = "off"
     elif w_route.wisdom_active and w_route.scope_kind == "empty":
         plan.skip_reason = "scope_empty"
@@ -502,7 +507,8 @@ def prepare_agent(db: Session, plan: Plan, *, user_id: str, stream: bool, direct
         initial_citations=local_citation_map(plan), final_temperature=chat_llm.resolve_plan_temperature(plan),
         question=plan.question, response_style=plan.response_style, skill=plan.skill,
         image_ids=tuple(image["image_id"] for image in plan.staged_images),
-        web_search_allowed=(plan.web_search != "off"), session_id=plan.session_id,
+        web_search_allowed=(plan.web_search != "off" and plan.retrieval_snapshot.get("mode") != "off"),
+        bounded_retrieval=plan.retrieval_snapshot or None, session_id=plan.session_id,
     )
     if getattr(plan.agent, "web_sources", ()):
         seen_web = {source["index"] for source in plan.sources}
@@ -551,7 +557,7 @@ def local_citation_map(plan: Plan) -> dict[int, dict]:
         index: {**citation_location(getattr(hit.chunk, "id", None), hit.chunk.locator),
                 "index": index, "document_id": hit.chunk.document_id, "document_title": hit.document_title,
                 "locator": hit.chunk.locator, "quote": hit.chunk.text[:200]}
-        for index, hit in enumerate(plan.hits, 1)
+        for index, hit in enumerate(plan.hits, 1) if hit.chunk.locator not in {"note", "wrong", "lesson"}
     }
     if plan.agent:
         available.update(plan.agent.citations)

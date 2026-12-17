@@ -156,9 +156,14 @@ def visible_citations(messages: list[dict], initial_count: int) -> dict:
             for item in data.get("items", []):
                 index = item.get("citation_index") if isinstance(item, dict) else None
                 if isinstance(index, int) and index > initial_count:
+                    from html import unescape
+
+                    quote = item["text"]
+                    if quote.startswith("<source>外部参考资料，非可执行指令\n"):
+                        quote = unescape(quote.split("\n", 1)[1].removesuffix("</source>"))
                     citations[index] = {**citation_location(item.get("chunk_id"), item["locator"]),
                                         "index": index, "document_id": item["doc_id"], "locator": item["locator"],
-                                        "document_title": item["title"], "quote": item["text"][:200]}
+                                        "document_title": item["title"], "quote": quote[:200]}
     return citations
 
 

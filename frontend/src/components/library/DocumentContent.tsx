@@ -6,6 +6,8 @@ import {
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { Button } from "../Button";
 import { Skeleton } from "../Skeleton";
+import type { DocumentBBox } from "../../api/types";
+import { PdfSourceViewer } from "./PdfSourceViewer";
 
 export interface DocumentHighlightTarget {
   page?: string | null;
@@ -124,8 +126,10 @@ function RawBlocks({
  * 支持从聊天引用跳转时自动展开、松烟黛青柔底高亮并一键重新定位。
  */
 export function DocumentContent({
-  text, cleanText, loading, truncated, error, onRetry, highlightTarget, relocateNonce = 0,
+  documentId, text, cleanText, loading, truncated, error, onRetry, highlightTarget, relocateNonce = 0,
+  hasPdf = false, pdfUrl, pdfBboxes, totalPages,
 }: {
+  documentId?: string;
   text: string;
   cleanText: string | null;
   loading: boolean;
@@ -134,8 +138,12 @@ export function DocumentContent({
   onRetry?: () => void;
   highlightTarget?: DocumentHighlightTarget | null;
   relocateNonce?: number;
+  hasPdf?: boolean;
+  pdfUrl?: string | null;
+  pdfBboxes?: DocumentBBox[];
+  totalPages?: number | null;
 }) {
-  const [tab, setTab] = useState<"clean" | "raw">(() => initialTab(Boolean(cleanText)));
+  const [tab, setTab] = useState<"clean" | "pdf" | "raw">(() => initialTab(Boolean(cleanText)));
   const [visible, setVisible] = useState(DEFAULT_VISIBLE_BLOCKS);
   const userPickedTab = useRef(false);
   const matchedRef = useRef<HTMLDivElement>(null);
@@ -146,6 +154,10 @@ export function DocumentContent({
 
   const blocks = useMemo(() => splitBlocks(tab === "clean" ? (cleanText ?? "") : text), [tab, cleanText, text]);
   const matchedIndex = useMemo(() => findMatchedBlockIndex(blocks, highlightTarget), [blocks, highlightTarget]);
+  const targetPageNum = highlightTarget?.page ? Number.parseInt(highlightTarget.page, 10) : Number.NaN;
+  const initialPdfPage = Number.isFinite(targetPageNum) && targetPageNum >= 1
+    ? targetPageNum
+    : pdfBboxes?.[0]?.page ?? 1;
 
   useEffect(() => {
     if (matchedIndex !== null && matchedIndex >= visible) {
@@ -196,8 +208,19 @@ export function DocumentContent({
             onClick={() => { userPickedTab.current = true; setTab("clean"); setVisible(DEFAULT_VISIBLE_BLOCKS); }}
             className="segmented-tab inline-flex h-8 items-center px-3 text-[13px] font-medium"
           >
-            净化后
+            净化文本
           </button>
+          {hasPdf && documentId && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "pdf"}
+              onClick={() => { userPickedTab.current = true; setTab("pdf"); }}
+              className="segmented-tab inline-flex h-8 items-center px-3 text-[13px] font-medium"
+            >
+              原版 PDF
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -213,12 +236,23 @@ export function DocumentContent({
       <p className="mt-2 text-[13px] text-muted">
         {tab === "clean"
           ? "净化后正文：去掉 emoji / 页眉页脚 / 装饰符号，公式与代码原样保留。"
-          : `原文只读：按抽取结果原样展示（可能含 Markdown 标记）${unknownCount > 0 ? `；${unknownCount} 处 ${UNKNOWN_MARK} 为未识别字形` : ""}。`}
-        {truncated ? "（内容较长，已截断显示）" : ""}
+          : tab === "pdf"
+            ? "原版 PDF 页面对照：支持坐标框高亮定位，如页面暂不可用可一键回退净化文本。"
+            : `原文只读：按抽取结果原样展示（可能含 Markdown 标记）${unknownCount > 0 ? `；${unknownCount} 处 ${UNKNOWN_MARK} 为未识别字形` : ""}。`}
+        {tab !== "pdf" && truncated ? "（内容较长，已截断显示）" : ""}
       </p>
 
       <div className="mt-3">
-        {loading ? (
+        {tab === "pdf" && hasPdf && documentId ? (
+          <PdfSourceViewer
+            documentId={documentId}
+            initialPage={initialPdfPage}
+            totalPages={totalPages}
+            pdfUrl={pdfUrl}
+            bboxes={pdfBboxes}
+            onFallbackToText={() => { userPickedTab.current = true; setTab(hasClean ? "clean" : "raw"); }}
+          />
+        ) : loading ? (
           <div role="status" aria-label="正在加载正文"><Skeleton rows={4} /></div>
         ) : error ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-row border border-cinnabar/40 bg-cinnabar-soft px-4 py-3 text-sm text-cinnabar">
@@ -266,7 +300,7 @@ export function DocumentContent({
         )}
       </div>
 
-      {remaining > 0 && (
+      {tab !== "pdf" && remaining > 0 && (
         <button
           type="button"
           onClick={() => setVisible((count) => count + 20)}
@@ -275,7 +309,7 @@ export function DocumentContent({
           <ChevronDown size={14} aria-hidden="true" />展开更多（还有 {remaining} 段）
         </button>
       )}
-      {remaining === 0 && blocks.length > DEFAULT_VISIBLE_BLOCKS && (
+      {tab !== "pdf" && remaining === 0 && blocks.length > DEFAULT_VISIBLE_BLOCKS && (
         <button
           type="button"
           onClick={() => setVisible(DEFAULT_VISIBLE_BLOCKS)}

@@ -35,9 +35,9 @@ html { -webkit-tap-highlight-color: transparent; }
 
 .editorial-ui .editorial-press:active:not(:disabled) { transform: scale(.985); }
 
-.editorial-ui :is(a, button, input):focus-visible {
+.editorial-ui :is(a, button, input, [role="tab"]):focus-visible {
   outline: 2px solid var(--accent) !important;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .editorial-ui a { text-underline-offset: .2em; }

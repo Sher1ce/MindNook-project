@@ -235,6 +235,8 @@ def make_engine(url: str):
     if url.startswith("sqlite"):
         @event.listens_for(result, "connect")
         def configure_sqlite(connection, _):
+            from hashlib import sha256
+            connection.create_function("learning_hash", 1, lambda s: sha256(s.encode()).hexdigest(), deterministic=True)
             connection.create_function("casefold", 1, lambda value: (value or "").casefold(), deterministic=True)
             connection.create_function("knowledge_mastery", 4, _sqlite_mastery)
             cursor = connection.cursor()
@@ -283,7 +285,6 @@ def ensure_performance_indexes() -> None:
                 f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({', '.join(columns)})"
             ))
 
-
 def migrate_course_generation(target_engine) -> None:
     """Add v4 defaults without rewriting old lesson content or learning history."""
     tables = {
@@ -320,12 +321,13 @@ def migrate_course_generation(target_engine) -> None:
             "ON course_lessons (gen_status, gen_lease_expires_at, order_index)"
         )
 
-
 def init_db() -> None:
+    from .services.materials import learning_index
     Base.metadata.create_all(engine)
     if engine.dialect.name == "sqlite":
         with engine.begin() as conn:
             for table, column, spec in [
+                ("chunks","bboxes","JSON"), ("chat_messages","retrieval_snapshot","JSON"),
                 ("profiles","revision","INTEGER NOT NULL DEFAULT 0"),
                 ("subjects","layout_json","JSON"), ("subjects","stage","TEXT"),
                 ("wisdom_policy_logs","intervention_id","VARCHAR(36)"),
@@ -333,6 +335,9 @@ def init_db() -> None:
                 if column not in {c["name"] for c in inspect(conn).get_columns(table)}:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {spec}"))
     migrate_course_generation(engine)
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as conn:
+            learning_index.install(conn)
     ensure_smart_library_columns(engine)
     from .exam_migration import migrate_exam_schema
     migrate_exam_schema(engine)
@@ -576,7 +581,6 @@ def init_db() -> None:
         # 语料按 text 去重，重复启动只补齐缺失条目。
         from .services.materials.quotes import seed_quotes
         seed_quotes(session)
-
 
 def get_db(request: Request = None):
     with SessionLocal() as session:

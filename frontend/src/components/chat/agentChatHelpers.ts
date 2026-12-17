@@ -21,6 +21,23 @@ export interface StreamView {
   lastSeq?: number;
 }
 
+export function notifySessionsChanged(): void {
+  window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
+}
+
+export function readPreference<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return allowed.find((value) => value === saved) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function savePreference(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* 使用本次会话偏好 */ }
+}
+
 export function localId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -62,6 +79,7 @@ export function metaToMessage(meta: ResearchMeta): Partial<ChatMessage> {
     ...(meta.suggest_ingest !== undefined ? { suggest_ingest: meta.suggest_ingest } : {}),
     ...(meta.tool_trace !== undefined ? { tool_trace: meta.tool_trace } : {}),
     ...(meta.mode_used !== undefined ? { mode_used: meta.mode_used } : {}),
+    ...(meta.retrieval_snapshot !== undefined ? { retrieval_snapshot: meta.retrieval_snapshot } : {}),
   };
 }
 
@@ -188,5 +206,8 @@ export function normalizeFallbackAssistant(result: SendMessageResponse, usedMode
     confirmation_required: result.confirmation_required !== undefined
       ? result.confirmation_required
       : result.assistant_message.confirmation_required,
+    retrieval_snapshot: result.retrieval_snapshot !== undefined
+      ? result.retrieval_snapshot
+      : result.assistant_message.retrieval_snapshot,
   });
 }

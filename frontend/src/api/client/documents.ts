@@ -1,6 +1,6 @@
 // API 客户端：documents 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { ApiError, checkDocumentImport, id, json, remove, request } from "./core";
-import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, ParseQueueOut, Question, Subject, UploadInspectResult, UploadSplitResult } from "../types";
+import type { ArchiveJob, AutoOrganizeApplyItem, AutoOrganizeApplyOut, AutoOrganizePreviewOut, Chapter, Classification, ClassificationSelection, Document, DocumentAssistantAnalyze, DocumentAssistantApply, DocumentContextOut, DocumentDetail, DocumentScope, DuplicateCandidates, ErrataPatch, OcrCapabilities, OcrMode, OcrPreview, ParseQueueOut, Question, Subject, UploadInspectResult, UploadSplitResult } from "../types";
 import { registerSubjectColors } from "../../utils/colors";
 
 export const documentRawUrl = (key: string) => `/api/documents/${id(key)}/raw`;
@@ -61,6 +61,24 @@ export async function documentScopes(params: { subjectId?: string; limit?: numbe
   const suffix = query.toString();
   const data = await request<DocumentScope[]>(`/documents/scopes${suffix ? `?${suffix}` : ""}`);
   return Array.isArray(data) ? data : [];
+}
+
+export async function documentContext(
+  documentId: string,
+  params: { page?: number | null; chunk_id?: string | null; quote?: string | null } = {},
+): Promise<DocumentContextOut> {
+  const query = new URLSearchParams();
+  if (typeof params.page === "number" && Number.isFinite(params.page) && params.page >= 1) {
+    query.set("page", String(Math.floor(params.page)));
+  }
+  if (params.chunk_id && params.chunk_id.trim()) {
+    query.set("chunk_id", params.chunk_id.trim());
+  }
+  if (params.quote && params.quote.trim()) {
+    query.set("quote", params.quote.trim().slice(0, 480));
+  }
+  const qs = query.toString();
+  return request<DocumentContextOut>(`/documents/${id(documentId)}/context${qs ? `?${qs}` : ""}`);
 }
 
 export async function documentContent(id: string): Promise<{
@@ -145,6 +163,7 @@ export const documentsApi = {
   listDocuments,
   documents: (q = "", tag = "") => listDocuments({ q, tag }),
   document: (key: string) => request<DocumentDetail>(`/documents/${id(key)}`),
+  documentContext,
   inspectUpload,
   upload: uploadDocument,
   uploadDocument,

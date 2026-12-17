@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { api } from "../api/client";
-import type { LLMEffectiveSource, UserLLMConfig, UserLLMConfigUpdate } from "../api/types";
+import type { AvailableModelsOut, LLMEffectiveSource, UserLLMConfig, UserLLMConfigUpdate } from "../api/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { ModelSelectInput } from "./ModelSelectInput";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
 
@@ -33,6 +34,7 @@ function configFields(config: UserLLMConfig) {
     baseUrl: config.base_url,
     model: config.model,
     fastModel: config.fast_model,
+    visionModel: config.vision_model ?? "",
     visionEnabled: config.vision_enabled,
     apiKey: "",
     tavilyKey: "",
@@ -48,6 +50,34 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState<"save" | "clear" | "reset" | null>(null);
+  const [probe, setProbe] = useState<AvailableModelsOut | null>(null);
+  const [probingModels, setProbingModels] = useState(false);
+
+  const loadAvailableModels = useCallback(async () => {
+    setProbingModels(true);
+    try {
+      const avail = await api.getAvailableModels();
+      setProbe(avail);
+    } catch {
+      // 静默降级：保留已有候选并支持手动输入
+    } finally {
+      setProbingModels(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAvailableModels();
+  }, [loadAvailableModels]);
+
+  const modelChoices = useMemo(() => {
+    const raw = probe?.models ?? [];
+    return Array.from(new Set([
+      fields?.model ?? "",
+      fields?.fastModel ?? "",
+      fields?.visionModel ?? "",
+      ...raw,
+    ].map((m) => m.trim()).filter(Boolean)));
+  }, [probe?.models, fields?.model, fields?.fastModel, fields?.visionModel]);
 
   useEffect(() => {
     let live = true;
@@ -78,6 +108,7 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
         clear: "个人主密钥已清空。",
         reset: "已恢复站点默认配置。",
       }[action], "success");
+      void loadAvailableModels();
       onSaved?.();
     } catch (error) {
       toast(error);
@@ -93,8 +124,10 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
     const apiKey = fields.apiKey.trim();
     const model = fields.model.trim();
     const fastModel = fields.fastModel.trim();
+    const visionModel = fields.visionModel.trim();
     const baseUrlChanged = baseUrl !== config.base_url;
     const modelChanged = model !== config.model;
+    const visionModelChanged = visionModel !== (config.vision_model ?? "");
     if (baseUrlChanged && baseUrl && !/^https:\/\//i.test(baseUrl)) {
       toast("云端自定义接口地址必须使用 https://。");
       return;
@@ -108,8 +141,11 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
       base_url: baseUrlChanged ? baseUrl : undefined,
       model: modelChanged ? model : undefined,
       fast_model: fastModel !== config.fast_model ? fastModel : undefined,
+      vision_model: fields.visionEnabled
+        ? (visionModelChanged ? visionModel : undefined)
+        : (config.vision_model ? "" : undefined),
       vision_enabled: fields.visionEnabled !== config.vision_enabled ||
-        (fields.visionEnabled && (modelChanged || (apiKey && !config.configured)))
+        (fields.visionEnabled && (modelChanged || visionModelChanged || (apiKey && !config.configured)))
         ? fields.visionEnabled : undefined,
       tavily_api_key: fields.tavilyKey.trim() || undefined,
     });
@@ -206,32 +242,36 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                   </label>
                 )}
               </div>
-              <label className="grid gap-2 py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
+              <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center">
                 <span className="text-sm font-medium text-text">主模型名称</span>
-                <input
-                  type="text"
-                  maxLength={120}
+                <ModelSelectInput
                   value={fields.model}
-                  onChange={(event) => setFields({ ...fields, model: event.target.value })}
+                  onChange={(next) => setFields({ ...fields, model: next })}
+                  models={modelChoices}
+                  probeSource={probe?.source}
+                  probing={probingModels}
+                  onRefresh={() => void loadAvailableModels()}
                   placeholder="deepseek-chat"
-                  className="h-9 w-full min-w-0 text-sm"
+                  roleHint="main"
                 />
-              </label>
+              </div>
             </div>
             <details open>
-              <summary className="w-fit cursor-pointer text-sm font-medium text-accent">高级设置（含 Tavily 联网配置）</summary>
+              <summary className="w-fit cursor-pointer text-sm font-medium text-accent">高级设置（含快模型、视觉模型与 Tavily 联网）</summary>
               <div className="mt-3 space-y-3 rounded-control border border-line bg-surface p-3.5">
-                <label className="block space-y-1">
+                <div className="space-y-1">
                   <span className="block text-sm font-medium text-text">轻量快模型</span>
-                  <input
-                    type="text"
-                    maxLength={120}
+                  <ModelSelectInput
                     value={fields.fastModel}
-                    onChange={(event) => setFields({ ...fields, fastModel: event.target.value })}
-                    placeholder="可选"
-                    className="h-9 w-full min-w-0 text-sm"
+                    onChange={(next) => setFields({ ...fields, fastModel: next })}
+                    models={modelChoices}
+                    probeSource={probe?.source}
+                    probing={probingModels}
+                    onRefresh={() => void loadAvailableModels()}
+                    placeholder="可选，留空自动复用主模型"
+                    roleHint="fast"
                   />
-                </label>
+                </div>
                 <label className="flex items-center gap-2.5 text-sm font-medium text-text">
                   <input
                     type="checkbox"
@@ -241,6 +281,21 @@ export function PersonalLLMConfigPanel({ onSaved }: { onSaved?: () => void }) {
                   />
                   多模态识图开关
                 </label>
+                {fields.visionEnabled && (
+                  <div className="space-y-1">
+                    <span className="block text-sm font-medium text-text">视觉识图模型（Vision Model）</span>
+                    <ModelSelectInput
+                      value={fields.visionModel}
+                      onChange={(next) => setFields({ ...fields, visionModel: next })}
+                      models={modelChoices}
+                      probeSource={probe?.source}
+                      probing={probingModels}
+                      onRefresh={() => void loadAvailableModels()}
+                      placeholder="可选，留空复用主模型进行拍照识图"
+                      roleHint="vision"
+                    />
+                  </div>
+                )}
                 <label className="block space-y-1">
                   <span className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-text">
                     <span>Tavily 联网检索密钥</span>

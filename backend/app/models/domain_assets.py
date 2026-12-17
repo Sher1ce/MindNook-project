@@ -94,6 +94,7 @@ class Chunk(Identity, Owned, Created, Base):
     text: Mapped[str] = mapped_column(Text)
     heading: Mapped[str | None] = mapped_column(Text)
     locator: Mapped[str | None] = mapped_column(Text)
+    bboxes: Mapped[list | None] = mapped_column(JSON)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
     section_id: Mapped[str | None] = mapped_column(String(40), index=True)
     source: Mapped[str | None] = mapped_column(String(30))

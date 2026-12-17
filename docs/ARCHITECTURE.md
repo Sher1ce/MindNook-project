@@ -446,6 +446,9 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/agent/llm.py` | 聊 | service | OpenAI 兼容 `tools` / `tool_calls` 请求与流式/非流式解析（按 `tool_call_id` 回填） |
 | `backend/app/services/review/retention.py` | 复 | service | learning_events 排期/延迟判定，未直接写统一证据 |
 | `backend/app/services/materials/retrieval.py` | 资 | service | 用户、资料和章节范围内的 FTS5 与可选向量召回，记录候选数、返回数和耗时 |
+| `backend/app/services/materials/retrieval_router.py` | 资 | service | 有界 2 轮 Agentic RAG 检索路由、个人学习索引融合、来源防注入包裹与快照生成 |
+| `backend/app/services/materials/learning_index.py` | 资 | service | 个人笔记/错题复盘/课程讲义 FTS5 实时增量索引（content_hash 去重） |
+| `backend/app/services/materials/pdf_context.py` | 资 | service | 原版 PDF 流读取与归一化 bbox 坐标高亮定位 |
 | `backend/app/services/materials/cloud_rerank.py` | 资 | service | 数学术语扩展、排名融合和可选云端嵌入/重排 |
 | `backend/app/services/review/review_queue.py` | 复 | service | 北京时间配额、学科均衡及到期队列，复用 SRS 日期 |
 | `backend/app/services/materials/search.py` | 资 | service | Unicode 字面匹配、事件 JSON 叶值检索和摘要，被教学查询复用 |

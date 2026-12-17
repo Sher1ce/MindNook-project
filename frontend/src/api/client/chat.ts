@@ -39,6 +39,7 @@ export const chatApi = {
     client_turn_id?: string,
     skill?: ChatSkill,
     skill_args?: Record<string, unknown>,
+    exclude_document_ids?: (number | string)[],
   ) =>
     request<SendMessageResponse>(
       `/chat/sessions/${id(key)}/messages`,
@@ -47,6 +48,7 @@ export const chatApi = {
           client_turn_id,
           content,
           document_ids,
+          ...(exclude_document_ids?.length ? { exclude_document_ids } : {}),
           web_search: webSearch,
           ...(mode ? { mode } : {}),
           ...(context ? { context } : {}),

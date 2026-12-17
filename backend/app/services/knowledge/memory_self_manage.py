@@ -175,3 +175,51 @@ def consolidate_turn_memory(factory, user_id: str, question: str, subject_id: st
                 ), user_id, reconcile_observation=True)
     except Exception:
         _LOGGER.debug("对话学情记忆整理失败", exc_info=True)
+
+
+def importance_score(access_frequency, time_decay, signal_strength, dedup_penalty):
+    """Frequency is a count. Other factors range from zero to one, decay means retention."""
+    def unit(value):
+        return max(0.0, min(1.0, value))
+
+    return unit(0.3 * unit(access_frequency / 5) + 0.3 * unit(time_decay)
+                + 0.4 * unit(signal_strength) - 0.25 * unit(dedup_penalty))
+
+
+def fold_old_events(db, uid, now):
+    rows = db.scalars(select(LearnerMemory).where(
+        LearnerMemory.user_id == uid, LearnerMemory.tier == "event", LearnerMemory.status == "active",
+        LearnerMemory.memory_kind == "legacy", LearnerMemory.urgency == "normal",
+        LearnerMemory.is_baseline.is_(False), LearnerMemory.event_kind.in_(["questioning", "self_eval"]),
+    ).order_by(LearnerMemory.updated_at.desc(), LearnerMemory.id))
+    seen = set()
+    count = 0
+    for row in rows:
+        key = (row.subject_id, row.chapter_id, row.knowledge_point_id, _normalize(row.summary))
+        duplicate = key in seen
+        seen.add(key)
+        days = (_utc(now)-_utc(row.updated_at)).days
+        if days < 90 or row.error_tag or is_weakness(row) or row.question_id or row.source_ref:
+            continue
+        detail = row.detail or {}
+        frequency = detail.get("access_frequency", row.occurrence_count)
+        signal = detail.get("importance", 1)
+        if type(frequency) is not int or type(signal) not in (float, int):
+            continue
+        if importance_score(frequency, 2**(-days/30), signal/5, duplicate) < 0.2:
+            row.status = "superseded"
+            count += 1
+    return count
+
+
+def periodic_fold(db, uid, stamp):
+    """Run on the first assistant turn of each day, in the same transaction."""
+    from ...models import ChatMessage
+
+    start = stamp.replace(hour=0, minute=0, second=0, microsecond=0)
+    previous = db.scalar(select(ChatMessage.id).where(
+        ChatMessage.user_id == uid, ChatMessage.role == "assistant",
+        ChatMessage.created_at >= start, ChatMessage.created_at < stamp,
+    ).limit(1))
+    if previous is None:
+        fold_old_events(db, uid, stamp)

@@ -76,10 +76,20 @@ def preserve_curated_reindex(db, document, pieces):
     return False
 
 
+def indexed_text(db, chunk):
+    from .chunking import index_text
+
+    doc = db.get(Document, chunk.document_id)
+    if not doc:
+        return chunk.text
+    subject = db.get(Subject, doc.subject_id) if doc.subject_id else None
+    return index_text(chunk, doc.title, subject.name if subject else "")
+
+
 def _fts(db, chunk):
     db.execute(text("INSERT INTO chunk_fts(text,heading,locator,chunk_id,document_id) "
                     "VALUES (:text,:heading,:locator,:chunk_id,:document_id)"),
-               dict(text=chunk.text, heading=chunk.heading, locator=chunk.locator,
+               dict(text=indexed_text(db, chunk), heading=chunk.heading, locator=chunk.locator,
                     chunk_id=chunk.id, document_id=chunk.document_id))
 
 

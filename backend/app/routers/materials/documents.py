@@ -359,6 +359,16 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
                               update={"classification": document_ingest.classification_result(db, document)})
 
 
+@router.get("/{document_id}/file")
+def pdf_file(document_id: str, db: Session = Depends(get_db)):
+    from ...services.materials.pdf_context import original
+
+    path = original(service.owned(db, Document, document_id))
+    if not path:
+        raise HTTPException(404, "无原版 PDF")
+    return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/{document_id}/context")
 def document_context(document_id: str, page: int | None = Query(None, ge=1),
                      chunk_id: str | None = Query(None, min_length=1, max_length=64),
@@ -370,7 +380,7 @@ def document_context(document_id: str, page: int | None = Query(None, ge=1),
     document = service.owned(db, Document, document_id)
     if page is None and chunk_id is None:
         raise HTTPException(422, "请提供 page 或 chunk_id")
-    scope = select(Chunk.id, Chunk.ordinal, Chunk.locator).where(
+    scope = select(Chunk.id, Chunk.ordinal, Chunk.locator, Chunk.bboxes).where(
         active_chunk(), Chunk.document_id == document.id, Chunk.user_id == document.user_id)
     if chunk_id is not None:
         scope = scope.where(Chunk.id == chunk_id)
@@ -392,7 +402,10 @@ def document_context(document_id: str, page: int | None = Query(None, ge=1),
         chunks.append({"chunk_id": row.id, "ordinal": row.ordinal, "locator": row.locator,
                        "page": page_number(row.locator), "text": row.text,
                        "target": row.id in ids, "highlight": highlight})
-    return {"document_id": document.id, "chunks": chunks}
+    from ...services.materials.pdf_context import coordinates
+
+    pdf = coordinates(document, (r.bboxes for r in targets), page or page_number(targets[0].locator), quote)
+    return {"document_id": document.id, "chunks": chunks, **pdf}
 
 
 @router.get("/{document_id}/content")

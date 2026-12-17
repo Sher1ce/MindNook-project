@@ -263,6 +263,32 @@ export interface UploadInspectResult {
   warning: string | null;
 }
 
+export interface DocumentBBox {
+  page: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface DocumentContextChunk {
+  chunk_id: string;
+  ordinal: number;
+  locator: string | null;
+  page: number | null;
+  text: string;
+  target: boolean;
+  highlight?: { start: number; end: number } | null;
+}
+
+export interface DocumentContextOut {
+  document_id: string;
+  chunks: DocumentContextChunk[];
+  has_pdf?: boolean;
+  pdf_url?: string | null;
+  bboxes?: DocumentBBox[];
+}
+
 export interface UploadSplitResult {
   parts: Document[];
   total_pages: number;

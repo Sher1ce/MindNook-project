@@ -239,11 +239,21 @@ export function AgentComposer({
             setDragging(true);
           }
         }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        }}
         onDrop={handleDrop}
         data-dragging={dragging}
-        className="agent-composer-shell editorial-surface min-w-0 rounded-[12px] border border-[var(--composer-border)] bg-ground"
+        className="agent-composer-shell editorial-surface relative min-w-0 rounded-[12px] border border-[var(--composer-border)] bg-ground"
       >
+        {dragging && (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[12px] border-2 border-dashed border-accent bg-ground/92 px-4 text-xs font-medium text-accent backdrop-blur-[1px]"
+          >
+            松开即可附加图片到当前提问
+          </div>
+        )}
         <input
           ref={fileInputRef}
           type="file"

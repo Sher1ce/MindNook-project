@@ -61,6 +61,7 @@ export interface LLMConfigUpdate {
   model: string;
   fast_model?: string;
   vision_enabled: boolean;
+  vision_model?: string;
   tavily_api_key?: string | null;
   clear_tavily_key?: boolean;
 }

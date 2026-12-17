@@ -46,6 +46,7 @@ export interface SendStreamOptions {
   edited?: boolean;
   skill?: ChatSkill;
   skillArgs?: Record<string, unknown>;
+  excludeDocumentIds?: (number | string)[];
   onCommitted?: () => void;
 }
 
@@ -55,6 +56,7 @@ export interface PendingTurn {
   content: string;
   images: string[];
   documentIds: string[];
+  excludeDocumentIds?: (number | string)[];
   webSearch: ReturnType<typeof webSearchValue>;
   selectedMode: ResearchMode;
   style: ResponseStyle;
@@ -236,6 +238,7 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
       id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join(""),
       sessionId, images, content, documentIds: scope, webSearch: webSearchValue(webMode),
       selectedMode: options.mode ?? answerMode, style: responseStyle,
+      ...(options.excludeDocumentIds?.length ? { excludeDocumentIds: options.excludeDocumentIds } : {}),
       ...(options.skill ? { skill: options.skill } : {}),
       ...(options.skill && options.skillArgs ? { skillArgs: options.skillArgs } : {}),
       draftText: options.content === undefined ? draft : options.edited && !draft ? content : undefined,
@@ -312,6 +315,7 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
       const result = await streamMessage(sessionId, {
         content,
         document_ids: documentIds,
+        ...(turn.excludeDocumentIds?.length ? { exclude_document_ids: turn.excludeDocumentIds } : {}),
         web_search: webSearch,
         mode: selectedMode,
         response_style: style,
@@ -356,6 +360,12 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
           hooksRef.current?.updateUsage(meta);
           const patch = metaToMessage(meta);
           updateStream((currentView) => ({ ...currentView, assistant: { ...currentView.assistant, ...patch } }));
+        },
+        onRetrievalSnapshot(snapshot) {
+          updateStream((currentView) => ({
+            ...currentView,
+            assistant: { ...currentView.assistant, retrieval_snapshot: snapshot },
+          }));
         },
         onWisdom(wisdom) {
           if (controller.signal.aborted || !isVisible()) return;
@@ -429,7 +439,7 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
           activeStage: { stage: "generate", detail: "当前环境不支持流式，正在生成回答…" },
         }));
         try {
-          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, style, images, turn.id, turn.skill, turn.skillArgs);
+          const result = await api.send(sessionId, content, documentIds, webSearch === "off" ? "off" : "fallback", selectedMode, undefined, controller.signal, style, images, turn.id, turn.skill, turn.skillArgs, turn.excludeDocumentIds);
           if (controller.signal.aborted) return;
           acknowledge(turn);
           const assistantMessage = normalizeFallbackAssistant(result, usedMode);

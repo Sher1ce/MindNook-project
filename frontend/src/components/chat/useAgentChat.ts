@@ -29,8 +29,11 @@ import {
 import {
   buildVariantPrompt,
   normalizeMessage,
+  notifySessionsChanged,
   patchDiagnosisFromCheck,
   previousUserContent,
+  readPreference,
+  savePreference,
   toActiveDiagnosisSummary,
   toRestoredDiagnosisWisdom,
   type StreamView,
@@ -39,25 +42,8 @@ import { useAgentChatStream } from "./useAgentChatStream";
 
 export { previousUserContent, type StreamView };
 
-function notifySessionsChanged() {
-  window.dispatchEvent(new CustomEvent("ai-learner:sessions-changed", { detail: { source: "chat" } }));
-}
-
 const EMPTY_MESSAGES: ChatMessage[] = [];
 const SCROLL_BOTTOM_THRESHOLD = 240;
-
-function readPreference<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const saved = localStorage.getItem(key);
-    return allowed.find((value) => value === saved) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function savePreference(key: string, value: string) {
-  try { localStorage.setItem(key, value); } catch { /* 使用本次会话偏好 */ }
-}
 
 export function useAgentChat() {
   const toast = useToast();
@@ -180,7 +166,11 @@ export function useAgentChat() {
     setSessions((list) => list.map((item) => (
       item.id === activeId ? { ...item, document_ids: unique, scope_mode: scopeMode } : item
     )));
-    void api.updateSessionScope(activeId, { document_ids: unique, scope_mode: scopeMode })
+    void api.updateSessionScope(activeId, {
+      document_ids: unique,
+      scope_mode: scopeMode,
+      ...(current?.excluded_ids?.length ? { excluded_ids: current.excluded_ids } : {}),
+    })
       .then((updated) => {
         setCurrent((old) => (old?.id === updated.id ? updated : old));
         setSessions((list) => list.map((item) => (item.id === updated.id ? updated : item)));
@@ -189,7 +179,34 @@ export function useAgentChat() {
         if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return;
         toast(error);
       });
-  }, [toast]);
+  }, [current?.excluded_ids, toast]);
+
+  const excludeDocumentInSession = useCallback((documentId: string, docTitle: string) => {
+    const activeId = currentIdRef.current;
+    if (!activeId) return;
+    const prevExcluded = current?.excluded_ids ?? [];
+    if (prevExcluded.includes(documentId)) { toast(`「${docTitle}」已在当前会话排除列表中`); return; }
+    const nextExcluded = [...prevExcluded, documentId];
+    const nextDocIds = scope.filter((id) => id !== documentId);
+    const nextMode = current?.scope_mode ?? (nextDocIds.length > 0 ? "selected" : "auto");
+    setScope(nextDocIds);
+    setCurrent((old) => (old?.id === activeId ? { ...old, document_ids: nextDocIds, excluded_ids: nextExcluded } : old));
+    setSessions((list) => list.map((item) => (item.id === activeId ? { ...item, document_ids: nextDocIds, excluded_ids: nextExcluded } : item)));
+    void api.updateSessionScope(activeId, { document_ids: nextDocIds, scope_mode: nextMode, excluded_ids: nextExcluded })
+      .then((updated) => {
+        setCurrent((old) => (old?.id === updated.id ? updated : old));
+        setSessions((list) => list.map((item) => (item.id === updated.id ? updated : item)));
+        toast(`已从当前会话排除「${docTitle}」`, "success");
+      })
+      .catch((error) => toast(error));
+  }, [current?.excluded_ids, current?.scope_mode, scope, toast]);
+
+  const excludeAndRetry = useCallback((documentId: string | number, question: string) => {
+    const trimmed = question.trim();
+    if (!trimmed) return;
+    const normalizedId = typeof documentId === "number" ? documentId : /^\d+$/.test(documentId) ? Number(documentId) : documentId;
+    void send({ content: trimmed, excludeDocumentIds: [normalizedId] });
+  }, [send]);
   const documentImported = (doc: Document) => {
     setDocuments((old) => [doc, ...old.filter((item) => item.id !== doc.id)]);
   };
@@ -556,6 +573,7 @@ export function useAgentChat() {
     sessionsOpen, setSessionsOpen, locked, pendingDelete,
     scrollRef, scrollContentRef, textarea,
     initialize, choose, create, rename, requestRemove, confirmRemove, cancelRemove, send, askVariant,
+    excludeDocumentInSession, excludeAndRetry,
     recallMessage, editMessage, retryTurn,
     documentImported, handleScroll, resumeFollow,
   };

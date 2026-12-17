@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { LLMConfig } from "../api/types";
+import type { AvailableModelsOut, LLMConfig } from "../api/types";
 import { useAuth } from "../contexts/AuthContext";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
+import { ModelSelectInput } from "./ModelSelectInput";
 import { LLM_PRESETS, PersonalLLMConfigPanel } from "./PersonalLLMConfigPanel";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./Toast";
@@ -29,12 +30,32 @@ export function LLMConfigPanel({
   const [baseUrl, setBaseUrl] = useState("https://api.deepseek.com");
   const [model, setModel] = useState("deepseek-chat");
   const [fastModel, setFastModel] = useState("");
+  const [visionModel, setVisionModel] = useState("");
   const [visionEnabled, setVisionEnabled] = useState(false);
   const [allowSharedFallback, setAllowSharedFallback] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(true);
   const [showBaseUrl, setShowBaseUrl] = useState(false);
   const [tavilyKey, setTavilyKey] = useState("");
   const [confirmClear, setConfirmClear] = useState<"api" | "tavily" | null>(null);
+  const [probe, setProbe] = useState<AvailableModelsOut | null>(null);
+  const [probingModels, setProbingModels] = useState(false);
+
+  const loadAvailableModels = useCallback(async () => {
+    setProbingModels(true);
+    try {
+      const avail = await api.getAvailableModels();
+      setProbe(avail);
+    } catch {
+      // 静默降级
+    } finally {
+      setProbingModels(false);
+    }
+  }, []);
+
+  const modelChoices = useMemo(() => {
+    const raw = probe?.models ?? [];
+    return Array.from(new Set([model, fastModel, visionModel, ...raw].map((m) => m.trim()).filter(Boolean)));
+  }, [probe?.models, model, fastModel, visionModel]);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -45,6 +66,7 @@ export function LLMConfigPanel({
       setBaseUrl(data.base_url || "https://api.deepseek.com");
       setModel(data.model || "deepseek-chat");
       setFastModel(data.fast_model ?? "");
+      setVisionModel(data.vision_model ?? "");
       setVisionEnabled(Boolean(data.vision_enabled));
       setAllowSharedFallback(data.allow_shared_llm_fallback ?? true);
     } catch (error) {
@@ -57,7 +79,8 @@ export function LLMConfigPanel({
 
   useEffect(() => {
     void loadConfig();
-  }, [loadConfig]);
+    void loadAvailableModels();
+  }, [loadConfig, loadAvailableModels]);
 
   async function handleSave(options?: { clearApiKey?: boolean; clearTavilyKey?: boolean }) {
     const nextBaseUrl = baseUrl.trim() || "https://api.deepseek.com";
@@ -75,6 +98,7 @@ export function LLMConfigPanel({
         model: model.trim() || "deepseek-chat",
         fast_model: fastModel.trim(),
         vision_enabled: visionEnabled,
+        vision_model: visionEnabled ? visionModel.trim() : "",
         allow_shared_llm_fallback: allowSharedFallback,
         tavily_api_key: options?.clearTavilyKey ? null : tavilyKey.trim() || null,
         clear_tavily_key: Boolean(options?.clearTavilyKey),
@@ -85,9 +109,11 @@ export function LLMConfigPanel({
       setBaseUrl(updated.base_url);
       setModel(updated.model);
       setFastModel(updated.fast_model ?? "");
+      setVisionModel(updated.vision_model ?? "");
       setVisionEnabled(updated.vision_enabled);
       setAllowSharedFallback(updated.allow_shared_llm_fallback ?? allowSharedFallback);
       toast("模型与密钥配置已保存并立即生效。", "success");
+      void loadAvailableModels();
       onSaved?.();
     } catch (error) {
       toast(error);
@@ -217,15 +243,18 @@ export function LLMConfigPanel({
         <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-center">
           <div>
             <div className="text-sm font-medium text-text">模型名称 (Model)</div>
-            <div className="text-xs text-muted">如 deepseek-chat</div>
+            <div className="text-xs text-muted">下拉选择或直接输入模型 ID</div>
           </div>
-          <input
-            type="text"
+          <ModelSelectInput
             disabled={loading || saving}
             value={model}
-            onChange={(event) => setModel(event.target.value)}
+            onChange={setModel}
+            models={modelChoices}
+            probeSource={probe?.source}
+            probing={probingModels}
+            onRefresh={() => void loadAvailableModels()}
             placeholder="deepseek-chat"
-            className="h-9 w-full text-sm"
+            roleHint="main"
           />
         </div>
 
@@ -234,16 +263,18 @@ export function LLMConfigPanel({
             轻量快模型（可选）
           </label>
           <div>
-            <input
+            <ModelSelectInput
               id={fastModelId}
-              type="text"
-              maxLength={120}
-              aria-describedby={`${fastModelId}-hint`}
+              ariaDescribedBy={`${fastModelId}-hint`}
               disabled={loading || saving}
               value={fastModel}
-              onChange={(event) => setFastModel(event.target.value)}
+              onChange={setFastModel}
+              models={modelChoices}
+              probeSource={probe?.source}
+              probing={probingModels}
+              onRefresh={() => void loadAvailableModels()}
               placeholder="留空则默认复用主模型"
-              className="h-9 w-full text-sm"
+              roleHint="fast"
             />
             <p id={`${fastModelId}-hint`} className="mt-1 text-sm text-muted">
               用于资料分类、联网改写与归档分段压缩提速；留空自动使用主模型
@@ -257,18 +288,36 @@ export function LLMConfigPanel({
           <>
         <div className="grid gap-2 py-3.5 sm:grid-cols-[180px_1fr] sm:items-start">
           <div className="text-sm font-medium text-text">单密钥多模态识图</div>
-          <label className="flex items-start gap-2.5 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={visionEnabled}
-              disabled={loading || saving}
-              onChange={(event) => setVisionEnabled(event.target.checked)}
-            />
-            <span className="text-xs leading-5 text-muted">
-              开启后复用上方同一个密钥与模型进行拍照公式/图文转录（适合 DeepSeek V4、GPT-4o 等视觉模型）；关闭则使用本地离线 OCR。
-            </span>
-          </label>
+          <div className="space-y-2.5">
+            <label className="flex items-start gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={visionEnabled}
+                disabled={loading || saving}
+                onChange={(event) => setVisionEnabled(event.target.checked)}
+              />
+              <span className="text-xs leading-5 text-muted">
+                开启后复用上方同一个密钥进行拍照公式/图文转录（适合 DeepSeek V4、GPT-4o 等视觉模型）；关闭则使用本地离线 OCR。
+              </span>
+            </label>
+            {visionEnabled && (
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-text">视觉识图模型（Vision Model）</div>
+                <ModelSelectInput
+                  disabled={loading || saving}
+                  value={visionModel}
+                  onChange={setVisionModel}
+                  models={modelChoices}
+                  probeSource={probe?.source}
+                  probing={probingModels}
+                  onRefresh={() => void loadAvailableModels()}
+                  placeholder="留空则复用主模型进行识图"
+                  roleHint="vision"
+                />
+              </div>
+            )}
+          </div>
         </div>
         {isSiteShared && (
           <label className="flex items-start gap-2.5 py-3.5">

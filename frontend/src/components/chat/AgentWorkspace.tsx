@@ -134,6 +134,8 @@ export function AgentWorkspace({
     onSendPrompt: (prompt) => void chat.send({ content: prompt }),
     onRecall: (id) => { setSource(null); void chat.recallMessage(id); },
     onEditMessage: (message, next) => { setSource(null); void chat.editMessage(message, next); },
+    onExcludeAndRetry: chat.excludeAndRetry,
+    onExcludeInSession: chat.excludeDocumentInSession,
   });
 
   useEffect(() => {
@@ -270,6 +272,7 @@ export function AgentWorkspace({
                       canRecall={!chat.locked && latestUser === message && (!chat.stream || message === chat.stream.user)}
                       thoughtDetail={chat.thoughtDetail}
                       canEdit={!chat.sending}
+                      excludedIds={chat.current?.excluded_ids}
                     />
                   ))
                 )}

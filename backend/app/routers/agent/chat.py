@@ -29,7 +29,7 @@ from ...services.agent.chat_context import prepend_context, resolve_context, ski
 from ...services.materials.documents import owned, validate_documents
 from ...services.teaching.exam_guard import guard_output
 from ...services.agent.llm import resolve_plan_temperature
-from ...services.materials.retrieval import retrieve
+from ...services.materials.retrieval_router import route, snapshot, mark_cited
 from ...services.knowledge.profile import prompt_context
 from ...services.agent.chat_save import (
     ChatSaveIn, ChatSaveOut, ChatSavePreviewIn, ChatSavePreviewOut, preview_save, save_key, save_message,
@@ -44,6 +44,9 @@ logger = logging.getLogger(__name__)
 def _bind_assistant_artifacts(
     db: Session, user_id: str, assistant: ChatMessage, plan: research.Plan,
 ) -> tuple[list[dict], list[dict]]:
+    from ...services.knowledge.memory_self_manage import periodic_fold
+
+    periodic_fold(db, user_id, assistant.created_at)
     if run_id := getattr(plan.agent, "pending_run_id", None):
         action_store.owned(db, run_id).message_id = assistant.id
     drills = list(plan.agent.drills) if plan.agent else []
@@ -196,6 +199,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         page_context=context_block,
         allow_answer_reveal=True,
     )
+    state = snapshot(session.scope_mode)
     wisdom_payload = None
     if w_route.wisdom_active and w_route.scope_kind == "empty":
         research.guard_chat_persist(db)
@@ -213,7 +217,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         user = ChatMessage(session_id=session_id, role="user", content=body.content,
                            images_json=chat_images.image_urls(staged_images))
         assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
-                                citations=citations, web_citations=web_citations, **web_status)
+                                retrieval_snapshot=state, citations=citations, web_citations=web_citations, **web_status)
         _update_early_title(db, session, body.content, content, None)
         user.client_turn_id = assistant.client_turn_id = body.client_turn_id
         user.turn_digest = digest
@@ -224,7 +228,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
 
     llm = get_llm()
     if w_route.wisdom_active:
-        hits = w_route.hits
+        hits, state = route(db, session, body.content, identifiers, body.exclude_document_ids, w_route.hits)
         mc_public = None
         eff_action = w_route.decision.action
         eff_reason = w_route.decision.reason_code
@@ -259,14 +263,14 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                 eff_reason = "no_valid_probe_degraded"
         wisdom_payload = chat_helpers.wisdom_payload(w_route, eff_action, eff_reason, mc_public)
     else:
-        hits = [] if identifiers is None else retrieve(db, body.content, identifiers)
+        hits, state = route(db, session, body.content, identifiers, body.exclude_document_ids)
     settings = get_settings()
     local_coverage = coverage(body.content, [hit.chunk.text for hit in hits])
     local_ok = bool(hits) and local_coverage >= settings.chat_web_coverage_threshold
     sources = []
     web_query = None
     skipped_reason = "off"
-    if body.web_search == "fallback" and not research.suppress_web_for_wisdom(w_route):
+    if session.scope_mode != "off" and body.web_search == "fallback" and not research.suppress_web_for_wisdom(w_route):
         tavily_configured = bool(resolve_effective_llm_config(settings).tavily_api_key)
         skipped_reason = "hit_local" if local_ok else "no_config"
         if not local_ok and tavily_configured and not research.reserve_cloud_web_usage(db):
@@ -289,7 +293,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
         retrieval_off=identifiers is None, thinking_depth=body.thinking_depth, skill=body.skill,
         mode=mode_used, response_style=body.response_style, web_search=body.web_search,
-        hits=hits, sources=sources, llm=llm, messages=messages,
+        retrieval_snapshot=state, hits=hits, sources=sources, llm=llm, messages=messages,
         wisdom_route=w_route, explicit_doc_ids=explicit_doc_ids,
         images=list(body.images or []), staged_images=staged_images,
     )
@@ -323,6 +327,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     )
     assistant = ChatMessage(session_id=session_id, role="assistant", content=content,
                             citations=citations, web_citations=web_citations,
+                            retrieval_snapshot=mark_cited(state, citations),
                             tool_trace=list(agent.tool_trace) if agent else [], **web_status)
     _update_early_title(db, session, body.content, content, None if agent and agent.verify_first else llm)
     research.guard_chat_persist(db)
@@ -367,6 +372,7 @@ def stream_message(session_id: str, body: ChatStreamCreate, db: Session = Depend
         session_id=session_id, question=body.content or "请帮我分析图片里的内容", document_ids=identifiers,
         retrieval_off=identifiers is None, thinking_depth=body.thinking_depth, skill=body.skill,
         web_search=body.web_search,
+        excluded=body.exclude_document_ids, retrieval_snapshot=snapshot(session.scope_mode),
         mode=research.resolve_mode(body.mode, identifiers),
         response_style=body.response_style,
         page_context=context_block, context_used=context_used,

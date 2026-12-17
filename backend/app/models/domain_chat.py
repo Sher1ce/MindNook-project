@@ -1,11 +1,11 @@
 """chat: SQLAlchemy models; declarations preserved from models.py."""
 
 from datetime import datetime
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import event, JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, Created, Identity, Owned, now
 
-__all__ = ['Artifact', 'ArtifactRevision', 'ChatSession', 'ChatMessage', 'ChatDrill', 'ChatCardDraft', 'WebUsage']
+__all__ = ['Artifact', 'ArtifactRevision', 'LearningSearchItem', 'ChatSession', 'ChatMessage', 'ChatDrill', 'ChatCardDraft', 'WebUsage']
 
 
 class ChatSession(Identity, Owned, Created, Base):
@@ -42,6 +42,7 @@ class ChatMessage(Identity, Owned, Created, Base):
     web_search_skipped_reason: Mapped[str | None] = mapped_column(String(30).evaluates_none(), default="off", server_default="off")
     agent_actions_json: Mapped[dict | None] = mapped_column(JSON)
     agent_drills_json: Mapped[list | None] = mapped_column(JSON)
+    retrieval_snapshot: Mapped[dict | None] = mapped_column(JSON)
     tool_trace: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
     page_context_json: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
@@ -86,3 +87,27 @@ class ArtifactRevision(Identity, Owned, Created, Base):
     artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), index=True)
     base_revision_id: Mapped[str | None]
     content: Mapped[str | dict] = mapped_column(JSON)
+
+
+class LearningSearchItem(Identity, Owned, Base):
+    __tablename__ = "learning_search_items"
+    __table_args__ = (UniqueConstraint("user_id", "source_type", "source_id"),)
+    source_type: Mapped[str] = mapped_column(String(12))
+    source_id: Mapped[str] = mapped_column(String(64))
+    subject_id: Mapped[str | None] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+
+
+@event.listens_for(LearningSearchItem.__table__, "after_create")
+def create_learning_fts(table, conn, **kwargs):
+    if conn.dialect.name == "sqlite":
+        conn.exec_driver_sql("CREATE VIRTUAL TABLE IF NOT EXISTS learning_fts USING fts5(title, body, tokenize='trigram')")
+        for op, action in (
+            ("insert", "INSERT INTO learning_fts(rowid,title,body) VALUES(new.rowid,new.title,new.body)"),
+            ("delete", "DELETE FROM learning_fts WHERE rowid=old.rowid"),
+            ("update", "UPDATE learning_fts SET title=new.title, body=new.body WHERE rowid=old.rowid"),
+        ):
+            conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS learning_{op} AFTER {op} ON learning_search_items "
+                                 f"BEGIN {action}; END")

@@ -34,6 +34,7 @@ class ChunkScope:
 
     document_ids: tuple[str, ...] | None = None
     subject_id: str | None = None
+    retrieval_snapshot: dict | None = None
 
 
 class ListDocumentsArgs(StrictArgs):

@@ -6,12 +6,15 @@ import { type ChatMessage, type Citation } from "../../api/types";
 import { AppRouteCard, normalizeAppRoute } from "./AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./CourseLaunchCard";
 import { CourseSpecConfirmCard } from "./CourseSpecConfirmCard";
+import { RetrievalSourceBar } from "./RetrievalSourceBar";
 import { RunActionCard } from "./RunActionCard";
 import { uiSpring } from "./motion";
 
 type MessageProps = ComponentProps<typeof MessageBody>;
 type TurnActions = Pick<Required<MessageProps>, "onImported" | "onAskVariant" | "onSendPrompt" | "onRecall" | "onEditMessage"> & {
   openSource: (index: number, citation?: Citation) => void;
+  onExcludeAndRetry?: (documentId: string | number, question: string) => void;
+  onExcludeInSession?: (documentId: string, title: string) => void;
 };
 const MemoizedMessageBody = memo(MessageBody);
 
@@ -25,6 +28,8 @@ export function useTurnActions(actions: TurnActions): TurnActions {
     onRecall: (id) => latest.current.onRecall(id),
     onEditMessage: (message, next) => latest.current.onEditMessage(message, next),
     openSource: (index, citation) => latest.current.openSource(index, citation),
+    onExcludeAndRetry: (documentId, question) => latest.current.onExcludeAndRetry?.(documentId, question),
+    onExcludeInSession: (documentId, title) => latest.current.onExcludeInSession?.(documentId, title),
   }), []);
 }
 
@@ -69,12 +74,13 @@ function extractRouteCards(message: ChatMessage): RouteCardItem[] {
 }
 
 export const ChatMessageItem = memo(function ChatMessageItem({
-  actions, index, canRecall, canEdit, ...props
+  actions, index, canRecall, canEdit, excludedIds, ...props
 }: Omit<MessageProps, keyof TurnActions | "onOpenCitation"> & {
   actions: TurnActions;
   index: number;
   canRecall: boolean;
   canEdit: boolean;
+  excludedIds?: string[];
 }) {
   const { actionsDisabled, streaming, message, question } = props;
   const reduceMotion = useReducedMotion();
@@ -102,6 +108,17 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           onRecall={canRecall ? actions.onRecall : undefined}
           onEditMessage={canEdit ? actions.onEditMessage : undefined} onOpenCitation={citationHandler} />
       </CanvasPreviewContext.Provider>
+      {message.role === "assistant" && !streaming && (
+        <RetrievalSourceBar
+          message={message}
+          question={question}
+          excludedIds={excludedIds}
+          disabled={actionsDisabled}
+          onOpenSource={citationHandler}
+          onExcludeAndRetry={actions.onExcludeAndRetry}
+          onExcludeInSession={actions.onExcludeInSession}
+        />
+      )}
       {draftIds.map(draftId => <CourseSpecConfirmCard key={draftId} draftId={draftId} disabled={actionsDisabled} />)}
       {message.role === "assistant" && (Boolean(message.confirmation_required) || (!streaming && Boolean(message.run_id))) && (
         <RunActionCard

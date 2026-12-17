@@ -64,11 +64,19 @@ def _protected_spans(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, 
            and (parent := _containing_span(protected, span[0] + 1))
            and parent[1] - parent[0] > MAXIMUM]
     )
-    return blocks, bounded
+    # Long fenced blocks and display equations are single structural units.
+    bounded.extend((a, b) for a, b in blocks if b-a > MAXIMUM and
+                   text[a:b].lstrip().startswith(("`"*3, "~~~", "$$")))
+    return blocks, sorted(bounded)
 
 
 def _choose_end(text_length: int, start: int, spans: list[tuple[int, int]],
                 boundaries: list[list[int]]) -> int:
+    index = bisect_left(spans, (start, -1))
+    if index < len(spans):
+        left, right = spans[index]
+        if left == start and right-left > MAXIMUM:
+            return right
     if text_length - start <= MAXIMUM:
         return text_length
     target = start + TARGET
@@ -111,12 +119,13 @@ def _chunk_group(pages: list[ParsedPage]) -> list[Chunk]:
                 for match in re.finditer(HEADING.pattern, text, re.MULTILINE)
                 if not _containing_span(blocks, match.start())]
     questions = [match.start() + 1 for match in re.finditer(r"\n(?=\s*\d+[.、．](?!\d))", text)]
+    section_starts = [point for point, _ in headings]
     boundaries = [match.end() for match in re.finditer(r"\n\s*\n", text)]
     sentences = [match.end() for match in re.finditer(r"[。！？!?；;]|(?<!\d)\.(?!\d)", text)]
     chunks = []
     start = 0
     while start < len(text):
-        end = _choose_end(len(text), start, protected, [questions, boundaries, sentences])
+        end = _choose_end(len(text), start, protected, [section_starts, questions, boundaries, sentences])
         locator = next(value for point, value in reversed(starts) if point <= start)
         heading = next((value for point, value in reversed(headings) if point <= start), None)
         if heading is None:
@@ -222,3 +231,10 @@ def expand_parent_window(chunks: list[Chunk], ordinal: int, radius: int = 1) -> 
             break
         right += 1
     return chunks[left:right + 1]
+
+
+def index_text(piece, title="", subject=""):
+    page = page_number(piece.locator)
+    labels = (subject, title, piece.heading, f"第{page}页" if page else "")
+    prefix = " · ".join(" ".join(v.split())[:100] for v in labels if v)
+    return f"[{prefix}]\n{piece.text}" if prefix else piece.text

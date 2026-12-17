@@ -1,5 +1,5 @@
 // API 客户端：core 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
-import { asRecord, booleanValue, numberValue, stringList, textValue } from "./normalize";
+import { asRecord, booleanValue, normalizeRetrievalSnapshot, numberValue, stringList, textValue } from "./normalize";
 import { consumeWithResume, createEmptyStreamResult, type StreamCursor } from "./sseResume";
 import type {
   AgentConfirmationRequired,
@@ -10,6 +10,7 @@ import type {
   MicroCheckOption,
   ResearchMeta,
   ResearchStage,
+  RetrievalSnapshot,
   SendMessageInput,
   SuggestIngest,
   WebCitation,
@@ -150,6 +151,7 @@ export interface ChatStreamHandlers {
   onDelta?: (text: string) => void;
   onCitations?: (data: { citations?: Citation[]; web_citations?: WebCitation[] }) => void;
   onMeta?: (meta: ResearchMeta) => void;
+  onRetrievalSnapshot?: (snapshot: RetrievalSnapshot) => void;
   onWisdom?: (wisdom: WisdomStreamEvent) => void;
   onDrills?: (data: { message_id: string; items: unknown[] }) => void;
   onActions?: (data: { message_id: string; items: unknown[] }) => void;
@@ -175,10 +177,12 @@ export function normalizeCitations(value: unknown): Citation[] {
     if (index === undefined) return [];
     return [{
       index,
-      document_id: typeof item.document_id === "string" ? item.document_id : "",
+      document_id: typeof item.document_id === "string" ? item.document_id : typeof item.document_id === "number" ? String(item.document_id) : "",
       document_title: typeof item.document_title === "string" && item.document_title ? item.document_title : "资料",
       locator: typeof item.locator === "string" || item.locator === null ? item.locator : "",
       quote: typeof item.quote === "string" ? item.quote : "",
+      chunk_id: typeof item.chunk_id === "string" ? item.chunk_id : null,
+      page: numberOrUndefined(item.page) ?? null,
     } satisfies Citation];
   });
 }
@@ -230,6 +234,7 @@ export function normalizeMeta(data: Record<string, unknown>): ResearchMeta {
       data.mode_used === "auto" || data.mode_used === "material" || data.mode_used === "tutor"
         ? data.mode_used
         : undefined,
+    retrieval_snapshot: normalizeRetrievalSnapshot(data.retrieval_snapshot),
   };
 }
 
@@ -474,6 +479,15 @@ export async function consumeEventStream(
         const meta = normalizeMeta(data);
         result.meta = meta;
         handlers.onMeta?.(meta);
+        if (meta.retrieval_snapshot) handlers.onRetrievalSnapshot?.(meta.retrieval_snapshot);
+        break;
+      }
+      case "retrieval_snapshot": {
+        const snapshot = normalizeRetrievalSnapshot(data.retrieval_snapshot ?? data);
+        if (snapshot) {
+          result.meta = { ...(result.meta ?? {}), retrieval_snapshot: snapshot };
+          handlers.onRetrievalSnapshot?.(snapshot);
+        }
         break;
       }
       case "wisdom": {
@@ -531,10 +545,7 @@ export async function consumeEventStream(
 
   function consumeLine(rawLine: string): void {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    if (line === "") {
-      dispatch();
-      return;
-    }
+    if (line === "") return dispatch();
     if (line.startsWith(":")) return;
     const colon = line.indexOf(":");
     const field = colon === -1 ? line : line.slice(0, colon);

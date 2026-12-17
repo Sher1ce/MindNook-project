@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { AlertTriangle, ArrowLeft, FolderInput, Link2, LocateFixed, MessageSquareText, RefreshCw, Trash2 } from "lucide-react";
 import { api, documentContent } from "../api/client";
 import { categoryTree, type CategorizedSubject, type CategoryNode } from "../api/categories";
-import type { DocumentDetail, KnowledgePoint } from "../api/types";
+import type { DocumentContextOut, DocumentDetail, KnowledgePoint } from "../api/types";
 import { Button } from "../components/Button";
 import { DocumentContent } from "../components/library/DocumentContent";
 import { DocumentHealth } from "../components/library/DocumentHealth";
@@ -50,6 +50,25 @@ export function DocumentDetailPage() {
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<null | "move" | "delete" | "knowledge">(null);
+  const [docContext, setDocContext] = useState<DocumentContextOut | null>(null);
+
+  useEffect(() => {
+    setDocContext(null);
+    if (!documentId) return;
+    const parsedPage = targetPage ? Number.parseInt(targetPage, 10) : Number.NaN;
+    const pageParam = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : undefined;
+    if (!pageParam && !targetChunk && document?.source_type !== "pdf") return;
+    let live = true;
+    void api
+      .documentContext(documentId, {
+        page: pageParam ?? 1,
+        chunk_id: targetChunk,
+        quote: targetQuote,
+      })
+      .then((res) => { if (live) setDocContext(res); })
+      .catch(() => { if (live) setDocContext(null); });
+    return () => { live = false; };
+  }, [documentId, document?.source_type, targetPage, targetChunk, targetQuote]);
 
   useEffect(() => {
     let live = true;
@@ -196,6 +215,7 @@ export function DocumentDetailPage() {
             <DocumentHealth document={document} linkedPoints={linkedPoints.length} duplicate={duplicates.has(documentId)} />
 
             <DocumentContent
+              documentId={documentId}
               text={content?.text ?? ""}
               cleanText={content?.cleanText ?? null}
               loading={contentLoading}
@@ -208,6 +228,10 @@ export function DocumentDetailPage() {
                   : null
               }
               relocateNonce={relocateNonce}
+              hasPdf={Boolean(docContext?.has_pdf ?? (document.source_type === "pdf" && document.raw_available !== false))}
+              pdfUrl={docContext?.pdf_url}
+              pdfBboxes={docContext?.bboxes}
+              totalPages={document.total_pages}
             />
 
             {document.error && (

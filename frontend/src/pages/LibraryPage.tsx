@@ -305,7 +305,7 @@ export function LibraryPage() {
           }
         }}
         onDragLeave={(event) => {
-          if (event.currentTarget === event.target) setDragOver(false);
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false);
         }}
         onDrop={(event) => {
           event.preventDefault();
@@ -314,9 +314,15 @@ export function LibraryPage() {
         }}
       >
       {dragOver && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center rounded-panel border-2 border-dashed border-accent bg-ground/90 backdrop-blur-[1px]">
-          <UploadCloud size={28} className="text-accent" />
-          <p className="mt-2 text-sm font-medium text-text">松开即可上传到「{scopeLabel}」</p>
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center rounded-panel border-2 border-dashed border-accent bg-ground/92 px-6 text-center shadow-float backdrop-blur-[2px]"
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent">
+            <UploadCloud size={24} aria-hidden="true" />
+          </span>
+          <p className="mt-3 text-sm font-semibold text-text">松开即可导入到「{scopeLabel}」</p>
+          <p className="mt-1 text-xs text-muted">支持 PDF · Word · PPT · Markdown · 文本与图片资料</p>
         </div>
       )}
       {uploadState !== null && (

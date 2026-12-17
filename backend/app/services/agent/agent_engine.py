@@ -261,7 +261,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
               stream: bool = False, on_stage: Callable[[dict], None] | None = None,
               final_temperature: float | None = None, question: str | None = None,
               image_ids: tuple[str, ...] = (), response_style: str = "auto", harness_config: HarnessConfig | None = None,
-              web_search_allowed: bool = True, session_id: str | None = None, skill: str | None = None,
+              bounded_retrieval: dict | None = None, web_search_allowed: bool = True, session_id: str | None = None, skill: str | None = None,
               ) -> Generator[dict, None, AgentResult]:
     """分轮发送进度，返回终稿或可回退的状态。数据库守卫异常沿原路由传播。"""
     def stage(name, detail, **fields):
@@ -311,7 +311,7 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
     planning_deadline = deadline - min(5, settings.agent_deadline_seconds / 4)
     cap = settings.agent_max_tool_calls
     budget = ToolBudget(session_limit=cap, turn_limit=cap)
-    scope = ai_tools.ChunkScope(tuple(document_ids) if document_ids is not None else None, subject_id)
+    scope = ai_tools.ChunkScope(tuple(document_ids) if document_ids is not None else None, subject_id, bounded_retrieval)
     labels = _SAFE_TOOLS.copy()
     if not restricted:
         subject_name = db.scalar(select(Subject.name).where(
@@ -330,6 +330,9 @@ def run_agent(db: Session, llm, messages: list[dict], *, user_id: str,
             labels["list_knowledge_points"] = _TOOL_LABELS["list_knowledge_points"]
         if _COURSE_EDIT_INTENT.search(learner_text):
             labels.update({name: _TOOL_LABELS[name] for name in ("update_course_outline", "upsert_lesson_content")})
+    if bounded_retrieval:
+        for name in ("read_document_section", "get_paper_summary", "get_document_outline"):
+            labels.pop(name, None)
     if document_ids == []:
         for name in ("search_chunks", "list_documents", "get_document_outline", "read_document_section", "get_paper_summary"):
             labels.pop(name, None)

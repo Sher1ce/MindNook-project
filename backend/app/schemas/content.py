@@ -380,6 +380,7 @@ ResponseStyle = Literal["auto", "concise", "detailed", "visual"]
 
 
 class ChatOptions(BaseModel):
+    exclude_document_ids: list[str | int] = Field(default_factory=list, max_length=200)
     skill: Literal["draw", "quiz", "summary", "course", "wrong_review", "web_search"] | None = None
     skill_args: dict | None = None
     thinking_depth: Literal["auto", "off", "high", "max"] = "auto"
@@ -485,6 +486,7 @@ class MessageOut(WebSearchStatus):
     web_citations: list[WebCitation] = Field(default_factory=list)
     agent_actions_json: dict | None = None
     agent_drills_json: list | None = None
+    retrieval_snapshot: dict | None = None
     tool_trace: list[ChatToolTrace] = Field(default_factory=list)
     created_at: Timestamp
 
@@ -495,6 +497,7 @@ class MessageOut(WebSearchStatus):
 
 
 class ChatOut(WebSearchStatus):
+    retrieval_snapshot: dict | None = None
     confirmation_required: dict | None = None
     user_message: MessageOut
     assistant_message: MessageOut
