@@ -125,9 +125,13 @@ export function applyTheme(id: ThemeId | string, options: { persist?: boolean } 
   const { persist = true } = options;
   const safeId = normalizeTheme(id) ?? DEFAULT_THEME;
   const root = document.documentElement;
-  root.dataset.theme = safeId;
-  root.style.background = "";
   const canvas = themeById(safeId).swatch.canvas;
+  root.dataset.theme = safeId;
+  root.style.backgroundColor = canvas;
+  root.style.colorScheme = safeId === "night" ? "dark" : "light";
+  if (document.body) {
+    document.body.style.backgroundColor = "";
+  }
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
   syncNativeSystemBars(safeId, canvas);
   if (persist) {

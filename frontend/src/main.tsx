@@ -11,6 +11,7 @@ import { ExamModeProvider } from "./components/exam/ExamMode";
 import { QuickAskFab } from "./components/quickAsk/QuickAskFab";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { initTheme } from "./theme";
+import { installDesktopExternalLinkHandler } from "./utils/desktopBridge";
 import "./index.css";
 
 const QuickAskPanel = lazy(() =>
@@ -18,6 +19,7 @@ const QuickAskPanel = lazy(() =>
 );
 
 initTheme();
+installDesktopExternalLinkHandler();
 
 // 部署新版本后若旧页面懒加载分片失效，自动无感刷新拉取最新入口（10 秒内最多触发一次防循环）。
 window.addEventListener("vite:preloadError", () => {

@@ -114,8 +114,8 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
             title="学习卡片"
             description="提炼重点问答，翻面自测回忆"
             secondaryActions={
-              <Link to="/knowledge" className="text-sm text-accent underline">
-                返回知识点
+              <Link to="/knowledge" className="button-secondary inline-flex h-9 items-center rounded-control px-3 text-[13px] font-medium">
+                知识点总览
               </Link>
             }
           />
@@ -186,7 +186,7 @@ export function CardsPage({ embedded = false }: { embedded?: boolean }) {
 
         {!loading && !failed && cards.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-3">
-            <p className="num text-[13px] text-muted" aria-live="polite">
+            <p className="num text-[13px] tabular-nums text-muted" aria-live="polite">
               共 {cards.length} 张
               {flippedCount > 0 ? ` · 已翻开 ${flippedCount} 张` : ""}
             </p>

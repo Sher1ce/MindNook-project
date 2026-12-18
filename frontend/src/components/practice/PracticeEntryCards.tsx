@@ -30,7 +30,7 @@ export function PracticeEntryCards({ tab, onSelect }: { tab: string; onSelect: (
           className={`flex min-w-0 flex-col items-start gap-1 rounded-panel border p-3.5 text-left transition-colors ${
             active
               ? "border-accent bg-accent-soft/65"
-              : "border-line bg-right-pane hover:border-composer-border hover:bg-ground"
+              : "border-line bg-ground hover:border-composer-border hover:bg-surface/60"
           }`}
         >
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -38,10 +38,10 @@ export function PracticeEntryCards({ tab, onSelect }: { tab: string; onSelect: (
             <span className={`text-sm font-semibold ${active ? "text-accent" : "text-text"}`}>{label}</span>
             {count != null && count > 0 && (
               <span
-                className={`num rounded-control px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                className={`num tabular-nums rounded-control px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
                   value === "review"
                     ? "bg-cinnabar-soft text-cinnabar"
-                    : "bg-accent text-accent-ink"
+                    : "bg-amber-soft text-amber"
                 }`}
               >
                 {count}<span className="sr-only"> 项待办</span>

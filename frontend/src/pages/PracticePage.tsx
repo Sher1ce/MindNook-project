@@ -70,17 +70,24 @@ function RetentionCard({ onReview }: { onReview?: () => void }) {
   }
   const rate = summary.passed_rate_7d === null ? "近 7 天暂无判定" : `近 7 天通过率 ${summary.passed_rate_7d}%`;
   return (
-    <section aria-label="今日复测" className="mb-4 border-b border-line">
+    <section aria-label="今日复测" className="mb-4 rounded-panel border border-line bg-ground">
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-3 text-left transition-colors hover:bg-surface"
+        className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-panel px-4 py-3.5 text-left transition-colors hover:bg-surface/70"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <RotateCcw size={18} aria-hidden="true" className="shrink-0 text-accent" />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-amber-soft text-amber">
+            <RotateCcw size={16} aria-hidden="true" />
+          </span>
           <span className="min-w-0">
-            <span className="block text-base font-semibold text-text">待复测 {summary.due_today} 题</span>
-            <span className="mt-0.5 block break-words text-sm text-muted">到期错题按 3 天间隔回访 · {rate}</span>
+            <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text">
+              <span>待复测</span>
+              <span className="num tabular-nums rounded-control bg-amber-soft px-1.5 py-0.5 text-xs font-semibold text-amber">
+                {summary.due_today} 题
+              </span>
+            </span>
+            <span className="num mt-0.5 block break-words text-xs text-muted">到期错题按 3 天间隔回访 · {rate}</span>
           </span>
         </span>
         <span className="shrink-0 text-sm font-medium text-accent">去复测 →</span>
@@ -175,7 +182,7 @@ function RetentionModal({ summary, onClose, onAnswered }: {
                     <span className="num mr-2 text-muted">{index + 1}.</span>
                     <MathText content={item.question} />
                   </p>
-                  <p className="mt-1 text-xs text-muted">到期时间 {formatDue(item.due_at)}</p>
+                  <p className="num mt-1 text-xs tabular-nums text-muted">到期时间 {formatDue(item.due_at)}</p>
                   {result ? (
                     <div role="status" className="mt-3 rounded-row bg-surface p-3 text-sm">
                       <p className={`font-medium ${result.correct ? "text-positive" : "text-negative"}`}>

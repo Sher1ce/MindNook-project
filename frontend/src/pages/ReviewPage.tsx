@@ -23,7 +23,7 @@ export function ReviewPage({ itemId, onCompleted, embedded = false }: { itemId?:
   if (onCompleted || embedded) return <ReviewContent itemId={itemId} onCompleted={onCompleted} />;
   return (
     <>
-      <PageHeader title="错题本" />
+      <PageHeader title="错题本" backTo="/" />
       <PageTabs
         id="review"
         label="错题本视图"
@@ -271,7 +271,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
             <Button variant="secondary" disabled={busy} onClick={() => setRecording(true)}>
               + 录入错题
             </Button>
-            <Button variant="secondary" disabled={busy} onClick={() => setOverviewOpen(true)}>
+            <Button variant="secondary" className="num tabular-nums" disabled={busy} onClick={() => setOverviewOpen(true)}>
               全部错题与三态 ({stats?.total ?? 0})
             </Button>
           </div>
@@ -311,7 +311,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
                   查看全部学科
                 </Button>
               )}
-              <Link to="/quiz" className="button-secondary inline-flex h-9 items-center rounded-control px-4 text-sm font-medium">
+              <Link to="/practice?tab=quiz" className="button-secondary inline-flex h-9 items-center rounded-control px-4 text-sm font-medium">
                 去自测
               </Link>
             </div>

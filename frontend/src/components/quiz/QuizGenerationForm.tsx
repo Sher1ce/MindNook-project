@@ -76,19 +76,22 @@ export function QuizGenerationForm({
               />
             </label>
             <div role="group" aria-label="常用题量" className="flex flex-wrap gap-1.5">
-              {[5, 10, 15, 20, 30].map((amount) => (
-                <Button
-                  key={amount}
-                  variant={count !== "" && Number(count) === amount ? "secondary" : "ghost"}
-                  aria-pressed={count !== "" && Number(count) === amount}
-                  aria-label={`${amount} 题`}
-                  className="num min-w-9 !px-2"
-                  disabled={busy}
-                  onClick={() => setCount(String(amount))}
-                >
-                  {amount}
-                </Button>
-              ))}
+              {[5, 10, 15, 20, 30].map((amount) => {
+                const active = count !== "" && Number(count) === amount;
+                return (
+                  <Button
+                    key={amount}
+                    variant={active ? "secondary" : "ghost"}
+                    aria-pressed={active}
+                    aria-label={`${amount} 题`}
+                    className={`filter-pill num min-w-9 !px-2 tabular-nums ${active ? "border-transparent bg-accent-soft font-semibold text-accent" : ""}`}
+                    disabled={busy}
+                    onClick={() => setCount(String(amount))}
+                  >
+                    {amount}
+                  </Button>
+                );
+              })}
             </div>
           </div>
           <label className="flex items-center text-sm">
@@ -107,7 +110,7 @@ export function QuizGenerationForm({
         </div>
         <fieldset disabled={busy}>
           <legend className="mb-2 text-sm">题型（可多选）</legend>
-          <div className="flex gap-4">
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
             {typeLabels.map((t) => (
               <label key={t.value} className="flex items-center gap-2 text-sm">
                 <input

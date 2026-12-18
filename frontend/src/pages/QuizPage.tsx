@@ -218,7 +218,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
   const completed = questions.filter((q) => answers[q.id]?.trim()).length ?? 0;
   return (
     <>
-      <PageHeader level={embedded ? "h2" : "h1"} title="自测" description="用练习检验理解，错题自动进入复习队列" overflowActions={<>
+      <PageHeader level={embedded ? "h2" : "h1"} backTo={embedded ? undefined : "/"} title="自测" description="用练习检验理解，错题自动进入复习队列" overflowActions={<>
 {quiz && (
           <Button
             variant="secondary"
@@ -257,7 +257,15 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
           {result ? (
             <Card className="mb-5 text-center">
               <p className="text-sm text-muted">本次自测得分</p>
-              <p className="num my-3 text-[32px] font-normal text-text">
+              <p className={`num my-3 text-[32px] font-normal tabular-nums ${
+                result.results.length > 0 && result.results.every(item => item.grading_status === "pending")
+                  ? "text-amber"
+                  : result.score >= 80
+                    ? "text-jade"
+                    : result.score >= 60
+                      ? "text-accent"
+                      : "text-cinnabar"
+              }`}>
                 {result.results.length > 0 && result.results.every(item => item.grading_status === "pending") ? "待人工判分" : <>{result.score}<span className="ml-2 text-lg">分</span></>}
               </p>
               <p className="num text-sm text-muted">
@@ -277,6 +285,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
                 </div>
                 <ProgressBar
                   value={questions.length ? (completed / questions.length) * 100 : 0}
+                  tone={questions.length > 0 && completed === questions.length ? "jade" : "accent"}
                   label="答题进度"
                 />
               </div>
@@ -363,9 +372,17 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
             <li key={item.id} className="list-hairline-row flex items-center justify-between gap-3 px-2 py-3.5">
               <div className="min-w-0">
                 <p className="truncate font-medium text-text">{item.title}</p>
-                <p className="num mt-0.5 text-[13px] text-muted">
+                <p className="num mt-0.5 text-[13px] tabular-nums text-muted">
                   {new Date(item.created_at).toLocaleString("zh-CN")} · {item.question_count} 题 ·{" "}
-                  <span className={item.last_score !== null ? "font-medium text-accent" : undefined}>
+                  <span className={
+                    item.last_score === null
+                      ? "text-muted"
+                      : item.last_score >= 80
+                        ? "font-medium text-jade"
+                        : item.last_score >= 60
+                          ? "font-medium text-accent"
+                          : "font-medium text-cinnabar"
+                  }>
                     {item.last_score === null ? "未提交" : `${item.last_score} 分`}
                   </span>
                 </p>

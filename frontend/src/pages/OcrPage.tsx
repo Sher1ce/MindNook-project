@@ -206,7 +206,7 @@ export function OcrPage() {
       <PageHeader title="识图" description="上传或粘贴题目、板书与公式截图，快速识别并入库提问" />
       {classifiedDocument && <ClassificationFlow key={classifiedDocument.id} response={classifiedDocument} recordId={classifiedDocument.id} kind="document" onUpdated={loadSubjects} />}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-rule py-2.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-panel border border-line bg-ground px-4 py-2.5">
           <span id="ocr-mode-label" className="text-[13px] text-muted">识别模式</span>
           <div className="segmented-track min-w-0" role="group" aria-labelledby="ocr-mode-label">
             <button type="button" aria-pressed={ocrMode === "fast"} disabled={locked || recognizing}
@@ -220,8 +220,8 @@ export function OcrPage() {
             </button>
           </div>
         </div>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <section aria-labelledby="ocr-image-title" className="min-w-0 border-b border-rule pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
+        <div className="grid gap-5 rounded-panel border border-line bg-ground p-4 sm:p-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <section aria-labelledby="ocr-image-title" className="min-w-0 border-b border-rule pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-5">
             <h2 id="ocr-image-title" className="mb-3 text-base font-semibold">选图</h2>
             <input ref={fileInput} aria-label="选择图片" type="file" accept={imageAccept} disabled={locked} className="hidden" onChange={(event) => {
               selectFile(event.target.files?.[0]);
@@ -244,7 +244,7 @@ export function OcrPage() {
               </span>
             </button>
             <p id="ocr-upload-help" className="mt-2 text-[13px] text-muted">支持拖拽或 Ctrl+V 粘贴截图。PNG / JPEG / WebP / BMP，单张 ≤ 10 MB。</p>
-            {file && <p className="num mt-1 text-[13px] text-muted">{(file.size / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} KB</p>}
+            {file && <p className="num mt-1 text-[13px] tabular-nums text-muted">{(file.size / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} KB</p>}
           </section>
           <section aria-labelledby="ocr-text-title" className="min-w-0">
             <h2 id="ocr-text-title" className="mb-3 text-base font-semibold">识别结果</h2>
@@ -255,20 +255,20 @@ export function OcrPage() {
                   <Skeleton rows={2} />
                 </div>}
                 {ocr && !recognizing && <div className="mb-3 flex flex-wrap items-center gap-3">
-                  <Badge tone={ocr.mode_used === "vision" ? "positive" : ocr.calibrated ? "positive" : "neutral"}>
+                  <Badge tone={ocr.mode_used === "vision" ? "jade" : ocr.calibrated ? "jade" : "neutral"}>
                     {ocr.mode_used === "vision" ? "Vision 公式识图" : ocr.calibrated ? "已 AI 校准" : "本地极速"}
                   </Badge>
-                  <p className="num text-sm text-muted">
+                  <p className="num text-sm tabular-nums text-muted">
                     耗时 {ocr.elapsed_ms.toLocaleString()} ms · {ocr.line_count} 行 · {ocr.width} × {ocr.height} 像素
                     {ocr.avg_confidence != null ? ` · 置信度 ${Math.round(ocr.avg_confidence * 100)}%` : ""}
                   </p>
                 </div>}
                 {ocr?.low_confidence && !recognizing && ocr.text.trim() && (
-                  <p className="mb-3 text-sm text-warning">
+                  <p className="mb-3 rounded-row border border-amber/35 bg-amber-soft px-3 py-2 text-sm text-amber">
                     图片局部较模糊或含复杂符号，建议核对结果{capabilities.vision_available ? "，或切换到「公式高精度 (Vision)」重试" : ""}。
                   </p>
                 )}
-                {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 text-sm text-warning">没有识别到文字，试试更清晰的截图或手动输入</p>}
+                {ocr && !ocr.text.trim() && !recognizing && <p className="mb-3 rounded-row border border-amber/35 bg-amber-soft px-3 py-2 text-sm text-amber">没有识别到文字，试试更清晰的截图或手动输入</p>}
                 {ocrFailed && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-row border border-cinnabar/40 bg-cinnabar-soft px-3.5 py-2.5 text-sm text-cinnabar">识别失败，可重试或手动输入。<Button variant="secondary" disabled={locked} onClick={() => setRetry((value) => value + 1)}>重新识别</Button></div>}
               </div>
               <label className="block text-sm">识别文本（可编辑）
@@ -295,8 +295,8 @@ export function OcrPage() {
           </section>
         </div>
 
-        <details open={Boolean(file)} className="border-t border-line pt-3">
-          <summary className="cursor-pointer py-1 text-base font-semibold">保存与提问</summary>
+        <details open={Boolean(file)} className="rounded-panel border border-line bg-ground px-4 py-3.5 sm:px-5">
+          <summary className="cursor-pointer py-0.5 text-base font-semibold">保存与提问</summary>
           {subjectsFailed && <p className="mb-4 text-sm text-negative">学科加载失败，<button className="transition-[transform,background-color,border-color,color,opacity] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 underline" onClick={() => void loadSubjects()}>重试</button></p>}
           <div className="mt-3 grid gap-4 lg:grid-cols-2">
             <form className="min-w-0 space-y-3" onSubmit={(event) => { event.preventDefault(); void handleImageAction("save"); }}>
@@ -304,7 +304,7 @@ export function OcrPage() {
               <label className="block text-sm">学科<select className="mt-2 w-full" value={subjectId} disabled={locked} onChange={(event) => setSubjectId(event.target.value)}>{subjectOptions}</select></label>
               <label className="block text-sm">标签（可选，逗号分隔）<input className="mt-2 w-full" value={tags} disabled={locked} onChange={(event) => setTags(event.target.value)} /></label>
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="ghost" busy={busy === "save"} disabled={!file || recognizing || locked}>保存原图并入库</Button>
+                <Button type="submit" variant="secondary" busy={busy === "save"} disabled={!file || recognizing || locked}>保存原图并入库</Button>
                 <Button variant="secondary" busy={busy === "text"} disabled={!file || recognizing || locked || !text.trim()} onClick={() => void saveText()}>保存当前文本</Button>
               </div>
             </form>
@@ -327,7 +327,7 @@ export function OcrPage() {
               <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />
               {askSessionId && (
                 <p className="mt-3">
-                  <Link to={`/?session=${encodeURIComponent(askSessionId)}`} className="inline-flex min-h-9 items-center text-sm font-medium text-accent underline">
+                  <Link to={`/chat?session=${encodeURIComponent(askSessionId)}`} className="inline-flex min-h-9 items-center text-sm font-medium text-accent underline">
                     在完整对话中继续追问 →
                   </Link>
                 </p>

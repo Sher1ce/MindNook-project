@@ -107,15 +107,15 @@ export function ReviewParamsCard({
       </div>
 
       <div className="space-y-1.5 pt-1">
-        <ProgressBar value={progress} label="今日复习进度" />
-        <p className="num text-xs text-text">
+        <ProgressBar value={progress} tone={progress >= 100 ? "jade" : "accent"} label="今日复习进度" />
+        <p className="num text-xs tabular-nums text-text">
           第 {currentIndex + 1} 题 / 待复习 {itemCount} 题
         </p>
-        <p className="num text-xs text-muted">
+        <p className="num text-xs tabular-nums text-muted">
           今日已完成 {reviewed} 题 · 已掌握 {mastered} 题
         </p>
         {batchRemaining !== null && (
-          <p className="num text-xs text-accent">
+          <p className="num text-xs tabular-nums text-accent">
             本轮目标还剩 {Math.min(batchRemaining, itemCount)} 题
           </p>
         )}

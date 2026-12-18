@@ -92,12 +92,6 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
 
   const isFullBleed = pathname.startsWith("/chat");
 
-  const isCompactDesktopCanvas =
-    pathname === "/" ||
-    pathname === "/courses" ||
-    pathname.startsWith("/courses/") ||
-    pathname === "/report";
-
   return (
     <MotionConfig reducedMotion="user">
       <a href="#page-main" className="skip-link">跳到主要内容</a>
@@ -137,9 +131,7 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
           className={
             isFullBleed
               ? "flex h-[calc(100dvh-var(--mobile-header-height))] w-full min-w-0 flex-col overflow-hidden md:h-dvh"
-              : isCompactDesktopCanvas
-                ? "mx-auto w-full min-w-0 max-w-[1040px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+72px+env(safe-area-inset-bottom))] pt-5 md:px-7 md:pb-16 md:pt-7"
-                : "mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-28 md:pt-8"
+              : "mx-auto w-full min-w-0 max-w-[1040px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+72px+env(safe-area-inset-bottom))] pt-5 md:px-7 md:pb-16 md:pt-7"
           }
         >
           {Boolean(trial?.expires_at) && (

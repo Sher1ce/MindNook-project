@@ -326,7 +326,7 @@ export function LibraryPage() {
         </div>
       )}
       {uploadState !== null && (
-        <div role="status" className="mb-3 truncate rounded-row border border-line bg-ground px-3.5 py-2 text-xs text-muted">
+        <div role="status" className="num mb-3 truncate rounded-row border border-line bg-ground px-3.5 py-2 text-xs tabular-nums text-muted">
           {uploadState.label}（{uploadState.pct}%）
         </div>
       )}
@@ -430,7 +430,7 @@ export function LibraryPage() {
         <DocumentUploadAiToggle checked={aiEnhance} disabled={busy} onChange={setAiEnhance} />
         <Button
           variant="secondary"
-          className="!min-h-9 !px-3 text-xs"
+          className="num !min-h-9 !px-3 text-xs tabular-nums"
           aria-expanded={filtersOpen || activeFilterCount > 0}
           onClick={() => setFiltersOpen((v) => !v)}
         >

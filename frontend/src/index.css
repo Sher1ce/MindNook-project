@@ -116,6 +116,7 @@
 
 @layer base {
   html {
+    background-color: var(--canvas);
     -webkit-text-size-adjust: 100%;
     scroll-padding-block: 64px 24px;
     overscroll-behavior: none;

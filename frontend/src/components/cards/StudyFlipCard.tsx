@@ -177,7 +177,7 @@ export function StudyFlipCard({
                 {indexLabel}
                 <span className="opacity-55">/{totalLabel}</span>
               </span>
-              <span className="inline-flex shrink-0 items-center rounded-control bg-active px-2 py-0.5 text-[13px] font-medium text-accent">
+              <span className="badge-accent inline-flex shrink-0 items-center rounded-control px-2 py-0.5 text-[13px] font-medium">
                 答案
               </span>
             </div>

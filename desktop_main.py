@@ -128,6 +128,16 @@ def main(argv: list[str] | None = None) -> int:
                     Path(target).write_text(content or "", encoding="utf-8")
                     return {"saved": True, "path": str(target)}
 
+                def open_external_url(self, url: str) -> dict[str, object]:
+                    target = (url or "").strip()
+                    if not target.startswith(("https://", "http://")):
+                        return {"opened": False, "error": "仅支持 http/https 链接"}
+                    webbrowser.open(target)
+                    return {"opened": True}
+
+                def get_desktop_info(self) -> dict[str, object]:
+                    return {"is_desktop": True, "platform": sys.platform, "app": "MindNook"}
+
             icon_path = BUNDLE_DIR / "backend" / "app" / "assets" / "icon.ico"
             webview.create_window(
                 "MindNook · 智能学习助手",
@@ -135,10 +145,11 @@ def main(argv: list[str] | None = None) -> int:
                 width=1360,
                 height=860,
                 min_size=(960, 640),
+                background_color="#FAF9F6",
                 text_select=True,
                 js_api=_DesktopApi(),
             )
-            webview.start(icon=str(icon_path) if icon_path.exists() else None)
+            webview.start(icon=str(icon_path) if icon_path.exists() else None, debug=False)
         else:
             webbrowser.open(base_url)
             while thread.is_alive() and not server.should_exit:

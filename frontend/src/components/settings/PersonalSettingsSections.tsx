@@ -323,7 +323,7 @@ export function ServiceStatusSection() {
           ].map(([label, value]) => (
             <div key={label} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
               <dt className="font-medium text-text">{label}</dt>
-              <dd className="text-muted">{value}</dd>
+              <dd className="num tabular-nums text-muted">{value}</dd>
             </div>
           ))}
         </dl>

@@ -232,14 +232,14 @@ export function NotesArchivePage() {
       </div>
 
       {selecting && filtered.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-row border border-line bg-surface/60 px-3 py-2 text-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-line bg-surface/60 px-3 py-2 text-xs">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setSelectedIds(new Set(filtered.map((n) => n.id)))} className="text-muted hover:text-text">全选当前（{filtered.length}）</button>
+            <button type="button" onClick={() => setSelectedIds(new Set(filtered.map((n) => n.id)))} className="num tabular-nums text-muted hover:text-text">全选当前（{filtered.length}）</button>
             <button type="button" onClick={() => setSelectedIds(new Set())} className="text-muted hover:text-text">清空</button>
           </div>
           <Button
-            variant="secondary"
-            className="!min-h-8 !py-1 text-xs text-negative"
+            variant="danger"
+            className="num !min-h-8 !py-1 text-xs tabular-nums"
             busy={batchDeleting}
             disabled={selectedIds.size === 0}
             onClick={() => {
@@ -268,7 +268,7 @@ export function NotesArchivePage() {
       )}
 
       {!loading && !error && (notes.length >= 100 || (notesTotal !== null && notesTotal > notes.length)) && (
-        <p role="status" className="mb-3 rounded-row border border-line bg-surface px-3 py-2 text-xs text-muted">
+        <p role="status" className="num mb-3 rounded-row border border-line bg-surface px-3 py-2 text-xs tabular-nums text-muted">
           当前仅显示最近 {notes.length} 份笔记{notesTotal !== null ? `（共 ${notesTotal} 份）` : "（已达单次加载上限 100 条）"}，可使用搜索与筛选查看特定记录。
         </p>
       )}

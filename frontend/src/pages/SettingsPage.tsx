@@ -284,7 +284,7 @@ export function SettingsPage() {
           if (event.target === event.currentTarget) closeSettings();
         }}
       >
-        <div className="flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-source-border bg-canvas shadow-float md:h-[min(86vh,760px)] md:max-w-[980px] md:flex-row md:rounded-2xl">
+        <div className="flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-panel border border-source-border bg-canvas shadow-float md:h-[min(86vh,760px)] md:max-w-[980px] md:flex-row md:rounded-panel">
           {(!mobile || showMobileList) && (
             <aside className="flex h-full w-full shrink-0 flex-col border-b border-line bg-sidebar md:w-[244px] md:border-b-0 md:border-r">
               {mobile && (

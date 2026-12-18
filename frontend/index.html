@@ -11,6 +11,10 @@
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#FAF9F6" />
+    <style>
+      html, body { margin: 0; background: #FAF9F6; overflow-x: clip; }
+      html[data-theme="night"], html[data-theme="night"] body { background: #141413; }
+    </style>
   </head>
   <body>
     <div id="root">
@@ -30,14 +34,13 @@
           var s = document.getElementById('mindnook-splash');
           var m = document.querySelector('meta[name="theme-color"]');
           var barColor = resolved === 'night' ? '#141413' : '#FAF9F6';
+          document.documentElement.style.backgroundColor = barColor;
+          document.documentElement.style.colorScheme = resolved === 'night' ? 'dark' : 'light';
+          if (document.body) document.body.style.backgroundColor = barColor;
           if (resolved === 'night') {
             if (s) { s.style.background = '#141413'; s.style.color = '#F2F0EA'; }
-            document.documentElement.style.background = '#141413';
-            if (m) m.setAttribute('content', '#141413');
-          } else {
-            document.documentElement.style.background = '#FAF9F6';
-            if (m) m.setAttribute('content', '#FAF9F6');
           }
+          if (m) m.setAttribute('content', barColor);
           if (window.MindNookNative && typeof window.MindNookNative.setTheme === 'function') {
             window.MindNookNative.setTheme(resolved, barColor);
           }
