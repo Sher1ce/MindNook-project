@@ -162,6 +162,7 @@ class Onboarding(BaseModel):
 
 
 class IntentInput(BaseModel):
+    ranking_mode: Literal["auto", "exam", "normal", "sprint", "exam_sprint"] | None = None
     goal: ShortText | None = None
     mode: ShortText | None = None
     subject_id: ShortText | int | None = None
@@ -249,12 +250,16 @@ def today_intent(db, body=None, subject_id=None):
     subject = db.get(Subject, sid) if sid else None
     if sid and (not subject or subject.user_id != uid):
         raise HTTPException(404, "学科不存在")
+    from ..automation import policy
+    ranking = policy(db, sid, body.ranking_mode if body else None)
     if body:
         values = dict(subject_id=sid, goal_type=goal, budget_minutes=budget, updated_at=now())
         db.execute(insert(TodayIntent).values(user_id=uid, intent_date=day, **values)
                    .on_conflict_do_update(index_elements=["user_id", "intent_date"], set_=values))
         db.commit()
-    return dict(date=day, subject_id=sid, subject_name=subject.name if subject else None,
+    if ranking["effective_mode"] == "exam":
+        goal = "review"
+    return dict(ranking_mode=ranking["mode"], date=day, subject_id=sid, subject_name=subject.name if subject else None,
                 goal_type=goal, goal=goal, daily_budget_minutes=budget, budget_minutes=budget)
 
 

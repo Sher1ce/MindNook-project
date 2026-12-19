@@ -474,7 +474,10 @@ def _submit_quiz(quiz_id, body, db, *, wrong_ids=None):
     attempt.results = saved_results
     guidance = adaptive.lesson_guidance(db, quiz, saved_results)
     refs = [{"kind": "quiz_attempt", "id": attempt.id, "question_key": question.id} for question in questions]
-    return SubmitOut(quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
+    return SubmitOut(
+        mastery_transition=next((q.mastery_transition for q in questions if hasattr(q, "mastery_transition")), None),
+        auto_retest_scheduled=next((q.auto_retest_scheduled for q in questions if hasattr(q, "auto_retest_scheduled")), None),
+        quiz_id=quiz_id, score=score, correct_count=sum(item.correct for item in results),
                      total=len(questions), results=results, attempt_id=attempt.id,
                      graded_count=len(credits), pending_count=len(questions) - len(credits),
                      attempt_ref=refs[0] if len(refs) == 1 else None, attempt_refs=refs,

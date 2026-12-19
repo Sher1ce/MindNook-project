@@ -13,6 +13,7 @@ import { ProfileSummaryCard } from "../components/home/ProfileSummaryCard";
 import { TodayGreetingBar } from "../components/home/TodayGreetingBar";
 import { TodaySubjectsSection } from "../components/home/TodaySubjectsSection";
 import { buildFallbackHomePayload } from "../components/home/homeFallback";
+import { CourseDraftBanner, notifyCourseDraftsChanged } from "../components/courses/CourseDraftBanner";
 import { readLocalOnboardingResolved } from "../components/onboarding/onboardingOptions";
 
 function isUnavailableEndpoint(error: unknown): boolean {
@@ -35,6 +36,7 @@ export function HomePage() {
   const [altIndex, setAltIndex] = useState(0);
   const [switchingAlt, setSwitchingAlt] = useState(false);
   const [savingIntent, setSavingIntent] = useState(false);
+  const [switchingExamPolicy, setSwitchingExamPolicy] = useState(false);
   const [creatingSubject, setCreatingSubject] = useState(false);
   const requestSeq = useRef(0);
 
@@ -83,6 +85,60 @@ export function HomePage() {
     void fetchHome(initialSubjectId, 0, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const cursor = home?.automation?.event_cursor;
+  const [starting, setStarting] = useState<string | null>(null);
+  useEffect(() => {
+    if (cursor === undefined) return;
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    const stop = api.subscribeAutomationEvents({
+      after: cursor,
+      onEvent: () => {
+        if (refresh !== undefined) return;
+        refresh = setTimeout(() => {
+          refresh = undefined;
+          notifyCourseDraftsChanged();
+          window.dispatchEvent(new CustomEvent("mindnook:auto-drafts-changed"));
+          void fetchHome(activeSubjectId, altIndex, true);
+        }, 100);
+      },
+    });
+    return () => { clearTimeout(refresh); stop(); };
+  }, [activeSubjectId, altIndex, fetchHome, cursor]);
+
+  async function startRetest(taskId: string) {
+    if (starting) return;
+    setStarting(taskId);
+    try {
+      const result = await api.startRetest(taskId);
+      if (!result.review_item_id) throw new Error("复测题暂不可用");
+      navigate(`/review?item=${encodeURIComponent(result.review_item_id)}`);
+    } catch (error) {
+      toast(error);
+    } finally {
+      setStarting(null);
+    }
+  }
+
+  async function handleSwitchToNormalPolicy() {
+    if (switchingExamPolicy) return;
+    setSwitchingExamPolicy(true);
+    const targetSubjectId = home?.automation?.exam_sprint?.subject_id;
+    try {
+      if (targetSubjectId) {
+        await api.updateSubjectExamPolicy(targetSubjectId, { mode: "normal" });
+      } else {
+        // Only update ranking. The effective exam goal can mask the stored goal.
+        await api.updateTodayIntent({ ranking_mode: "normal" });
+      }
+      await fetchHome(activeSubjectId, 0, true);
+      toast("已切回常规学习排序", "success");
+    } catch (error) {
+      toast(error);
+    } finally {
+      setSwitchingExamPolicy(false);
+    }
+  }
 
   async function handleSaveIntent(patch: TodayIntentUpdate) {
     setSavingIntent(true);
@@ -180,9 +236,21 @@ export function HomePage() {
   }
 
   const activeSubject = home.subjects.find((item) => item.id === activeSubjectId) ?? null;
-
+  const examSprint = home.automation?.exam_sprint ?? null;
   return (
     <div className="space-y-6">
+      <CourseDraftBanner
+        initialDrafts={home.automation?.course_drafts}
+        subjectId={activeSubjectId}
+      />
+
+      {home.automation?.due_retests?.map((task, index) => (
+        <button key={task.id} disabled={Boolean(starting)} onClick={() => void startRetest(task.id)}
+          className="block rounded-row border border-line bg-surface px-4 py-3 text-sm text-accent">
+          {starting === task.id ? "正在准备新题…" : `24 小时复测 · 第 ${index + 1} 题已到期，开始独立作答`}
+        </button>
+      ))}
+
       {loadError && (
         <div
           role="alert"
@@ -206,6 +274,9 @@ export function HomePage() {
         subjects={home.subjects}
         saving={savingIntent}
         onSaveIntent={handleSaveIntent}
+        examSprint={examSprint}
+        switchingExamPolicy={switchingExamPolicy}
+        onSwitchToNormalPolicy={handleSwitchToNormalPolicy}
       />
 
       {/* 2. 2:1 黄金焦点区：左 AI 今日首要建议卡 + 右 我的学习画像摘要卡 */}

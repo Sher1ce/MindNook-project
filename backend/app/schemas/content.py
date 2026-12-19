@@ -468,6 +468,7 @@ class ChatToolTrace(Output):
 
 
 class MessageOut(WebSearchStatus):
+    micro_lesson_proposal: dict | None = None
     steps_total: int | None = None
     steps_completed: int | None = None
     run_id: str | None = None
@@ -497,6 +498,7 @@ class MessageOut(WebSearchStatus):
 
 
 class ChatOut(WebSearchStatus):
+    micro_lesson_proposal: dict | None = None
     retrieval_snapshot: dict | None = None
     confirmation_required: dict | None = None
     user_message: MessageOut

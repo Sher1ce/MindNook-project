@@ -108,8 +108,11 @@ def _suggestion(session, document, mode, *, worker):
 
 
 def finish_classification(session, document, *, worker=False):
+    from ..automation import chapter as propose_chapter
     mode = document.ingest_classification_mode
     if document.status != "ready" or mode is None:
+        if propose_chapter(session, document):
+            session.commit()
         return document
     identifier, user_id = document.id, document.user_id
     result, local_only = _suggestion(session, document, mode, worker=worker)
@@ -149,6 +152,7 @@ def finish_classification(session, document, *, worker=False):
             "auto": auto,
             "degraded": bool(result.get("degraded")),
         }
+        propose_chapter(session, current)
     return current
 
 

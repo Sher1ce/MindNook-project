@@ -59,6 +59,8 @@ export interface LessonGuidance {
 }
 
 export interface QuizResult {
+  auto_retest_scheduled?: import("./automation").AutoRetestScheduled | null;
+  mastery_transition?: import("./automation").ReviewMasteryTransition | null;
   quiz_id: string;
   score: number;
   correct_count: number | null;

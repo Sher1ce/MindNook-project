@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BookOpen, ChevronDown, ChevronRight, Plus, Search } from "lucide-react";
 import clsx from "clsx";
 import { api } from "../api/client";
-import type { Course, Note, NoteStatus, Subject } from "../api/types";
+import type { Course, Note, Subject } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
@@ -12,8 +12,9 @@ import { PageHeader } from "../components/PageHeader";
 import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { Skeleton } from "../components/Skeleton";
 import { SubjectMergeDialog } from "../components/SubjectMergeDialog";
+import { AutoDraftBadgeActions } from "../components/notes/AutoDraftBadgeActions";
 import { useToast } from "../components/Toast";
-import { filterNotes, groupNotes, mistakeLinkCount, noteStatusMeta, relativeDay } from "../utils/notesView";
+import { filterNotes, groupNotes, mistakeLinkCount, noteStatusMeta, relativeDay, type NoteStatusFilter } from "../utils/notesView";
 
 const WorkspacePage = lazy(() => import("./WorkspacePage").then(({ WorkspacePage }) => ({ default: WorkspacePage })));
 const ARCHIVE_TABS = [
@@ -21,9 +22,10 @@ const ARCHIVE_TABS = [
   { key: "workspace", label: "工作区文件" },
 ] as const;
 
-const STATUS_TABS: { key: "" | NoteStatus; label: string }[] = [
+const STATUS_TABS: { key: NoteStatusFilter; label: string }[] = [
   { key: "", label: "全部" },
   { key: "draft", label: "草稿" },
+  { key: "ai_draft", label: "AI 自动提炼草稿" },
   { key: "confirmed", label: "定稿" },
 ];
 
@@ -118,7 +120,16 @@ export function NotesArchivePage() {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<"" | NoteStatus>("");
+  const [status, setStatus] = useState<NoteStatusFilter>(() => {
+    const initial = searchParams.get("filter");
+    return initial === "ai_draft" || initial === "draft" || initial === "confirmed" ? initial : "";
+  });
+  useEffect(() => {
+    const param = searchParams.get("filter");
+    if (param === "ai_draft" || param === "draft" || param === "confirmed") {
+      setStatus(param);
+    }
+  }, [searchParams]);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
   const [merging, setMerging] = useState(false);
@@ -131,7 +142,7 @@ export function NotesArchivePage() {
     let live = true;
     setLoading(true);
     setError("");
-    void Promise.all([api.listNotes({ limit: 100 }), api.listSubjects(), api.courses()])
+    void Promise.all([api.listNotes({ limit: 100, ...(status === "ai_draft" ? { origin: status, status: "draft" } : {}) }), api.listSubjects(), api.courses()])
       .then(([page, nextSubjects, nextCourses]) => {
         if (!live) return;
         setNotes(page.items);
@@ -142,7 +153,7 @@ export function NotesArchivePage() {
       .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : "笔记加载失败，请重试。"); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [retry, tab]);
+  }, [retry, tab, status]);
 
   const filtered = useMemo(() => filterNotes(notes, { q, status }), [notes, q, status]);
   const groups = useMemo(() => groupNotes(filtered, subjects, courses), [filtered, subjects, courses]);
@@ -327,12 +338,18 @@ export function NotesArchivePage() {
                                     className="ml-2 h-4 w-4 shrink-0 accent-accent"
                                   />
                                 )}
-                                {/* 行：标题 | 状态徽章 | 错题关联数 | 更新时间 */}
+                                {/* 行：标题 | 状态徽章 | AI 草稿操作 | 错题关联数 | 更新时间 */}
                                 <Link to={`/notes/${encodeURIComponent(note.id)}`}
                                   className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-row px-2 py-1.5 text-[13px] hover:bg-surface">
                                   <span className="min-w-0 flex-1 break-words text-sm text-text">{note.title}</span>
                                   <Badge tone={meta.tone}>{meta.label}</Badge>
                                   {note.degraded && <Badge tone="warning">骨架笔记</Badge>}
+                                  <AutoDraftBadgeActions
+                                    note={note}
+                                    compact
+                                    onConfirmed={(saved) => setNotes((old) => old.map((item) => (item.id === saved.id ? saved : item)))}
+                                    onDeleted={(deletedId) => setNotes((old) => old.filter((item) => item.id !== deletedId))}
+                                  />
                                   <span className="num w-16 shrink-0 text-right text-muted">{mistakes > 0 ? `错题 ${mistakes}` : "—"}</span>
                                   <span className="num w-16 shrink-0 text-right text-muted">{relativeDay(note.updated_at)}</span>
                                 </Link>

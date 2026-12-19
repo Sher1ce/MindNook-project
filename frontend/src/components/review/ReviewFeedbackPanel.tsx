@@ -1,4 +1,5 @@
-import type { ReviewItem, SelfEvalDiagnoseOut } from "../../api/types";
+import { Sparkles } from "lucide-react";
+import type { ReviewItem, ReviewMasteryTransition, SelfEvalDiagnoseOut } from "../../api/types";
 import { Button } from "../Button";
 import { KnowledgeChips } from "../KnowledgeDetails";
 import { MarkdownAnswer } from "../MarkdownAnswer";
@@ -17,27 +18,50 @@ export function ReviewFeedbackPanel({
   studentAnswer,
   helpBusy,
   helpDiagnosis,
+  masteryTransition,
   busy,
   onAttempt,
 }: {
   item: ReviewItem;
-  feedback: { correct: boolean };
+  feedback: { correct: boolean; mastery_transition?: ReviewMasteryTransition | null };
   revealedByHelp: boolean;
   studentAnswer: string;
   helpBusy: boolean;
   helpDiagnosis: SelfEvalDiagnoseOut | null;
+  masteryTransition?: ReviewMasteryTransition | null;
   busy: boolean;
   onAttempt: (quality?: 5 | 1) => void;
 }) {
+  const promotedTransition = (masteryTransition?.promoted ? masteryTransition : null)
+    ?? (feedback.mastery_transition?.promoted ? feedback.mastery_transition : null);
+
   return (
     <div className="mt-5 space-y-4 border-t border-line pt-5" aria-live="polite">
-      <p className={`font-medium ${
-        revealedByHelp ? "text-warning" : feedback.correct ? "text-positive" : "text-negative"
-      }`}>
-        {revealedByHelp
-          ? "已直接查看解析（未作答，避免盲猜污染正确率）"
-          : feedback.correct ? "回答正确" : "回答错误"}
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className={`font-medium ${
+          revealedByHelp ? "text-warning" : feedback.correct ? "text-positive" : "text-negative"
+        }`}>
+          {revealedByHelp
+            ? "已直接查看解析（未作答，避免盲猜污染正确率）"
+            : feedback.correct ? "回答正确" : "回答错误"}
+        </p>
+        {promotedTransition && (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 rounded-full border border-jade/30 bg-jade-soft px-2.5 py-0.5 text-[12px] font-medium text-jade"
+          >
+            <Sparkles size={12} aria-hidden="true" />
+            <span>
+              掌握度跃迁
+              {promotedTransition.from_label && promotedTransition.to_label
+                ? ` · ${promotedTransition.from_label} → ${promotedTransition.to_label}`
+                : promotedTransition.to_label
+                  ? ` · 晋升至「${promotedTransition.to_label}」`
+                  : ""}
+            </span>
+          </span>
+        )}
+      </div>
 
       <section>
         <h3 className="mb-1.5 text-sm font-semibold text-text">正确答案</h3>

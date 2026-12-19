@@ -17,7 +17,6 @@ from .models import curation_models  # noqa: F401 — register immutable curatio
 from .models import memory_models  # noqa: F401 — register four-tier learner memory bank
 from .models import wisdom_models  # noqa: F401 — register S1-A wisdom hub metadata before create_all
 
-
 def migrate_b1_schema(target_engine):
     """Idempotent schema-only migration; can be run against an explicit DB copy.
 
@@ -323,7 +322,9 @@ def migrate_course_generation(target_engine) -> None:
 
 def init_db() -> None:
     from .services.materials import learning_index
+    from .models.domain_automation import migrate
     Base.metadata.create_all(engine)
+    migrate(engine)
     if engine.dialect.name == "sqlite":
         with engine.begin() as conn:
             for table, column, spec in [

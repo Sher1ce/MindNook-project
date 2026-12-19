@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { LayoutGroup, motion } from "motion/react";
 import {
-  BarChart3, BookOpen, Compass, Menu, MessageSquare,
+  BarChart3, BookOpen, Compass, FileText, Menu, MessageSquare,
   PanelLeftClose, PanelLeftOpen, Plus, Search, X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ChatSession, Health, Subject } from "../api/types";
+import { AUTO_DRAFTS_CHANGED_EVENT } from "../utils/sessionAutoExtract";
 import { useAuth } from "../contexts/AuthContext";
 import { useAgentStream } from "./chat/AgentStreamContext";
 import { uiSpring } from "./chat/motion";
@@ -131,6 +132,7 @@ function Navigation({
   });
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [pendingAutoDraftCount, setPendingAutoDraftCount] = useState(0);
 
   const version = health?.version || "";
   const slim = !mobile && collapsed;
@@ -164,6 +166,32 @@ function Navigation({
     window.addEventListener("mindnook:subjects-changed", onSubjectsChanged);
     return () => window.removeEventListener("mindnook:subjects-changed", onSubjectsChanged);
   }, [loadSubjects]);
+
+  const loadAutoDraftCount = useCallback(() => {
+    void api.listNotes({ status: "draft", limit: 50 })
+      .then((page) => {
+        if (typeof page.pending_auto_draft_count === "number") {
+          setPendingAutoDraftCount(Math.max(0, page.pending_auto_draft_count));
+        } else {
+          setPendingAutoDraftCount(page.items.filter((item) => item.origin === "ai_draft").length);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => { loadAutoDraftCount(); }, [loadAutoDraftCount, pathname]);
+  useEffect(() => {
+    const onAutoDraftsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ count?: number }>).detail;
+      if (typeof detail?.count === "number") {
+        setPendingAutoDraftCount(Math.max(0, detail.count));
+      } else {
+        loadAutoDraftCount();
+      }
+    };
+    window.addEventListener(AUTO_DRAFTS_CHANGED_EVENT, onAutoDraftsChanged);
+    return () => window.removeEventListener(AUTO_DRAFTS_CHANGED_EVENT, onAutoDraftsChanged);
+  }, [loadAutoDraftCount]);
 
   useEffect(() => {
     if (isChatRoute) loadRecentSessions();
@@ -338,6 +366,26 @@ function Navigation({
               <MessageSquare size={15} className="shrink-0" aria-hidden="true" />
               {!slim && <span className="truncate">自由对话</span>}
             </Link>
+            {pendingAutoDraftCount > 0 && (
+              <Link
+                to="/notes/archive?filter=ai_draft"
+                title={`AI 提炼笔记草稿（${pendingAutoDraftCount} 份待确认）`}
+                aria-label={`AI 提炼笔记草稿，${pendingAutoDraftCount} 份待确认`}
+                aria-current={pathname.startsWith("/notes") ? "page" : undefined}
+                className={linkClass}
+                onClick={onNavigate}
+              >
+                <FileText size={15} className="shrink-0 text-amber" aria-hidden="true" />
+                {!slim && <span className="truncate">笔记草稿</span>}
+                {!slim ? (
+                  <span className="num ml-auto rounded-full bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium leading-none text-amber">
+                    {pendingAutoDraftCount > 99 ? "99+" : pendingAutoDraftCount}
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-amber" />
+                )}
+              </Link>
+            )}
           </div>
 
           {!slim && isChatRoute && (

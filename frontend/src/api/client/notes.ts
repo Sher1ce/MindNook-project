@@ -3,12 +3,13 @@ import { id, json, request } from "./core";
 import type { Note, NoteEditInput, NotePage, NoteStatus, SubjectMergeOut } from "../types";
 
 export async function listNotes(params: {
-  subjectId?: string; courseId?: string; lessonId?: string; status?: NoteStatus; limit?: number; offset?: number;
+  subjectId?: string; courseId?: string; lessonId?: string; origin?: "ai_draft"; status?: NoteStatus; limit?: number; offset?: number;
 } = {}): Promise<NotePage> {
   const query = new URLSearchParams();
   if (params.subjectId) query.set("subject_id", params.subjectId);
   if (params.courseId) query.set("course_id", params.courseId);
   if (params.lessonId) query.set("lesson_id", params.lessonId);
+  if (params.origin) query.set("origin", params.origin);
   if (params.status) query.set("status", params.status);
   if (params.limit) query.set("limit", String(params.limit));
   if (params.offset) query.set("offset", String(params.offset));

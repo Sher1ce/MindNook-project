@@ -124,7 +124,7 @@ def generate_note(body: GenerateNote, db: Session = Depends(get_db)):
 
 
 @router.get("", response_model=NotePage)
-def list_notes(subject_id: str | None = None, course_id: str | None = None,
+def list_notes(q: str = Query("", max_length=180), origin: Literal["ai_draft"] | None = None, subject_id: str | None = None, course_id: str | None = None,
                lesson_id: str | None = None, status: Literal["draft", "confirmed"] | None = None,
                limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0),
                db: Session = Depends(get_db)):
@@ -134,13 +134,21 @@ def list_notes(subject_id: str | None = None, course_id: str | None = None,
                          ("lesson_id", lesson_id), ("status", status)):
         if value is not None:
             statement = statement.where(getattr(AiNote, field) == value)
+    if q.strip():
+        from ...services.materials.learning_index import search
+        hits = search(db, current_user_id(), q, [subject_id] if subject_id else None, include_drafts=True, notes_only=True)
+        statement = statement.where(AiNote.id.in_([hit.source_id for hit in hits]))
+    auto = AiNote.scope_json["origin"].as_string() == "ai_draft"
+    pending = db.scalar(select(func.count()).select_from(statement.where(auto, AiNote.status == "draft").subquery()))
+    if origin:
+        statement = statement.where(auto)
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     notes = db.scalars(statement.order_by(AiNote.updated_at.desc(), AiNote.id).offset(offset).limit(limit))
     items = []
     for note in notes:
         # 列表同样不成为活动测验的资料旁路；锁定范围直接拒绝该次读取。
         items.append(notes_agent.public_note(notes_agent.get_note(db, note.id, note.user_id)))
-    return NotePage(items=items, total=total, limit=limit, offset=offset)
+    return NotePage(pending_auto_draft_count=pending, items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post("/merge-subject", response_model=SubjectMergeOut,

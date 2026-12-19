@@ -1,7 +1,9 @@
+import { promotion } from "../components/review/RetestFeedback";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Sparkles, X } from "lucide-react";
 import { api } from "../api/client";
-import type { ReviewItem, ReviewStats, ReviewSubject, SelfEvalDiagnoseOut } from "../api/types";
+import type { ReviewItem, ReviewMasteryTransition, ReviewStats, ReviewSubject, SelfEvalDiagnoseOut } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
@@ -47,7 +49,8 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answer, setAnswer] = useState("");
-  const [feedback, setFeedback] = useState<{ correct: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ correct: boolean; mastery_transition?: ReviewMasteryTransition | null } | null>(null);
+  const [lastPromotion, setLastPromotion] = useState<ReviewMasteryTransition | null>(null);
   const [revealedByHelp, setRevealedByHelp] = useState(false);
   const [helpBusy, setHelpBusy] = useState(false);
   const [helpDiagnosis, setHelpDiagnosis] = useState<SelfEvalDiagnoseOut | null>(null);
@@ -213,6 +216,7 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
         setBatchRemaining(batchRemaining - 1);
         if (batchRemaining <= 1) setEnded(true);
       }
+      setLastPromotion(promotion(result.mastery_transition));
       toast(`已记录，下次复习 ${new Date(result.next_due_at).toLocaleString("zh-CN")}`, "success");
       onCompleted?.();
       const [s, tabs] = await Promise.all([api.reviewStats(), api.reviewSubjects()]);
@@ -278,6 +282,34 @@ function ReviewContent({ itemId, onCompleted }: { itemId?: string; onCompleted?:
           <Button variant="ghost" disabled={loading || busy} onClick={() => void load()}>
             刷新
           </Button>
+        </div>
+      )}
+
+      {lastPromotion?.promoted && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-2 rounded-row border border-jade/30 bg-jade-soft px-3.5 py-2 text-[13px] text-jade"
+        >
+          <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+            <Sparkles size={14} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              掌握度跃迁
+              {lastPromotion.knowledge_point_name ? ` · ${lastPromotion.knowledge_point_name}` : ""}
+              {lastPromotion.from_label && lastPromotion.to_label
+                ? `（${lastPromotion.from_label} → ${lastPromotion.to_label}）`
+                : lastPromotion.to_label
+                  ? `（晋升至「${lastPromotion.to_label}」）`
+                  : ""}
+            </span>
+          </span>
+          <button
+            type="button"
+            aria-label="关闭跃迁提示"
+            onClick={() => setLastPromotion(null)}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-jade/80 hover:bg-ground/60 hover:text-jade"
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
         </div>
       )}
 

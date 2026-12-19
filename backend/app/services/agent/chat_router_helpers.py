@@ -125,7 +125,10 @@ def serialize_messages(db: Session, session: ChatSession, messages, save_key) ->
     for key in saved:
         message_id, target = keys[key]
         targets.setdefault(message_id, []).append(target)
+    from ..automation import message_proposal
+    proposal = message_proposal(db, session)
     return [MessageOut.model_validate(message).model_copy(update={
+        "micro_lesson_proposal": proposal.get(message.id),
         "saved_targets": targets.get(message.id, []),
     }) for message in messages]
 
@@ -370,7 +373,7 @@ def stream_events(
                 from ..wisdom.wisdom_spine import log_action
                 log_action(stream_db,session,plan.wisdom_route)
             stream_db.add_all([user, assistant])
-            stream_db.flush()
+            attach_proposal(stream_db, session, user, assistant)
             drills, actions = bind_artifacts(stream_db, session.user_id, assistant, plan)
             session.updated_at = clock()
             stream_db.commit()
@@ -383,7 +386,7 @@ def stream_events(
                 yield emit("drills", {"message_id": assistant.id, "items": drills})
             if actions:
                 yield emit("actions", {"message_id": assistant.id, "items": actions})
-            yield emit("done", {"message_id": assistant.id, "user_message_id": user.id, "session_title": session.title, "retrieval_snapshot": assistant.retrieval_snapshot})
+            yield emit("done", {"micro_lesson_proposal": getattr(assistant, "micro_lesson_proposal", None), "message_id": assistant.id, "user_message_id": user.id, "session_title": session.title, "retrieval_snapshot": assistant.retrieval_snapshot})
         except Exception as exc:
             stream_db.rollback()
             logger.exception("研究助理流式回答失败")
@@ -463,8 +466,17 @@ def patch_scope(db, session, body):
     db.commit()
 
 
+def attach_proposal(db, session, user, assistant):
+    from ..automation import observe
+    db.flush()
+    proposal = observe(db, session, user)
+    if proposal:
+        assistant.micro_lesson_proposal = dict(id=proposal.id, title=proposal.title, kind=proposal.kind, total_minutes=15)
+
+
 def chat_out(user: ChatMessage, assistant: ChatMessage, mode_used: str, wisdom: dict | None, web_status: dict) -> ChatOut:
     return ChatOut(
+        micro_lesson_proposal=getattr(assistant, "micro_lesson_proposal", None),
         retrieval_snapshot=assistant.retrieval_snapshot,
         user_message=MessageOut.model_validate(user),
         assistant_message=MessageOut.model_validate(assistant),

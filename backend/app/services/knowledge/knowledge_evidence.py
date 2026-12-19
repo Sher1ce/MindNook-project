@@ -272,12 +272,21 @@ def record_question_evidence(db, question, *, source, correct, used_hint=False,
         merged_detail["self_reported_guess"] = self_reported_guess
     points = points_for_question(db, question)
     for point in points:
-        add_evidence(db, point, source=source, correct=correct,
+        from ..automation import active_retest, track
+        task = active_retest(db, point, question)
+        before = point.understanding_status
+        effective = "quiz" if task and source == "variant" else source
+        fresh = not db.scalar(select(KnowledgeEvidence.id).filter_by(user_id=point.user_id, knowledge_point_id=point.id, dedupe_key=key))
+        evidence = add_evidence(db, point, source=effective, correct=correct,
             independent=independent, used_hint=used_hint,
             used_answer=used_answer, question_id=question.id, dedupe_key=key,
             duration_ms=duration_ms, difficulty=question.difficulty or difficulty,
             created_at=created_at, detail=merged_detail)
+        if fresh:
+            track(db, point, question, source, correct, independent, merged_detail, verified=task)
         recompute_understanding(db, point, backfill=False)
+        if task and task.status == "passed" and evidence.independent:
+            question.mastery_transition = dict(task_id=task.id, point_id=point.id, before=before, after=point.understanding_status)
     return bool(points)
 
 

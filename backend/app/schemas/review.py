@@ -93,6 +93,7 @@ class MasteryChange(Output):
 
 
 class AttemptOut(Output):
+    mastery_transition: dict | None = None
     mastery_changes: list[MasteryChange] = Field(default_factory=list)
     next_action: Literal["relearn", "independent_retest", "spaced_review", "explain"] | None = None
     correct: bool

@@ -78,6 +78,9 @@ class EditNote(StrictModel):
 
 
 class NoteOut(BaseModel):
+    origin: str | None = None
+    source_session_id: str | None = None
+    source_session_title: str | None = None
     id: str
     subject_id: str
     course_id: str | None
@@ -94,6 +97,7 @@ class NoteOut(BaseModel):
 
 
 class NotePage(BaseModel):
+    pending_auto_draft_count: int = 0
     items: list[NoteOut]
     total: int
     limit: int

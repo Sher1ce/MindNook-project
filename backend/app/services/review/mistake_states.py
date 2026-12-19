@@ -519,6 +519,8 @@ def apply_correction(db: Session, user_id: str, state: MistakeState, *,
     state.status = "corrected"
     state.corrected_at = corrected_at
     state.redo_at = redo_ready_at(corrected_at)
+    from ..automation import correction
+    correction(db, state)
     state.redone_at = None
     state.redo_evidence_id = None
     state.calibration_reason = None

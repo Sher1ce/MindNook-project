@@ -410,7 +410,10 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
       if (!currentView || controller.signal.aborted) return;
       if (result.done) {
         if (!result.content.trim()) throw new ApiError("回答生成失败：服务未返回内容，请重试。", 200);
-        finalizeStream(currentView, { messageId: result.message_id, userMessageId: result.user_message_id });
+        finalizeStream({
+          ...currentView,
+          assistant: { ...currentView.assistant, micro_lesson_proposal: result.micro_lesson_proposal },
+        }, { messageId: result.message_id, userMessageId: result.user_message_id });
         const pendingAutoTitle = isPendingAutoTitle(current.title);
         if (result.session_title && (pendingAutoTitle || result.session_title !== current.title)) {
           const nextTitle = result.session_title;

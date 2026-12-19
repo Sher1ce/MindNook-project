@@ -10,7 +10,7 @@ export const noteStatusMeta: Record<NoteStatus, { label: string; tone: "warning"
   confirmed: { label: "已定稿", tone: "positive" },
 };
 
-export type NoteStatusFilter = "" | NoteStatus;
+export type NoteStatusFilter = "" | NoteStatus | "ai_draft";
 
 export interface NoteFilters { q: string; status: NoteStatusFilter }
 
@@ -28,7 +28,11 @@ function textOf(note: Note): string {
 export function filterNotes(notes: Note[], filters: NoteFilters): Note[] {
   const keyword = filters.q.trim().toLowerCase();
   return notes.filter((note) => {
-    if (filters.status && note.status !== filters.status) return false;
+    if (filters.status === "ai_draft") {
+      if (note.origin !== "ai_draft" || note.status !== "draft") return false;
+    } else if (filters.status && note.status !== filters.status) {
+      return false;
+    }
     if (keyword && !textOf(note).includes(keyword)) return false;
     return true;
   });

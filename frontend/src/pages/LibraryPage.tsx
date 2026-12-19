@@ -41,6 +41,7 @@ import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { CategoryEditDialog } from "../components/category/CategoryDialogs";
 import { useLibraryActions } from "../components/library/useLibraryActions";
 import { useLibraryFilters } from "../components/library/useLibraryFilters";
+import { CourseDraftBanner } from "../components/courses/CourseDraftBanner";
 
 export function LibraryPage() {
   const toast = useToast();
@@ -330,6 +331,7 @@ export function LibraryPage() {
           {uploadState.label}（{uploadState.pct}%）
         </div>
       )}
+      <CourseDraftBanner subjectId={subjectId || null} className="mb-3" />
       {uploadItems.map((item) => {
         const doc = item.document;
         if (item.phase === "processing" || item.phase === "loading_detail") {

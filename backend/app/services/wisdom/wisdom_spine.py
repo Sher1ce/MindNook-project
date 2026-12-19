@@ -535,10 +535,11 @@ def enrich(db, p, q, source, independent, detail):
                 KnowledgeEvidence.question_id.is_not(None),
             )
         )
-        eligible = eligible and not any(
+        from ..automation import active_retest
+        eligible = eligible and (active_retest(db, p, q) is not None or not any(
             e.question_id == q.id or (e.detail or {}).get("family_id") == fid
             for e in prior
-        )
+        ))
     return dict(
         detail, direct_subskill_id=skill, family_id=fid, promotion_eligible=eligible
     )

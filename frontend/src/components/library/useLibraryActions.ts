@@ -5,6 +5,7 @@ import { imageFileError, isSupportedImage } from "../../utils/imageFiles";
 import type { useToast } from "../Toast";
 import type { LargeUploadDecision } from "./LargeUploadDialog";
 import { excludeLegacyPpt } from "./LibraryUploadZone";
+import { notifyCourseDraftsChanged } from "../courses/CourseDraftBanner";
 
 export interface UploadClassificationItem {
   document: Document;
@@ -220,6 +221,7 @@ export function useLibraryActions({
           }));
           if (detail.status === "ready") {
             onDetailResolvedRef.current?.();
+            notifyCourseDraftsChanged();
           }
         })
         .catch((err) => {
@@ -297,6 +299,7 @@ export function useLibraryActions({
       if (queued > 0) toast(`已将 ${queued} 份资料加入后台解析队列，完成后将自动刷新`, "success");
       refresh();
       await loadSubjects();
+      notifyCourseDraftsChanged();
     } finally {
       setBusy(false); setUploadState(null);
     }

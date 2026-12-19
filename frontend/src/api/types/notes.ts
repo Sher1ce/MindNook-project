@@ -1,5 +1,6 @@
 // 共享类型：notes 域（Q11 学习档案笔记）。统一由 ../types（barrel）对外导出。
 export type NoteStatus = "draft" | "confirmed";
+export type NoteOrigin = "manual" | "lesson_generate" | "ai_draft";
 
 export interface NoteCitation {
   /** `chunk:<id>` / `document:<id>` / `lesson:<id>` / `mistake:<id>`，后端按白名单生成。 */
@@ -30,6 +31,9 @@ export interface Note {
   title: string;
   content_json: NotePublicContent;
   status: NoteStatus;
+  origin?: NoteOrigin | null;
+  source_session_id?: string | null;
+  source_session_title?: string | null;
   /** true = 生成降级（骨架笔记）。 */
   degraded: boolean;
   citations_json: NoteCitation[];
@@ -43,6 +47,7 @@ export interface NotePage {
   total: number;
   limit: number;
   offset: number;
+  pending_auto_draft_count?: number;
 }
 
 export interface NoteEditInput {

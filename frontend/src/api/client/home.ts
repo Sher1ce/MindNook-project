@@ -1,6 +1,11 @@
 // API 客户端：home / onboarding / today-intent 域（R2 契约）。由 ../client（barrel）统一导出。
 import { asRecord, json, numberValue, recordArray, request, stringList, textValue } from "./core";
 import type {
+  CourseDraftSuggestion,
+  ExamPolicyState,
+  HomeAutomationSummary,
+} from "../types/automation";
+import type {
   BaselineLevel,
   EnglishStage,
   HomeCourseCard,
@@ -74,6 +79,7 @@ function normalizeTodayIntent(raw: unknown): TodayIntent {
     goal: textValue(rec.goal) ?? null,
     daily_budget_minutes: Math.max(5, Math.min(240, numberValue(rec.daily_budget_minutes) ?? 30)),
     mode: textValue(rec.mode) ?? null,
+    ranking_mode: textValue(rec.ranking_mode) ?? null,
     updated_at: textValue(rec.updated_at) ?? null,
   };
 }
@@ -214,9 +220,68 @@ function defaultHeadline(): string {
   return "晚上好，梳理一下今天的核心点";
 }
 
+function normalizeAutomation(raw: unknown): HomeAutomationSummary | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const rawDrafts = rec.course_drafts ?? rec.suggestions;
+  const courseDrafts: CourseDraftSuggestion[] = recordArray(rawDrafts).flatMap((item) => {
+    const kind = textValue(item.kind ?? item.type);
+    if (kind && kind !== "chapter_course" && kind !== "course_draft") return [];
+    const draftId = textValue(item.id ?? item.suggestion_id) ?? "";
+    const title = textValue(item.title) ?? "";
+    if (!draftId || !title) return [];
+    return [{
+      id: draftId,
+      suggestion_id: textValue(item.suggestion_id) ?? draftId,
+      title,
+      subject_id: textValue(item.subject_id) ?? null,
+      subject_name: textValue(item.subject_name) ?? null,
+      document_id: textValue(item.document_id) ?? null,
+      document_title: textValue(item.document_title) ?? null,
+      course_id: textValue(item.course_id) ?? null,
+      lesson_count: numberValue(item.lesson_count) ?? null,
+      estimated_minutes: numberValue(item.estimated_minutes) ?? null,
+      reason: textValue(item.reason) ?? null,
+      action_href: textValue(item.action_href ?? item.route) ?? null,
+      status: textValue(item.status) ?? "pending",
+      created_at: textValue(item.created_at) ?? null,
+    }];
+  });
+  const sprintRec = asRecord(rec.exam_sprint ?? rec.exam_policy ?? rec.policy);
+  const examSprint: ExamPolicyState | null = sprintRec
+    ? {
+        subject_id: textValue(sprintRec.subject_id) ?? "",
+        subject_name: textValue(sprintRec.subject_name) ?? null,
+        days_left: numberValue(sprintRec.days_left) ?? null,
+        sprint_active: sprintRec.sprint_active === true
+          || sprintRec.effective_mode === "exam"
+          || sprintRec.can_restore_normal === true,
+        policy_mode: textValue(sprintRec.policy_mode ?? sprintRec.mode) ?? null,
+        ranking_mode: textValue(sprintRec.ranking_mode) ?? null,
+        exam_date: textValue(sprintRec.exam_date) ?? null,
+        message: textValue(sprintRec.message ?? sprintRec.reason_label) ?? null,
+      }
+    : null;
+  const dueRetestCount = numberValue(rec.due_retest_count)
+    ?? (Array.isArray(rec.due_retests) ? rec.due_retests.length : undefined);
+  const pendingDraftCount = numberValue(rec.pending_auto_draft_count)
+    ?? (Array.isArray(rec.draft_notes) ? rec.draft_notes.length : undefined);
+  return {
+    event_cursor: numberValue(rec.event_cursor) ?? undefined,
+    due_retests: recordArray(rec.due_retests).flatMap(item =>
+      typeof item.id === "string" ? [{ id: item.id, status: "scheduled" }] : []),
+    course_drafts: courseDrafts,
+    exam_sprint: examSprint,
+    ...(typeof dueRetestCount === "number" ? { due_retest_count: Math.max(0, dueRetestCount) } : {}),
+    ...(typeof pendingDraftCount === "number" ? { pending_auto_draft_count: Math.max(0, pendingDraftCount) } : {}),
+  };
+}
+
 export function normalizeHomePayload(raw: unknown): HomePayload {
   const rec = asRecord(raw) ?? {};
   const todayIntent = normalizeTodayIntent(rec.today_intent);
+  const automation = normalizeAutomation(rec.automation);
+  const pendingDraftCount = numberValue(rec.pending_auto_draft_count) ?? automation?.pending_auto_draft_count;
   const greetingRec = asRecord(rec.greeting) ?? {};
   const displayName = textValue(greetingRec.display_name);
   const daysLeft = numberValue(greetingRec.days_left ?? greetingRec.days_to_exam) ?? null;
@@ -239,6 +304,8 @@ export function normalizeHomePayload(raw: unknown): HomePayload {
     subjects: normalizeSubjects(rec.subjects),
     courses: normalizeCourses(rec.courses),
     tool_order: stringList(rec.tool_order) ?? [],
+    ...(automation ? { automation } : {}),
+    ...(typeof pendingDraftCount === "number" ? { pending_auto_draft_count: Math.max(0, pendingDraftCount) } : {}),
     degraded: rec.degraded === true,
   };
 }

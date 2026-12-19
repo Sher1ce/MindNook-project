@@ -121,6 +121,7 @@ class Course(Identity, Owned, Created, Base):
     """S2 课程：来源资料 + 学习目标 → 可编辑的课时大纲。"""
 
     __tablename__ = "courses"
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (Index("uq_courses_user_request", "user_id", "request_id", unique=True),)
     request_id: Mapped[str | None] = mapped_column(String(200))
     stable_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
@@ -144,6 +145,7 @@ class Course(Identity, Owned, Created, Base):
 
 class CourseSpecDraft(Identity, Owned, Created, Base):
     __tablename__ = "course_spec_drafts"
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (Index("ix_course_spec_drafts_turn", "user_id", "session_id", "turn_key"),)
 
     session_id: Mapped[str | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"))

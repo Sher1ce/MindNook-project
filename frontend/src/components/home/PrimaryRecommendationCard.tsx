@@ -1,12 +1,16 @@
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowRight, HelpCircle, RefreshCw, Sparkles } from "lucide-react";
-import type { HomeRecommendation, MineralTone } from "../../api/types";
+import { ArrowRight, Flame, HelpCircle, RefreshCw, Sparkles } from "lucide-react";
+import type { ExamPolicyState, HomeRecommendation, MineralTone } from "../../api/types";
 
 interface PrimaryRecommendationCardProps {
   recommendation: HomeRecommendation | null;
   switching: boolean;
   onSwitchAlternative: () => void;
+  examSprint?: ExamPolicyState | null;
+  sprintActive?: boolean;
+  switchingExamPolicy?: boolean;
+  onSwitchToNormalPolicy?: () => void;
 }
 
 const TAG_CLASS: Record<MineralTone, string> = {
@@ -31,6 +35,10 @@ export function PrimaryRecommendationCard({
   recommendation,
   switching,
   onSwitchAlternative,
+  examSprint,
+  sprintActive = false,
+  switchingExamPolicy = false,
+  onSwitchToNormalPolicy,
 }: PrimaryRecommendationCardProps) {
   if (!recommendation) {
     return (
@@ -103,6 +111,25 @@ export function PrimaryRecommendationCard({
         <p className="mt-2 max-w-[68ch] text-[13px] leading-relaxed text-muted">
           {recommendation.reason}
         </p>
+
+        {(sprintActive || examSprint?.sprint_active) && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-row border border-amber/30 bg-amber-soft/75 px-3 py-1.5 text-[12px] text-amber">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Flame size={12} aria-hidden="true" />
+              {examSprint?.message || "考期临近抢救模式"}
+            </span>
+            {onSwitchToNormalPolicy && (
+              <button
+                type="button"
+                disabled={switchingExamPolicy}
+                onClick={onSwitchToNormalPolicy}
+                className="font-medium underline-offset-2 hover:underline disabled:opacity-50"
+              >
+                {switchingExamPolicy ? "切换中…" : "已随考期临近优先真题与薄弱点 · 切回常规"}
+              </button>
+            )}
+          </div>
+        )}
 
         {transition && (
           <motion.div

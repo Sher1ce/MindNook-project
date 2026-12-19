@@ -38,6 +38,9 @@ assert all(hasattr(models, name) for name in models.__all__)
         users web_usage word_example_cache word_reviews writing_submissions writing_tasks
         ai_hint_ledger ai_notes word_goals word_task_completions word_stage_quizzes
         word_plan_days word_learning_sessions knowledge_prerequisites
+        learning_search_items learner_adjustments today_intents
+        learning_signals teaching_suggestions automation_jobs exam_policy_overrides
+        retest_tasks automation_events
     """.split())
 
 

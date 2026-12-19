@@ -198,6 +198,7 @@ export function buildPendingTurn(
 export function normalizeFallbackAssistant(result: SendMessageResponse, usedMode: ResearchMode): ChatMessage {
   return normalizeMessage({
     ...result.assistant_message,
+    micro_lesson_proposal: result.micro_lesson_proposal ?? result.assistant_message.micro_lesson_proposal,
     mode_used: result.assistant_message.mode_used ?? usedMode,
     web_search_used: result.web_search_used ?? result.assistant_message.web_search_used,
     web_search_skipped_reason: result.web_search_skipped_reason !== undefined

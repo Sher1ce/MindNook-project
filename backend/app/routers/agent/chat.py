@@ -222,6 +222,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
         user.client_turn_id = assistant.client_turn_id = body.client_turn_id
         user.turn_digest = digest
         db.add_all([user, assistant])
+        chat_helpers.attach_proposal(db, session, user, assistant)
         session.updated_at = now()
         db.commit()
         return chat_helpers.chat_out(user, assistant, mode_used, wisdom_payload, web_status)
@@ -336,7 +337,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     from ...services.wisdom.wisdom_spine import log_action
     log_action(db, session, w_route)
     db.add_all([user, assistant])
-    db.flush()
+    chat_helpers.attach_proposal(db, session, user, assistant)
     _bind_assistant_artifacts(db, session.user_id, assistant, plan)
     session.updated_at = now()
     db.commit()

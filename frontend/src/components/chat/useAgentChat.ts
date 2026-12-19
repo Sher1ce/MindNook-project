@@ -16,6 +16,7 @@ import type {
 } from "../../api/types";
 import { QUICK_ASK_TITLE } from "../quickAsk/QuickAskContext";
 import { useToast } from "../Toast";
+import { triggerSessionAutoExtract } from "../../utils/sessionAutoExtract";
 import {
   readChatMode,
   readChatWebMode,
@@ -248,7 +249,16 @@ export function useAgentChat() {
 
   const dismissDiagnosis = useCallback(() => { setActiveDiagnosis(null); }, []);
 
+  useEffect(() => () => {
+    const activeId = currentIdRef.current;
+    if (activeId) triggerSessionAutoExtract(activeId, historyRef.current[activeId], "session_end");
+  }, []);
+
   const choose = useCallback(async (session: ChatSession) => {
+    const prevId = currentIdRef.current;
+    if (prevId && prevId !== session.id) {
+      triggerSessionAutoExtract(prevId, historyRef.current[prevId], "session_switch");
+    }
     const cached = historyRef.current[session.id];
     currentIdRef.current = session.id;
     setActiveWisdom(null);

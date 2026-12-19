@@ -43,6 +43,8 @@ def install(conn):
             "gen_status='ready'",
         ),
     ]
+    note = next(item for item in sources if item[0] == "ai_notes")
+    sources = [*sources, ("ai_notes", "ai_draft", *note[2:5], "status='draft' AND json_extract(scope_json,'$.origin')='ai_draft'")]
     for table, kind, subject, title, body, valid in sources:
         project = f"""
             INSERT INTO learning_search_items(id,user_id,source_type,source_id,subject_id,title,body,content_hash)
@@ -72,7 +74,7 @@ def install(conn):
             )
 
 
-def search(db, uid, query, subjects=None):
+def search(db, uid, query, subjects=None, *, include_drafts=False, notes_only=False):
     terms = re.findall(r"[a-zA-Z0-9_]{2,}|[\u3400-\u9fff]{2,}", query[:180])
     tokens = [
         t
@@ -94,6 +96,10 @@ def search(db, uid, query, subjects=None):
             + ",".join(f":s{i}" for i in range(len(subjects)))
             + ")"
         )
+    if notes_only:
+        scope += " AND i.source_type IN ('note','ai_draft')"
+    if not include_drafts:
+        scope += " AND i.source_type!='ai_draft'"
     base = "SELECT i.* FROM learning_search_items i "
     if any(len(t) >= 3 for t in tokens):
         args["q"] = " OR ".join(f'"{t}"' for t in tokens if len(t) >= 3)

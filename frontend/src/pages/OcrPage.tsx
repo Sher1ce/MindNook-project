@@ -4,7 +4,7 @@ import { DomainSubNav, MATERIALS_NAV } from "../components/DomainSubNav";
 import { ClassificationFlow } from "../components/ClassificationFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Copy, ImageUp } from "lucide-react";
+import { Clock, Copy, ImageUp } from "lucide-react";
 import { api, ocrCapabilities, ocrPreview } from "../api/client";
 import type { ChatMessage, Document, OcrCapabilities, OcrMode, OcrPreview, Subject } from "../api/types";
 import { Button } from "../components/Button";
@@ -325,6 +325,19 @@ export function OcrPage() {
           ) : answer && (
             <>
               <MarkdownAnswer key={answer.id} content={answer.content} citations={answer.citations} />
+              {Boolean(
+                answer.auto_retest_scheduled === true
+                || (typeof answer.auto_retest_scheduled === "object" && answer.auto_retest_scheduled && answer.auto_retest_scheduled.scheduled !== false),
+              ) && (
+                <p role="status" className="mt-2.5 inline-flex items-center gap-1.5 text-[12px] text-muted">
+                  <Clock size={12} className="text-jade" aria-hidden="true" />
+                  <span>
+                    {typeof answer.auto_retest_scheduled === "object" && answer.auto_retest_scheduled?.label
+                      ? answer.auto_retest_scheduled.label
+                      : "已自动排入 24h 复测"}
+                  </span>
+                </p>
+              )}
               {askSessionId && (
                 <p className="mt-3">
                   <Link to={`/chat?session=${encodeURIComponent(askSessionId)}`} className="inline-flex min-h-9 items-center text-sm font-medium text-accent underline">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, Check, SlidersHorizontal, X } from "lucide-react";
-import type { HomeGreeting, HomeSubjectItem, TodayIntent, TodayIntentUpdate } from "../../api/types";
+import { CalendarClock, Check, Flame, SlidersHorizontal, X } from "lucide-react";
+import type { ExamPolicyState, HomeGreeting, HomeSubjectItem, TodayIntent, TodayIntentUpdate } from "../../api/types";
 import { BUDGET_OPTIONS } from "../onboarding/onboardingOptions";
 
 interface TodayGreetingBarProps {
@@ -9,6 +9,9 @@ interface TodayGreetingBarProps {
   subjects: HomeSubjectItem[];
   saving: boolean;
   onSaveIntent: (patch: TodayIntentUpdate) => Promise<void>;
+  examSprint?: ExamPolicyState | null;
+  switchingExamPolicy?: boolean;
+  onSwitchToNormalPolicy?: () => void;
 }
 
 const GOAL_PRESETS = [
@@ -30,6 +33,9 @@ export function TodayGreetingBar({
   subjects,
   saving,
   onSaveIntent,
+  examSprint,
+  switchingExamPolicy = false,
+  onSwitchToNormalPolicy,
 }: TodayGreetingBarProps) {
   const [open, setOpen] = useState(false);
   const [subjectId, setSubjectId] = useState<string>(intent.subject_id ?? "");
@@ -73,6 +79,7 @@ export function TodayGreetingBar({
 
   const countdownText = greeting.countdown_label
     ?? (typeof greeting.days_left === "number" ? `距目标 ${greeting.days_left} 天` : null);
+  const sprintActive = examSprint?.sprint_active === true;
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
@@ -87,11 +94,27 @@ export function TodayGreetingBar({
               {countdownText}
             </span>
           )}
+          {sprintActive && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber/30 bg-amber-soft px-2.5 py-0.5 text-[12px] font-medium text-amber">
+              <Flame size={12} aria-hidden="true" />
+              考前抢救模式
+            </span>
+          )}
         </div>
         {(greeting.subtitle || displayGoalLabel(intent.goal)) && (
           <p className="mt-1 text-[13px] text-muted">
             {displayGoalLabel(intent.goal) ? `今日意愿：${displayGoalLabel(intent.goal)}` : greeting.subtitle}
           </p>
+        )}
+        {sprintActive && onSwitchToNormalPolicy && (
+          <button
+            type="button"
+            disabled={switchingExamPolicy}
+            onClick={onSwitchToNormalPolicy}
+            className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-soft/75 px-2.5 py-0.5 text-[12px] text-amber transition-colors hover:bg-amber-soft disabled:opacity-50"
+          >
+            <span>{switchingExamPolicy ? "正在切回常规排序…" : "已随考期临近优先真题与薄弱点 · 切回常规"}</span>
+          </button>
         )}
       </div>
 

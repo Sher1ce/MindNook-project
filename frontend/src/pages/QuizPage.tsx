@@ -1,3 +1,4 @@
+import { RetestFeedback } from "../components/review/RetestFeedback";
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -256,6 +257,7 @@ export function QuizPage({ embedded = false, subjectId }: { embedded?: boolean; 
             running={examRunning} />
           {result ? (
             <Card className="mb-5 text-center">
+            <RetestFeedback result={result} />
               <p className="text-sm text-muted">本次自测得分</p>
               <p className={`num my-3 text-[32px] font-normal tabular-nums ${
                 result.results.length > 0 && result.results.every(item => item.grading_status === "pending")

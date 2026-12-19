@@ -29,3 +29,4 @@ export type * from "./types/checkin";
 export type * from "./types/artifact";
 export type * from "./types/home";
 export type * from "./types/wisdomReport";
+export type * from "./types/automation";

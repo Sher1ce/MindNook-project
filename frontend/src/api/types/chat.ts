@@ -1,6 +1,7 @@
 // 共享类型：chat 域。统一由 ../types（barrel）对外导出，勿直接引用本文件。
 import type { Classification, Document } from "./document";
 import type { WisdomStreamEvent } from "./wisdom";
+import type { AutoRetestScheduled, MicroLessonProposal } from "./automation";
 
 export type SessionScopeMode = "auto" | "selected" | "off" | "pinned" | "library";
 
@@ -377,10 +378,13 @@ export interface ChatMessage {
   /** 回答实际采用的模式（本地发送时记录，或由后端 meta 补全）。 */
   mode_used?: ResearchMode;
   retrieval_snapshot?: RetrievalSnapshot | null;
+  micro_lesson_proposal?: MicroLessonProposal | null;
+  auto_retest_scheduled?: AutoRetestScheduled | boolean | null;
   created_at: string;
 }
 
 export interface SendMessageResponse {
+  micro_lesson_proposal?: MicroLessonProposal | null;
   confirmation_required?: AgentConfirmationRequired | null;
   user_message: ChatMessage;
   assistant_message: ChatMessage;

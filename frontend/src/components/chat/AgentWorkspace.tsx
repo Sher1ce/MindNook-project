@@ -72,10 +72,21 @@ export function AgentWorkspace({
   const quotedText = quotes[sessionId] ?? "";
   const setQuotedText = (text: string) => setQuotes((old) => ({ ...old, [sessionId]: text }));
   const [source, setSource] = useState<{ sessionId: string; messageIndex: number; selectedCitation?: Citation } | null>(null);
+  const [dismissedProposalSessions, setDismissedProposalSessions] = useState<Record<string, boolean>>({});
   const [localRightOpen, setLocalRightOpen] = useState<boolean>(readInitialRightOpen);
   const [canvasTab, setCanvasTab] = useState<RightCanvasTab>(() => (rightSidebar ? "overview" : "sources"));
 
   const displayedMessages = chat.stream ? [...chat.messages, chat.stream.user, chat.stream.assistant] : chat.messages;
+  const activeProposalIndex = !sessionId || dismissedProposalSessions[sessionId]
+    ? -1
+    : displayedMessages.reduce(
+        (found, msg, idx) => (
+          msg.role === "assistant" && msg.micro_lesson_proposal && msg.micro_lesson_proposal.status !== "dismissed"
+            ? idx
+            : found
+        ),
+        -1,
+      );
   const subagentTasks = extractSubagentTasks(displayedMessages, Boolean(chat.stream));
   const effectiveRightOpen = onToggleRight ? rightOpen : localRightOpen;
   const handleToggleRight = onToggleRight ?? (() => {
@@ -273,6 +284,10 @@ export function AgentWorkspace({
                       thoughtDetail={chat.thoughtDetail}
                       canEdit={!chat.sending}
                       excludedIds={chat.current?.excluded_ids}
+                      showMicroLessonProposal={index === activeProposalIndex}
+                      onDismissMicroLessonProposal={() => {
+                        if (sessionId) setDismissedProposalSessions((old) => ({ ...old, [sessionId]: true }));
+                      }}
                     />
                   ))
                 )}

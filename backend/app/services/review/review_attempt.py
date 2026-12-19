@@ -192,7 +192,7 @@ def _record(db, item, question, body, grade, revealed, plan_snapshot):
         action = "explain"
     else:
         action = "spaced_review"
-    return AttemptOut(mastery_changes=changes, next_action=action, correct=grade.correct, next_due_at=item.due_at,
+    return AttemptOut(mastery_transition=getattr(question, "mastery_transition", None), mastery_changes=changes, next_action=action, correct=grade.correct, next_due_at=item.due_at,
                       consecutive_correct=item.consecutive_correct,
                       interval_days=item.interval_days, ease=item.ease, status=item.status,
                       error_cause=error_cause, evidence_recorded=evidence_recorded, independent_count=metadata["independent_count"],

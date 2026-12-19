@@ -1,5 +1,6 @@
 // 共享类型：review 域。统一由 ../types（barrel）对外导出，勿直接引用本文件。
 import type { Option, QuestionType } from "./quiz";
+import type { ReviewMasteryTransition } from "./automation";
 
 export interface ReviewItem {
   subject_id: string | null;
@@ -63,6 +64,7 @@ export interface ReviewAttempt {
   source_document_id?: string | null;
   source_locator?: string | null;
   error_cause?: ReviewErrorCause | string | null;
+  mastery_transition?: ReviewMasteryTransition | null;
 }
 
 export interface Card {

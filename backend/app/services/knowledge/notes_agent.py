@@ -50,7 +50,9 @@ def public_note(note):
     data["example"].pop("answer")
     for item in data["self_check"]:
         item.pop("a")
-    return NoteOut(**{name: getattr(note, name) for name in NoteOut.model_fields if name != "content_json"},
+    return NoteOut(**{name: getattr(note, name) for name in NoteOut.model_fields if name not in {"content_json", "origin", "source_session_id", "source_session_title"}},
+                   origin=note.scope_json.get("origin"), source_session_id=note.scope_json.get("session_id"),
+                   source_session_title=note.scope_json.get("session_title"),
                    content_json=data)
 
 

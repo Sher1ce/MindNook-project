@@ -108,6 +108,12 @@ def guard_assessment(db, scope):
 
 
 def read_sources(db, scope):
+    if scope.chapter_key.startswith("chat:"):
+        key = scope.chapter_key[5:]
+        messages = db.scalars(select(ChatMessage.id).join(ChatSession).where(
+            ChatMessage.user_id == scope.user_id, ChatSession.user_id == scope.user_id,
+            ChatSession.id == key, ChatSession.deleted_at.is_(None)))
+        return [{"source": i, "locator": scope.chapter_key} for i in messages]
     rows = db.execute(select(Chunk, Document).join(Document).where(
         active_chunk(), Chunk.user_id == scope.user_id, Document.user_id == scope.user_id,
         Document.subject_id == scope.subject_id, Document.id.in_(scope.document_ids),

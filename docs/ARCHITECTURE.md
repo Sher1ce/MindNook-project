@@ -136,6 +136,7 @@ P0 安全与预算：工具在独立线程 + 独立会话（`SessionLocal`，不
 | `backend/app/models/domain_assets.py` | 资 | 文档/片段、论文分析/比较、归档与好题 |
 | `backend/app/models/domain_ingest.py` | 入 | 导入章节结构 Chapter；按本次拆分边界单独归入入域 |
 | `backend/app/models/agent_run_models.py` | 聊 | 动作运行、步骤、确认和事件 |
+| `backend/app/models/domain_automation.py` | shared | S3pro 学习自动化 |
 | `backend/app/models/domain_chat.py` | 聊 | 聊天会话、消息及联网额度 |
 
 前端 `frontend/src/pages/SubjectDetailPage.tsx` 及新增 `frontend/src/pages/subject/` 归资域（学科聚合视图）。页面保留同名 export 与操作/弹窗编排；`useSubjectResource.ts`、`useSubjectData.ts` 承载资源加载和记录筛选状态，`ResourceState.tsx` 承载加载/错误状态；`SubjectHeader.tsx`、`SubjectTabs.tsx` 承载统计/操作及 URL 分区。六个 `Subject*Tab.tsx` 分别承载资料、知识点、课程、学习、记录、归档，保留原有跨域组件与 API 调用。知识点继续按 `subject_id` 筛选，原页没有独立筛选控件，本次不新增。
@@ -239,6 +240,9 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 机器读取区每行严格一个项目相对完整路径。类型限 router/service/migration/package，域限教/知/复/资/入/聊/shared。
 
 <!-- architecture-inventory:start -->
+| `backend/app/services/automation.py` | shared | service | S3pro 学习自动化 |
+| `backend/app/routers/automation.py` | shared | router | S3pro 学习自动化 |
+| `backend/app/services/archive_note.py` | shared | service | S3pro 学习自动化 |
 | `backend/app/services/review/quick_review.py` | 复 | service | 首页优先取三项到期复习，未满时才查询记忆弱点；开测复用 SRS |
 | `backend/app/services/review/review_obligation.py` | 复 | service | 复习轮次令牌、到期校验与 R7 同一 SRS 义务标识 |
 | `backend/app/services/review/review_attempt.py` | 复 | service | 复习判分、SRS 排期、证据与跨入口回执的原子提交 |

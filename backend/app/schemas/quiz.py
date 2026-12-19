@@ -180,6 +180,8 @@ class LessonGuidance(Output):
 
 
 class SubmitOut(Output):
+    auto_retest_scheduled: dict | None = None
+    mastery_transition: dict | None = None
     quiz_id: str
     score: float
     correct_count: int

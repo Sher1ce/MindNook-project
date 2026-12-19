@@ -1,4 +1,5 @@
 // 共享类型：home / onboarding / today-intent 域（R2 契约）。统一由 ../types（barrel）对外导出。
+import type { HomeAutomationSummary } from "./automation";
 
 export type OnboardingState = "pending" | "completed" | "skipped";
 
@@ -66,6 +67,7 @@ export interface TodayIntent {
   goal?: string | null;
   daily_budget_minutes: number;
   mode?: string | null;
+  ranking_mode?: "normal" | "exam_sprint" | string | null;
   updated_at?: string | null;
 }
 
@@ -74,6 +76,7 @@ export interface TodayIntentUpdate {
   goal?: string | null;
   daily_budget_minutes?: number;
   mode?: string | null;
+  ranking_mode?: "normal" | "exam_sprint" | string | null;
 }
 
 export interface MasteryTransition {
@@ -167,5 +170,7 @@ export interface HomePayload {
   subjects: HomeSubjectItem[];
   courses: HomeCourseCard[];
   tool_order: string[];
+  automation?: HomeAutomationSummary | null;
+  pending_auto_draft_count?: number;
   degraded?: boolean;
 }

@@ -18,7 +18,12 @@ import { DualTrackSubjectGrid } from "../components/courses/DualTrackSubjectGrid
 import { useToast } from "../components/Toast";
 import { courseErrorMessage } from "../utils/courses";
 
+import { CourseSpecConfirmCard } from "../components/chat/CourseSpecConfirmCard";
+import { useSearchParams } from "react-router-dom";
+
 export function CoursesPage() {
+  const [query] = useSearchParams();
+  const draftId = query.get("draft");
   const toast = useToast();
   const navigate = useNavigate();
   const [courses, setCourses] = useState<Course[]>([]);
@@ -102,6 +107,7 @@ export function CoursesPage() {
         primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
       />
 
+      {draftId && <CourseSpecConfirmCard key={draftId} draftId={draftId} />}
       <DualTrackSubjectGrid />
 
       {pending && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-right-pane px-4 py-3">

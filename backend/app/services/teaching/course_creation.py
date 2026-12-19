@@ -59,7 +59,7 @@ def _write_outline(db, body, spec, user_id, title, goal, document_ids, original_
         mode = "grounded" if document_ids else "general"
         course = Course(
             user_id=user_id, request_id=body.request_id, engine_version=4, generation_version=1,
-            course_spec=spec.model_dump(), title=title or outline.title, description=outline.description,
+            course_spec=spec.model_dump(), duration_minutes=spec.duration_minutes, title=title or outline.title, description=outline.description,
             subject_id=body.subject_id, source_document_ids=document_ids, goal=goal or None,
             total_lessons=count, status="draft", grounding_mode=mode,
             bootstrap_meta={**({"degraded": True, "partial_fallback": True} if degraded else {}),
@@ -69,7 +69,7 @@ def _write_outline(db, body, spec, user_id, title, goal, document_ids, original_
         )
         db.add(course)
         db.flush()
-        minutes = courses.lesson_minutes(spec.duration_hours, count)
+        minutes = spec.duration_minutes or courses.lesson_minutes(spec.duration_hours, count)
         db.add_all([
             CourseLesson(
                 user_id=user_id, course_id=course.id, order_index=index, title=lesson.title,

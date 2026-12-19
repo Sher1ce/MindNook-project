@@ -7,6 +7,7 @@ import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { Modal } from "../components/Modal";
+import { AutoDraftBadgeActions } from "../components/notes/AutoDraftBadgeActions";
 import { NoteStructured } from "../components/notes/NoteStructured";
 import { PageHeader } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
@@ -172,6 +173,11 @@ export function NoteDetailPage() {
               </button>
             )}
           </div>
+          <AutoDraftBadgeActions
+            note={note}
+            onConfirmed={(saved) => setNote(saved)}
+            onDeleted={() => navigate("/notes/archive")}
+          />
           <NoteStructured note={note} />
         </div>
       )}

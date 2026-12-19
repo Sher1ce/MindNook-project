@@ -1,3 +1,4 @@
+import { RetestFeedback } from "./review/RetestFeedback";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { Quiz, QuizResult } from "../api/types";
@@ -79,6 +80,7 @@ export function LessonQuiz({
 
         {result ? (
           <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-row bg-surface px-4 py-3">
+            <RetestFeedback result={result} />
             <p className="num text-2xl font-normal text-text">
               {allPending ? "待人工判分" : <>{result.score}<span className="ml-1 text-sm text-muted">分</span></>}
             </p>

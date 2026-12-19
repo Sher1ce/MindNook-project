@@ -1,11 +1,13 @@
 import { memo, useLayoutEffect, useMemo, useRef, type ComponentProps } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { Clock } from "lucide-react";
 import { ChatMessageItem as MessageBody } from "../ChatMessageItem";
 import { CanvasPreviewContext } from "../viz/CanvasPreviewContext";
 import { type ChatMessage, type Citation } from "../../api/types";
 import { AppRouteCard, normalizeAppRoute } from "./AppRouteCard";
 import { CourseLaunchCard, courseLaunchPath } from "./CourseLaunchCard";
 import { CourseSpecConfirmCard } from "./CourseSpecConfirmCard";
+import { MicroLessonProposalCard } from "./MicroLessonProposalCard";
 import { RetrievalSourceBar } from "./RetrievalSourceBar";
 import { RunActionCard } from "./RunActionCard";
 import { uiSpring } from "./motion";
@@ -74,13 +76,15 @@ function extractRouteCards(message: ChatMessage): RouteCardItem[] {
 }
 
 export const ChatMessageItem = memo(function ChatMessageItem({
-  actions, index, canRecall, canEdit, excludedIds, ...props
+  actions, index, canRecall, canEdit, excludedIds, showMicroLessonProposal = false, onDismissMicroLessonProposal, ...props
 }: Omit<MessageProps, keyof TurnActions | "onOpenCitation"> & {
   actions: TurnActions;
   index: number;
   canRecall: boolean;
   canEdit: boolean;
   excludedIds?: string[];
+  showMicroLessonProposal?: boolean;
+  onDismissMicroLessonProposal?: () => void;
 }) {
   const { actionsDisabled, streaming, message, question } = props;
   const reduceMotion = useReducedMotion();
@@ -139,6 +143,26 @@ export const ChatMessageItem = memo(function ChatMessageItem({
             ? <CourseLaunchCard key={card.path} to={card.path} title={card.title} />
             : <AppRouteCard key={card.path} to={card.path} title={card.title} />)}
         </div>
+      )}
+      {message.role === "assistant" && !streaming && showMicroLessonProposal && message.micro_lesson_proposal && (
+        <MicroLessonProposalCard
+          proposal={message.micro_lesson_proposal}
+          disabled={actionsDisabled}
+          onDismiss={onDismissMicroLessonProposal}
+        />
+      )}
+      {message.role === "assistant" && !streaming && Boolean(
+        message.auto_retest_scheduled === true
+        || (typeof message.auto_retest_scheduled === "object" && message.auto_retest_scheduled && message.auto_retest_scheduled.scheduled !== false),
+      ) && (
+        <p role="status" className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-muted">
+          <Clock size={12} className="text-jade" aria-hidden="true" />
+          <span>
+            {typeof message.auto_retest_scheduled === "object" && message.auto_retest_scheduled?.label
+              ? message.auto_retest_scheduled.label
+              : "已自动排入 24h 复测"}
+          </span>
+        </p>
       )}
     </motion.div>
   );

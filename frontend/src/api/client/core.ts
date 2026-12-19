@@ -18,11 +18,9 @@ import type {
   WisdomMicroCheckPublic,
   WisdomStreamEvent,
 } from "../types";
-
 export class ApiError extends Error {
   public code?: string | null;
   public payload?: unknown;
-
   constructor(
     public detail: string,
     public status: number,
@@ -34,16 +32,13 @@ export class ApiError extends Error {
     this.payload = options?.payload;
   }
 }
-
 const unauthorizedListeners = new Set<() => void>();
-
 export function onUnauthorized(listener: () => void): () => void {
   unauthorizedListeners.add(listener);
   return () => {
     unauthorizedListeners.delete(listener);
   };
 }
-
 function notifyUnauthorized(path: string, status: number): void {
   if (status === 401 && !path.startsWith("/auth/")) {
     unauthorizedListeners.forEach((listener) => listener());
@@ -135,6 +130,7 @@ export class StreamUnsupportedError extends Error {
 }
 
 export interface ChatStreamResult {
+  micro_lesson_proposal?: import("../types/automation").MicroLessonProposal;
   content: string;
   citations: Citation[];
   web_citations: WebCitation[];
@@ -519,6 +515,10 @@ export async function consumeEventStream(
           throw new ApiError("服务响应异常：缺少完整回答的消息编号。", 200);
         }
         result.done = true;
+        const proposal = asRecord(data.micro_lesson_proposal);
+        if (typeof proposal?.id === "string" && typeof proposal.title === "string") {
+          result.micro_lesson_proposal = { id: proposal.id, title: proposal.title };
+        }
         result.message_id = typeof data.message_id === "string" ? data.message_id : null;
         result.user_message_id = typeof data.user_message_id === "string" ? data.user_message_id : null;
         result.session_title = typeof data.session_title === "string" && data.session_title.trim() ? data.session_title : undefined;

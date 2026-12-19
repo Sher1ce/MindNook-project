@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException
 from . import db
 from .config import BUNDLE_DIR, get_settings
 from .llm import LLMError, LLMNotConfigured
+from .routers.automation import router as automation_router
 from .routers.knowledge.cards import router as cards
 from .routers.agent.runs import router as runs_router
 from .routers.agent.ai import router as ai
@@ -190,6 +191,7 @@ def create_app(dist_dir=None) -> FastAPI:
                    analogies, retention, notes, teaching_sessions, mastery, categories, curation,
                    data_portability, memories, wisdom, workspace, auth, feedback):
         application.include_router(router, prefix="/api")
+    application.include_router(automation_router, prefix="/api")
     application.include_router(checkin)
 
     @application.exception_handler(HTTPException)

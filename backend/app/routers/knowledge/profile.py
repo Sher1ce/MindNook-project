@@ -76,6 +76,8 @@ def home(
     result["active_weaknesses"] = LearningDecisionService(
         db, subject_id or result["today_intent"]["subject_id"]
     ).active_weaknesses
+    from ...services.automation import dashboard
+    result["automation"] = dashboard(db, subject_id or result["today_intent"]["subject_id"], len(result["active_weaknesses"]))
     return result
 
 

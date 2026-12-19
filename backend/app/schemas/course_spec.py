@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_serializer, model_validator
 
 Preference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -34,12 +34,15 @@ class CourseSpecInput(BaseModel):
     goal_type: Preference | None = None
     teaching_style: Preference | None = None
     pace: Pace | None = None
-    target_lessons: int | None = Field(default=None, ge=MIN_COURSE_LESSONS, le=MAX_COURSE_LESSONS, strict=True)
+    target_lessons: int | None = Field(default=None, ge=1, le=MAX_COURSE_LESSONS, strict=True)
+    duration_minutes: Literal[15] | None = None
     duration_hours: int | None = Field(default=None, ge=1, le=40, strict=True)
     focus_constraints: CourseFocus = Field(default_factory=CourseFocus)
 
     @model_validator(mode="after")
     def validate_pace(self):
+        if self.target_lessons == 2 or (self.target_lessons == 1) != (self.duration_minutes == 15) or (self.duration_minutes and self.pace == "adaptive"):
+            raise ValueError("单课仅限15分钟微课")
         if self.pace in PACE_LESSONS and self.target_lessons not in (None, PACE_LESSONS[self.pace]):
             raise ValueError("target_lessons 与所选进度预设不一致")
         if self.pace == "custom" and self.target_lessons is None:
@@ -52,9 +55,17 @@ class CourseSpec(BaseModel):
     goal_type: Preference
     teaching_style: Preference
     pace: Pace
-    target_lessons: int = Field(ge=MIN_COURSE_LESSONS, le=MAX_COURSE_LESSONS)
+    target_lessons: int = Field(ge=1, le=MAX_COURSE_LESSONS)
+    duration_minutes: Literal[15] | None = None
     duration_hours: int = Field(ge=1, le=40)
     focus_constraints: CourseFocus
+
+    @model_serializer(mode="wrap")
+    def legacy_shape(self, handler):
+        result = handler(self)
+        if self.duration_minutes is None:
+            result.pop("duration_minutes", None)
+        return result
 
 
 class CourseSpecDraftOut(BaseModel):
@@ -88,6 +99,6 @@ def normalize_spec(value: CourseSpecInput | None, *, learner_level: str | None, 
         learner_level=value.learner_level or (learner_level or "").strip() or "零基础",
         goal_type=value.goal_type or "快速上手实操",
         teaching_style=value.teaching_style or "实战带练",
-        pace=pace, target_lessons=target, duration_hours=value.duration_hours or duration_hours,
+        pace=pace, duration_minutes=value.duration_minutes, target_lessons=target, duration_hours=value.duration_hours or duration_hours,
         focus_constraints=value.focus_constraints,
     )

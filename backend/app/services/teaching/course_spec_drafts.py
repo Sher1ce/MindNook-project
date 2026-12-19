@@ -76,7 +76,7 @@ def prepare(db, *, session_id, turn_key, title, goal, subject_id, document_ids, 
     db.add(CourseSpecDraft(
         id=identifier, user_id=user_id, session_id=session_id, turn_key=turn_key, title=title, goal=goal,
         subject_id=subject_id, document_ids=document_ids, allowed_document_ids=allowed_ids,
-        preferences=preferences.model_dump(exclude_none=True), expires_at=stamp + DRAFT_LIFETIME,
+        duration_minutes=preferences.duration_minutes, preferences=preferences.model_dump(exclude_none=True), expires_at=stamp + DRAFT_LIFETIME,
     ))
     db.commit()
     return identifier
