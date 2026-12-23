@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Flame, ShieldAlert, Target } from "lucide-react";
 import type { HomeProfileSummary } from "../../api/types";
+import { CountUpNumber } from "../ui/MotionPrimitives";
 
 interface ProfileSummaryCardProps {
   summary: HomeProfileSummary;
@@ -57,27 +58,27 @@ export function ProfileSummaryCard({ summary }: ProfileSummaryCardProps) {
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             <Link
               to="/practice?tab=review"
-              className="flex flex-col rounded-row border border-line bg-ground px-2.5 py-2 transition-colors hover:border-cinnabar/50"
+              className="mn-card-lift mn-press flex flex-col rounded-row border border-line bg-ground px-2.5 py-2 hover:border-cinnabar/50"
             >
               <span className="inline-flex items-center gap-1 text-[11px] text-muted">
                 <ShieldAlert size={11} className="text-cinnabar" aria-hidden="true" />
                 到期复测
               </span>
               <span className="num mt-1 inline-flex w-fit items-center rounded-full bg-cinnabar-soft px-2 py-0.5 text-[12px] font-semibold text-cinnabar">
-                {evidence.due_retest_count} 项
+                <CountUpNumber value={evidence.due_retest_count} suffix=" 项" />
               </span>
             </Link>
 
             <Link
               to="/report"
-              className="flex flex-col rounded-row border border-line bg-ground px-2.5 py-2 transition-colors hover:border-jade/50"
+              className="mn-card-lift mn-press flex flex-col rounded-row border border-line bg-ground px-2.5 py-2 hover:border-jade/50"
             >
               <span className="inline-flex items-center gap-1 text-[11px] text-muted">
                 <CheckCircle2 size={11} className="text-jade" aria-hidden="true" />
                 近期跃迁
               </span>
               <span className="num mt-1 inline-flex w-fit items-center rounded-full bg-jade-soft px-2 py-0.5 text-[12px] font-semibold text-jade">
-                {evidence.recent_promotion_count} 项
+                <CountUpNumber value={evidence.recent_promotion_count} suffix=" 项" />
               </span>
             </Link>
           </div>

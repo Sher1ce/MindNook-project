@@ -3,6 +3,8 @@ import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearch
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
 import { DesktopTitleBar } from "./components/DesktopTitleBar";
+import { LaunchSplash } from "./components/LaunchSplash";
+import { ScratchpadDrawer } from "./components/ScratchpadDrawer";
 import { RouteFallback } from "./components/RouteFallback";
 import { EmptyState } from "./components/EmptyState";
 import { Button } from "./components/Button";
@@ -52,7 +54,11 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [searchHelp, setSearchHelp] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const { setOpen: setQuickAskOpen, toggle: toggleQuickAsk } = useQuickAsk();
+  const toggleScratchpad = useCallback(() => {
+    setScratchpadOpen((prev) => !prev);
+  }, []);
   const openSearch = useCallback((help = false) => {
     setQuickAskOpen(false);
     setSearchHelp(help);
@@ -64,8 +70,18 @@ export function App() {
   useLayoutEffect(() => {
     if (loading || (authEnabled && !authenticated)) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.altKey) return;
+      if (event.isComposing) return;
       const key = event.key.toLowerCase();
+      if (
+        ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "s")
+        || (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "n")
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat) toggleScratchpad();
+        return;
+      }
+      if (event.altKey) return;
       if ((event.ctrlKey || event.metaKey) && (key === "k" || (key === "j" && !event.shiftKey))) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -86,11 +102,12 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [loading, authEnabled, authenticated, navigate, openSearch, toggleQuickAsk]);
+  }, [loading, authEnabled, authenticated, navigate, openSearch, toggleQuickAsk, toggleScratchpad]);
 
   if (loading) {
     return (
       <>
+        <LaunchSplash />
         <DesktopTitleBar />
         <div className="flex min-h-dvh items-center justify-center bg-transparent pt-[var(--desktop-titlebar-height)] text-sm text-muted">
           <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
@@ -101,6 +118,7 @@ export function App() {
   if (statusError) {
     return (
       <>
+        <LaunchSplash />
         <DesktopTitleBar />
         <div className="flex min-h-dvh items-center justify-center bg-transparent px-4 pt-[var(--desktop-titlebar-height)]">
           <EmptyState
@@ -115,6 +133,7 @@ export function App() {
   if (authEnabled && !authenticated) {
     return (
       <>
+        <LaunchSplash />
         <DesktopTitleBar />
         <Suspense
           fallback={
@@ -131,7 +150,16 @@ export function App() {
 
   return (
     <OnboardingProvider>
-    <DesktopTitleBar />
+    <LaunchSplash />
+    <DesktopTitleBar
+      showTools
+      scratchpadOpen={scratchpadOpen}
+      onToggleScratchpad={toggleScratchpad}
+    />
+    <ScratchpadDrawer
+      open={scratchpadOpen}
+      onClose={() => setScratchpadOpen(false)}
+    />
     <NativeShareSheet />
     {searchOpen && (
       <Suspense fallback={null}>
@@ -139,7 +167,7 @@ export function App() {
       </Suspense>
     )}
     <Routes location={backgroundLocation ?? location}>
-      <Route element={<Layout onSearch={openSearch} />}>
+      <Route element={<Layout onSearch={openSearch} scratchpadOpen={scratchpadOpen} onToggleScratchpad={toggleScratchpad} />}>
         <Route index element={<HomePage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="library/document/:documentId" element={<DocumentDetailPage />} />

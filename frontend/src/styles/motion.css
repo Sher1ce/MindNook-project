@@ -1,40 +1,269 @@
-/* Lively, 60fps compositor-only motion tokens & interaction helpers. */
+/* MindNook Plus 2.0 Motion Foundation — 60fps Compositor-Only (transform / opacity / clip-path)
+ * Layer 1: Timing & easing tokens
+ * Layer 2: Micro-interactions & surfaces (.mn-press, .mn-card-lift)
+ * Layer 3: Entrance, stagger, collapse, overlay & message choreography
+ * Layer 4: Skeleton shimmer & launch splash (paper warm mist vs. night quiet ink)
+ */
+
 :root {
-  --dur-fast: 140ms;
-  --dur-base: 200ms;
+  --dur-micro: 110ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
   --dur-slow: 320ms;
+
   --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-soft: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring-pop: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
   --tint-accent-soft: color-mix(in srgb, var(--accent) 10%, var(--ground));
   --tint-positive-soft: color-mix(in srgb, var(--status-positive, #427456) 10%, var(--ground));
   --tint-warning-soft: color-mix(in srgb, var(--status-warning, #89652b) 10%, var(--ground));
 }
 
+/* ── Layer 2: Tactile press & quiet card lift ────────────────────────────────── */
 .mn-press {
   transition:
-    transform var(--dur-fast) var(--ease-snappy),
+    transform var(--dur-micro) var(--ease-snappy),
     opacity var(--dur-fast) ease,
     background-color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease;
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
 }
 
-.mn-press:active:not(:disabled) {
-  transform: scale(0.985);
+.mn-press:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.975);
 }
 
 .mn-card-lift {
   transition:
     transform var(--dur-base) var(--ease-snappy),
-    box-shadow var(--dur-base) ease,
-    border-color var(--dur-base) ease;
+    box-shadow var(--dur-base) var(--ease-snappy),
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .mn-card-lift:hover {
     transform: translateY(-1.5px);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
     box-shadow: var(--shadow-float);
   }
 }
 
+/* ── Layer 3: Page enter, stagger, collapse, overlays & messages ─────────────── */
+.mn-page-enter {
+  animation: mn-page-enter-in var(--dur-base) var(--ease-snappy) backwards;
+}
+
+@keyframes mn-page-enter-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Stagger: +32ms per item, capped at 220ms. */
+.mn-stagger > * {
+  animation: mn-stagger-in var(--dur-base) var(--ease-snappy) backwards;
+  animation-delay: min(calc(var(--mn-stagger-index, 0) * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms));
+}
+
+.mn-stagger > :nth-child(1) { animation-delay: 0ms; }
+.mn-stagger > :nth-child(2) { animation-delay: min(calc(1 * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms)); }
+.mn-stagger > :nth-child(3) { animation-delay: min(calc(2 * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms)); }
+.mn-stagger > :nth-child(4) { animation-delay: min(calc(3 * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms)); }
+.mn-stagger > :nth-child(5) { animation-delay: min(calc(4 * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms)); }
+.mn-stagger > :nth-child(6) { animation-delay: min(calc(5 * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms)); }
+.mn-stagger > :nth-child(7) { animation-delay: min(calc(6 * var(--mn-stagger-step, 32ms)), var(--mn-stagger-max, 220ms)); }
+.mn-stagger > :nth-child(n+8) { animation-delay: var(--mn-stagger-max, 220ms); }
+
+@keyframes mn-stagger-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Smooth collapse via CSS grid rows (no height/max-height jank). */
+.mn-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-spring-soft),
+    opacity var(--dur-fast) var(--ease-snappy);
+}
+
+.mn-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.mn-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Modal / Popover / Drawer / Toast / Message */
+.mn-modal-backdrop {
+  animation: mn-fade-in var(--dur-fast) var(--ease-snappy) both;
+}
+
+dialog.mn-modal-pop::backdrop {
+  animation: mn-fade-in var(--dur-fast) var(--ease-snappy) both;
+}
+
+.mn-modal-pop {
+  animation: mn-modal-pop-in var(--dur-base) var(--ease-spring-pop) both;
+}
+
+@keyframes mn-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes mn-modal-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.972);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mn-drawer-right {
+  animation: mn-drawer-right-in var(--dur-slow) var(--ease-spring-soft) both;
+}
+
+@keyframes mn-drawer-right-in {
+  from {
+    opacity: 0.72;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mn-toast-slide {
+  animation: mn-toast-slide-in var(--dur-base) var(--ease-spring-soft) both;
+}
+
+@keyframes mn-toast-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mn-msg-enter {
+  animation: mn-msg-enter-in var(--dur-base) var(--ease-snappy) backwards;
+}
+
+@keyframes mn-msg-enter-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* ── Layer 4: Skeleton shimmer (warm paper sweep / ultra-subtle dark ink) ─────── */
+.mn-skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.mn-skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    96deg,
+    transparent 0%,
+    rgba(255, 253, 248, 0.56) 48%,
+    transparent 100%
+  );
+  animation: mn-shimmer-sweep 1.55s var(--ease-snappy) infinite;
+}
+
+:root[data-theme="night"] .mn-skeleton-shimmer::after {
+  background: linear-gradient(
+    96deg,
+    transparent 0%,
+    rgba(242, 240, 234, 0.042) 48%,
+    transparent 100%
+  );
+  animation-duration: 2.1s;
+}
+
+@keyframes mn-shimmer-sweep {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(100%, 0, 0); }
+}
+
+/* Launch splash breathing & fade-out */
+.mn-splash-mark {
+  animation: mn-splash-mark-in 480ms var(--ease-spring-soft) both;
+}
+
+.mn-splash-wordmark {
+  animation: mn-splash-word-in 520ms var(--ease-snappy) 90ms both;
+}
+
+.mn-splash-exit {
+  opacity: 0;
+  transform: scale(1.012);
+  transition:
+    opacity var(--dur-slow) var(--ease-exit),
+    transform var(--dur-slow) var(--ease-exit);
+}
+
+@keyframes mn-splash-mark-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mn-splash-word-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* ── Legacy helpers retained for compatibility ───────────────────────────────── */
 .mn-reveal {
   animation: mn-reveal-in var(--dur-base) var(--ease-snappy) backwards;
 }
@@ -51,7 +280,7 @@
 }
 
 .mn-check-pop {
-  animation: mn-check-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: mn-check-pop 240ms var(--ease-spring-pop) both;
 }
 
 @keyframes mn-check-pop {
@@ -70,31 +299,8 @@
 }
 
 @keyframes mn-skeleton-pulse {
-  0%, 100% {
-    opacity: 0.95;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (hover: none) {
-  .mn-touch-visible {
-    opacity: 1 !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mn-press:active:not(:disabled),
-  .mn-card-lift:hover {
-    transform: none;
-  }
-  .mn-reveal,
-  .mn-check-pop,
-  .mn-skeleton,
-  .mn-canvas-zoomed {
-    animation: none !important;
-  }
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.45; }
 }
 
 .mn-canvas-zoomed {
@@ -109,5 +315,47 @@
   to {
     opacity: 1;
     clip-path: inset(0% round var(--radius-panel, 12px));
+  }
+}
+
+@media (hover: none) {
+  .mn-touch-visible {
+    opacity: 1 !important;
+  }
+}
+
+/* ── Reduced motion: disable transforms, keyframes & shimmer globally ────────── */
+@media (prefers-reduced-motion: reduce) {
+  .mn-press,
+  .mn-card-lift,
+  .mn-collapse,
+  .mn-splash-exit {
+    transition: none !important;
+  }
+  .mn-press:active:not(:disabled):not([aria-disabled="true"]),
+  .mn-card-lift:hover,
+  .mn-splash-exit {
+    transform: none !important;
+  }
+  .mn-page-enter,
+  .mn-stagger > *,
+  .mn-modal-backdrop,
+  .mn-modal-pop,
+  dialog.mn-modal-pop::backdrop,
+  .mn-drawer-right,
+  .mn-toast-slide,
+  .mn-msg-enter,
+  .mn-splash-mark,
+  .mn-splash-wordmark,
+  .mn-reveal,
+  .mn-check-pop,
+  .mn-skeleton,
+  .mn-canvas-zoomed {
+    animation: none !important;
+    transform: none !important;
+  }
+  .mn-skeleton-shimmer::after {
+    animation: none !important;
+    display: none !important;
   }
 }

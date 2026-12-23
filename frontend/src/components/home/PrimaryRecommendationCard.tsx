@@ -63,14 +63,14 @@ export function PrimaryRecommendationCard({
         <div className="mt-5 flex flex-wrap items-center gap-2.5">
           <Link
             to="/library"
-            className="button-primary inline-flex h-9 items-center gap-1.5 rounded-control px-4 text-[13px] font-medium"
+            className="mn-press button-primary inline-flex h-9 items-center gap-1.5 rounded-control px-4 text-[13px] font-medium"
           >
             上传课件资料
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
           <Link
             to="/onboarding"
-            className="button-secondary inline-flex h-9 items-center rounded-control px-3.5 text-[13px]"
+            className="mn-press button-secondary inline-flex h-9 items-center rounded-control px-3.5 text-[13px]"
           >
             完善学习画像
           </Link>
@@ -85,7 +85,7 @@ export function PrimaryRecommendationCard({
   return (
     <section
       aria-label="AI 今日首要建议"
-      className="flex flex-col justify-between rounded-panel border-[1.5px] border-accent bg-ground p-5 transition-transform duration-200 hover:-translate-y-[1px] lg:col-span-2"
+      className="mn-card-lift flex flex-col justify-between rounded-panel border-[1.5px] border-accent bg-ground p-5 lg:col-span-2"
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -159,7 +159,7 @@ export function PrimaryRecommendationCard({
       <div className="mt-5 flex flex-wrap items-center gap-2.5 pt-1">
         <Link
           to={recommendation.action_href}
-          className="button-primary inline-flex h-9 items-center gap-1.5 rounded-control px-4 text-[13px] font-medium"
+          className="mn-press button-primary inline-flex h-9 items-center gap-1.5 rounded-control px-4 text-[13px] font-medium"
         >
           <span>{recommendation.action_label}</span>
           <ArrowRight size={14} aria-hidden="true" />
@@ -169,7 +169,7 @@ export function PrimaryRecommendationCard({
           type="button"
           disabled={switching}
           onClick={onSwitchAlternative}
-          className="button-secondary inline-flex h-9 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium disabled:opacity-50"
+          className="mn-press button-secondary inline-flex h-9 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium disabled:opacity-50"
         >
           <RefreshCw size={13} className={switching ? "animate-spin" : ""} aria-hidden="true" />
           <span>换个安排</span>
@@ -177,7 +177,7 @@ export function PrimaryRecommendationCard({
 
         <Link
           to={chatHref}
-          className="inline-flex h-9 items-center gap-1 rounded-control px-2.5 text-[13px] text-muted transition-colors hover:bg-surface hover:text-text"
+          className="mn-press inline-flex h-9 items-center gap-1 rounded-control px-2.5 text-[13px] text-muted transition-colors hover:bg-surface hover:text-text"
         >
           <HelpCircle size={13} aria-hidden="true" />
           <span>问导师为什么?</span>

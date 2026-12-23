@@ -16,6 +16,16 @@ import time
 import urllib.request
 import webbrowser
 
+from desktop_win32 import (
+    DEFAULT_WINDOW_TITLE,
+    SingleInstanceGuard,
+    TrayController,
+    bring_window_to_front,
+    is_window_foreground,
+    is_window_iconic,
+    is_window_visible,
+)
+
 
 _WIN_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 _WIN_DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19
@@ -177,18 +187,29 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     _redirect_windowed_stdio(ROOT_DIR / "logs")
-    port = find_free_port(args.host, args.port)
-    base_url = f"http://{args.host}:{port}"
 
-    app = create_app(dist_dir=BUNDLE_DIR / "frontend" / "dist")
-    config = uvicorn.Config(app, host=args.host, port=port, log_level="warning", log_config=None)
-    server = uvicorn.Server(config)
-    server.install_signal_handlers = lambda: None
+    guard: SingleInstanceGuard | None = None
+    if not args.smoke_test and not args.browser:
+        guard = SingleInstanceGuard(window_title=DEFAULT_WINDOW_TITLE)
+        if not guard.is_primary:
+            return 0
 
-    thread = threading.Thread(target=server.run, name="ai-learner-backend", daemon=True)
-    thread.start()
+    server: uvicorn.Server | None = None
+    thread: threading.Thread | None = None
+    tray: TrayController | None = None
 
     try:
+        port = find_free_port(args.host, args.port)
+        base_url = f"http://{args.host}:{port}"
+
+        app = create_app(dist_dir=BUNDLE_DIR / "frontend" / "dist")
+        config = uvicorn.Config(app, host=args.host, port=port, log_level="warning", log_config=None)
+        server = uvicorn.Server(config)
+        server.install_signal_handlers = lambda: None
+
+        thread = threading.Thread(target=server.run, name="ai-learner-backend", daemon=True)
+        thread.start()
+
         if not wait_for_server(base_url):
             raise RuntimeError(f"本地后端服务启动超时：{base_url}")
 
@@ -204,6 +225,37 @@ def main(argv: list[str] | None = None) -> int:
             webview = None
 
         if webview is not None:
+            allow_exit = False
+            hidden_to_tray = False
+
+            def _should_hide_on_close() -> bool:
+                return (not allow_exit) and (tray is not None and tray.is_running)
+
+            def _hide_main_window(win: object) -> None:
+                nonlocal hidden_to_tray
+                hidden_to_tray = True
+                try:
+                    win.hide()  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+
+            def _show_main_window(win: object, theme: str) -> None:
+                nonlocal hidden_to_tray
+                hidden_to_tray = False
+                try:
+                    win.show()  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+                hwnd = _get_windows_hwnd(win)
+                if hwnd and is_window_iconic(hwnd):
+                    try:
+                        win.restore()  # type: ignore[attr-defined]
+                    except Exception:
+                        pass
+                if hwnd:
+                    bring_window_to_front(hwnd)
+                _apply_windows_dwm_attributes(win, theme)
+
             class _DesktopApi:
                 """桌面端 JS 桥接能力：绕过 WebView2 对 blob 下载的拦截，并提供无边框窗口控制与主题同步。"""
 
@@ -278,6 +330,9 @@ def main(argv: list[str] | None = None) -> int:
                     win = self._resolve_window()
                     if win is None:
                         return {"ok": False}
+                    if _should_hide_on_close():
+                        _hide_main_window(win)
+                        return {"ok": True, "hidden": True}
                     win.destroy()
                     return {"ok": True}
 
@@ -298,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
             desktop_api = _DesktopApi()
             icon_path = BUNDLE_DIR / "backend" / "app" / "assets" / "icon.ico"
             window = webview.create_window(
-                "MindNook · 智能学习助手",
+                DEFAULT_WINDOW_TITLE,
                 base_url,
                 width=1360,
                 height=860,
@@ -311,10 +366,52 @@ def main(argv: list[str] | None = None) -> int:
             )
             desktop_api.attach_window(window)
 
+            def _on_tray_show() -> None:
+                _show_main_window(window, desktop_api._theme)
+
+            def _on_tray_toggle() -> None:
+                hwnd = _get_windows_hwnd(window)
+                if hidden_to_tray or (hwnd and (not is_window_visible(hwnd) or is_window_iconic(hwnd))):
+                    _show_main_window(window, desktop_api._theme)
+                elif hwnd and is_window_foreground(hwnd):
+                    _hide_main_window(window)
+                else:
+                    _show_main_window(window, desktop_api._theme)
+
+            def _on_tray_quit() -> None:
+                nonlocal allow_exit
+                allow_exit = True
+                if tray is not None:
+                    tray.stop()
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+
+            tray = TrayController(
+                icon_path=icon_path if icon_path.exists() else None,
+                on_show=_on_tray_show,
+                on_toggle=_on_tray_toggle,
+                on_quit=_on_tray_quit,
+            )
+
+            def _on_shown() -> None:
+                _apply_windows_dwm_attributes(window, desktop_api._theme)
+                if tray is not None:
+                    tray.start()
+
+            def _on_closing() -> bool:
+                if _should_hide_on_close():
+                    _hide_main_window(window)
+                    return False
+                return True
+
             events = getattr(window, "events", None)
             if events is not None:
                 if hasattr(events, "shown"):
-                    events.shown += lambda: _apply_windows_dwm_attributes(window, desktop_api._theme)
+                    events.shown += _on_shown
+                if hasattr(events, "closing"):
+                    events.closing += _on_closing
                 if hasattr(events, "maximized"):
                     events.maximized += lambda: setattr(desktop_api, "_maximized", True)
                 if hasattr(events, "restored"):
@@ -329,8 +426,14 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
-        server.should_exit = True
-        thread.join(timeout=5.0)
+        if tray is not None:
+            tray.stop()
+        if server is not None:
+            server.should_exit = True
+        if thread is not None:
+            thread.join(timeout=5.0)
+        if guard is not None:
+            guard.release()
 
 
 if __name__ == "__main__":

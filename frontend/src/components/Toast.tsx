@@ -75,7 +75,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             role={item.kind === "error" ? "alert" : "status"}
             key={item.id}
-            className="pointer-events-auto flex items-start gap-3 rounded-row border border-line bg-ground p-3.5 text-sm text-text shadow-float animate-toast-in"
+            className="mn-toast-slide pointer-events-auto flex items-start gap-3 rounded-row border border-line bg-ground p-3.5 text-sm text-text shadow-float"
           >
             {item.kind === "error" ? <AlertCircle size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-cinnabar" /> : <CheckCircle2 size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-jade" />}
             <div className="min-w-0 flex-1 break-words">

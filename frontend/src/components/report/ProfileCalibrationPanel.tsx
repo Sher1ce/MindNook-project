@@ -109,7 +109,7 @@ export function ProfileCalibrationPanel({
                   onClick={() => {
                     if (!active) void onChangeGoal(opt.value);
                   }}
-                  className={`rounded-row border px-2.5 py-2 text-left text-[12px] transition-colors ${
+                  className={`mn-press rounded-row border px-2.5 py-2 text-left text-[12px] transition-colors ${
                     active
                       ? "border-accent bg-accent-soft font-medium text-accent"
                       : "border-line bg-ground text-muted hover:border-control hover:text-text"
@@ -137,7 +137,7 @@ export function ProfileCalibrationPanel({
                   onClick={() => {
                     if (!active) void onChangeTeachingPreference(opt.value);
                   }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-row border px-3 py-2 text-left transition-colors ${
+                  className={`mn-press flex w-full items-start justify-between gap-2 rounded-row border px-3 py-2 text-left transition-colors ${
                     active
                       ? "border-accent bg-accent-soft text-accent"
                       : "border-line bg-ground text-text hover:border-control"
@@ -207,7 +207,7 @@ export function ProfileCalibrationPanel({
                         type="button"
                         disabled={busy}
                         onClick={() => void onUndoAdjustment(adj)}
-                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-control border border-line bg-ground px-2 text-[11px] font-medium text-muted hover:border-cinnabar/40 hover:text-cinnabar disabled:opacity-50"
+                        className="mn-press inline-flex h-7 shrink-0 items-center gap-1 rounded-control border border-line bg-ground px-2 text-[11px] font-medium text-muted hover:border-cinnabar/40 hover:text-cinnabar disabled:opacity-50"
                       >
                         <RotateCcw size={11} aria-hidden="true" />
                         {busy ? "撤销中…" : "撤销"}

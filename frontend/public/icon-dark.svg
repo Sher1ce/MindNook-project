@@ -1,13 +1,118 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-<rect width="1024" height="1024" rx="225" fill="#1B2A25"/>
-<rect x="164" y="205" width="451" height="614" rx="61" fill="#3B7A66"/>
-<rect x="230" y="307" width="297" height="46" rx="23" fill="#EDE6D6"/>
-<rect x="230" y="399" width="205" height="46" rx="23" fill="#EDE6D6"/>
-<g>
-  <rect x="492" y="471" width="389" height="266" rx="77" fill="#B4442F"/>
-  <path d="M594 727 v102 l118 -102 z" fill="#B4442F"/>
-  <circle cx="589" cy="604" r="27" fill="#1B2A25"/>
-  <circle cx="681" cy="604" r="27" fill="#1B2A25"/>
-  <circle cx="773" cy="604" r="27" fill="#1B2A25"/>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <!-- Balanced Apple-style continuous squircle (32..480) -->
+    <clipPath id="mn-squircle">
+      <rect x="32" y="32" width="448" height="448" rx="116" ry="116"/>
+    </clipPath>
+
+    <!-- Main ivory paper surface -->
+    <linearGradient id="mn-paper" x1="48" y1="48" x2="464" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDFCF8"/>
+      <stop offset="56%" stop-color="#F5F2EB"/>
+      <stop offset="100%" stop-color="#E9E4D8"/>
+    </linearGradient>
+
+    <!-- Architectural mineral nook facets (松烟黛青 × 竹石青 × 矿物天青) -->
+    <linearGradient id="mn-top" x1="220" y1="32" x2="470" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#143A50"/>
+      <stop offset="100%" stop-color="#1F516D"/>
+    </linearGradient>
+    <linearGradient id="mn-jade" x1="395" y1="40" x2="480" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#275D4C"/>
+      <stop offset="55%" stop-color="#377B66"/>
+      <stop offset="100%" stop-color="#285F4E"/>
+    </linearGradient>
+    <linearGradient id="mn-sky" x1="236" y1="126" x2="392" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#488AA9"/>
+      <stop offset="100%" stop-color="#84BDDA"/>
+    </linearGradient>
+    <linearGradient id="mn-bevel" x1="312" y1="138" x2="452" y2="278" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2B6C8A"/>
+      <stop offset="100%" stop-color="#19445C"/>
+    </linearGradient>
+
+    <!-- Smooth radial ambient glow inside the nook apex (no hard circle edge!) -->
+    <radialGradient id="mn-apex-glow" cx="384" cy="128" r="145" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B6E1F4" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#76B4D0" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#1E4E68" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Tactile rolled-paper shading on the curled corner flap -->
+    <linearGradient id="mn-curl-fill" x1="264" y1="128" x2="398" y2="246" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECE7DC"/>
+      <stop offset="28%" stop-color="#FFFFFF"/>
+      <stop offset="58%" stop-color="#F7F4ED"/>
+      <stop offset="100%" stop-color="#DDD8CC"/>
+    </linearGradient>
+
+    <!-- Soft shadow cast by the curled flap onto the paper & nook -->
+    <filter id="mn-flap-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="4" dy="10" stdDeviation="11" flood-color="#0B2230" flood-opacity="0.28"/>
+    </filter>
+    <!-- Very gentle inner rim shadow on the cut edge -->
+    <filter id="mn-cut-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="8" dy="-4" stdDeviation="10" flood-color="#091D29" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#mn-squircle)">
+    <!-- 1. Revealed Architectural Mineral Nook -->
+    <rect x="32" y="32" width="448" height="448" fill="#174158"/>
+
+    <!-- Top ceiling facet -->
+    <polygon points="180,24 490,24 384,128 242,128" fill="url(#mn-top)"/>
+    <!-- Right jade wall facet -->
+    <polygon points="490,24 490,320 426,242 384,128" fill="url(#mn-jade)"/>
+    <!-- Back luminous sky-blue facet -->
+    <polygon points="242,128 384,128 288,224 218,176" fill="url(#mn-sky)"/>
+    <!-- Deep right-lower floor bevel -->
+    <polygon points="384,128 426,242 490,320 278,312 288,224" fill="url(#mn-bevel)"/>
+
+    <!-- Subtle architectural crease highlights -->
+    <path d="M 384 128 L 480 32
+             M 384 128 L 242 128
+             M 384 128 L 288 224
+             M 384 128 L 426 242
+             M 426 242 L 482 308"
+          stroke="#E4F4FA" stroke-opacity="0.28" stroke-width="1.4" stroke-linecap="round"/>
+
+    <!-- Soft diffused light wash at apex -->
+    <rect x="190" y="24" width="298" height="298" fill="url(#mn-apex-glow)"/>
+
+    <!-- 2. Main Ivory Paper Sheet (cleanly exposes upper-right nook from T(216,32) to R(480,296)) -->
+    <path d="M 24 24
+             L 216 24
+             L 216 32
+             L 480 296
+             L 488 296
+             L 488 488
+             L 24 488 Z"
+          fill="url(#mn-paper)"
+          filter="url(#mn-cut-shadow)"/>
+
+    <!-- 3. Seamless Curled Corner Flap (anchored strictly along the diagonal crease T->R!) -->
+    <!--    Because both paths share T(216,32) and R(480,296), zero dark sliver is possible. -->
+    <path d="M 216 32
+             C 248 64, 256 102, 256 164
+             C 256 226, 286 256, 348 256
+             C 410 256, 448 264, 480 296
+             L 216 32 Z"
+          fill="url(#mn-curl-fill)"
+          filter="url(#mn-flap-shadow)"/>
+
+    <!-- Extra gentle convex fold crest sheen over the curved corner -->
+    <path d="M 216 32
+             C 248 64, 256 102, 256 164
+             C 256 226, 286 256, 348 256
+             C 410 256, 448 264, 480 296"
+          stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="2.2" fill="none"/>
+    <!-- Subtle diagonal shadow crease where the flap rolls up off the main sheet -->
+    <line x1="216" y1="32" x2="480" y2="296"
+          stroke="#1E4E68" stroke-opacity="0.08" stroke-width="1.4"/>
+  </g>
+
+  <!-- Hairline outer border so the emblem stays razor-sharp on BOTH light & dark surfaces -->
+  <rect x="33" y="33" width="446" height="446" rx="115" ry="115"
+        stroke="#1E4E68" stroke-opacity="0.16" stroke-width="2" fill="none"/>
 </svg>

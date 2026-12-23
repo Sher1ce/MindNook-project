@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { NotebookPen } from "lucide-react";
 import { resolveTheme } from "../theme";
 import {
   closeDesktopWindow,
@@ -8,6 +9,13 @@ import {
   syncDesktopTheme,
   toggleMaximizeDesktopWindow,
 } from "../utils/desktopBridge";
+import { FocusTimerPill } from "./FocusTimerPill";
+
+interface DesktopTitleBarProps {
+  showTools?: boolean;
+  scratchpadOpen?: boolean;
+  onToggleScratchpad?: () => void;
+}
 
 function subscribeToDesktopBridge(onChange: () => void): () => void {
   window.addEventListener("pywebviewready", onChange);
@@ -22,7 +30,11 @@ function getDesktopControlsSnapshot(): boolean {
  * Windows 桌面端（PyWebView2 frameless 模式）无缝一体化顶栏。
  * 普通浏览器访问时 hasDesktopWindowControls() 为 false，完全不渲染。
  */
-export function DesktopTitleBar() {
+export function DesktopTitleBar({
+  showTools = false,
+  scratchpadOpen = false,
+  onToggleScratchpad,
+}: DesktopTitleBarProps) {
   const enabled = useSyncExternalStore(
     subscribeToDesktopBridge,
     getDesktopControlsSnapshot,
@@ -71,12 +83,14 @@ export function DesktopTitleBar() {
       className="desktop-titlebar fixed inset-x-0 top-0 z-[60] flex h-9 select-none items-center justify-between text-text"
     >
       <div className="pywebview-drag-region flex h-full items-center gap-2 pl-3 pr-2">
-        <span
-          aria-hidden="true"
-          className="grid h-4 w-4 shrink-0 place-items-center rounded-[4px] bg-accent font-sans text-[10px] font-semibold leading-none text-accent-ink"
-        >
-          M
-        </span>
+        <img
+          src="/icon.svg"
+          alt=""
+          width={16}
+          height={16}
+          draggable={false}
+          className="h-4 w-4 shrink-0 select-none"
+        />
         <span className="text-[12px] font-medium tracking-tight text-muted">MindNook</span>
       </div>
 
@@ -84,6 +98,33 @@ export function DesktopTitleBar() {
         className="pywebview-drag-region h-full min-w-0 flex-1"
         onDoubleClick={handleToggleMaximize}
       />
+
+      {showTools && (
+        <div
+          onMouseDown={(event) => event.stopPropagation()}
+          className="flex h-full shrink-0 items-center gap-1.5 pr-1.5"
+        >
+          <FocusTimerPill compact />
+          {onToggleScratchpad && (
+            <button
+              type="button"
+              aria-pressed={scratchpadOpen}
+              aria-label="打开或收起演草纸"
+              title="演草纸 (Ctrl+Shift+S / Alt+N)"
+              onClick={onToggleScratchpad}
+              className={`mn-press inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px] transition-colors ${
+                scratchpadOpen
+                  ? "border-accent/35 bg-accent-soft font-medium text-accent"
+                  : "border-line bg-ground/90 text-muted hover:border-control hover:text-text"
+              }`}
+            >
+              <NotebookPen size={12} aria-hidden="true" />
+              <span>演草纸</span>
+            </button>
+          )}
+          <span aria-hidden="true" className="ml-1 h-3.5 w-px bg-line" />
+        </div>
+      )}
 
       <div className="flex h-full shrink-0 items-center">
         <button

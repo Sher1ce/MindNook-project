@@ -69,12 +69,12 @@ export function LayoutCustomizerDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="自定义模块排版"
-      className="fixed inset-0 z-40 flex justify-end bg-black/25"
+      className="mn-modal-backdrop fixed inset-0 z-40 flex justify-end bg-black/25"
       onClick={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
-      <div className="animate-drawer-right flex h-full w-full max-w-md flex-col border-l border-line bg-ground">
+      <div className="mn-drawer-right flex h-full w-full max-w-md flex-col border-l border-line bg-ground">
         <div className="flex items-center justify-between border-b border-rule px-5 py-4">
           <div className="flex items-center gap-2">
             <Settings2 size={16} className="text-accent" aria-hidden="true" />

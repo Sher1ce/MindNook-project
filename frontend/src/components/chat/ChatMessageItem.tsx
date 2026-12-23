@@ -104,7 +104,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   const incoming = !reduceMotion && (streaming || message.id.startsWith("user-"));
 
   return (
-    <motion.div className="min-w-0 [&_.editorial-enter]:!animate-none"
+    <motion.div className={`min-w-0 [&_.editorial-enter]:!animate-none ${incoming ? "mn-msg-enter" : ""}`}
       initial={incoming ? { opacity: 0, y: 4 } : false} animate={{ opacity: 1, y: 0 }} transition={uiSpring}>
       <CanvasPreviewContext.Provider value={preview}>
         <MemoizedMessageBody {...props}

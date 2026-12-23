@@ -24,7 +24,7 @@ export function NotebookModePill({ mode, saving = false, onToggle }: NotebookMod
       onClick={() => onToggle(nextMode)}
       title={`当前为「${label}」模式，点击切换为「${nextLabel}」`}
       aria-label={`当前为${label}模式，点击切换为${nextLabel}`}
-      className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition-colors disabled:opacity-60 ${
+      className={`mn-press inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-60 ${
         isStudy
           ? "bg-accent-soft text-accent hover:bg-accent/15"
           : "bg-jade-soft text-jade hover:bg-jade/15"

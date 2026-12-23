@@ -154,7 +154,7 @@ export function NotebookMaterialsStrip({
             type="button"
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-control border border-control bg-ground px-2.5 text-[12px] font-medium text-text transition-colors hover:border-accent/50 hover:text-accent disabled:opacity-60"
+            className="mn-press inline-flex h-7 items-center gap-1.5 rounded-control border border-control bg-ground px-2.5 text-[12px] font-medium text-text hover:border-accent/50 hover:text-accent disabled:opacity-60"
           >
             {uploading ? (
               <Loader2 size={12} className="animate-spin" aria-hidden="true" />
@@ -173,13 +173,13 @@ export function NotebookMaterialsStrip({
       </div>
 
       {visible.length > 0 ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mn-stagger mt-2 flex flex-wrap items-center gap-1.5">
           {visible.map((item) => (
             <Link
               key={item.id}
               to={`/library/document/${encodeURIComponent(item.id)}`}
               title={item.title}
-              className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-rule bg-ground px-2.5 py-1 text-[12px] text-text transition-colors hover:border-accent/40 hover:text-accent"
+              className="mn-card-lift mn-press inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-rule bg-ground px-2.5 py-1 text-[12px] text-text hover:text-accent"
             >
               <span className="min-w-0 truncate">{item.title}</span>
               {item.status === "processing" && (
@@ -196,7 +196,7 @@ export function NotebookMaterialsStrip({
           {overflowCount > 0 && (
             <Link
               to={`/library?subject_id=${encodeURIComponent(subjectId)}`}
-              className="num inline-flex items-center rounded-full bg-surface px-2.5 py-1 text-[12px] font-medium text-muted transition-colors hover:bg-accent-soft hover:text-accent"
+              className="mn-press num inline-flex items-center rounded-full bg-surface px-2.5 py-1 text-[12px] font-medium text-muted hover:bg-accent-soft hover:text-accent"
             >
               +{overflowCount} 查看全部
             </Link>

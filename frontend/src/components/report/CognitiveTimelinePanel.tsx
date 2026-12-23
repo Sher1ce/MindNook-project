@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FileSearch, RefreshCw, ShieldOff, Sparkles,
+  AlertTriangle, CheckCircle2, ChevronDown, FileSearch, RefreshCw, ShieldOff, Sparkles,
 } from "lucide-react";
 import type { CognitiveEvolutionItem, EvolutionActType } from "../../api/types";
+import { AnimatedCollapse } from "../ui/MotionPrimitives";
 
 interface CognitiveTimelinePanelProps {
   timeline: CognitiveEvolutionItem[];
@@ -107,16 +108,16 @@ export function CognitiveTimelinePanel({ timeline }: CognitiveTimelinePanelProps
             完成独立测验、错题复测或拍题诊断后，系统会基于真实作答证据自动记录五幕演化轨迹（自评与看答案不写入）。
           </p>
           <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-            <Link to="/practice?tab=quiz" className="button-primary inline-flex h-8 items-center rounded-control px-3.5 text-[12px] font-medium">
+            <Link to="/practice?tab=quiz" className="mn-press button-primary inline-flex h-8 items-center rounded-control px-3.5 text-[12px] font-medium">
               去做一组测验
             </Link>
-            <Link to="/ocr" className="button-secondary inline-flex h-8 items-center rounded-control px-3.5 text-[12px] font-medium">
+            <Link to="/ocr" className="mn-press button-secondary inline-flex h-8 items-center rounded-control px-3.5 text-[12px] font-medium">
               拍题答疑
             </Link>
           </div>
         </div>
       ) : (
-        <ol className="relative mt-4 space-y-3 before:absolute before:bottom-3 before:left-[9px] before:top-3 before:w-px before:bg-rule">
+        <ol className="mn-stagger relative mt-4 space-y-3 before:absolute before:bottom-3 before:left-[9px] before:top-3 before:w-px before:bg-rule">
           {timeline.map((item) => {
             const style = ACT_STYLE[item.act];
             const Icon = style.Icon;
@@ -127,12 +128,12 @@ export function CognitiveTimelinePanel({ timeline }: CognitiveTimelinePanelProps
                   aria-hidden="true"
                   className={`absolute left-[5px] top-3.5 h-2.5 w-2.5 rounded-full ${style.dot}`}
                 />
-                <div className={`rounded-row border border-line border-l-[3px] bg-right-pane/60 ${style.border}`}>
+                <div className={`mn-card-lift overflow-hidden rounded-row border border-line border-l-[3px] bg-right-pane/60 ${style.border}`}>
                   <button
                     type="button"
                     aria-expanded={expanded}
                     onClick={() => toggleEvidence(item.id)}
-                    className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-surface/60"
+                    className="mn-press flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-surface/60"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -167,12 +168,16 @@ export function CognitiveTimelinePanel({ timeline }: CognitiveTimelinePanelProps
 
                     <span className="mt-1 inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-accent">
                       <span>原题证据</span>
-                      {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+                      <ChevronDown
+                        size={13}
+                        aria-hidden="true"
+                        className={`transition-transform duration-200 ${expanded ? "rotate-0" : "-rotate-90"}`}
+                      />
                     </span>
                   </button>
 
-                  {/* 原题证据抽屉 */}
-                  {expanded && (
+                  {/* 原题证据抽屉：grid-template-rows 平滑折叠 */}
+                  <AnimatedCollapse open={expanded}>
                     <div className="border-t border-rule bg-ground px-3.5 py-3">
                       <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-muted">
                         <span>原题证据抽屉（真实作答溯源）</span>
@@ -241,7 +246,7 @@ export function CognitiveTimelinePanel({ timeline }: CognitiveTimelinePanelProps
                         </div>
                       )}
                     </div>
-                  )}
+                  </AnimatedCollapse>
                 </div>
               </li>
             );

@@ -1,4 +1,5 @@
 import type { WisdomReportSummary } from "../../api/types";
+import { CountUpNumber, StaggerGroup } from "../ui/MotionPrimitives";
 
 interface ReportMetricsBarProps {
   summary: WisdomReportSummary;
@@ -57,25 +58,30 @@ export function ReportMetricsBar({ summary }: ReportMetricsBarProps) {
   ];
 
   return (
-    <section aria-label="学习报告概览指标" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <StaggerGroup
+      as="section"
+      aria-label="学习报告概览指标"
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+    >
       {items.map((item) => (
         <div
           key={item.label}
-          className="rounded-panel border border-line bg-ground px-3.5 py-3"
+          className="mn-card-lift rounded-panel border border-line bg-ground px-3.5 py-3"
         >
           <div className="flex items-center gap-1.5 text-[12px] text-muted">
             <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${item.dotClass}`} />
             <span className="truncate">{item.label}</span>
           </div>
           <div className="mt-2 flex items-baseline gap-1">
-            <span className={`num text-[24px] font-semibold leading-none ${item.valueClass}`}>
-              {item.value}
-            </span>
+            <CountUpNumber
+              value={item.value}
+              className={`num text-[24px] font-semibold leading-none ${item.valueClass}`}
+            />
             <span className="text-[12px] text-muted">{item.unit}</span>
           </div>
           <div className="mt-1.5 text-[11px] text-muted">{item.hint}</div>
         </div>
       ))}
-    </section>
+    </StaggerGroup>
   );
 }

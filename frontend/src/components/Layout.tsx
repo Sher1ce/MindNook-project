@@ -1,9 +1,12 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
+import { NotebookPen } from "lucide-react";
 import { Outlet, useLocation } from "react-router-dom";
 import { pageContextFromPath, useQuickAskRegister } from "./quickAsk/QuickAskContext";
 import { api } from "../api/client";
 import type { Health, TrialStatus } from "../api/types";
+import { hasDesktopWindowControls } from "../utils/desktopBridge";
+import { FocusTimerPill } from "./FocusTimerPill";
 import { Sidebar } from "./Sidebar";
 import { RouteFallback } from "./RouteFallback";
 import { BackgroundTasksDrawer, useBackgroundTasks } from "./BackgroundTasksDrawer";
@@ -12,8 +15,24 @@ const FeedbackModal = lazy(() => import("./FeedbackModal").then(({ FeedbackModal
 
 const SIDEBAR_COLLAPSE_KEY = "ai-learner.sidebar-collapsed.v1";
 
-export function Layout({ onSearch }: { onSearch: () => void }) {
+function subscribeDesktopBridge(onChange: () => void): () => void {
+  window.addEventListener("pywebviewready", onChange);
+  return () => window.removeEventListener("pywebviewready", onChange);
+}
+
+interface LayoutProps {
+  onSearch: () => void;
+  scratchpadOpen?: boolean;
+  onToggleScratchpad?: () => void;
+}
+
+export function Layout({ onSearch, scratchpadOpen = false, onToggleScratchpad }: LayoutProps) {
   const { pathname, search } = useLocation();
+  const hasDesktopTitleBar = useSyncExternalStore(
+    subscribeDesktopBridge,
+    hasDesktopWindowControls,
+    () => false,
+  );
   useEffect(() => {
     if (pathname.startsWith("/settings")) return;
     try {
@@ -131,9 +150,39 @@ export function Layout({ onSearch }: { onSearch: () => void }) {
           className={
             isFullBleed
               ? "flex h-[calc(100dvh-var(--desktop-titlebar-height)-var(--mobile-header-height))] w-full min-w-0 flex-col overflow-hidden md:h-[calc(100dvh-var(--desktop-titlebar-height))]"
-              : "mx-auto w-full min-w-0 max-w-[1040px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+72px+env(safe-area-inset-bottom))] pt-5 md:px-7 md:pb-16 md:pt-7"
+              : `mx-auto w-full min-w-0 max-w-[1040px] px-4 pb-[calc(var(--mobile-bottom-nav-height,0px)+72px+env(safe-area-inset-bottom))] md:px-7 md:pb-16 ${
+                  hasDesktopTitleBar ? "pt-5 md:pt-7" : "pt-3 md:pt-4"
+                }`
           }
         >
+          {!hasDesktopTitleBar && (
+            <div
+              className={
+                isFullBleed
+                  ? "flex shrink-0 items-center justify-end gap-1.5 border-b border-rule/70 px-4 py-1.5"
+                  : "mb-2 flex items-center justify-end gap-1.5"
+              }
+            >
+              <FocusTimerPill />
+              {onToggleScratchpad && (
+                <button
+                  type="button"
+                  aria-pressed={scratchpadOpen}
+                  aria-label="打开或收起演草纸"
+                  title="演草纸 (Ctrl+Shift+S / Alt+N)"
+                  onClick={onToggleScratchpad}
+                  className={`mn-press inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors ${
+                    scratchpadOpen
+                      ? "border-accent/35 bg-accent-soft font-medium text-accent"
+                      : "border-line bg-ground/90 text-muted hover:border-control hover:text-text"
+                  }`}
+                >
+                  <NotebookPen size={13} aria-hidden="true" />
+                  <span>演草纸</span>
+                </button>
+              )}
+            </div>
+          )}
           {Boolean(trial?.expires_at) && (
             <div
               role="status"

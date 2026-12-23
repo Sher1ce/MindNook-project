@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronRight, FileText, MessageSquare } from "lucide-react";
 import type { SubjectWorkspaceSession } from "../../api/types";
 import { formatRelativeTime } from "../../utils/formatRelativeTime";
+import { AnimatedCollapse } from "../ui/MotionPrimitives";
 
 interface NotebookSessionsListProps {
   sessions?: SubjectWorkspaceSession[];
@@ -22,8 +23,33 @@ export function NotebookSessionsList({
   aiDraftNotesCount,
 }: NotebookSessionsListProps) {
   const [expanded, setExpanded] = useState(false);
-  const visible = expanded ? sessions : sessions.slice(0, INITIAL_VISIBLE);
-  const hasMore = sessions.length > INITIAL_VISIBLE;
+  const initialSessions = sessions.slice(0, INITIAL_VISIBLE);
+  const overflowSessions = sessions.slice(INITIAL_VISIBLE);
+  const hasMore = overflowSessions.length > 0;
+
+  const renderSessionRow = (session: SubjectWorkspaceSession) => (
+    <li key={session.id}>
+      <Link
+        to={`/chat?session=${encodeURIComponent(session.id)}`}
+        className="mn-card-lift mn-press group -mx-2 flex items-center justify-between gap-3 rounded-row border border-transparent px-2 py-2.5 hover:bg-right-pane/70 hover:text-accent"
+      >
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text group-hover:text-accent">
+          {session.title || "未命名对话"}
+        </span>
+        <div className="flex shrink-0 items-center gap-3 text-[12px] text-muted">
+          <span className="num">{session.message_count} 条</span>
+          {session.updated_at && (
+            <span className="num w-10 text-right">{formatRelativeTime(session.updated_at)}</span>
+          )}
+          <ChevronRight
+            size={13}
+            aria-hidden="true"
+            className="text-muted/60 transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+          />
+        </div>
+      </Link>
+    </li>
+  );
 
   return (
     <section aria-label="过往对话" className="rounded-panel border border-line bg-ground p-4">
@@ -57,43 +83,29 @@ export function NotebookSessionsList({
         </div>
       </div>
 
-      {visible.length > 0 ? (
+      {initialSessions.length > 0 ? (
         <>
-          <ul className="divide-y divide-rule">
-            {visible.map((session) => (
-              <li key={session.id}>
-                <Link
-                  to={`/chat?session=${encodeURIComponent(session.id)}`}
-                  className="group flex items-center justify-between gap-3 py-2.5 transition-colors hover:text-accent"
-                >
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text group-hover:text-accent">
-                    {session.title || "未命名对话"}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-3 text-[12px] text-muted">
-                    <span className="num">{session.message_count} 条</span>
-                    {session.updated_at && (
-                      <span className="num w-10 text-right">{formatRelativeTime(session.updated_at)}</span>
-                    )}
-                    <ChevronRight
-                      size={13}
-                      aria-hidden="true"
-                      className="text-muted/60 transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
-                    />
-                  </div>
-                </Link>
-              </li>
-            ))}
+          <ul className="mn-stagger divide-y divide-rule">
+            {initialSessions.map(renderSessionRow)}
           </ul>
           {hasMore && (
-            <div className="mt-2 border-t border-rule pt-2 text-center">
-              <button
-                type="button"
-                onClick={() => setExpanded((prev) => !prev)}
-                className="text-[12px] font-medium text-muted transition-colors hover:text-accent"
-              >
-                {expanded ? "收起部分对话" : `展开全部 ${sessions.length} 条对话`}
-              </button>
-            </div>
+            <>
+              <AnimatedCollapse open={expanded}>
+                <ul className="divide-y divide-rule border-t border-rule">
+                  {overflowSessions.map(renderSessionRow)}
+                </ul>
+              </AnimatedCollapse>
+              <div className="mt-2 border-t border-rule pt-2 text-center">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((prev) => !prev)}
+                  className="mn-press text-[12px] font-medium text-muted transition-colors hover:text-accent"
+                >
+                  {expanded ? "收起部分对话" : `展开全部 ${sessions.length} 条对话`}
+                </button>
+              </div>
+            </>
           )}
         </>
       ) : (

@@ -235,12 +235,14 @@ function Navigation({
       <div className={mobile ? "flex h-full min-h-0 flex-col bg-sidebar" : "flex h-full flex-col"}>
         <div className={`flex shrink-0 ${slim ? "flex-col items-center gap-1.5 py-2.5" : "h-12 items-center justify-between px-3"}`}>
           <NavLink to="/" onClick={onNavigate} aria-label="MindNook 首页" className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] bg-accent font-sans text-[12px] font-semibold leading-none text-accent-ink"
-            >
-              M
-            </span>
+            <img
+              src="/icon.svg"
+              alt=""
+              width={24}
+              height={24}
+              draggable={false}
+              className="h-6 w-6 shrink-0 select-none"
+            />
             {!slim && <span className="truncate text-[14px] font-semibold tracking-tight text-text">MindNook</span>}
           </NavLink>
           <div className="flex items-center gap-0.5">

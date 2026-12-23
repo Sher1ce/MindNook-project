@@ -79,7 +79,7 @@ export function TodaySubjectsSection({
           {selectedSubject && (
             <Link
               to={`/courses/${encodeURIComponent(selectedSubject.id)}`}
-              className="inline-flex h-7 items-center gap-1 rounded-control border border-accent/35 bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:border-accent/60"
+              className="mn-press inline-flex h-7 items-center gap-1 rounded-control border border-accent/35 bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:border-accent/60"
             >
               <span>进入{selectedSubject.name}工作区</span>
               <ArrowRight size={12} aria-hidden="true" />
@@ -88,14 +88,14 @@ export function TodaySubjectsSection({
           <button
             type="button"
             onClick={onCreateSubject}
-            className="inline-flex h-7 items-center gap-1 rounded-control border border-line bg-ground px-2.5 text-[12px] text-muted transition-colors hover:border-control hover:text-text"
+            className="mn-press inline-flex h-7 items-center gap-1 rounded-control border border-line bg-ground px-2.5 text-[12px] text-muted transition-colors hover:border-control hover:text-text"
           >
             <Plus size={12} aria-hidden="true" />
             <span>添加学科</span>
           </button>
           <Link
             to="/library"
-            className="inline-flex h-7 items-center gap-1 rounded-control border border-line bg-ground px-2.5 text-[12px] text-muted transition-colors hover:border-control hover:text-text"
+            className="mn-press inline-flex h-7 items-center gap-1 rounded-control border border-line bg-ground px-2.5 text-[12px] text-muted transition-colors hover:border-control hover:text-text"
           >
             <Upload size={12} aria-hidden="true" />
             <span>上传课件</span>
@@ -169,12 +169,12 @@ export function TodaySubjectsSection({
 
       {/* 3 列均匀课程续学卡 */}
       {visibleCourses.length > 0 ? (
-        <div className="mt-3.5 grid grid-cols-1 gap-3.5 md:grid-cols-3">
+        <div className="mn-stagger mt-3.5 grid grid-cols-1 gap-3.5 md:grid-cols-3">
           {visibleCourses.map((course) => (
             <Link
               key={course.id}
               to={course.href}
-              className="group relative flex flex-col justify-between overflow-hidden rounded-panel border border-line bg-ground p-4 pt-4.5 transition-colors hover:border-control"
+              className="mn-card-lift mn-press group relative flex flex-col justify-between overflow-hidden rounded-panel border border-line bg-ground p-4 pt-4.5"
             >
               <span
                 aria-hidden="true"

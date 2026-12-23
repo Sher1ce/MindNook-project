@@ -98,7 +98,7 @@ export function GeneralTrackWorkspace({
           </span>
           <Link
             to={`/chat?subject_id=${encodeURIComponent(workspace.subject_id)}`}
-            className="button-secondary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
+            className="mn-press button-secondary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
           >
             <Sparkles size={13} className="text-accent" aria-hidden="true" />
             <span>专题助教</span>
@@ -130,11 +130,11 @@ export function GeneralTrackWorkspace({
             </h2>
             <span className="text-[12px] text-muted">切换上方阶段下拉器即可切换全套训练内容</span>
           </div>
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          <div className="mn-stagger grid grid-cols-1 gap-3.5 md:grid-cols-2">
             {englishModules.map((mod) => (
               <div
                 key={mod.id}
-                className="relative flex flex-col justify-between overflow-hidden rounded-panel border border-line bg-ground p-4"
+                className="mn-card-lift relative flex flex-col justify-between overflow-hidden rounded-panel border border-line bg-ground p-4"
               >
                 <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-[2.5px] ${TONE_BORDER_TOP[mod.tone]}`} />
                 <div>
@@ -219,13 +219,13 @@ export function GeneralTrackWorkspace({
             <div className="mt-4 flex flex-wrap gap-2">
               <Link
                 to={`/ocr?subject_id=${encodeURIComponent(workspace.subject_id)}`}
-                className="button-primary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
+                className="mn-press button-primary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
               >
                 拍题 / 手写诊断 <ArrowRight size={13} aria-hidden="true" />
               </Link>
               <Link
                 to={`/practice?tab=quiz&subject_id=${encodeURIComponent(workspace.subject_id)}`}
-                className="button-secondary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
+                className="mn-press button-secondary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
               >
                 专题定向出题
               </Link>

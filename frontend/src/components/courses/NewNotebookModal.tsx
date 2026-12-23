@@ -97,10 +97,10 @@ export function NewNotebookModal({ onClose, onCreated }: NewNotebookModalProps) 
                   role="radio"
                   aria-checked={selected}
                   onClick={() => setMode(option.mode)}
-                  className={`group relative flex flex-col items-start rounded-panel border p-4 text-left transition-colors ${
+                  className={`mn-card-lift mn-press group relative flex flex-col items-start rounded-panel border p-4 text-left ${
                     selected
                       ? "border-accent bg-accent-soft/45"
-                      : "border-line bg-right-pane hover:border-control hover:bg-surface/60"
+                      : "border-line bg-right-pane hover:bg-surface/60"
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">

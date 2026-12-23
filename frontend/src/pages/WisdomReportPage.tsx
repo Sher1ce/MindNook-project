@@ -225,7 +225,7 @@ export function WisdomReportPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="mn-page-enter space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3.5">
         <div className="flex flex-wrap items-center gap-3">
           <div>
@@ -253,7 +253,7 @@ export function WisdomReportPage() {
 
           <Link
             to="/wisdom"
-            className="button-secondary inline-flex h-8 items-center rounded-control px-3 text-xs font-medium"
+            className="mn-press button-secondary inline-flex h-8 items-center rounded-control px-3 text-xs font-medium"
           >
             学科脉络与记忆
           </Link>

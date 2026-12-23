@@ -104,7 +104,7 @@ export function CustomSubjectWorkspace({
                   <Link
                     key={doc.id}
                     to={`/library/document/${encodeURIComponent(doc.id)}`}
-                    className="flex items-center justify-between gap-2 rounded-row border border-rule bg-right-pane px-3 py-2 text-[13px] transition-colors hover:border-control"
+                    className="mn-card-lift mn-press flex items-center justify-between gap-2 rounded-row border border-rule bg-right-pane px-3 py-2 text-[13px]"
                   >
                     <span className="min-w-0 truncate text-text">{doc.title}</span>
                     <span className="num shrink-0 text-[11px] text-muted">{doc.chunk_count} 段</span>
@@ -258,14 +258,14 @@ export function CustomSubjectWorkspace({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to={`/subjects/${encodeURIComponent(workspace.subject_id)}`}
-            className="button-secondary inline-flex h-8 items-center rounded-control px-3 text-[12px] font-medium"
+            className="mn-press button-secondary inline-flex h-8 items-center rounded-control px-3 text-[12px] font-medium"
           >
             完整档案
           </Link>
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="button-primary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
+            className="mn-press button-primary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium"
           >
             <Settings2 size={13} aria-hidden="true" />
             <span>自定义模块排版</span>
@@ -289,7 +289,7 @@ export function CustomSubjectWorkspace({
       )}
 
       {activeModules.length > 0 ? (
-        <div className="space-y-4">
+        <div className="mn-stagger space-y-4">
           {activeModules.map((mod) => renderBlock(mod))}
         </div>
       ) : (

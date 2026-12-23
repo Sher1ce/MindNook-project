@@ -75,12 +75,12 @@ export function HomeToolsGrid({ toolOrder = [], activeSubjectName }: HomeToolsGr
         )}
       </div>
 
-      <div className="grid grid-cols-2 overflow-hidden rounded-panel border border-line bg-ground md:grid-cols-4">
+      <div className="mn-stagger grid grid-cols-2 overflow-hidden rounded-panel border border-line bg-ground md:grid-cols-4">
         {sortedTools.map(({ id, label, hint, to, Icon, toneClass }) => (
           <Link
             key={id}
             to={to}
-            className="group flex items-center gap-2.5 border-b border-r border-rule px-3.5 py-3 transition-colors hover:bg-surface/75 [&:nth-child(2n)]:border-r-0 md:[&:nth-child(2n)]:border-r md:[&:nth-child(4n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 md:[&:nth-last-child(-n+4)]:border-b-0"
+            className="mn-press group flex items-center gap-2.5 border-b border-r border-rule px-3.5 py-3 transition-colors hover:bg-surface/75 [&:nth-child(2n)]:border-r-0 md:[&:nth-child(2n)]:border-r md:[&:nth-child(4n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 md:[&:nth-last-child(-n+4)]:border-b-0"
           >
             <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-right-pane ${toneClass}`}>
               <Icon size={15} aria-hidden="true" />

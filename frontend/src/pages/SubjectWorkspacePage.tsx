@@ -211,9 +211,9 @@ export function SubjectWorkspacePage({ subjectId }: SubjectWorkspacePageProps) {
   const materialCount = workspace.materials?.length ?? workspace.documents.length;
 
   return (
-    <div className="space-y-4 pb-2">
+    <div className="mn-page-enter space-y-4 pb-2">
       <div className="flex items-center justify-between gap-2">
-        <Link to="/courses" className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-text">
+        <Link to="/courses" className="mn-press inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-text">
           <ArrowLeft size={14} aria-hidden="true" />
           我的课程
         </Link>
@@ -224,27 +224,29 @@ export function SubjectWorkspacePage({ subjectId }: SubjectWorkspacePageProps) {
         )}
       </div>
 
-      {workspace.is_general ? (
-        <GeneralTrackWorkspace
-          workspace={workspace}
-          notebookMode={notebookMode}
-          savingMode={savingMode}
-          savingStage={savingStage}
-          onChangeMode={(nextMode) => void handleChangeMode(nextMode)}
-          onChangeStage={(nextStage) => void handleChangeStage(nextStage)}
-          onMaterialsUploaded={() => void refreshWorkspaceSilent()}
-        />
-      ) : (
-        <CustomSubjectWorkspace
-          workspace={workspace}
-          notebookMode={notebookMode}
-          savingMode={savingMode}
-          savingLayout={savingLayout}
-          onChangeMode={(nextMode) => void handleChangeMode(nextMode)}
-          onSaveLayout={handleSaveLayout}
-          onMaterialsUploaded={() => void refreshWorkspaceSilent()}
-        />
-      )}
+      <div key={notebookMode} className="mn-page-enter">
+        {workspace.is_general ? (
+          <GeneralTrackWorkspace
+            workspace={workspace}
+            notebookMode={notebookMode}
+            savingMode={savingMode}
+            savingStage={savingStage}
+            onChangeMode={(nextMode) => void handleChangeMode(nextMode)}
+            onChangeStage={(nextStage) => void handleChangeStage(nextStage)}
+            onMaterialsUploaded={() => void refreshWorkspaceSilent()}
+          />
+        ) : (
+          <CustomSubjectWorkspace
+            workspace={workspace}
+            notebookMode={notebookMode}
+            savingMode={savingMode}
+            savingLayout={savingLayout}
+            onChangeMode={(nextMode) => void handleChangeMode(nextMode)}
+            onSaveLayout={handleSaveLayout}
+            onMaterialsUploaded={() => void refreshWorkspaceSilent()}
+          />
+        )}
+      </div>
 
       <NotebookQuickAskBar
         subjectId={workspace.subject_id}

@@ -238,7 +238,7 @@ export function HomePage() {
   const activeSubject = home.subjects.find((item) => item.id === activeSubjectId) ?? null;
   const examSprint = home.automation?.exam_sprint ?? null;
   return (
-    <div className="space-y-6">
+    <div className="mn-page-enter space-y-6">
       <CourseDraftBanner
         initialDrafts={home.automation?.course_drafts}
         subjectId={activeSubjectId}
@@ -246,7 +246,7 @@ export function HomePage() {
 
       {home.automation?.due_retests?.map((task, index) => (
         <button key={task.id} disabled={Boolean(starting)} onClick={() => void startRetest(task.id)}
-          className="block rounded-row border border-line bg-surface px-4 py-3 text-sm text-accent">
+          className="mn-press mn-card-lift block rounded-row border border-line bg-surface px-4 py-3 text-sm text-accent">
           {starting === task.id ? "正在准备新题…" : `24 小时复测 · 第 ${index + 1} 题已到期，开始独立作答`}
         </button>
       ))}
@@ -280,7 +280,7 @@ export function HomePage() {
       />
 
       {/* 2. 2:1 黄金焦点区：左 AI 今日首要建议卡 + 右 我的学习画像摘要卡 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="mn-stagger grid grid-cols-1 gap-4 lg:grid-cols-3">
         <PrimaryRecommendationCard
           recommendation={home.recommendation}
           switching={switchingAlt}

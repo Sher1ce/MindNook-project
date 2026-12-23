@@ -88,7 +88,7 @@ export function MicroLessonProposalCard({
   return (
     <aside
       aria-label="针对性微课提议"
-      className="mt-2.5 rounded-row border border-line border-l-[3px] border-l-accent bg-ground px-3.5 py-3 shadow-card"
+      className="mn-msg-enter mn-card-lift mt-2.5 rounded-row border border-line border-l-[3px] border-l-accent bg-ground px-3.5 py-3 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-accent">
@@ -119,7 +119,7 @@ export function MicroLessonProposalCard({
           type="button"
           disabled={disabled || busy !== null}
           onClick={() => void handleAccept()}
-          className="button-primary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium disabled:opacity-50"
+          className="mn-press button-primary inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium disabled:opacity-50"
         >
           <span>{busy === "accept" ? "开启中…" : "一键开启微课"}</span>
           <ArrowRight size={13} aria-hidden="true" />
@@ -128,7 +128,7 @@ export function MicroLessonProposalCard({
           type="button"
           disabled={disabled || busy !== null}
           onClick={() => void handleDismiss()}
-          className="inline-flex h-8 items-center rounded-control px-2.5 text-[13px] text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50"
+          className="mn-press inline-flex h-8 items-center rounded-control px-2.5 text-[13px] text-muted transition-colors hover:bg-surface hover:text-text disabled:opacity-50"
         >
           暂不需要
         </button>

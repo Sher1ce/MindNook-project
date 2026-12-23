@@ -5,6 +5,7 @@ import { api, ApiError } from "../../api/client";
 import type { ChatSession, Subject } from "../../api/types";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { useToast } from "../Toast";
+import { AnimatedCollapse } from "../ui/MotionPrimitives";
 import { SessionBatchBar } from "./SessionBatchBar";
 import { SessionContextMenu, useSessionPrefs, type SessionMenuState } from "./SessionContextMenu";
 import { SessionRowItem } from "./SessionRowItem";
@@ -339,7 +340,7 @@ export function SidebarSessions({
         </div>
       </div>
 
-      <div hidden={!open} className="sidebar-group-content space-y-0.5">
+      <AnimatedCollapse open={open} innerClassName="space-y-0.5">
         {manageMode && (
           <SessionBatchBar
             totalCount={visibleSessions.length}
@@ -396,36 +397,34 @@ export function SidebarSessions({
                       ({group.sessions.length})
                     </span>
                   </button>
-                  {!collapsed && (
-                    <div className="ml-2 space-y-0.5 border-l border-[var(--sidebar-border)]/70 pl-1">
-                      {group.sessions.map((session) => (
-                        <SessionRowItem
-                          key={session.id}
-                          session={session}
-                          active={pathname.startsWith("/chat") && activeSessionId === session.id}
-                          isEditing={!manageMode && editingSessionId === session.id}
-                          editingTitle={editingTitle}
-                          isPinned={pinnedSet.has(session.id)}
-                          isStreaming={streamingSessionIds.has(session.id)}
-                          manageMode={manageMode}
-                          isSelected={selectedSet.has(session.id)}
-                          batchBusy={batchBusy}
-                          compact
-                          onEditingTitleChange={setEditingTitle}
-                          onCommitRename={() => void commitRename(session)}
-                          onCancelRename={() => setEditingSessionId(null)}
-                          onToggleSelected={() => toggleSelected(session.id)}
-                          onOpenSession={() => {
-                            onNavigate?.();
-                            navigate(`/chat?session=${encodeURIComponent(session.id)}`);
-                          }}
-                          onToggleArchive={() => void handleToggleArchive(session)}
-                          onRequestDelete={() => setDeletingSession(session)}
-                          onOpenContextMenu={setContextMenu}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  <AnimatedCollapse open={!collapsed} innerClassName="ml-2 space-y-0.5 border-l border-[var(--sidebar-border)]/70 pl-1">
+                    {group.sessions.map((session) => (
+                      <SessionRowItem
+                        key={session.id}
+                        session={session}
+                        active={pathname.startsWith("/chat") && activeSessionId === session.id}
+                        isEditing={!manageMode && editingSessionId === session.id}
+                        editingTitle={editingTitle}
+                        isPinned={pinnedSet.has(session.id)}
+                        isStreaming={streamingSessionIds.has(session.id)}
+                        manageMode={manageMode}
+                        isSelected={selectedSet.has(session.id)}
+                        batchBusy={batchBusy}
+                        compact
+                        onEditingTitleChange={setEditingTitle}
+                        onCommitRename={() => void commitRename(session)}
+                        onCancelRename={() => setEditingSessionId(null)}
+                        onToggleSelected={() => toggleSelected(session.id)}
+                        onOpenSession={() => {
+                          onNavigate?.();
+                          navigate(`/chat?session=${encodeURIComponent(session.id)}`);
+                        }}
+                        onToggleArchive={() => void handleToggleArchive(session)}
+                        onRequestDelete={() => setDeletingSession(session)}
+                        onOpenContextMenu={setContextMenu}
+                      />
+                    ))}
+                  </AnimatedCollapse>
                 </div>
               );
             })}
@@ -483,51 +482,49 @@ export function SidebarSessions({
               <span className="tabular-nums">已归档 ({archivedSessions.length})</span>
               <ChevronDown size={11} className={showArchived ? "" : "-rotate-90"} aria-hidden="true" />
             </button>
-            {showArchived && (
-              <div className="mt-0.5 space-y-0.5">
-                {archivedSessions.map((session) => (
-                  <div
-                    key={session.id}
-                    className="group/session flex items-center rounded-row pr-1 text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
+            <AnimatedCollapse open={showArchived} innerClassName="mt-0.5 space-y-0.5">
+              {archivedSessions.map((session) => (
+                <div
+                  key={session.id}
+                  className="group/session flex items-center rounded-row pr-1 text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate?.();
+                      navigate(`/chat?session=${encodeURIComponent(session.id)}`);
+                    }}
+                    title={session.title}
+                    className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[12px]"
                   >
+                    <span className="truncate">{session.title}</span>
+                  </button>
+                  <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
                     <button
                       type="button"
-                      onClick={() => {
-                        onNavigate?.();
-                        navigate(`/chat?session=${encodeURIComponent(session.id)}`);
-                      }}
-                      title={session.title}
-                      className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[12px]"
+                      aria-label={`取消归档 ${session.title}`}
+                      title="移出归档"
+                      onClick={() => void handleToggleArchive(session)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-text"
                     >
-                      <span className="truncate">{session.title}</span>
+                      <ArchiveRestore size={11} />
                     </button>
-                    <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
-                      <button
-                        type="button"
-                        aria-label={`取消归档 ${session.title}`}
-                        title="移出归档"
-                        onClick={() => void handleToggleArchive(session)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-text"
-                      >
-                        <ArchiveRestore size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`删除会话 ${session.title}`}
-                        title="删除会话"
-                        onClick={() => setDeletingSession(session)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-cinnabar"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      aria-label={`删除会话 ${session.title}`}
+                      title="删除会话"
+                      onClick={() => setDeletingSession(session)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-cinnabar"
+                    >
+                      <Trash2 size={11} />
+                    </button>
                   </div>
-                ))}
-              </div>
-            )}
+                </div>
+              ))}
+            </AnimatedCollapse>
           </div>
         )}
-      </div>
+      </AnimatedCollapse>
 
       {contextMenu && (
         <SessionContextMenu

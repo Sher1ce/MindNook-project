@@ -56,7 +56,7 @@ export function KnowledgeStatusList({
               role="tab"
               aria-selected={filter === key}
               onClick={() => setFilter(key)}
-              className="segmented-tab inline-flex h-7 items-center px-2.5 text-[11px] font-medium"
+              className="segmented-tab mn-press inline-flex h-7 items-center px-2.5 text-[11px] font-medium"
             >
               {key === "all" ? `全部 (${points.length})` : key}
             </button>
@@ -69,7 +69,7 @@ export function KnowledgeStatusList({
           当前筛选条件下暂无知识点记录。
         </div>
       ) : (
-        <div className="mt-3 divide-y divide-rule">
+        <div className="mn-stagger mt-3 divide-y divide-rule">
           {filtered.map((kp) => {
             const meta = STATUS_META[kp.status];
             const isDismissing = dismissingId === kp.id;
@@ -110,7 +110,7 @@ export function KnowledgeStatusList({
                       type="button"
                       disabled={isDismissing}
                       onClick={() => void onDismissWeakness(kp)}
-                      className="inline-flex h-7 items-center gap-1 rounded-control border border-line bg-ground px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-cinnabar/40 hover:text-cinnabar disabled:opacity-50"
+                      className="mn-press inline-flex h-7 items-center gap-1 rounded-control border border-line bg-ground px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-cinnabar/40 hover:text-cinnabar disabled:opacity-50"
                     >
                       <Strikethrough size={12} aria-hidden="true" />
                       {isDismissing ? "处理中…" : "划掉过时薄弱项"}

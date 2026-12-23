@@ -123,7 +123,7 @@ export function TodayGreetingBar({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-ground px-3 text-[12px] font-medium text-text transition-colors hover:border-control hover:bg-surface/70"
+          className="mn-press inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-ground px-3 text-[12px] font-medium text-text transition-colors hover:border-control hover:bg-surface/70"
         >
           <SlidersHorizontal size={12} className="text-accent" aria-hidden="true" />
           <span className="num">今日预算 {intent.daily_budget_minutes} 分钟</span>
@@ -135,7 +135,7 @@ export function TodayGreetingBar({
           <div
             role="dialog"
             aria-label="调整今日学习意愿"
-            className="animate-popover-down absolute right-0 top-full z-30 mt-2 w-[310px] max-w-[calc(100vw-2rem)] rounded-panel border border-line bg-ground p-4 shadow-float"
+            className="mn-modal-pop absolute right-0 top-full z-30 mt-2 w-[310px] max-w-[calc(100vw-2rem)] rounded-panel border border-line bg-ground p-4 shadow-float"
           >
             <div className="flex items-center justify-between pb-2.5">
               <span className="text-[13px] font-semibold text-text">调整今日学习意愿</span>
@@ -161,7 +161,7 @@ export function TodayGreetingBar({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setBudget(minutes)}
-                        className={`num h-8 rounded-control border text-[12px] font-medium transition-colors ${
+                        className={`mn-press num h-8 rounded-control border text-[12px] font-medium transition-colors ${
                           active
                             ? "border-accent bg-accent-soft text-accent"
                             : "border-line bg-ground text-text hover:border-control"
@@ -230,7 +230,7 @@ export function TodayGreetingBar({
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="button-secondary h-8 rounded-control px-2.5 text-[12px]"
+                  className="mn-press button-secondary h-8 rounded-control px-2.5 text-[12px]"
                 >
                   取消
                 </button>
@@ -238,7 +238,7 @@ export function TodayGreetingBar({
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSubmit()}
-                  className="button-primary inline-flex h-8 items-center gap-1 rounded-control px-3 text-[12px] font-medium disabled:opacity-50"
+                  className="mn-press button-primary inline-flex h-8 items-center gap-1 rounded-control px-3 text-[12px] font-medium disabled:opacity-50"
                 >
                   <Check size={12} aria-hidden="true" />
                   {saving ? "更新中…" : "应用今日意愿"}
