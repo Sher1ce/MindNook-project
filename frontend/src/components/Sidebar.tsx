@@ -480,13 +480,13 @@ export function Sidebar(props: NavigationProps) {
     <>
       <aside
         aria-label="应用侧栏"
-        className={`fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden bg-sidebar transition-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:flex ${
+        className={`fixed bottom-0 left-0 top-[var(--desktop-titlebar-height)] z-20 hidden flex-col overflow-x-hidden bg-sidebar transition-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:flex ${
           props.collapsed ? "w-14" : "w-[210px]"
         }`}
       >
         <Navigation {...props} />
       </aside>
-      <header className="app-mobile-header sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-line bg-sidebar px-2 md:hidden">
+      <header className="app-mobile-header sticky top-[var(--desktop-titlebar-height)] z-20 flex h-12 items-center gap-2 border-b border-line bg-sidebar px-2 md:hidden">
         <button ref={trigger} type="button" aria-label="打开菜单" aria-haspopup="dialog" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-row text-text">
           <Menu size={20} aria-hidden="true" />
         </button>

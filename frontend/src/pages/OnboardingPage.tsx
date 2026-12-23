@@ -86,7 +86,7 @@ export function OnboardingPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-canvas text-text">
+    <div className="min-h-dvh bg-transparent pt-[var(--desktop-titlebar-height)] text-text">
       <div className="mx-auto flex w-full max-w-[1040px] flex-col px-4 py-6 md:px-8 md:py-9">
         {/* 顶栏：品牌 + 跳过入口 */}
         <header className="flex items-center justify-between gap-3 border-b border-line pb-4">

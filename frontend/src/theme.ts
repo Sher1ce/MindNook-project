@@ -1,5 +1,6 @@
 // 皮肤切换系统：主题注册表 + 应用/初始化逻辑。
 // 仅公开 paper（纸墨）与 night（夜幕）双主题；旧主题 mist / sunny / cartoon 无闪烁迁移至 paper。
+import { syncDesktopTheme } from "./utils/desktopBridge";
 
 export type ThemeId = "paper" | "night";
 
@@ -134,6 +135,7 @@ export function applyTheme(id: ThemeId | string, options: { persist?: boolean } 
   }
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
   syncNativeSystemBars(safeId, canvas);
+  syncDesktopTheme(safeId);
   if (persist) {
     try {
       localStorage.setItem(STORAGE_KEY, safeId);

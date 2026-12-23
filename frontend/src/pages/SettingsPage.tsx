@@ -279,7 +279,7 @@ export function SettingsPage() {
         role="dialog"
         aria-modal="true"
         aria-label="设置"
-        className="fixed inset-0 z-50 flex items-end justify-center bg-text/30 p-0 backdrop-blur-[2px] md:items-center md:p-6"
+        className="fixed inset-x-0 bottom-0 top-[var(--desktop-titlebar-height)] z-50 flex items-end justify-center bg-text/30 p-0 backdrop-blur-[2px] md:items-center md:p-6"
         onClick={(event) => {
           if (event.target === event.currentTarget) closeSettings();
         }}

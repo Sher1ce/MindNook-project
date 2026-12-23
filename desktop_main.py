@@ -6,6 +6,7 @@ opens the desktop window. The smoke test exits after the health check.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import multiprocessing
 from pathlib import Path
 import socket
@@ -14,6 +15,105 @@ import threading
 import time
 import urllib.request
 import webbrowser
+
+
+_WIN_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+_WIN_DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19
+_WIN_DWMWA_WINDOW_CORNER_PREFERENCE = 33
+_WIN_DWMWA_BORDER_COLOR = 34
+_WIN_DWMWA_CAPTION_COLOR = 35
+_WIN_DWMWCP_ROUND = 2
+
+
+def _get_windows_hwnd(win: object) -> int:
+    """尽量从 pywebview 窗口对象获取 Win32 HWND，失败返回 0。"""
+    if sys.platform != "win32" or win is None:
+        return 0
+    try:
+        native = getattr(win, "native", None)
+        if native is not None:
+            handle = getattr(native, "Handle", None)
+            if handle is not None:
+                if hasattr(handle, "ToInt64"):
+                    hwnd = int(handle.ToInt64())
+                else:
+                    hwnd = int(handle)
+                if hwnd:
+                    return hwnd
+    except Exception:
+        pass
+    try:
+        title = getattr(win, "title", None)
+        if isinstance(title, str) and title:
+            hwnd = int(ctypes.windll.user32.FindWindowW(None, title))
+            if hwnd:
+                return hwnd
+    except Exception:
+        pass
+    return 0
+
+
+def _apply_windows_dwm_attributes(win: object, theme: str) -> None:
+    """同步 Windows 11 沉浸式深浅色、窗口圆角与边框色；失败静默忽略。"""
+    if sys.platform != "win32":
+        return
+    hwnd = _get_windows_hwnd(win)
+    if not hwnd:
+        return
+    is_dark = theme == "night"
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        dark_val = ctypes.c_int(1 if is_dark else 0)
+        res = dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            _WIN_DWMWA_USE_IMMERSIVE_DARK_MODE,
+            ctypes.byref(dark_val),
+            ctypes.sizeof(dark_val),
+        )
+        if res != 0:
+            dwmapi.DwmSetWindowAttribute(
+                hwnd,
+                _WIN_DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY,
+                ctypes.byref(dark_val),
+                ctypes.sizeof(dark_val),
+            )
+        corner_pref = ctypes.c_int(_WIN_DWMWCP_ROUND)
+        dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            _WIN_DWMWA_WINDOW_CORNER_PREFERENCE,
+            ctypes.byref(corner_pref),
+            ctypes.sizeof(corner_pref),
+        )
+        # COLORREF 为 0x00BBGGRR：night(#141413 / #2A2926)，paper(#FAF9F6 / #E5E1D8)
+        caption_color = ctypes.c_int(0x00131414 if is_dark else 0x00F6F9FA)
+        border_color = ctypes.c_int(0x0026292A if is_dark else 0x00D8E1E5)
+        dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            _WIN_DWMWA_CAPTION_COLOR,
+            ctypes.byref(caption_color),
+            ctypes.sizeof(caption_color),
+        )
+        dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            _WIN_DWMWA_BORDER_COLOR,
+            ctypes.byref(border_color),
+            ctypes.sizeof(border_color),
+        )
+    except Exception:
+        pass
+
+
+def _is_windows_zoomed(win: object) -> bool | None:
+    """查询 Windows 窗口当前是否最大化，无法获取时返回 None。"""
+    if sys.platform != "win32":
+        return None
+    hwnd = _get_windows_hwnd(win)
+    if not hwnd:
+        return None
+    try:
+        return bool(ctypes.windll.user32.IsZoomed(hwnd))
+    except Exception:
+        return None
 
 
 def _ensure_backend_path() -> Path:
@@ -105,10 +205,27 @@ def main(argv: list[str] | None = None) -> int:
 
         if webview is not None:
             class _DesktopApi:
-                """桌面端 JS 桥接能力：绕过 WebView2 对 blob 下载的拦截，提供原生另存为对话框。"""
+                """桌面端 JS 桥接能力：绕过 WebView2 对 blob 下载的拦截，并提供无边框窗口控制与主题同步。"""
+
+                def __init__(self) -> None:
+                    self._window: object | None = None
+                    self._maximized = False
+                    self._theme = "paper"
+
+                def attach_window(self, win: object) -> None:
+                    self._window = win
+
+                def _resolve_window(self) -> object | None:
+                    return self._window or webview.active_window()
+
+                def _current_maximized(self, win: object | None) -> bool:
+                    zoomed = _is_windows_zoomed(win)
+                    if zoomed is not None:
+                        self._maximized = zoomed
+                    return self._maximized
 
                 def save_markdown(self, filename: str, content: str) -> dict[str, object]:
-                    win = webview.active_window()
+                    win = self._resolve_window()
                     if win is None:
                         return {"saved": False, "error": "窗口未就绪"}
                     safe_name = "".join(
@@ -138,17 +255,71 @@ def main(argv: list[str] | None = None) -> int:
                 def get_desktop_info(self) -> dict[str, object]:
                     return {"is_desktop": True, "platform": sys.platform, "app": "MindNook"}
 
+                def window_minimize(self) -> dict[str, object]:
+                    win = self._resolve_window()
+                    if win is None:
+                        return {"ok": False}
+                    win.minimize()
+                    return {"ok": True}
+
+                def window_toggle_maximize(self) -> dict[str, object]:
+                    win = self._resolve_window()
+                    if win is None:
+                        return {"maximized": False}
+                    if self._current_maximized(win):
+                        win.restore()
+                        self._maximized = False
+                    else:
+                        win.maximize()
+                        self._maximized = True
+                    return {"maximized": self._maximized}
+
+                def window_close(self) -> dict[str, object]:
+                    win = self._resolve_window()
+                    if win is None:
+                        return {"ok": False}
+                    win.destroy()
+                    return {"ok": True}
+
+                def window_is_maximized(self) -> dict[str, object]:
+                    win = self._resolve_window()
+                    if win is None:
+                        return {"maximized": False}
+                    return {"maximized": self._current_maximized(win)}
+
+                def sync_theme(self, theme: str) -> dict[str, object]:
+                    normalized = "night" if theme == "night" else "paper"
+                    self._theme = normalized
+                    win = self._resolve_window()
+                    if win is not None:
+                        _apply_windows_dwm_attributes(win, normalized)
+                    return {"ok": True, "theme": normalized}
+
+            desktop_api = _DesktopApi()
             icon_path = BUNDLE_DIR / "backend" / "app" / "assets" / "icon.ico"
-            webview.create_window(
+            window = webview.create_window(
                 "MindNook · 智能学习助手",
                 base_url,
                 width=1360,
                 height=860,
                 min_size=(960, 640),
                 background_color="#FAF9F6",
+                frameless=True,
+                easy_drag=False,
                 text_select=True,
-                js_api=_DesktopApi(),
+                js_api=desktop_api,
             )
+            desktop_api.attach_window(window)
+
+            events = getattr(window, "events", None)
+            if events is not None:
+                if hasattr(events, "shown"):
+                    events.shown += lambda: _apply_windows_dwm_attributes(window, desktop_api._theme)
+                if hasattr(events, "maximized"):
+                    events.maximized += lambda: setattr(desktop_api, "_maximized", True)
+                if hasattr(events, "restored"):
+                    events.restored += lambda: setattr(desktop_api, "_maximized", False)
+
             webview.start(icon=str(icon_path) if icon_path.exists() else None, debug=False)
         else:
             webbrowser.open(base_url)

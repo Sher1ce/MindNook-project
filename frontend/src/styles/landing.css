@@ -9,7 +9,11 @@
   --landing-console-muted: #b4ada2;
   --landing-console-accent: #68A8C8;
   min-height: 100svh;
-  background: var(--canvas);
+  padding-top: var(--desktop-titlebar-height, 0px);
+  background-color: var(--canvas);
+  background-image: var(--canvas-ambient);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }

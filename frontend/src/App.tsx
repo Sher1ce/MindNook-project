@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
 import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearchParams, type Location } from "react-router-dom";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
+import { DesktopTitleBar } from "./components/DesktopTitleBar";
 import { RouteFallback } from "./components/RouteFallback";
 import { EmptyState } from "./components/EmptyState";
 import { Button } from "./components/Button";
@@ -89,38 +90,48 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-canvas text-sm text-muted">
-        <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
-      </div>
+      <>
+        <DesktopTitleBar />
+        <div className="flex min-h-dvh items-center justify-center bg-transparent pt-[var(--desktop-titlebar-height)] text-sm text-muted">
+          <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
+        </div>
+      </>
     );
   }
   if (statusError) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-canvas px-4">
-        <EmptyState
-          title="暂时无法连接 MindNook 服务"
-          description={statusError}
-          action={<Button onClick={() => void refresh()}>重新连接</Button>}
-        />
-      </div>
+      <>
+        <DesktopTitleBar />
+        <div className="flex min-h-dvh items-center justify-center bg-transparent px-4 pt-[var(--desktop-titlebar-height)]">
+          <EmptyState
+            title="暂时无法连接 MindNook 服务"
+            description={statusError}
+            action={<Button onClick={() => void refresh()}>重新连接</Button>}
+          />
+        </div>
+      </>
     );
   }
   if (authEnabled && !authenticated) {
     return (
-      <Suspense
-        fallback={
-          <div className="flex min-h-dvh items-center justify-center bg-canvas text-sm text-muted">
-            <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
-          </div>
-        }
-      >
-        <AuthPage />
-      </Suspense>
+      <>
+        <DesktopTitleBar />
+        <Suspense
+          fallback={
+            <div className="flex min-h-dvh items-center justify-center bg-transparent pt-[var(--desktop-titlebar-height)] text-sm text-muted">
+              <span className="inline-flex items-center gap-2"><Spinner />正在加载 MindNook…</span>
+            </div>
+          }
+        >
+          <AuthPage />
+        </Suspense>
+      </>
     );
   }
 
   return (
     <OnboardingProvider>
+    <DesktopTitleBar />
     <NativeShareSheet />
     {searchOpen && (
       <Suspense fallback={null}>
