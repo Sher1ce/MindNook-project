@@ -80,7 +80,7 @@ export interface WisdomReportPayload {
   degraded?: boolean;
 }
 
-export type ProfileAdjustmentAction = "lock" | "prefer" | "auto" | "dismiss";
+export type ProfileAdjustmentAction = "lock" | "prefer" | "auto" | "dismiss" | "suppress";
 
 export interface ProfileAdjustmentRecord {
   id: string;
@@ -107,8 +107,10 @@ export interface ProfileCalibrationState {
 }
 
 export interface ProfileAdjustmentCreatePayload {
-  action: "lock" | "prefer" | "dismiss";
+  action: "lock" | "prefer" | "dismiss" | "suppress";
   field: string;
+  scope?: "global" | "subject" | "course" | "knowledge_point";
+  scope_id?: string | number | null;
   value?: string | number | boolean | null;
   target_id?: string | null;
   reason?: string | null;
@@ -182,6 +184,25 @@ export interface SubjectQuickCard {
   tag?: string | null;
 }
 
+export type NotebookMode = "study" | "project";
+
+export interface SubjectWorkspaceSession {
+  id: string;
+  title: string;
+  updated_at: string;
+  message_count: number;
+  scope_mode?: string;
+}
+
+export interface SubjectWorkspaceMaterial {
+  id: string;
+  title: string;
+  status: string;
+  page_count?: number | null;
+  has_pdf?: boolean;
+  created_at: string;
+}
+
 export interface SubjectCountdownInfo {
   label: string;
   target_date?: string | null;
@@ -206,5 +227,12 @@ export interface SubjectWorkspacePayload {
   weak_points: SubjectWorkspaceWeakPoint[];
   quick_cards: SubjectQuickCard[];
   countdown?: SubjectCountdownInfo | null;
+  notebook_mode?: NotebookMode;
+  sessions?: SubjectWorkspaceSession[];
+  materials?: SubjectWorkspaceMaterial[];
+  notes_count?: number;
+  ai_draft_notes_count?: number;
   degraded?: boolean;
 }
+
+export type SubjectWorkspace = SubjectWorkspacePayload;

@@ -166,3 +166,13 @@ def set_stage(subject_id: str, body: Stage, db: Session = Depends(get_db)):
 @router.put("/subjects/{subject_id}/layout")
 def set_layout(subject_id: str, body: Layout, db: Session = Depends(get_db)):
     return workspace(db, subject_id, blocks=body.blocks)
+
+
+class NotebookMode(BaseModel):
+    notebook_mode: Literal["study", "project"]
+
+
+@router.put("/subjects/{subject_id}/mode")
+def set_mode(subject_id: str, body: NotebookMode, db: Session = Depends(get_db)):
+    result = workspace(db, subject_id, notebook_mode=body.notebook_mode)
+    return dict(ok=True, notebook_mode=result["notebook_mode"], workspace=result)

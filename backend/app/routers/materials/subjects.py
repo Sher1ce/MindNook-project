@@ -87,8 +87,8 @@ def list_subjects(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, 
 
 @router.post("", response_model=SubjectOut)
 def create_subject(body: SubjectIn, db: Session = Depends(get_db)):
-    subject = Subject(user_id=current_user_id())
-    return save_subject(db, subject, body.model_dump())
+    subject = Subject(user_id=current_user_id(), layout_json={"notebook_mode": body.notebook_mode})
+    return save_subject(db, subject, body.model_dump(exclude={"notebook_mode"}))
 
 
 @router.patch("/{subject_id}", response_model=SubjectOut)

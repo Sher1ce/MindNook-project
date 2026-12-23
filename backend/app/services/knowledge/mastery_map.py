@@ -398,7 +398,8 @@ STAGES = {
 }
 
 
-def workspace(db, sid, stage=None, blocks=None):
+def workspace(db, sid, stage=None, blocks=None, *, notebook_mode=None):
+    from .notebook import notebook_contents
     uid = current_user_id()
     s = db.scalar(select(Subject).where(Subject.id == sid, Subject.user_id == uid))
     if not s:
@@ -419,14 +420,21 @@ def workspace(db, sid, stage=None, blocks=None):
         if stages and stage not in stages:
             raise HTTPException(422, "不支持该阶段")
         s.stage = stage
+    layout = s.layout_json or {}
+    if isinstance(s.layout_json, list):
+        layout = {"blocks": s.layout_json}
+    if notebook_mode is not None:
+        layout = {**layout, "notebook_mode": notebook_mode}
     if blocks is not None:
         if len({b.key for b in blocks}) != len(blocks):
             raise HTTPException(422, "模块重复")
-        s.layout_json = [
+        layout = {**layout, "blocks": [
             dict(b.model_dump(), label=b.label or b.key)
             for b in sorted(blocks, key=lambda x: x.order)
-        ]
-    if blocks is not None or stage is not None:
+        ]}
+    if blocks is not None or notebook_mode is not None:
+        s.layout_json = layout
+    if blocks is not None or stage is not None or notebook_mode is not None:
         db.commit()
         card = subject_card(s, s.stage or english, None)
     default = [
@@ -455,9 +463,11 @@ def workspace(db, sid, stage=None, blocks=None):
         if english in stages and kind == "general_english"
         else next(iter(stages), None)
     )
-    blocks = s.layout_json if s.layout_json is not None else default
+    blocks = layout.get("blocks") if isinstance(layout.get("blocks"), list) else default
     weak = LearningDecisionService(db, sid).active_weaknesses
     return dict(
+        **notebook_contents(db, uid, sid),
+        notebook_mode="project" if layout.get("notebook_mode") == "project" else "study",
         track_type=kind,
         stage=aliases.get(current, current),
         layout=[dict(b, title=b["label"]) for b in blocks],

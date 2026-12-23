@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ...config import get_settings
 from ...db import get_db
 from ...llm import FakeLLM, get_llm
-from ...models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, CourseSpecDraft, now
+from ...models import ChatCardDraft, ChatDrill, ChatMessage, ChatSession, CourseSpecDraft, Subject, now
 from ...schemas.content import SessionBatch, ScopePatch
 from ...schemas import ChatOut, MessageOut, SessionIn, SessionOut, TitleIn
 from ...schemas.agent_actions import (
@@ -99,8 +99,11 @@ def get_chat_image(image_id: str):
 
 @router.post("/sessions", response_model=SessionOut)
 def create_session(body: SessionIn, db: Session = Depends(get_db)):
+    if body.subject_id is not None:
+        owned(db, Subject, body.subject_id)
     validate_documents(db, body.document_ids)
-    session = ChatSession(title=body.title or "新对话", document_ids=body.document_ids)
+    session = ChatSession(title=body.title or "新对话", document_ids=body.document_ids,
+                          subject_id=body.subject_id, scope_mode=body.scope_mode)
     db.add(session)
     db.commit()
     return session_out(db, session)

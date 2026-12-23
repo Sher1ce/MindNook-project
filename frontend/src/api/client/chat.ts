@@ -1,11 +1,23 @@
 // API 客户端：chat 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { id, json, remove, request } from "./core";
-import type { AgentRunActionResult, AgentRunDetail, AgentRunEvent, AgentRunReviseInput, AgentRunSummary, ArxivResult, ChatContext, ChatMessage, ChatSession, ChatSkill, CleanupEmptySessionsResult, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, ResponseStyle, RestoreSessionResult, SendMessageResponse, SessionBatchInput, SessionBatchResult, UpdateSessionScopeInput, WebResult, WorkflowItem } from "../types";
+import type { AgentRunActionResult, AgentRunDetail, AgentRunEvent, AgentRunReviseInput, AgentRunSummary, ArxivResult, ChatContext, ChatMessage, ChatSession, ChatSkill, CleanupEmptySessionsResult, DrillGrade, LegacySendMessageInput, LegacyWebSearchMode, ResearchIngestInput, ResearchIngestResult, ResearchMode, ResponseStyle, RestoreSessionResult, SendMessageResponse, SessionBatchInput, SessionBatchResult, SessionScopeMode, UpdateSessionScopeInput, WebResult, WorkflowItem } from "../types";
 
 export const chatApi = {
   sessions: () => request<ChatSession[]>("/chat/sessions"),
-  createSession: (document_ids: string[] = [], title = "新对话") =>
-    request<ChatSession>("/chat/sessions", json("POST", { title, document_ids })),
+  createSession: (
+    document_ids: string[] = [],
+    title = "新对话",
+    options?: { subject_id?: string | null; scope_mode?: SessionScopeMode },
+  ) => {
+    const payload: Record<string, unknown> = { title, document_ids };
+    if (options?.subject_id) {
+      payload.subject_id = options.subject_id;
+      payload.scope_mode = options.scope_mode ?? (document_ids.length > 0 ? "selected" : "auto");
+    } else if (options?.scope_mode) {
+      payload.scope_mode = options.scope_mode;
+    }
+    return request<ChatSession>("/chat/sessions", json("POST", payload));
+  },
   session: (key: string) => request<ChatSession>(`/chat/sessions/${id(key)}`),
   messages: (key: string) => request<ChatMessage[]>(`/chat/sessions/${id(key)}/messages`),
   previewChatSave: (sessionId: string, messageId: string, body: { target: "note" | "knowledge_point"; subject_id?: string }) =>

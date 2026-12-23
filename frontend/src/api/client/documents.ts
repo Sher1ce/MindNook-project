@@ -41,7 +41,7 @@ export const ocrPreview = (file: File, mode: OcrMode = "fast"): Promise<OcrPrevi
   return request<OcrPreview>(`/ocr/preview?mode=${encodeURIComponent(mode)}`, { method: "POST", body });
 };
 
-export type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon">>;
+export type SubjectInput = Pick<Subject, "name"> & Partial<Pick<Subject, "description" | "color" | "icon" | "notebook_mode">>;
 
 export type KnowledgeSort = "mastery" | "importance" | "recent";
 

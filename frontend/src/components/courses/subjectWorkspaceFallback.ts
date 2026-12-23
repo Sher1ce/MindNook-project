@@ -1,6 +1,7 @@
 import { api, DEFAULT_SUBJECT_LAYOUT, detectSubjectTrackType } from "../../api/client";
 import type {
   EnglishStage,
+  NotebookMode,
   SubjectLayoutModule,
   SubjectStageModuleCard,
   SubjectWorkspacePayload,
@@ -10,6 +11,24 @@ import { englishStageLabel } from "../onboarding/onboardingOptions";
 
 const STAGE_STORAGE_PREFIX = "mindnook.subject_stage.v1.";
 const LAYOUT_STORAGE_PREFIX = "mindnook.subject_layout.v1.";
+const MODE_STORAGE_PREFIX = "mindnook.subject_notebook_mode.v1.";
+
+export function readStoredNotebookMode(subjectId: string): NotebookMode | null {
+  try {
+    const val = localStorage.getItem(`${MODE_STORAGE_PREFIX}${subjectId}`);
+    return val === "study" || val === "project" ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredNotebookMode(subjectId: string, mode: NotebookMode): void {
+  try {
+    localStorage.setItem(`${MODE_STORAGE_PREFIX}${subjectId}`, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function readStoredStage(subjectId: string): EnglishStage | null {
   try {
@@ -130,11 +149,12 @@ export function buildEnglishStageModules(
 }
 
 export async function buildFallbackSubjectWorkspace(subjectId: string): Promise<SubjectWorkspacePayload | null> {
-  const [subjects, coursePage, docs, kps] = await Promise.all([
+  const [subjects, coursePage, docs, kps, allSessions] = await Promise.all([
     api.listSubjects().catch(() => []),
     api.coursePage().catch(() => ({ items: [], next_cursor: null, total: 0 })),
     api.listDocuments({ subjectId }).catch(() => []),
     api.listKnowledgePoints({ subject_id: subjectId }).catch(() => []),
+    api.sessions().catch(() => []),
   ]);
 
   const subject = subjects.find((item) => item.id === subjectId);
@@ -143,6 +163,7 @@ export async function buildFallbackSubjectWorkspace(subjectId: string): Promise<
   const trackType = detectSubjectTrackType(subject.name, undefined, false);
   const storedStage = trackType === "general_english" ? (readStoredStage(subjectId) ?? "cet4") : null;
   const storedLayout = readStoredLayout(subjectId);
+  const storedMode = readStoredNotebookMode(subjectId) ?? subject.notebook_mode ?? "study";
 
   const subjectCourses = coursePage.items
     .filter((c) => c.subject_id === subjectId)
@@ -201,6 +222,24 @@ export async function buildFallbackSubjectWorkspace(subjectId: string): Promise<
       chunk_count: doc.chunk_count,
       updated_at: doc.created_at,
     })),
+    materials: docs.map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      status: doc.status,
+      page_count: doc.total_pages ?? null,
+      has_pdf: doc.source_type === "pdf",
+      created_at: doc.created_at,
+    })),
+    sessions: allSessions
+      .filter((s) => s.subject_id === subjectId)
+      .map((s) => ({
+        id: s.id,
+        title: s.title,
+        updated_at: s.updated_at,
+        message_count: s.message_count,
+        scope_mode: s.scope_mode ?? undefined,
+      })),
+    notebook_mode: storedMode,
     weak_points: weakPoints,
     quick_cards: [],
     countdown: null,

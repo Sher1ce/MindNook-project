@@ -80,10 +80,10 @@ export function ProfileCalibrationPanel({
             min={1}
             max={5}
             step={1}
-            disabled={savingField === "difficulty"}
+            disabled={savingField === "difficulty_level"}
             value={calibration.difficulty_level}
             onChange={(event) => void onChangeDifficulty(Number(event.target.value))}
-            className="mt-2 w-full accent-[var(--accent)]"
+            className="mt-2 w-full cursor-pointer accent-[var(--accent)]"
           />
           <div className="num mt-1 flex justify-between text-[10px] text-muted">
             <span>1 基础</span>

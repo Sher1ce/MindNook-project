@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { api, ApiError } from "../api/client";
-import type { EnglishStage, SubjectLayoutModule, SubjectWorkspacePayload } from "../api/types";
+import type { EnglishStage, NotebookMode, SubjectLayoutModule, SubjectWorkspacePayload } from "../api/types";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { Skeleton } from "../components/Skeleton";
@@ -11,10 +11,13 @@ import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
 import { englishStageLabel } from "../components/onboarding/onboardingOptions";
 import { GeneralTrackWorkspace } from "../components/courses/GeneralTrackWorkspace";
 import { CustomSubjectWorkspace } from "../components/courses/CustomSubjectWorkspace";
+import { NotebookQuickAskBar } from "../components/courses/NotebookQuickAskBar";
 import {
   buildEnglishStageModules,
   buildFallbackSubjectWorkspace,
+  readStoredNotebookMode,
   writeStoredLayout,
+  writeStoredNotebookMode,
   writeStoredStage,
 } from "../components/courses/subjectWorkspaceFallback";
 
@@ -38,41 +41,82 @@ export function SubjectWorkspacePage({ subjectId }: SubjectWorkspacePageProps) {
   const [error, setError] = useState("");
   const [savingStage, setSavingStage] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
+  const [savingMode, setSavingMode] = useState(false);
 
   useQuickAskRegister(
     workspace ? { subject_id: workspace.subject_id, label: workspace.name } : null,
   );
 
+  const fetchWorkspaceData = useCallback(async (): Promise<SubjectWorkspacePayload | null> => {
+    try {
+      const data = await api.getSubjectWorkspace(subjectId);
+      const fallbackMode = readStoredNotebookMode(subjectId);
+      return data.notebook_mode || !fallbackMode ? data : { ...data, notebook_mode: fallbackMode };
+    } catch (cause) {
+      if (isUnavailable(cause)) {
+        return buildFallbackSubjectWorkspace(subjectId);
+      }
+      const fallback = await buildFallbackSubjectWorkspace(subjectId).catch(() => null);
+      if (fallback) return fallback;
+      throw cause;
+    }
+  }, [subjectId]);
+
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.getSubjectWorkspace(subjectId);
-      setWorkspace(data);
-    } catch (cause) {
-      if (isUnavailable(cause)) {
-        const fallback = await buildFallbackSubjectWorkspace(subjectId);
-        if (fallback) {
-          setWorkspace(fallback);
-        } else {
-          setError("未找到该学科工作区。");
-        }
+      const data = await fetchWorkspaceData();
+      if (data) {
+        setWorkspace(data);
       } else {
-        const fallback = await buildFallbackSubjectWorkspace(subjectId).catch(() => null);
-        if (fallback) {
-          setWorkspace(fallback);
-        } else {
-          setError(cause instanceof Error ? cause.message : "学科工作区加载失败，请重试。");
-        }
+        setError("未找到该学科工作区。");
       }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "学科工作区加载失败，请重试。");
     } finally {
       setLoading(false);
     }
-  }, [subjectId]);
+  }, [fetchWorkspaceData]);
+
+  const refreshWorkspaceSilent = useCallback(async () => {
+    try {
+      const data = await fetchWorkspaceData();
+      if (data) setWorkspace(data);
+    } catch {
+      // 静默刷新失败不打断当前视图
+    }
+  }, [fetchWorkspaceData]);
 
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  async function handleChangeMode(nextMode: NotebookMode) {
+    if (!workspace || savingMode) return;
+    setSavingMode(true);
+    const label = nextMode === "study" ? "系统学习" : "资料梳理";
+    try {
+      const updated = await api.updateSubjectMode(subjectId, nextMode);
+      setWorkspace((prev) => ({
+        ...(prev ?? updated),
+        ...updated,
+        notebook_mode: updated.notebook_mode ?? nextMode,
+      }));
+      writeStoredNotebookMode(subjectId, nextMode);
+      toast(`已切换为「${label}」模式`, "success");
+    } catch (cause) {
+      if (isUnavailable(cause)) {
+        writeStoredNotebookMode(subjectId, nextMode);
+        setWorkspace((prev) => (prev ? { ...prev, notebook_mode: nextMode } : prev));
+        toast(`已切换为「${label}」模式`, "success");
+      } else {
+        toast(cause);
+      }
+    } finally {
+      setSavingMode(false);
+    }
+  }
 
   async function handleChangeStage(stage: EnglishStage) {
     if (!workspace) return;
@@ -163,8 +207,11 @@ export function SubjectWorkspacePage({ subjectId }: SubjectWorkspacePageProps) {
     );
   }
 
+  const notebookMode: NotebookMode = workspace.notebook_mode ?? "study";
+  const materialCount = workspace.materials?.length ?? workspace.documents.length;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-2">
       <div className="flex items-center justify-between gap-2">
         <Link to="/courses" className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-text">
           <ArrowLeft size={14} aria-hidden="true" />
@@ -180,16 +227,30 @@ export function SubjectWorkspacePage({ subjectId }: SubjectWorkspacePageProps) {
       {workspace.is_general ? (
         <GeneralTrackWorkspace
           workspace={workspace}
+          notebookMode={notebookMode}
+          savingMode={savingMode}
           savingStage={savingStage}
+          onChangeMode={(nextMode) => void handleChangeMode(nextMode)}
           onChangeStage={(nextStage) => void handleChangeStage(nextStage)}
+          onMaterialsUploaded={() => void refreshWorkspaceSilent()}
         />
       ) : (
         <CustomSubjectWorkspace
           workspace={workspace}
+          notebookMode={notebookMode}
+          savingMode={savingMode}
           savingLayout={savingLayout}
+          onChangeMode={(nextMode) => void handleChangeMode(nextMode)}
           onSaveLayout={handleSaveLayout}
+          onMaterialsUploaded={() => void refreshWorkspaceSilent()}
         />
       )}
+
+      <NotebookQuickAskBar
+        subjectId={workspace.subject_id}
+        subjectName={workspace.name}
+        materialCount={materialCount}
+      />
     </div>
   );
 }

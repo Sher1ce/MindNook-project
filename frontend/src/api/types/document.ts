@@ -230,6 +230,7 @@ export interface Subject {
   description: string;
   color: string;
   icon: string;
+  notebook_mode?: "study" | "project";
   document_count: number;
   chunk_count: number;
   created_at: string;

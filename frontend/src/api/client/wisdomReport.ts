@@ -7,6 +7,7 @@ import type {
   EvolutionEvidenceItem,
   EvidenceSourceKind,
   KnowledgePointReportStatus,
+  NotebookMode,
   ProfileAdjustmentAction,
   ProfileAdjustmentCreatePayload,
   ProfileAdjustmentRecord,
@@ -19,7 +20,9 @@ import type {
   SubjectTrackType,
   SubjectWorkspaceCourse,
   SubjectWorkspaceDocument,
+  SubjectWorkspaceMaterial,
   SubjectWorkspacePayload,
+  SubjectWorkspaceSession,
   SubjectWorkspaceWeakPoint,
   WisdomReportPayload,
 } from "../types/wisdomReport";
@@ -380,6 +383,39 @@ export function normalizeSubjectWorkspace(raw: unknown, fallbackSubjectId: strin
     }];
   });
   const countdownRec = asRecord(rec.countdown ?? rec.exam_countdown);
+  const rawNotebookMode = textValue(subj.notebook_mode ?? rec.notebook_mode);
+  const notebookMode: NotebookMode | undefined =
+    rawNotebookMode === "study" || rawNotebookMode === "project" ? rawNotebookMode : undefined;
+  const sessions: SubjectWorkspaceSession[] | undefined = Array.isArray(rec.sessions)
+    ? recordArray(rec.sessions).flatMap((s) => {
+        const sid = textValue(s.id) ?? "";
+        if (!sid) return [];
+        return [{
+          id: sid,
+          title: textValue(s.title) ?? "未命名对话",
+          updated_at: textValue(s.updated_at ?? s.created_at) ?? "",
+          message_count: Math.max(0, numberValue(s.message_count) ?? 0),
+          scope_mode: textValue(s.scope_mode) ?? undefined,
+        }];
+      })
+    : undefined;
+  const materials: SubjectWorkspaceMaterial[] | undefined = Array.isArray(rec.materials)
+    ? recordArray(rec.materials).flatMap((m) => {
+        const mid = textValue(m.id) ?? "";
+        const mTitle = textValue(m.title) ?? "";
+        if (!mid || !mTitle) return [];
+        return [{
+          id: mid,
+          title: mTitle,
+          status: textValue(m.status) ?? "ready",
+          page_count: numberValue(m.page_count) ?? null,
+          has_pdf: booleanValue(m.has_pdf) ?? undefined,
+          created_at: textValue(m.created_at ?? m.updated_at) ?? "",
+        }];
+      })
+    : undefined;
+  const notesCount = numberValue(rec.notes_count);
+  const aiDraftNotesCount = numberValue(rec.ai_draft_notes_count);
   return {
     subject_id: subjectId,
     name,
@@ -404,6 +440,11 @@ export function normalizeSubjectWorkspace(raw: unknown, fallbackSubjectId: strin
           days_left: numberValue(countdownRec.days_left) ?? null,
         }
       : null,
+    ...(notebookMode ? { notebook_mode: notebookMode } : {}),
+    ...(sessions !== undefined ? { sessions } : {}),
+    ...(materials !== undefined ? { materials } : {}),
+    ...(notesCount !== null ? { notes_count: Math.max(0, Math.round(notesCount)) } : {}),
+    ...(aiDraftNotesCount !== null ? { ai_draft_notes_count: Math.max(0, Math.round(aiDraftNotesCount)) } : {}),
     degraded: rec.degraded === true,
   };
 }
@@ -467,6 +508,13 @@ export const wisdomReportApi = {
   async updateSubjectStage(subjectId: string, stage: EnglishStage): Promise<SubjectWorkspacePayload> {
     const raw = await request<unknown>(`/subjects/${id(subjectId)}/stage`, json("PUT", { stage }));
     return normalizeSubjectWorkspace(raw, subjectId);
+  },
+
+  async updateSubjectMode(subjectId: string, notebookMode: NotebookMode): Promise<SubjectWorkspacePayload> {
+    const raw = await request<unknown>(`/subjects/${id(subjectId)}/mode`, json("PUT", { notebook_mode: notebookMode }));
+    const rec = asRecord(raw);
+    const ws = rec && rec.workspace ? rec.workspace : raw;
+    return normalizeSubjectWorkspace(ws, subjectId);
   },
 
   async updateSubjectLayout(subjectId: string, layout: SubjectLayoutModule[]): Promise<SubjectWorkspacePayload> {

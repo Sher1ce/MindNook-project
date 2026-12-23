@@ -394,6 +394,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/platform/limits.py` | shared | service | 下载/文档/图片/DOCX 资源预算，不管理每日学习预算 |
 | `backend/app/services/knowledge/mastery_policy.py` | 知 | service | 六档唯一薄弱判据、统一查询排序与只读进度映射 |
 | `backend/app/services/knowledge/mastery_map.py` | 知 | service | 六档热力概览、证据数量和七天正确率，只读 |
+| `backend/app/services/knowledge/notebook.py` | 知 | service | 学科笔记本只读聚合（模式、归属会话单次统计、资料与笔记计数） |
 | `backend/app/services/knowledge/mastery_overview.py` | 知 | service | Q10 热力图六档计数/比例（无 NaN）、近 14 天变化与按学科分组的真薄弱/待学数，只读 |
 | `backend/app/services/knowledge/memory_bank.py` | 知 | service | 四层分层记忆库（core/subject/chapter/event）、初学宽容探索基线与复练水位覆盖、跨章错因上浮沉淀、会话归档、query_learner_memory 工具及防蒙对自我评述诊断 |
 | `backend/app/services/knowledge/memory_bank_ops.py` | 知 | service | 记忆库查询分页、复练水位更新及错因归纳辅助函数（从 memory_bank.py 拆分） |

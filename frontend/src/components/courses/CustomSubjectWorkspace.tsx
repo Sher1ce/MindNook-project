@@ -3,23 +3,34 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight, BookOpen, CalendarClock, FileText, GraduationCap, Settings2, ShieldAlert, Sparkles,
 } from "lucide-react";
-import type { SubjectLayoutModule, SubjectWorkspacePayload } from "../../api/types";
+import type { NotebookMode, SubjectLayoutModule, SubjectWorkspacePayload } from "../../api/types";
 import { LayoutCustomizerDrawer } from "./LayoutCustomizerDrawer";
+import { NotebookMaterialsStrip } from "./NotebookMaterialsStrip";
+import { NotebookModePill } from "./NotebookModePill";
+import { NotebookSessionsList } from "./NotebookSessionsList";
 
 interface CustomSubjectWorkspaceProps {
   workspace: SubjectWorkspacePayload;
+  notebookMode: NotebookMode;
+  savingMode: boolean;
   savingLayout: boolean;
+  onChangeMode: (mode: NotebookMode) => void;
   onSaveLayout: (layout: SubjectLayoutModule[]) => Promise<void>;
+  onMaterialsUploaded: () => void;
 }
 
 /**
- * 自定义学科「积木式排版」工作区：
- * 按用户保存的 layout 顺序与开关状态渲染模块，右上角提供「⚙ 自定义模块排版」抽屉。
+ * 自定义学科「积木式排版」笔记本工作区：
+ * 融入模式切换胶囊、本笔记本资料条与过往对话列表，右上角保留「自定义模块排版」抽屉。
  */
 export function CustomSubjectWorkspace({
   workspace,
+  notebookMode,
+  savingMode,
   savingLayout,
+  onChangeMode,
   onSaveLayout,
+  onMaterialsUploaded,
 }: CustomSubjectWorkspaceProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -234,12 +245,13 @@ export function CustomSubjectWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[22px] font-medium tracking-tight text-text">{workspace.name}</h1>
-            <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-muted">
-              自定义学科 · 积木排版
-            </span>
+            <NotebookModePill mode={notebookMode} saving={savingMode} onToggle={onChangeMode} />
           </div>
           <p className="mt-1 text-[13px] text-muted">
-            {workspace.description || "按你的学习习惯自由开关与排列模块，保存后立即生效。"}
+            {workspace.description ||
+              (notebookMode === "project"
+                ? "以本笔记本上传资料为依据，按主题分组对话并梳理知识。"
+                : "按学习目标推进路径、做题追踪掌握度与 24h 复测。")}
           </p>
         </div>
 
@@ -261,6 +273,21 @@ export function CustomSubjectWorkspace({
         </div>
       </header>
 
+      <NotebookMaterialsStrip
+        subjectId={workspace.subject_id}
+        materials={workspace.materials}
+        documents={workspace.documents}
+        onUploaded={onMaterialsUploaded}
+      />
+
+      {notebookMode === "project" && (
+        <NotebookSessionsList
+          sessions={workspace.sessions}
+          notesCount={workspace.notes_count}
+          aiDraftNotesCount={workspace.ai_draft_notes_count}
+        />
+      )}
+
       {activeModules.length > 0 ? (
         <div className="space-y-4">
           {activeModules.map((mod) => renderBlock(mod))}
@@ -278,6 +305,14 @@ export function CustomSubjectWorkspace({
             自定义模块排版
           </button>
         </div>
+      )}
+
+      {notebookMode === "study" && (
+        <NotebookSessionsList
+          sessions={workspace.sessions}
+          notesCount={workspace.notes_count}
+          aiDraftNotesCount={workspace.ai_draft_notes_count}
+        />
       )}
 
       <LayoutCustomizerDrawer

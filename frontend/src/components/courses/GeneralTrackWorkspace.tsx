@@ -2,15 +2,22 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight, BookOpen, Calculator, Code2, FileText, ShieldAlert, Sparkles, Terminal,
 } from "lucide-react";
-import type { EnglishStage, MineralTone, SubjectWorkspacePayload } from "../../api/types";
+import type { EnglishStage, MineralTone, NotebookMode, SubjectWorkspacePayload } from "../../api/types";
 import { englishStageLabel } from "../onboarding/onboardingOptions";
 import { EnglishStageDropdown } from "./EnglishStageDropdown";
+import { NotebookMaterialsStrip } from "./NotebookMaterialsStrip";
+import { NotebookModePill } from "./NotebookModePill";
+import { NotebookSessionsList } from "./NotebookSessionsList";
 import { buildEnglishStageModules } from "./subjectWorkspaceFallback";
 
 interface GeneralTrackWorkspaceProps {
   workspace: SubjectWorkspacePayload;
+  notebookMode: NotebookMode;
+  savingMode: boolean;
   savingStage: boolean;
+  onChangeMode: (mode: NotebookMode) => void;
   onChangeStage: (stage: EnglishStage) => void;
+  onMaterialsUploaded: () => void;
 }
 
 const TONE_BADGE: Record<MineralTone, string> = {
@@ -29,8 +36,12 @@ const TONE_BORDER_TOP: Record<MineralTone, string> = {
 
 export function GeneralTrackWorkspace({
   workspace,
+  notebookMode,
+  savingMode,
   savingStage,
+  onChangeMode,
   onChangeStage,
+  onMaterialsUploaded,
 }: GeneralTrackWorkspaceProps) {
   const isEnglish = workspace.track_type === "general_english";
   const isMath = workspace.track_type === "general_math";
@@ -53,6 +64,7 @@ export function GeneralTrackWorkspace({
               <h1 className="text-[22px] font-medium tracking-tight text-text">
                 {isEnglish ? "英语专题" : workspace.name}
               </h1>
+              <NotebookModePill mode={notebookMode} saving={savingMode} onToggle={onChangeMode} />
               <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-muted">
                 通识精装专题
               </span>
@@ -93,6 +105,21 @@ export function GeneralTrackWorkspace({
           </Link>
         </div>
       </header>
+
+      <NotebookMaterialsStrip
+        subjectId={workspace.subject_id}
+        materials={workspace.materials}
+        documents={workspace.documents}
+        onUploaded={onMaterialsUploaded}
+      />
+
+      {notebookMode === "project" && (
+        <NotebookSessionsList
+          sessions={workspace.sessions}
+          notesCount={workspace.notes_count}
+          aiDraftNotesCount={workspace.ai_draft_notes_count}
+        />
+      )}
 
       {/* 英语专题主区：仅展示当前阶段的 4 个定制模块 */}
       {isEnglish && (
@@ -318,6 +345,14 @@ export function GeneralTrackWorkspace({
           )}
         </aside>
       </div>
+
+      {notebookMode === "study" && (
+        <NotebookSessionsList
+          sessions={workspace.sessions}
+          notesCount={workspace.notes_count}
+          aiDraftNotesCount={workspace.ai_draft_notes_count}
+        />
+      )}
     </div>
   );
 }

@@ -305,7 +305,12 @@ class DocumentPatch(BaseModel):
     tags: list[str] | None = None
 
 
+ScopeMode = Literal["off", "pinned", "auto", "library", "selected"]
+
+
 class SessionIn(BaseModel):
+    subject_id: str | None = None
+    scope_mode: ScopeMode = "auto"
     title: Nonempty | None = None
     document_ids: list[str] = Field(default_factory=list)
 
@@ -334,7 +339,7 @@ class SessionBatch(BaseModel):
 
 
 class ScopePatch(BaseModel):
-    scope_mode: Literal["off", "pinned", "auto", "library", "selected"] = "auto"
+    scope_mode: ScopeMode = "auto"
     document_ids: list[str | int] = Field(default_factory=list)
     excluded_ids: list[str | int] = Field(default_factory=list)
     subject_id: str | int | None = None
@@ -537,6 +542,7 @@ class ArxivOut(Output):
 
 
 class SubjectIn(BaseModel):
+    notebook_mode: Literal["study", "project"] = "study"
     name: str = Field(max_length=100)
     description: str | None = None
     color: str = Field(default="#6366f1", pattern=r"^#[0-9a-fA-F]{6}$")

@@ -92,13 +92,14 @@ export function WisdomReportPage() {
   }
 
   async function applyProfileChange(
-    field: "difficulty" | "primary_goal" | "teaching_preference",
+    field: "difficulty_level" | "primary_goal" | "teaching_preference",
     action: "lock" | "prefer",
     value: string | number,
     updater: (prev: ProfileCalibrationState) => ProfileCalibrationState,
   ) {
     if (!calibration) return;
     setSavingField(field);
+    setCalibration((prev) => (prev ? updater(prev) : prev));
     try {
       const res = await api.createProfileAdjustment({ action, field, value });
       setCalibration((prev) => {
@@ -120,6 +121,7 @@ export function WisdomReportPage() {
         setLastNotice(IMMEDIATE_NOTICE);
         toast(IMMEDIATE_NOTICE, "success");
       } else {
+        setCalibration(calibration);
         toast(cause);
       }
     } finally {
@@ -184,9 +186,10 @@ export function WisdomReportPage() {
 
     try {
       await api.createProfileAdjustment({
-        action: "dismiss",
-        field: "weakness",
-        target_id: kp.id,
+        action: "suppress",
+        field: "weakness_tag",
+        scope: "knowledge_point",
+        scope_id: kp.id,
         value: kp.name,
         reason: "用户手动划掉过时薄弱项",
       });
@@ -287,10 +290,10 @@ export function WisdomReportPage() {
               undoingId={undoingId}
               lastNotice={lastNotice}
               onChangeDifficulty={(level) =>
-                applyProfileChange("difficulty", "lock", level, (prev) => ({
+                applyProfileChange("difficulty_level", "lock", level, (prev) => ({
                   ...prev,
                   difficulty_level: level,
-                  locked_fields: Array.from(new Set([...prev.locked_fields, "difficulty"])),
+                  locked_fields: Array.from(new Set([...prev.locked_fields, "difficulty_level"])),
                 }))
               }
               onChangeGoal={(goal: OnboardingGoalType) =>

@@ -13,6 +13,7 @@ import { useAgentStream } from "./chat/AgentStreamContext";
 import { uiSpring } from "./chat/motion";
 import { SidebarFooter } from "./sidebar/SidebarFooter";
 import { SidebarSessions } from "./sidebar/SidebarSessions";
+import { NewNotebookModal } from "./courses/NewNotebookModal";
 import { useToast } from "./Toast";
 
 const SESSIONS_OPEN_KEY = "ai_learner_sidebar_sessions_open_v1";
@@ -132,6 +133,7 @@ function Navigation({
   });
   const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [newNotebookOpen, setNewNotebookOpen] = useState(false);
   const [pendingAutoDraftCount, setPendingAutoDraftCount] = useState(0);
 
   const version = health?.version || "";
@@ -298,16 +300,24 @@ function Navigation({
           {!slim && (
             <div className="border-t border-[var(--sidebar-border)]/80 pt-2.5">
               <div className="mb-1 flex items-center justify-between px-2">
-                <span className="text-[11px] font-medium tracking-wide text-muted">在学学科</span>
                 <Link
                   to="/subjects"
                   onClick={onNavigate}
                   title="管理全部学科"
-                  aria-label="管理全部学科"
-                  className="flex h-5 w-5 items-center justify-center rounded-control text-muted transition-colors hover:bg-[var(--sidebar-hover)] hover:text-text"
+                  className="text-[11px] font-medium tracking-wide text-muted transition-colors hover:text-text"
                 >
-                  <Plus size={12} aria-hidden="true" />
+                  在学学科
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => setNewNotebookOpen(true)}
+                  title="新建学科笔记本"
+                  aria-label="新建学科笔记本"
+                  className="inline-flex h-5 items-center gap-0.5 rounded-control px-1.5 text-[11px] font-medium text-muted transition-colors hover:bg-[var(--sidebar-hover)] hover:text-accent"
+                >
+                  <Plus size={11} aria-hidden="true" />
+                  <span>新建</span>
+                </button>
               </div>
               {subjects.length === 0 ? (
                 <Link
@@ -416,6 +426,17 @@ function Navigation({
           activeTaskCount={activeTaskCount}
           pendingApprovalCount={pendingApprovalCount}
         />
+        {newNotebookOpen && (
+          <NewNotebookModal
+            onClose={() => setNewNotebookOpen(false)}
+            onCreated={(created) => {
+              setNewNotebookOpen(false);
+              setSubjects((prev) => [created, ...prev.filter((item) => item.id !== created.id)].slice(0, 8));
+              onNavigate?.();
+              navigate(`/courses/${encodeURIComponent(created.id)}`);
+            }}
+          />
+        )}
       </div>
     </LayoutGroup>
   );

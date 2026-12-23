@@ -56,7 +56,7 @@ class TodayIntent(Base):
 
 class Subject(Identity, Owned, Created, Base):
     stage: Mapped[str | None]
-    layout_json: Mapped[list | None] = mapped_column(JSON)
+    layout_json: Mapped[list | dict | None] = mapped_column(JSON)
     __tablename__ = "subjects"
     __table_args__ = (UniqueConstraint("user_id", "name"),)
     name: Mapped[str] = mapped_column(String(100))
