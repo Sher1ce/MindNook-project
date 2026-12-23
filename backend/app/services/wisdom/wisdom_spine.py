@@ -28,6 +28,7 @@ from ...models.wisdom_models import (
     WisdomQuestionSkill, WisdomSubskill,
 )
 from ..materials.document_profiles import list_document_profiles
+from ..knowledge.evidence_policy import base_promotion_eligible, is_guess_detail
 from ..knowledge.memory_lifecycle import active_urgent_filter, effective_urgency, is_urgent_active
 from .wisdom_scoring import (
     SubskillEvidence, compute_beta_posterior, compute_effective_importance,
@@ -309,7 +310,7 @@ def collect_subskill_evidences(db: Session, user_id: str, sub_skill_id: str) -> 
                 continue
             seen_dedupe.add(dkey)
             assisted = bool(ev.used_hint or ev.used_answer)
-            is_guess = (ev.detail or {}).get("confidence_level") in ("guessed", "eliminated")
+            is_guess = is_guess_detail(ev.detail)
             items.append(SubskillEvidence(
                 is_correct=bool(ev.correct), weight_q=0.0 if (assisted or is_guess) else 1.0,
                 age_days=max(0.0, (stamp - (ev.created_at or stamp)).total_seconds() / 86400.0),
@@ -522,11 +523,7 @@ def family(db, q):
 def enrich(db, p, q, source, independent, detail):
     skill = bind(db, p, q)
     fid = family(db, q)
-    eligible = (
-        independent is True
-        and detail.get("confidence_level") not in ("guessed", "eliminated")
-        and detail.get("self_reported_guess") not in (True, "guess")
-    )
+    eligible = base_promotion_eligible(independent, detail=detail)
     if source == "review":
         prior = db.scalars(
             select(KnowledgeEvidence).where(

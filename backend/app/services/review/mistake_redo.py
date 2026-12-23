@@ -10,12 +10,14 @@ from ...models import (
     BlockAttempt, KnowledgeEvidence, KnowledgePoint, LearningEvent, LectureBlock,
     MistakeState, Question, QuizAttempt, ReviewHistory, ReviewItem, now,
 )
+from ..knowledge.evidence_policy import infer_independence
 from ..knowledge.knowledge import points_for_question
 from ..knowledge.knowledge_evidence import add_evidence, quiz_receipt_points, recompute_understanding
 from .mistake_states import (
     MISSING_EVIDENCE, _clean_key, _existing_claim, _fingerprint, _guard_version,
     _reference_time, _save_claim, _utc, attempt_key, begin_write, beijing_day,
-    error, points_of, redo_ready_at, write_transition,
+    error, item_key, points_of, record_wrong_answer, redo_ready_at,
+    subject_id_for_question, write_transition,
 )
 
 class Attempt:
@@ -104,13 +106,11 @@ def resolve_attempt(db: Session, user_id: str, ref: dict) -> Attempt:
             question = None
         points = [point.id for point in points_for_question(db, question)] if question else []
         graded = result.get("grading_status", "graded") == "graded"
-        used_hint, used_answer = result.get("used_hint"), result.get("used_answer")
-        independent = None if used_hint is None and used_answer is None else (
-            used_hint is not True and used_answer is not True)
+        independent = infer_independence(result)
         frozen_points = quiz_receipt_points(db, attempt, result)
         if frozen_points is not None:
             points = sorted(frozen_points)
-            independent = bool(points)
+            independent = bool(points) if independent is not False else False
         return Attempt(
             kind=kind, ref_id=identifier, question=question, question_id=question_key,
             block_id=None, question_key=question_key, graded=graded,
@@ -325,4 +325,56 @@ def verify_redo(db: Session, user_id: str, state: MistakeState, *,
                 "evidence_ids": evidence_ids}
     _save_claim(db, scope, key, fingerprint, response)
     return state, True, None, evidence_ids
+
+
+def record_chat_drill_outcome(
+    db: Session,
+    user_id: str,
+    *,
+    drill_id: str,
+    question: Question,
+    answer: str,
+    correct: bool,
+    independent: bool,
+    evidence_ids: list[str],
+    point_ids: list[str],
+    occurred_at,
+) -> bool:
+    """将对话内重测结果路由至错题三态状态机并写审计事件，返回是否通过独立复做核验。"""
+    if not correct:
+        record_wrong_answer(
+            db, user_id=user_id, kind="chat_drill", ref_id=drill_id, question=question,
+            answer=answer, graded=True, correct=False, independent=independent,
+            occurred_at=occurred_at, point_ids=point_ids,
+            subject_id=subject_id_for_question(db, question),
+            source="review", reference_answer=question.answer,
+        )
+        return False
+    state = db.scalar(select(MistakeState).where(
+        MistakeState.user_id == user_id, MistakeState.item_key == item_key(question.id, None, None),
+    ))
+    if state is None:
+        state = db.scalar(select(MistakeState).where(
+            MistakeState.user_id == user_id, MistakeState.question_id == question.id,
+        ))
+    if state is None:
+        return False
+    if not independent:
+        write_transition(
+            db, state, from_status=state.status, to_status=state.status,
+            rejection_reason="对话重测使用了提示或查看答案，不能算独立复做通过",
+        )
+        return False
+    from_status = state.status
+    state.status = "redo_passed"
+    state.corrected_at = state.corrected_at or occurred_at
+    state.redone_at = occurred_at
+    state.redo_evidence_id = evidence_ids[0] if evidence_ids else None
+    state.version = (state.version or 1) + 1
+    state.updated_at = occurred_at
+    db.flush()
+    write_transition(
+        db, state, from_status=from_status, to_status="redo_passed", evidence_ids=evidence_ids,
+    )
+    return True
 

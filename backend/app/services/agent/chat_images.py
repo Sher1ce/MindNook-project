@@ -175,6 +175,25 @@ def stream_or_ocr_fallback(llm, messages: list[dict], user_text: str, staged: li
     return chunks
 
 
+def resolve_agent_or_fallback_chunks(
+    agent,
+    llm,
+    messages: list[dict],
+    user_text: str,
+    staged: list[dict[str, str]],
+    *,
+    temperature: float,
+    stream: bool = True,
+):
+    """统一非流式与流式出口：Agent 有正文直接复用；模型不可用降级空结果不重复请求模型。"""
+    if agent and agent.chunks:
+        return agent.chunks
+    if agent is not None and agent.degraded_reason == "model_unavailable":
+        from ...llm import LLMError
+        raise LLMError("模型服务暂时不可用，请稍后重试")
+    return stream_or_ocr_fallback(llm, messages, user_text, staged, temperature=temperature, stream=stream)
+
+
 TOOL_DEFINITIONS = (
     ("ocr_extract_image", "使用本地 RapidOCR 提取对话附带图片中的精确文字与行序（看图时遇密集小字/试卷选项/需精确抄录时调用）", OcrImageArgs, ocr_extract_image),
 )

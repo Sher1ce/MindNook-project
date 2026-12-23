@@ -206,6 +206,7 @@ def route_wisdom(
         )
         if subj_node_cnt == 0:
             rebuild_subject_spine(db, uid, resolved_subject_id)
+            db.commit()
 
     from .wisdom_router_helpers import DocumentScope
     scope = DocumentScope("restricted", {}, {}, set(), False, None) if retrieval_off else resolve_document_scope(

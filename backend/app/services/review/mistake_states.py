@@ -39,7 +39,7 @@ from .srs import review_date
 
 STATUSES = ("pending", "corrected", "redo_passed")
 STATUS_LABELS = {"pending": "待验证", "corrected": "已订正", "redo_passed": "已复做对"}
-KINDS = ("manual", "quiz_attempt", "review_history", "learning_event")
+KINDS = ("manual", "quiz_attempt", "review_history", "learning_event", "chat_drill")
 ERROR_TAGS = ("concept", "formula", "calculation", "reading", "method", "other")
 ERROR_TAG_LABELS = {
     "concept": "概念不清",
@@ -110,13 +110,9 @@ def item_key(question_id: str | None, block_id: str | None, question_key: str | 
 def attempt_key(kind: str, ref_id: str | None, question_key: str | None = None) -> str:
     if kind == "quiz_attempt":
         return f"quiz_attempt:{ref_id}:{question_key or ''}"
-    if kind == "review_history":
-        return f"review_history:{ref_id}"
-    if kind == "block_attempt":
-        return f"block_attempt:{ref_id}"
-    if kind == "learning_event":
-        return f"learning_event:{ref_id}"
-    return f"manual:{ref_id}"
+    prefix = {"review_history": "review_history", "block_attempt": "block_attempt",
+              "learning_event": "learning_event", "chat_drill": "chat_drill"}.get(kind, "manual")
+    return f"{prefix}:{ref_id}"
 
 
 def ref_out(ref: dict | None) -> dict | None:
@@ -358,6 +354,9 @@ def record_wrong_answer(db: Session, *, user_id: str, kind: str, ref_id: str | N
                          stem=stem, explanation=explanation)
     state = db.scalar(select(MistakeState).where(
         MistakeState.user_id == user_id, MistakeState.item_key == key))
+    if state is None and qid is not None:
+        state = db.scalar(select(MistakeState).where(
+            MistakeState.user_id == user_id, MistakeState.question_id == qid))
     if state is None:
         state = MistakeState(
             user_id=user_id, item_key=key, question_id=qid, block_id=block_id,
@@ -590,5 +589,5 @@ def subject_id_for_question(db: Session, question: Question | None) -> str | Non
 
 from .mistake_redo import (  # noqa: E402, F401
     Attempt, _block_attempt_event, _event_attempt, _independent,
-    _same_or_variant, resolve_attempt, verify_redo,
+    _same_or_variant, record_chat_drill_outcome, resolve_attempt, verify_redo,
 )

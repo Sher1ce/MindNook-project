@@ -262,6 +262,7 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
             else:
                 eff_action = "DIRECT_EXPLAIN"
                 eff_reason = "no_valid_probe_degraded"
+            db.commit()
         wisdom_payload = chat_helpers.wisdom_payload(w_route, eff_action, eff_reason, mc_public)
     else:
         hits, state = route(db, session, body.content, identifiers, body.exclude_document_ids)
@@ -306,8 +307,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
     if wisdom_payload is not None and agent and agent.degraded_reason:
         wisdom_payload.update(degraded=True, agent_degraded_reason=agent.degraded_reason)
     guard_output(db)
-    chunks = agent.chunks if agent and agent.chunks else chat_images.stream_or_ocr_fallback(
-        llm, messages, user_text, staged_images, temperature=resolve_plan_temperature(plan), stream=False,
+    chunks = chat_images.resolve_agent_or_fallback_chunks(
+        agent, llm, messages, user_text, staged_images, temperature=resolve_plan_temperature(plan), stream=False,
     )
     content = "".join(chunks)
     guard_output(db)
@@ -330,7 +331,8 @@ def send_message(session_id: str, body: ChatMessageCreate, db: Session = Depends
                             citations=citations, web_citations=web_citations,
                             retrieval_snapshot=mark_cited(state, citations),
                             tool_trace=list(agent.tool_trace) if agent else [], **web_status)
-    _update_early_title(db, session, body.content, content, None if agent and agent.verify_first else llm)
+    title_llm = None if agent and (agent.verify_first or agent.degraded_reason in {"deadline", "model_unavailable"}) else llm
+    _update_early_title(db, session, body.content, content, title_llm)
     research.guard_chat_persist(db)
     user.client_turn_id = assistant.client_turn_id = body.client_turn_id
     user.turn_digest = digest

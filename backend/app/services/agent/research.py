@@ -417,10 +417,10 @@ def run(db: Session, plan: Plan):
                     summary=f"diag_session:{plan.session_id}",
                     origin_key=f"diag:{plan.session_id}:{q_hash}",
                 )
-                db.commit()
             else:
                 eff_action = "DIRECT_EXPLAIN"
                 eff_reason = "no_valid_probe_degraded"
+            db.commit()
         plan.wisdom_event = {
             "action": eff_action,
             "reason_code": eff_reason,
@@ -529,11 +529,10 @@ def stream_answer(plan: Plan):
     web = {source["index"] for source in plan.sources}
     citation_filter = CitationFilter(local, web, plan.response_style)
     llm = plan.llm if plan.llm is not None else get_llm()
-    if plan.agent and plan.agent.chunks:
-        chunks = plan.agent.chunks
-    else:
-        chunks = chat_images.stream_or_ocr_fallback(llm, plan.messages, prepend_context(plan.question, plan.page_context),
-                                                    plan.staged_images, temperature=chat_llm.resolve_plan_temperature(plan))
+    chunks = chat_images.resolve_agent_or_fallback_chunks(
+        plan.agent, llm, plan.messages, prepend_context(plan.question, plan.page_context),
+        plan.staged_images, temperature=chat_llm.resolve_plan_temperature(plan),
+    )
     try:
         for chunk in chunks:
             if not isinstance(chunk, str) or not chunk:

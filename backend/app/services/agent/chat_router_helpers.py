@@ -347,7 +347,7 @@ def stream_events(
             yield emit("meta", metadata)
             session = owned(stream_db, ChatSession, session_id)
             update_title(stream_db, session, question, content,
-                         None if plan.agent and plan.agent.verify_first else plan.llm)
+                         None if plan.agent and (plan.agent.verify_first or plan.agent.degraded_reason in {"deadline", "model_unavailable"}) else plan.llm)
             research.guard_chat_persist(stream_db)
             if plan.images and plan.wisdom_route and plan.wisdom_route.scope_kind == "empty":
                 plan.staged_images = chat_images.stage_chat_images(plan.images, user_id=user_id)

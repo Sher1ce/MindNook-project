@@ -8,14 +8,13 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import ConfigDict, Field
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ...models.memory_models import LearnerMemory
 from ...models import (
     AiNote, ChatCardDraft, ChatDrill, ChatMessage, Course, CourseLesson,
-    KnowledgeEvidence, KnowledgePoint, KnowledgePointQuestion, MistakeState, Question,
+    KnowledgePoint, KnowledgePointQuestion, MistakeState, Question,
     LearningEvent, ReviewItem, Subject, WordGoal, now,
 )
 from ...schemas.agent_actions import (
@@ -24,7 +23,11 @@ from ...schemas.agent_actions import (
 )
 from ...models.wisdom_models import WisdomNode
 from ...schemas.ai_assistant import StrictArgs
+from ..knowledge.evidence_policy import compute_independence
+from ..knowledge.knowledge import points_for_question
+from ..knowledge.knowledge_evidence import add_evidence, recompute_understanding, sanitize_evidence_detail
 from ..review import word_plan
+from ..review.mistake_states import record_chat_drill_outcome
 from ..teaching import exam_guard, exam_mode
 from .ai_contract import CODE_FORBIDDEN, CODE_INVALID_ARGS, ToolError, ToolOutput
 from .chat_save import _sync_workspace
@@ -236,7 +239,7 @@ def pull_mistake_drill(db: Session, user_id: str, args: PullDrillArgs) -> ToolOu
 
 
 def submit_drill_grade(db: Session, user_id: str, drill_id: str, args: GradeDrillArgs | dict) -> DrillGrade:
-    """确定性判分并原子幂等写入 knowledge_evidence，同时刷新错题复测状态。"""
+    """确定性判分并通过统一证据入口与错题状态机原子幂等落库。"""
     exam_guard.guard_output(db)
     if exam_mode.active_for(db) is not None:
         raise HTTPException(409, {"code": "EXAM_ACTIVE"})
@@ -244,70 +247,65 @@ def submit_drill_grade(db: Session, user_id: str, drill_id: str, args: GradeDril
     drill = db.scalar(select(ChatDrill).where(ChatDrill.id == drill_id, ChatDrill.user_id == user_id))
     if drill is None:
         raise HTTPException(404, "未找到该重测题")
-    question = db.scalar(select(Question).where(Question.id == drill.question_id, Question.user_id == user_id))
-    if question is None:
-        raise HTTPException(404, "题目不存在")
 
     answer_text = args.answer if isinstance(args, GradeDrillArgs) else str(args.get("answer", ""))
     used_hint = bool(args.used_hint if isinstance(args, GradeDrillArgs) else args.get("used_hint", False))
     used_answer = bool(args.used_answer if isinstance(args, GradeDrillArgs) else args.get("used_answer", False))
     sub_fp = _fingerprint(f"{answer_text}|{int(used_hint)}|{int(used_answer)}")
 
-    if drill.submission_fingerprint == sub_fp and drill.result_json:
-        return DrillGrade.model_validate(drill.result_json)
-    if drill.expires_at < now() and not drill.result_json:
+    if drill.submission_fingerprint is not None or drill.result_json is not None:
+        if drill.submission_fingerprint == sub_fp and drill.result_json:
+            return DrillGrade.model_validate(drill.result_json)
+        raise HTTPException(409, {"code": "DRILL_ALREADY_SUBMITTED", "message": "该重测题已提交，不能用不同内容重复提交"})
+    if drill.expires_at < now():
         raise HTTPException(410, "重测题已过期，请重新拉取")
 
-    correct = _is_correct(question, answer_text)
-    independent = correct and not used_hint and not used_answer
-    point_ids = list(db.scalars(
-        select(KnowledgePointQuestion.knowledge_point_id).where(KnowledgePointQuestion.question_id == question.id),
-    ))
-    evidence_ids: list[str] = []
-    for pid in point_ids:
-        dedupe = f"chat_drill:{drill.id}:{pid}"
-        existing = db.scalar(select(KnowledgeEvidence).where(
-            KnowledgeEvidence.user_id == user_id, KnowledgeEvidence.dedupe_key == dedupe,
-        ))
-        if existing is None:
-            ev = KnowledgeEvidence(
-                user_id=user_id,
-                knowledge_point_id=pid,
-                question_id=question.id,
-                correct=correct,
-                independent=independent,
-                used_hint=used_hint,
-                used_answer=used_answer,
-                source="review",
-                dedupe_key=dedupe,
-                detail={"drill_id": drill.id, "origin": "chat_drill"},
-            )
-            db.add(ev)
-            try:
-                db.flush()
-                existing = ev
-            except IntegrityError:
-                db.rollback()
-                existing = db.scalar(select(KnowledgeEvidence).where(
-                    KnowledgeEvidence.user_id == user_id, KnowledgeEvidence.dedupe_key == dedupe,
-                ))
-        if existing is not None:
-            evidence_ids.append(existing.id)
+    question = db.scalar(select(Question).where(Question.id == drill.question_id, Question.user_id == user_id))
+    if question is None:
+        raise HTTPException(404, "题目不存在")
+    current_q_fp = _fingerprint(f"{question.id}:{question.stem}:{question.answer}")
+    if drill.question_fingerprint and drill.question_fingerprint != current_q_fp:
+        raise HTTPException(409, {"code": "DRILL_SNAPSHOT_STALE", "message": "原题内容已变更，请重新拉取重测题"})
 
-    mistake = db.scalar(select(MistakeState).where(
-        MistakeState.user_id == user_id, MistakeState.question_id == question.id,
-    ))
-    redo_verified = False
-    if mistake is not None:
-        if independent:
-            mistake.status = "redo_passed"
-            mistake.corrected_at = now()
-            mistake.redone_at = now()
-            mistake.redo_evidence_id = evidence_ids[0] if evidence_ids else None
-            redo_verified = True
-        else:
-            mistake.status = "pending"
-            mistake.redo_at = now()
+    claimed = db.execute(
+        update(ChatDrill)
+        .where(
+            ChatDrill.id == drill.id, ChatDrill.user_id == user_id,
+            ChatDrill.submission_fingerprint.is_(None), ChatDrill.result_json.is_(None),
+        )
+        .values(submission_fingerprint=sub_fp)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        db.refresh(drill)
+        if drill.submission_fingerprint == sub_fp and drill.result_json:
+            return DrillGrade.model_validate(drill.result_json)
+        raise HTTPException(409, {"code": "DRILL_ALREADY_SUBMITTED", "message": "该重测题已提交，不能用不同内容重复提交"})
+
+    submitted_at = now()
+    correct = _is_correct(question, answer_text)
+    independent = compute_independence(used_hint=used_hint, used_answer=used_answer)
+    points = points_for_question(db, question)
+    point_ids = [point.id for point in points]
+    evidence_ids: list[str] = []
+    for point in points:
+        ev = add_evidence(
+            db, point, source="review", dedupe_key=f"chat_drill:{drill.id}:{point.id}",
+            correct=correct, independent=independent, used_hint=used_hint, used_answer=used_answer,
+            question_id=question.id, created_at=submitted_at, difficulty=question.difficulty,
+            detail=sanitize_evidence_detail({
+                "origin_table": "chat_drills", "origin_id": drill.id, "subtype": "chat_drill",
+                "question_id": question.id, "knowledge_point_id": point.id,
+            }),
+        )
+        recompute_understanding(db, point, backfill=False)
+        evidence_ids.append(ev.id)
+
+    redo_verified = record_chat_drill_outcome(
+        db, user_id, drill_id=drill.id, question=question, answer=answer_text,
+        correct=correct, independent=independent, evidence_ids=evidence_ids,
+        point_ids=point_ids, occurred_at=submitted_at,
+    )
 
     grade = DrillGrade(
         drill_id=drill.id,

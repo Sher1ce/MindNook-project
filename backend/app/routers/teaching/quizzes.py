@@ -21,6 +21,7 @@ from ...services.teaching import adaptive, course_feedback, exam_guard, exam_mod
 from ...services.platform import idempotency
 from ...services.agent import workspace
 from ...services.teaching.answer_key import answer_document_scope, reference_fields, resolve_answer, save_correction
+from ...services.knowledge.evidence_policy import compute_independence
 from ...services.knowledge.knowledge_evidence import COURSE_FEEDBACK_POINTS, record_question_evidence
 from ...services.teaching.good_questions import auto_suggest_questions
 from ...services.teaching.variants import generate_variant
@@ -450,8 +451,11 @@ def _submit_quiz(quiz_id, body, db, *, wrong_ids=None):
         record_wrong_answer(
             db, user_id=user_id, kind="quiz_attempt", ref_id=attempt.id, question=question,
             answer=answers.get(question.id, ""), graded=True, correct=False,
-            independent=True if scope else None if context is None else (
-                not flags.get("used_hint") and not flags.get("used_answer")),
+            independent=True if scope else None if context is None else compute_independence(
+                used_hint=flags.get("used_hint", False), used_answer=flags.get("used_answer", False),
+                confidence_level=flags.get("confidence_level"),
+                self_reported_guess=flags.get("self_reported_guess"),
+            ),
             subject_id=scope[0].subject_id if scope else subject_id_for_question(db, question),
             point_ids=[point.id for point in points[question.id]] if scope else None,
             occurred_at=attempt.submitted_at, source=source,

@@ -1,6 +1,6 @@
 // API 客户端：core 域。由 ../client（barrel）统一导出，勿从页面直接引用本文件。
 import { asRecord, booleanValue, normalizeRetrievalSnapshot, numberValue, stringList, textValue } from "./normalize";
-import { consumeWithResume, createEmptyStreamResult, type StreamCursor } from "./sseResume";
+import { advanceStreamCursor, applyStreamSnapshot, consumeWithResume, createEmptyStreamResult, type StreamCursor } from "./sseResume";
 import type {
   AgentConfirmationRequired,
   Citation,
@@ -145,6 +145,7 @@ export interface ChatStreamResult {
 export interface ChatStreamHandlers {
   onStage?: (stage: ResearchStage) => void;
   onDelta?: (text: string) => void;
+  onSnapshot?: (data: { text: string; message_id: string | null; done: boolean }) => void;
   onCitations?: (data: { citations?: Citation[]; web_citations?: WebCitation[] }) => void;
   onMeta?: (meta: ResearchMeta) => void;
   onRetrievalSnapshot?: (snapshot: RetrievalSnapshot) => void;
@@ -429,15 +430,10 @@ export async function consumeEventStream(
       throw new ApiError("收到其他轮次的回答，请刷新对话。", 409, { code: "STREAM_TURN_MISMATCH" });
     }
     if (cursor) {
-      const incomingTurnId = typeof data.turn_id === "string" && data.turn_id.trim() ? data.turn_id.trim() : undefined;
-      if (incomingTurnId) cursor.turnId = incomingTurnId;
-      const incomingSeq = numberOrUndefined(data.seq ?? idField);
-      if (incomingSeq !== undefined) {
-        if (incomingSeq <= cursor.lastSeq) return;
-        cursor.lastSeq = incomingSeq;
-        handlers.onTurnProgress?.({ turnId: cursor.turnId, seq: cursor.lastSeq });
-      } else if (incomingTurnId) {
-        handlers.onTurnProgress?.({ turnId: cursor.turnId, seq: cursor.lastSeq });
+      try {
+        if (!advanceStreamCursor(cursor, data, idField, handlers, type)) return;
+      } catch {
+        throw new ApiError("收到其他轮次的回答，请刷新对话。", 409, { code: "STREAM_TURN_MISMATCH" });
       }
     }
     switch (type) {
@@ -461,6 +457,10 @@ export async function consumeEventStream(
           result.content += text;
           handlers.onDelta?.(text);
         }
+        break;
+      }
+      case "snapshot": {
+        applyStreamSnapshot(data, result, handlers);
         break;
       }
       case "citations": {

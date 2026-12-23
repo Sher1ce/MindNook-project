@@ -385,6 +385,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/services/knowledge/insights.py` | 知 | service | 只读事件/证据的日周学情、薄弱点及规则小结，不调用模型 |
 | `backend/app/services/knowledge/knowledge.py` | 知 | service | 知识点关系/聚合/合并、旧数值 mastery 与作答计数 |
 | `backend/app/services/knowledge/knowledge_evidence.py` | 知 | service | 六档证据计算/写入/重算，历史跨表回填去重、独立性/跨时门禁 |
+| `backend/app/services/knowledge/evidence_policy.py` | 知 | service | 统一独立性/猜答（顶层与嵌套 detail.grading）与升档资格判定策略 |
 | `backend/app/services/knowledge/knowledge_path.py` | 知 | service | 跨学科先修拓扑路径与按下游薄弱目标排序的瓶颈推荐，只读 |
 | `backend/app/services/knowledge/knowledge_prerequisites.py` | 知 | service | 知识点前置依赖图谱（DAG）：增删查、写锁防成环与合并重挂 |
 | `backend/app/services/knowledge/learning_report.py` | 知 | service | 只读学习报告组装，HTML/PDF 导出 |

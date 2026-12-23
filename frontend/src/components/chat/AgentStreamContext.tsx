@@ -346,6 +346,17 @@ export function AgentStreamProvider({ children }: { children: ReactNode }) {
             };
           });
         },
+        onSnapshot(snap) {
+          updateStream((currentView) => ({
+            ...currentView,
+            phase: "streaming",
+            assistant: {
+              ...currentView.assistant,
+              content: snap.text,
+              ...(snap.message_id ? { id: snap.message_id } : {}),
+            },
+          }));
+        },
         onCitations(data) {
           updateStream((currentView) => ({
             ...currentView,

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ...models.memory_models import LearnerMemory
 from ...models import KnowledgeEvidence, Subject, now
 from ...models.wisdom_models import WisdomQuestionSkill, WisdomSubskill
+from .evidence_policy import base_promotion_eligible
 from .memory_self_manage import claims_recovery, decide_memory_action, is_weakness, select_wakeup_memories
 
 URGENT_TTL_DAYS = 7
@@ -239,14 +240,20 @@ def direct_question_skills(db: Session, user_id: str, question_id: str) -> list[
 
 def is_formal_success(evidence: KnowledgeEvidence) -> bool:
     detail = getattr(evidence, "detail", None)
-    return (
-        (evidence.source in {"quiz", "photo"} or (evidence.source == "review" and
-         isinstance(detail, dict) and detail.get("promotion_eligible") is True)) and evidence.correct is True and getattr(evidence, "independent", None) is True
-        and not evidence.used_hint and not evidence.used_answer
-        and (not isinstance(detail, dict) or (detail.get("promotion_eligible", True) is True
-             and detail.get("self_reported_guess") not in (True, "guess")))
-        and (not isinstance(detail, dict) or detail.get("confidence_level") not in ("guessed", "eliminated"))
-    )
+    if not base_promotion_eligible(
+        getattr(evidence, "independent", None),
+        used_hint=bool(evidence.used_hint),
+        used_answer=bool(evidence.used_answer),
+        detail=detail,
+    ):
+        return False
+    if evidence.correct is not True:
+        return False
+    if evidence.source in {"quiz", "photo"}:
+        return not isinstance(detail, dict) or detail.get("promotion_eligible", True) is True
+    if evidence.source == "review":
+        return isinstance(detail, dict) and detail.get("promotion_eligible") is True
+    return False
 
 
 def _active_failure_scope(user_id: str):

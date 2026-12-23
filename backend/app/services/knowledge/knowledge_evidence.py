@@ -12,9 +12,18 @@ import json
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from ...models import KnowledgeEvidence, KnowledgePoint, Question, now
 from ..platform.concurrency import atomic_update
+from .evidence_policy import (
+    FORBIDDEN_EVIDENCE_DETAIL_KEYS as FORBIDDEN_EVIDENCE_DETAIL_KEYS,
+    SAFE_EVIDENCE_DETAIL_KEYS as SAFE_EVIDENCE_DETAIL_KEYS,
+    compute_independence, infer_independence, is_non_independent_detail,
+    is_reported_guess as is_reported_guess,
+    merge_guess_metadata, reconcile_non_independent_row,
+    sanitize_evidence_detail,
+)
 from .memory_lifecycle import is_formal_success, resolve_mastered_failure_memories, resolve_solid_question_skills
 
 STATUSES = ("没接触过", "见过", "能跟做", "能独立做", "熟练稳定", "能讲明白")
@@ -60,40 +69,6 @@ def _is_chat_micro(row) -> bool:
         and isinstance(detail, dict)
         and detail.get("subtype") == "chat_micro"
     )
-
-
-FORBIDDEN_EVIDENCE_DETAIL_KEYS = frozenset({
-    "answer", "expected_answer", "standard_answer", "reference_answer",
-    "private_grading_contract", "private_grading_contract_json",
-    "grading_contract", "grading_contract_json", "grading_anchors",
-    "error_signatures", "error_signatures_json", "private_explanation",
-    "explanation", "correct_option", "expected_expr", "expected_value",
-    "grading", "self_note", "correct_answer", "reference_steps", "your_answer",
-})
-
-SAFE_EVIDENCE_DETAIL_KEYS = frozenset({
-    "subtype", "origin_table", "origin_id", "check_id", "session_id",
-    "direct_subskill_id", "sub_skill_id", "wisdom_node_id", "family_id",
-    "outcome", "matched_signature", "reason_code", "prompt_version",
-    "source_ref", "quiz_id", "question_id", "original_question_id",
-    "knowledge_point_id", "attempt_id", "quiz_attempt_id", "review_history_id",
-    "duration_ms", "difficulty", "assisted", "self_reported_guess",
-    "used_hint", "used_answer", "graded", "source", "verdict",
-    "hint_level_used", "semantic_verification", "confidence_level",
-    "quality", "legacy", "legacy_correct", "promotion_eligible",
-})
-
-
-def sanitize_evidence_detail(detail: dict | None) -> dict:
-    """对证据 detail 进行严格正向白名单标量投影，彻底剥离 grading、self_note、答案与私有判分契约。"""
-    if not isinstance(detail, dict):
-        return {}
-    out: dict = {}
-    for k, v in detail.items():
-        if k in SAFE_EVIDENCE_DETAIL_KEYS and k not in FORBIDDEN_EVIDENCE_DETAIL_KEYS:
-            if isinstance(v, (str, int, float, bool)) or v is None:
-                out[k] = v
-    return out
 
 
 def calculate_understanding(evidence, explained_at=None):
@@ -234,7 +209,7 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
     question = db.get(Question, question_id) if question_id else None
     if question is None or question.user_id != point.user_id:
         question_id = None
-    if used_hint or used_answer:
+    if used_hint or used_answer or is_non_independent_detail(detail):
         independent = False
     from ..wisdom import wisdom_spine as formal
     if question_id and source in {"quiz", "photo", "review"}:
@@ -243,8 +218,17 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
         question_id=question_id, source=source, dedupe_key=dedupe_key, correct=correct,
         independent=independent, used_hint=used_hint, used_answer=used_answer,
         duration_ms=duration_ms, difficulty=difficulty, created_at=created_at or now(), detail=detail or {})
-    db.add(row)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
+    except IntegrityError:
+        existing = db.scalar(select(KnowledgeEvidence).where(
+            KnowledgeEvidence.user_id == point.user_id, KnowledgeEvidence.knowledge_point_id == point.id,
+            KnowledgeEvidence.dedupe_key == dedupe_key))
+        if existing is not None:
+            return existing
+        raise
     if question_id and source in {"quiz", "photo", "review"}:
         formal.followup(db, row)
     from .mastery_map import evolve
@@ -253,18 +237,16 @@ def add_evidence(db, point, *, source, dedupe_key, correct=None, independent=Non
     return row
 
 
-def is_reported_guess(value):
-    return value == "guess" or value is True
-
-
 def record_question_evidence(db, question, *, source, correct, used_hint=False,
                              used_answer=False, duration_ms=None, difficulty=None,
                              dedupe_key=None, created_at=None, detail=None,
                              confidence_level=None, self_note=None, self_reported_guess=None):
     from .knowledge import points_for_question
     key = dedupe_key or "answer:" + str(uuid4())
-    lucky_guess = confidence_level in {"guessed", "eliminated"}
-    independent = not (used_hint or used_answer or lucky_guess or is_reported_guess(self_reported_guess))
+    independent = compute_independence(
+        used_hint=used_hint, used_answer=used_answer,
+        confidence_level=confidence_level, self_reported_guess=self_reported_guess,
+    )
     merged_detail = sanitize_evidence_detail(detail)
     if confidence_level is not None:
         merged_detail["confidence_level"] = confidence_level
@@ -355,15 +337,7 @@ def record_chat_micro_evidence(
     return row
 
 
-def _independence(data):
-    if (data.get("used_hint") is True or data.get("used_answer") is True
-            or is_reported_guess(data.get("self_reported_guess"))):
-        return False
-    if "independent" in data:
-        return data["independent"] if type(data["independent"]) is bool else None
-    if type(data.get("used_hint")) is bool and type(data.get("used_answer")) is bool:
-        return not data["used_hint"] and not data["used_answer"]
-    return None
+_independence = infer_independence
 
 
 def _block_point_ids(db, block_id, user_id, question_id=None):
@@ -434,7 +408,7 @@ def record_learning_event(db, event, *, refresh=True):
             if quiz_points is not None and not quiz_points:
                 return
             correct = result.get("correct") if result.get("grading_status") != "pending" else None
-            independent = True if quiz_points else _independence(result)
+            independent = False if is_non_independent_detail(result) else (True if quiz_points else _independence(result))
             if qid not in (original_quiz.answers or {}) and not any(k in result for k in ("your_answer", "my_answer", "answer")):
                 independent = None
     if refresh and source in {"self", "lesson"} and event.correct is None and not event.question_id:
@@ -533,15 +507,20 @@ def backfill_point(db, point):
                 continue
             if qid not in (attempt.answers or {}) and not result:
                 continue
+            key = f"quiz:{attempt.id}:{qid}"
+            existing_row = next((e for e in existing if e.dedupe_key == key), None)
+            if existing_row is not None:
+                reconcile_non_independent_row(existing_row, result)
+                continue
             legacy = next((e for e in existing if (not e.dedupe_key or e.dedupe_key.startswith("legacy:")) and e.question_id == qid
                 and e.source in {"quiz", "variant"} and abs((_utc(e.created_at) - _utc(attempt.submitted_at)).total_seconds()) < 2), None)
-            key = f"quiz:{attempt.id}:{qid}"
             if legacy is not None:
                 legacy.dedupe_key = key
-                legacy.detail = {**(legacy.detail or {}), "origin_table": "quiz_attempts", "origin_id": attempt.id}
+                legacy.detail = merge_guess_metadata({**(legacy.detail or {}), "origin_table": "quiz_attempts", "origin_id": attempt.id}, result)
+                reconcile_non_independent_row(legacy, result)
                 continue
             source = result.get("evidence_source", "quiz")
-            independence = True if quiz_points else _independence(result)
+            independence = False if is_non_independent_detail(result) else (True if quiz_points else _independence(result))
             if qid not in (attempt.answers or {}) and not any(k in result for k in ("your_answer", "my_answer", "answer")):
                 independence = None
             add_evidence(db, point, source=source if source in SOURCES else "quiz", dedupe_key=key,
@@ -549,8 +528,8 @@ def backfill_point(db, point):
                 independent=independence, used_hint=result.get("used_hint") is True,
                 used_answer=result.get("used_answer") is True, created_at=attempt.submitted_at,
                 difficulty=question.difficulty, duration_ms=result.get("duration_ms"),
-                detail={"origin_table": "quiz_attempts", "origin_id": attempt.id,
-                        "answer": (attempt.answers or {}).get(qid), "grading": result, "question_summary": question.stem})
+                detail=merge_guess_metadata({"origin_table": "quiz_attempts", "origin_id": attempt.id,
+                        "answer": (attempt.answers or {}).get(qid), "grading": result, "question_summary": question.stem}, result))
     for item in db.scalars(select(ReviewItem).where(ReviewItem.user_id == point.user_id,
             ReviewItem.question_id.in_(questions))):
         history = list(db.scalars(select(ReviewHistory).where(ReviewHistory.user_id == point.user_id,
