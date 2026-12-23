@@ -137,6 +137,52 @@ def registrations(root: Path, declared: set[tuple[str, str]]) -> tuple[list[tupl
     return result, errors
 
 
+BASELINE = {
+    ("backend/app/services/materials/papers.py", "app.routers.teaching.quizzes.quiz_out"),
+}
+EVIDENCE_WRITERS = {
+    "backend/app/services/knowledge/knowledge_evidence.py",
+    "backend/app/services/knowledge/evidence_policy.py",
+}
+
+
+def boundary_errors(path: str, tree: ast.Module, kind: str) -> list[str]:
+    errors = []
+    names = {"KnowledgeEvidence"}
+    allowed = BASELINE.copy()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        prefix = ""
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                prefix = ".".join(Path(path).parts[1:-node.level]) + "."
+            if node.module:
+                prefix += node.module + "."
+        for alias in node.names:
+            if alias.name == "KnowledgeEvidence":
+                names.add(alias.asname or alias.name)
+            target = (prefix + alias.name).removeprefix("backend.")
+            if not path.startswith("backend/app/services/"):
+                continue
+            if target == "app.routers" or target.startswith("app.routers."):
+                if (path, target) in allowed:
+                    allowed.remove((path, target))
+                else:
+                    errors.append(f"{path}:{node.lineno}: service imports router {target}")
+    if path in EVIDENCE_WRITERS or kind == "migration":
+        return errors
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        if ((isinstance(fn, ast.Name) and fn.id in names)
+                or (isinstance(fn, ast.Attribute) and fn.attr == "KnowledgeEvidence")):
+            errors.append(f"{path}:{node.lineno}: use knowledge_evidence.add_evidence "
+                          "instead of constructing KnowledgeEvidence directly")
+    return errors
+
+
 def check(root: Path, doc: Path) -> int:
     actual = scan(root)
     rows, errors = inventory(doc.read_text(encoding="utf-8-sig"))
@@ -166,6 +212,16 @@ def check(root: Path, doc: Path) -> int:
                           and "__main__" in ast.unparse(n.test) for n in trees[path].body)
             if not has_cli:
                 errors.append(f"Migration module has no explicit CLI entry: {path}")
+    for file in (root / "backend/app").rglob("*.py"):
+        path = file.relative_to(root).as_posix()
+        if path in actual and path not in trees:
+            continue
+        try:
+            tree = trees.get(path) or parse(file)
+        except (SyntaxError, UnicodeError) as exc:
+            errors.append(f"Cannot parse {path}: {exc}")
+            continue
+        errors.extend(boundary_errors(path, tree, rows.get(path, ("", ""))[1]))
     declared = {(p, name) for p, tree in trees.items() if actual[p] == "router"
                 for name in router_objects(tree)}
     registered, registration_errors = registrations(root, declared)

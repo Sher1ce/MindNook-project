@@ -1,16 +1,19 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Archive, ArchiveRestore, ChevronDown, ListChecks, MoreHorizontal, Pin, Plus, Trash2 } from "lucide-react";
+import { ArchiveRestore, ChevronDown, Layers, ListChecks, Plus, Trash2 } from "lucide-react";
 import { api, ApiError } from "../../api/client";
-import type { ChatSession } from "../../api/types";
+import type { ChatSession, Subject } from "../../api/types";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { useToast } from "../Toast";
 import { SessionBatchBar } from "./SessionBatchBar";
 import { SessionContextMenu, useSessionPrefs, type SessionMenuState } from "./SessionContextMenu";
+import { SessionRowItem } from "./SessionRowItem";
+import { groupSessionsBySubject, useSessionGroupPrefs } from "./sessionGrouping";
 
 interface SidebarSessionsProps {
   userId: string;
   sessions: ChatSession[];
+  subjects?: Subject[];
   activeSessionId: string | null;
   streamingSessionIds: ReadonlySet<string>;
   pathname: string;
@@ -35,6 +38,7 @@ function broadcastSessionsChanged() {
 export function SidebarSessions({
   userId,
   sessions,
+  subjects = [],
   activeSessionId,
   streamingSessionIds,
   pathname,
@@ -48,6 +52,12 @@ export function SidebarSessions({
   const navigate = useNavigate();
   const toast = useToast();
   const { archivedSet, pinnedSet, setArchivedBatch, togglePin } = useSessionPrefs(userId);
+  const {
+    groupBySubject,
+    collapsedSet,
+    toggleGroupBySubject,
+    toggleGroupCollapsed,
+  } = useSessionGroupPrefs(userId);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [showAllRecent, setShowAllRecent] = useState(false);
@@ -79,6 +89,10 @@ export function SidebarSessions({
         return top;
       })();
   const hiddenRecentCount = Math.max(0, visibleSessions.length - displayedSessions.length);
+  const sessionGroups = useMemo(
+    () => groupSessionsBySubject(visibleSessions, subjects),
+    [visibleSessions, subjects],
+  );
   const selectedSet = new Set(selectedIds);
   const selectableIds = visibleSessions.map((s) => s.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedSet.has(id));
@@ -276,20 +290,39 @@ export function SidebarSessions({
         </button>
         <div className="flex shrink-0 items-center gap-0.5">
           {visibleSessions.length > 0 && (
-            <button
-              type="button"
-              aria-pressed={manageMode}
-              onClick={toggleManageMode}
-              title={manageMode ? "退出批量管理" : "批量管理会话"}
-              className={`inline-flex h-5 items-center gap-0.5 rounded-control px-1.5 text-[11px] font-medium transition-colors ${
-                manageMode
-                  ? "bg-accent-soft text-accent"
-                  : "text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
-              }`}
-            >
-              <ListChecks size={11} aria-hidden="true" />
-              <span>{manageMode ? "完成" : "管理"}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                aria-pressed={groupBySubject}
+                aria-label={groupBySubject ? "切换为按时间平铺" : "按学科笔记本分组"}
+                title={groupBySubject ? "当前按学科分组（点击平铺）" : "当前按时间平铺（点击按学科分组）"}
+                onClick={() => {
+                  if (!open) onToggleOpen();
+                  toggleGroupBySubject();
+                }}
+                className={`flex h-5 w-5 items-center justify-center rounded-control transition-colors ${
+                  groupBySubject
+                    ? "bg-accent-soft text-accent"
+                    : "text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
+                }`}
+              >
+                <Layers size={11} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={manageMode}
+                onClick={toggleManageMode}
+                title={manageMode ? "退出批量管理" : "批量管理会话"}
+                className={`inline-flex h-5 items-center gap-0.5 rounded-control px-1.5 text-[11px] font-medium transition-colors ${
+                  manageMode
+                    ? "bg-accent-soft text-accent"
+                    : "text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
+                }`}
+              >
+                <ListChecks size={11} aria-hidden="true" />
+                <span>{manageMode ? "完成" : "管理"}</span>
+              </button>
+            </>
           )}
           {onCreateSession && (
             <button
@@ -320,124 +353,112 @@ export function SidebarSessions({
           />
         )}
 
-        {displayedSessions.length === 0 ? (
+        {visibleSessions.length === 0 ? (
           <p className="px-2.5 py-2 text-[12px] text-muted/80">暂无对话，点击右上角 + 开始</p>
-        ) : (
-          displayedSessions.map((session) => {
-            const active = pathname.startsWith("/chat") && activeSessionId === session.id;
-            const isEditing = !manageMode && editingSessionId === session.id;
-            const isPinned = pinnedSet.has(session.id);
-            const isStreaming = streamingSessionIds.has(session.id);
-            const isSelected = selectedSet.has(session.id);
-
-            return (
-              <div
-                key={session.id}
-                data-selected={active || undefined}
-                onContextMenu={(e) => {
-                  if (manageMode) return;
-                  e.preventDefault();
-                  setContextMenu({ session, x: e.clientX, y: e.clientY });
-                }}
-                className={`sidebar-session group/session flex items-center rounded-row pr-1 transition-colors ${
-                  manageMode && isSelected
-                    ? "bg-accent-soft/80 text-accent"
-                    : active
-                      ? "bg-[var(--sidebar-active)] font-medium text-[var(--sidebar-active-text)]"
-                      : "text-muted hover:bg-[var(--sidebar-hover)] hover:text-text"
-                }`}
-              >
-                {isEditing ? (
-                  <input
-                    type="text"
-                    aria-label="编辑会话标题"
-                    value={editingTitle}
-                    autoFocus
-                    maxLength={60}
-                    onChange={(e) => setEditingTitle(e.target.value)}
-                    onBlur={() => void commitRename(session)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void commitRename(session);
-                      else if (e.key === "Escape") setEditingSessionId(null);
-                    }}
-                    className="mx-1.5 my-0.5 h-6 min-w-0 flex-1 rounded border border-accent bg-ground px-2 text-[12px] text-text focus:outline-none"
-                  />
-                ) : manageMode ? (
-                  <label className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 text-[13px] text-inherit">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      disabled={batchBusy}
-                      onChange={() => toggleSelected(session.id)}
-                      className="h-3.5 w-3.5 shrink-0 accent-accent"
+        ) : groupBySubject ? (
+          <div className="space-y-1">
+            {sessionGroups.map((group) => {
+              const collapsed = collapsedSet.has(group.key);
+              const hasActive = group.sessions.some(
+                (s) => pathname.startsWith("/chat") && activeSessionId === s.id,
+              );
+              const hasStreaming = group.sessions.some((s) => streamingSessionIds.has(s.id));
+              return (
+                <div key={group.key} className="space-y-0.5">
+                  <button
+                    type="button"
+                    aria-expanded={!collapsed}
+                    onClick={() => toggleGroupCollapsed(group.key)}
+                    className="group/grp flex h-6 w-full items-center gap-1.5 rounded-row px-2 text-left text-[11px] font-medium text-muted transition-colors hover:bg-[var(--sidebar-hover)] hover:text-text"
+                  >
+                    <ChevronDown
+                      size={11}
+                      aria-hidden="true"
+                      className={`shrink-0 opacity-65 transition-transform group-hover/grp:opacity-100 ${
+                        collapsed ? "-rotate-90" : ""
+                      }`}
                     />
-                    <span className="truncate">{session.title}</span>
-                    {session.message_count === 0 && (
-                      <span className="ml-auto shrink-0 rounded bg-surface px-1 text-[10px] text-muted">空</span>
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${group.isUnassigned ? "opacity-55" : ""}`}
+                      style={{ backgroundColor: group.dotColor }}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                    {collapsed && (hasStreaming || hasActive) && (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${
+                          hasStreaming ? "animate-pulse" : "opacity-75"
+                        }`}
+                      />
                     )}
-                  </label>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNavigate?.();
-                        navigate(`/chat?session=${encodeURIComponent(session.id)}`);
-                      }}
-                      title={session.title}
-                      className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-[13px] text-inherit"
-                    >
-                      {isStreaming ? (
-                        <span
-                          role="img"
-                          aria-label="正在生成"
-                          className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+                    <span className="shrink-0 tabular-nums text-[10px] text-muted/80">
+                      ({group.sessions.length})
+                    </span>
+                  </button>
+                  {!collapsed && (
+                    <div className="ml-2 space-y-0.5 border-l border-[var(--sidebar-border)]/70 pl-1">
+                      {group.sessions.map((session) => (
+                        <SessionRowItem
+                          key={session.id}
+                          session={session}
+                          active={pathname.startsWith("/chat") && activeSessionId === session.id}
+                          isEditing={!manageMode && editingSessionId === session.id}
+                          editingTitle={editingTitle}
+                          isPinned={pinnedSet.has(session.id)}
+                          isStreaming={streamingSessionIds.has(session.id)}
+                          manageMode={manageMode}
+                          isSelected={selectedSet.has(session.id)}
+                          batchBusy={batchBusy}
+                          compact
+                          onEditingTitleChange={setEditingTitle}
+                          onCommitRename={() => void commitRename(session)}
+                          onCancelRename={() => setEditingSessionId(null)}
+                          onToggleSelected={() => toggleSelected(session.id)}
+                          onOpenSession={() => {
+                            onNavigate?.();
+                            navigate(`/chat?session=${encodeURIComponent(session.id)}`);
+                          }}
+                          onToggleArchive={() => void handleToggleArchive(session)}
+                          onRequestDelete={() => setDeletingSession(session)}
+                          onOpenContextMenu={setContextMenu}
                         />
-                      ) : isPinned ? (
-                        <Pin size={11} className="shrink-0 text-accent" aria-hidden="true" />
-                      ) : null}
-                      <span className="truncate">{session.title}</span>
-                    </button>
-                    <div className="hidden shrink-0 items-center group-hover/session:flex group-focus-within/session:flex">
-                      <button
-                        type="button"
-                        aria-label={`归档会话 ${session.title}`}
-                        title="归档会话"
-                        onClick={() => void handleToggleArchive(session)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
-                      >
-                        <Archive size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`删除会话 ${session.title}`}
-                        title="删除会话"
-                        onClick={() => setDeletingSession(session)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-cinnabar"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`更多操作 ${session.title}`}
-                        title="更多操作（右键）"
-                        onClick={(e) => {
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setContextMenu({ session, x: rect.left, y: rect.bottom + 4 });
-                        }}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-text"
-                      >
-                        <MoreHorizontal size={12} />
-                      </button>
+                      ))}
                     </div>
-                  </>
-                )}
-              </div>
-            );
-          })
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          displayedSessions.map((session) => (
+            <SessionRowItem
+              key={session.id}
+              session={session}
+              active={pathname.startsWith("/chat") && activeSessionId === session.id}
+              isEditing={!manageMode && editingSessionId === session.id}
+              editingTitle={editingTitle}
+              isPinned={pinnedSet.has(session.id)}
+              isStreaming={streamingSessionIds.has(session.id)}
+              manageMode={manageMode}
+              isSelected={selectedSet.has(session.id)}
+              batchBusy={batchBusy}
+              onEditingTitleChange={setEditingTitle}
+              onCommitRename={() => void commitRename(session)}
+              onCancelRename={() => setEditingSessionId(null)}
+              onToggleSelected={() => toggleSelected(session.id)}
+              onOpenSession={() => {
+                onNavigate?.();
+                navigate(`/chat?session=${encodeURIComponent(session.id)}`);
+              }}
+              onToggleArchive={() => void handleToggleArchive(session)}
+              onRequestDelete={() => setDeletingSession(session)}
+              onOpenContextMenu={setContextMenu}
+            />
+          ))
         )}
 
-        {!manageMode && visibleSessions.length > DEFAULT_VISIBLE_COUNT && (
+        {!groupBySubject && !manageMode && visibleSessions.length > DEFAULT_VISIBLE_COUNT && (
           <button
             type="button"
             aria-expanded={showAllRecent}

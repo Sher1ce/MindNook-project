@@ -8,8 +8,12 @@ import {
   isVisualizationScript,
 } from "./viz/VisualizationHost";
 import {
-  buildVizPreviewStyle,
-  buildVizSdkScript,
+  buildSandboxedCanvasPreview,
+  CANVAS_IFRAME_REFERRER_POLICY,
+  CANVAS_IFRAME_SANDBOX,
+  type SanitizedCanvasPreview,
+} from "../utils/canvasSandbox";
+import {
   parseVizHostMessage,
   postVizOutboundMessage,
   readVizThemeState,
@@ -19,72 +23,11 @@ import {
 
 export { CanvasPreviewContext, isVisualizationHtml, isVisualizationScript };
 
-const HTML_ELEMENTS = new Set("title style script div section article header footer main span p br hr h1 h2 h3 h4 strong em small sub sup ol ul li dl dt dd figure figcaption table thead tbody tr th td details summary label input output button select option canvas".split(" "));
-const SVG_ELEMENTS = new Set("svg title desc defs g rect circle ellipse line polyline polygon path text tspan lineargradient radialgradient stop pattern clippath mask marker use animate animatetransform animatemotion mpath".split(" "));
-const SVG_ANIMATIONS = new Set(["animate", "animatetransform", "animatemotion", "mpath"]);
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none';";
 const MIN_FRAME_HEIGHT = 180;
 const MAX_FRAME_HEIGHT = 760;
 const DEFAULT_FRAME_HEIGHT = 260;
 
-function parsePreview(source: string, reduce: boolean, canvasId: string): { html: string; title: string } | null {
-  const template = document.createElement("template");
-  template.innerHTML = source;
-  const title = (source.match(/<!--\s*title:\s*(.*?)\s*-->/i)?.[1]
-    ?? template.content.querySelector("title")?.textContent)?.trim().slice(0, 60) || "交互演示";
-
-  if (template.content.querySelector("iframe, object, embed, link, script[src]")) return null;
-  if (/<svg\b/i.test(source) && !/<\/svg\s*>/i.test(source) && !/<svg\b[^>]*\/\s*>/i.test(source)) return null;
-
-  for (const scriptEl of template.content.querySelectorAll("script")) {
-    const scriptType = (scriptEl.getAttribute("type") ?? "").trim().toLowerCase();
-    if (scriptType && !["text/javascript", "application/javascript", "text/ecmascript"].includes(scriptType)) {
-      return null;
-    }
-    const code = scriptEl.textContent ?? "";
-    if (code.trim()) {
-      try {
-        // Pre-validate inline script syntax before mounting into the sandboxed iframe.
-        new Function(code);
-      } catch {
-        return null;
-      }
-    }
-  }
-
-  for (const element of template.content.querySelectorAll("*")) {
-    const tag = element.localName.toLowerCase();
-    const svg = element.namespaceURI === "http://www.w3.org/2000/svg";
-    if (!(svg ? SVG_ELEMENTS : HTML_ELEMENTS).has(tag) || (reduce && svg && SVG_ANIMATIONS.has(tag))) {
-      element.remove();
-      continue;
-    }
-    if (tag === "script") {
-      for (const attribute of Array.from(element.attributes)) {
-        if (attribute.name.toLowerCase() !== "type") element.removeAttributeNode(attribute);
-      }
-      continue;
-    }
-    for (const attribute of Array.from(element.attributes)) {
-      const name = attribute.name.toLowerCase();
-      if (name === "href" || name === "xlink:href") {
-        if (!svg || !/^#[\w.:-]+$/.test(attribute.value)) element.removeAttributeNode(attribute);
-      } else if (name.startsWith("on") || /^(?:src|srcset|action|formaction|data|poster|ping|target|background|xml:base)$/.test(name)) {
-        element.removeAttributeNode(attribute);
-      }
-    }
-  }
-
-  if (!template.content.querySelector("svg, canvas, style, script") || !template.content.querySelector(":not(style, title)")) return null;
-  const theme = readVizThemeState();
-  const html = `<!doctype html><html lang="zh-CN"${theme.isDark ? "" : ' data-mn-light="1"'}><head><meta charset="utf-8">`
-    + '<meta http-equiv="Content-Security-Policy" content="' + CSP + '"><style>' + buildVizPreviewStyle(theme.css)
-    + "</style>" + buildVizSdkScript(canvasId, theme.tokens, theme.isDark) + "</head><body>" + template.innerHTML + "</body></html>";
-  return { html, title };
-}
-
-type Preview = { html: string; title: string };
-type PreviewAttempt = { source: string; key: number; preview: Preview | null };
+type PreviewAttempt = { source: string; key: number; preview: SanitizedCanvasPreview | null };
 
 export function InteractiveCanvasCard({
   source,
@@ -123,7 +66,12 @@ export function InteractiveCanvasCard({
       setRuntimeError("");
       setFrameHeight(DEFAULT_FRAME_HEIGHT);
       try {
-        setAttempt({ source, key: runKey, preview: parsePreview(source, preference.matches, canvasId) });
+        const result = buildSandboxedCanvasPreview({
+          source,
+          canvasId,
+          reduceMotion: preference.matches,
+        });
+        setAttempt({ source, key: runKey, preview: result.ok ? result.preview : null });
       } catch {
         setAttempt({ source, key: runKey, preview: null });
       }
@@ -350,8 +298,8 @@ export function InteractiveCanvasCard({
           key={runKey}
           ref={frame}
           title={preview.title}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
+          sandbox={CANVAS_IFRAME_SANDBOX}
+          referrerPolicy={CANVAS_IFRAME_REFERRER_POLICY}
           srcDoc={preview.html}
           onError={() => setLoadFailed(true)}
           style={zoom ? undefined : { height: `${frameHeight}px` }}

@@ -485,6 +485,7 @@ v3.8 首页快测与 R7 使用北京时间学习日内的 SRS 轮次共享回执
 | `backend/app/routers/wisdom/wisdom.py` | 知 | router | S1 智慧库统一入口：学科线性脉络全景、主干拓扑重建、资料用途/阶段画像、单步微检验签发/提交/提示/跳过及路由预览 |
 | `backend/app/routers/agent/workspace.py` | 聊 | router | 严格单根目录沙箱学习工作区读写删路由 |
 | `backend/app/services/materials/document_profiles.py` | 资 | service | S1 资料教学画像：角色与考试阶段 0-LLM 推断、用户备注绑定及 wisdom_source_revision 版本失效 |
+| `backend/app/services/wisdom/overview_rows.py` | 知 | service | 批量读取智慧库节点关联与子技能证据并按 ID 分组 |
 | `backend/app/services/wisdom/wisdom_spine.py` | 知 | service | S1 学科一级线性主干：反向先修拓扑排序、成环告警回退、冷启动种子子技能与全景组装 |
 | `backend/app/services/wisdom/wisdom_observations.py` | 知 | service | S1 主观学情观察去重流水、诊断急诊记忆直写（跳过 3 次固化阈值）与会话后台任务入队 |
 | `backend/app/services/wisdom/wisdom_memory_md.py` | 知 | service | 长期学习记忆的本地工作区 Markdown 镜像 |

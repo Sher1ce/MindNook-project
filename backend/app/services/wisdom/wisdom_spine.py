@@ -23,13 +23,14 @@ from ...models import (
     Question, Subject, now,
 )
 from ...models.wisdom_models import (
-    DocumentProfile, WisdomMicroCheck, WisdomNode, WisdomNodeChapter,
+    WisdomNode, WisdomNodeChapter,
     WisdomNodePoint, WisdomNodeSkill, WisdomProfileAnchor,
     WisdomQuestionSkill, WisdomSubskill,
 )
 from ..materials.document_profiles import list_document_profiles
 from ..knowledge.evidence_policy import base_promotion_eligible, is_guess_detail
 from ..knowledge.memory_lifecycle import active_urgent_filter, effective_urgency, is_urgent_active
+from .overview_rows import evidence_rows, node_rows
 from .wisdom_scoring import (
     SubskillEvidence, compute_beta_posterior, compute_effective_importance,
     compute_queue_scores, compute_urgency_weight, determine_subskill_status,
@@ -274,9 +275,13 @@ def _parse_check_meta(answer_payload: str | None) -> tuple[bool, bool]:
 
 def collect_subskill_evidences(db: Session, user_id: str, sub_skill_id: str) -> list[SubskillEvidence]:
     """汇总单个子技能的微检验与正式题目独立 direct 证据列表（严格读取真实 is_guess/assisted 并按 dedupe_key 去重）。"""
+    checks, events = evidence_rows(db, user_id, [sub_skill_id])
+    return _score_inputs(checks[sub_skill_id], events[sub_skill_id])
+
+
+def _score_inputs(checks, events):
     stamp = now()
     items: list[SubskillEvidence] = []
-    checks = list(db.scalars(select(WisdomMicroCheck).where(WisdomMicroCheck.user_id == user_id, WisdomMicroCheck.direct_subskill_id == sub_skill_id, WisdomMicroCheck.status.in_(("submitted", "assisted"))).order_by(WisdomMicroCheck.created_at.asc())))
     for chk in checks:
         if chk.outcome in (None, "abstain"):
             continue
@@ -295,29 +300,23 @@ def collect_subskill_evidences(db: Session, user_id: str, sub_skill_id: str) -> 
             observed_at=obs_time, event_id=chk.check_id,
         ))
 
-    direct_qids = list(db.scalars(select(WisdomQuestionSkill.question_id).where(WisdomQuestionSkill.sub_skill_id == sub_skill_id, WisdomQuestionSkill.attribution == "direct")))
-    if direct_qids:
-        seen_dedupe: set[str] = set()
-        for ev in db.scalars(select(KnowledgeEvidence).where(
-            KnowledgeEvidence.user_id == user_id, KnowledgeEvidence.question_id.in_(direct_qids),
-            KnowledgeEvidence.source.in_(("quiz", "photo", "review")), KnowledgeEvidence.correct.is_not(None),
-            KnowledgeEvidence.independent.is_(True),
-        ).order_by(KnowledgeEvidence.created_at.asc())):
-            if ev.source == "review" and not (ev.detail or {}).get("promotion_eligible"):
-                continue
-            dkey = ev.dedupe_key or ev.id
-            if dkey in seen_dedupe:
-                continue
-            seen_dedupe.add(dkey)
-            assisted = bool(ev.used_hint or ev.used_answer)
-            is_guess = is_guess_detail(ev.detail)
-            items.append(SubskillEvidence(
-                is_correct=bool(ev.correct), weight_q=0.0 if (assisted or is_guess) else 1.0,
-                age_days=max(0.0, (stamp - (ev.created_at or stamp)).total_seconds() / 86400.0),
-                is_micro=False, is_direct=True, is_assisted=assisted, is_guess=is_guess,
-                family_id=(ev.detail or {}).get("family_id") or f"q:{ev.question_id}", error_signature=(ev.detail or {}).get("matched_signature"),
-                observed_at=ev.created_at or stamp, event_id=dkey,
-            ))
+    seen_dedupe: set[str] = set()
+    for ev in events:
+        if ev.source == "review" and not (ev.detail or {}).get("promotion_eligible"):
+            continue
+        dkey = ev.dedupe_key or ev.id
+        if dkey in seen_dedupe:
+            continue
+        seen_dedupe.add(dkey)
+        assisted = bool(ev.used_hint or ev.used_answer)
+        is_guess = is_guess_detail(ev.detail)
+        items.append(SubskillEvidence(
+            is_correct=bool(ev.correct), weight_q=0.0 if (assisted or is_guess) else 1.0,
+            age_days=max(0.0, (stamp - (ev.created_at or stamp)).total_seconds() / 86400.0),
+            is_micro=False, is_direct=True, is_assisted=assisted, is_guess=is_guess,
+            family_id=(ev.detail or {}).get("family_id") or f"q:{ev.question_id}", error_signature=(ev.detail or {}).get("matched_signature"),
+            observed_at=ev.created_at or stamp, event_id=dkey,
+        ))
     return items
 
 
@@ -343,15 +342,18 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
     if resolved_subject_id:
         nodes = list(db.scalars(select(WisdomNode).where(WisdomNode.user_id == uid, WisdomNode.subject_id == resolved_subject_id, WisdomNode.status == "active").order_by(WisdomNode.spine_order.asc(), WisdomNode.id.asc())))
         subj_memories = list(db.scalars(select(LearnerMemory).where(LearnerMemory.user_id == uid, LearnerMemory.subject_id == resolved_subject_id, LearnerMemory.status == "active").order_by(LearnerMemory.updated_at.desc())))
+        points, skills, anchors = node_rows(db, uid, [node.id for node in nodes])
+        all_ids = {sk.id for links in skills.values() for sk, _ in links}
+        checks, events = evidence_rows(db, uid, all_ids)
+        evidence = {sid: _score_inputs(checks[sid], events[sid]) for sid in all_ids}
         for node in nodes:
-            node_point_ids = set(db.scalars(select(WisdomNodePoint.point_id).where(WisdomNodePoint.node_id == node.id)))
-            skill_links = list(db.execute(select(WisdomSubskill, WisdomNodeSkill.importance).join(WisdomNodeSkill, WisdomNodeSkill.sub_skill_id == WisdomSubskill.id).where(WisdomNodeSkill.node_id == node.id)).all())
+            node_point_ids, skill_links = points[node.id], skills[node.id]
             skill_ids = {sk.id for sk, _ in skill_links}
             node_mems = [m for m in subj_memories if m.wisdom_node_id == node.id or (m.sub_skill_id and m.sub_skill_id in skill_ids) or (m.knowledge_point_id and m.knowledge_point_id in node_point_ids)]
 
             subskills_out: list[dict[str, Any]] = []
             for sk, imp in skill_links:
-                evs = collect_subskill_evidences(db, uid, sk.id)
+                evs = evidence[sk.id]
                 post, st, has_err = compute_beta_posterior(evs), determine_subskill_status(evs), has_unresolved_direct_error_30d(evs)
                 sk_mems = [m for m in node_mems if m.sub_skill_id == sk.id or m.wisdom_node_id == node.id]
                 urgent_mems = [m for m in sk_mems if is_urgent_active(m, stamp)]
@@ -365,7 +367,7 @@ def get_wisdom_overview(db: Session, user_id: str | None = None, *, subject_id: 
                     "error_signatures": [str(s.get("description") or s.get("code") or s.get("signature") or "") for s in (sk.error_signatures_json or []) if isinstance(s, dict)],
                 })
 
-            anchor_rows = list(db.execute(select(WisdomProfileAnchor, Document.title, DocumentProfile.stage).join(Document, Document.id == WisdomProfileAnchor.document_id).outerjoin(DocumentProfile, DocumentProfile.document_id == Document.id).where(WisdomProfileAnchor.node_id == node.id, WisdomProfileAnchor.source_revision == Document.wisdom_source_revision, Document.user_id == uid, Document.superseded_by.is_(None))).all())
+            anchor_rows = anchors[node.id]
             anchors_out = [{"id": anc.id, "document_id": anc.document_id, "document_title": d_title, "locator": anc.locator, "kind": anc.kind, "stage": d_stage or "unknown"} for anc, d_title, d_stage in anchor_rows]
 
             nodes_out.append({

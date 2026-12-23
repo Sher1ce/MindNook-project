@@ -22,6 +22,7 @@ import type {
 } from "../../api/types";
 import { MarkdownAnswer } from "../MarkdownAnswer";
 import { useToast } from "../Toast";
+import { CanvasHtmlPreview } from "./CanvasHtmlPreview";
 import {
   ARTIFACT_KIND_LABELS,
   computeLineDiff,
@@ -481,14 +482,7 @@ export function MindNookCanvasPanel({ sessionId = "", messages = [] }: MindNookC
               />
             ) : viewMode === "preview" ? (
               activeMeta.kind === "interactive-html" ? (
-                <div className="overflow-hidden rounded-control border border-rule bg-white">
-                  <iframe
-                    title={activeMeta.title}
-                    sandbox="allow-scripts"
-                    srcDoc={draftText}
-                    className="h-72 w-full border-0"
-                  />
-                </div>
+                <CanvasHtmlPreview source={draftText} title={activeMeta.title} />
               ) : activeMeta.kind === "viz-scene" ? (
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 text-[11px] text-muted">

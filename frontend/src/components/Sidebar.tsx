@@ -152,7 +152,7 @@ function Navigation({
 
   const loadSubjects = useCallback(() => {
     void api.listSubjects()
-      .then((list) => setSubjects(list.slice(0, 8)))
+      .then((list) => setSubjects(list))
       .catch(() => undefined);
   }, []);
 
@@ -329,7 +329,7 @@ function Navigation({
                 </Link>
               ) : (
                 <div className="space-y-0.5">
-                  {subjects.map((subject, idx) => {
+                  {subjects.slice(0, 8).map((subject, idx) => {
                     const active = activeSubjectId === subject.id;
                     const dotColor = SUBJECT_DOT_VARS[idx % SUBJECT_DOT_VARS.length];
                     return (
@@ -403,6 +403,7 @@ function Navigation({
               <SidebarSessions
                 userId={user?.user_id || "local"}
                 sessions={recentSessions}
+                subjects={subjects}
                 activeSessionId={activeSessionId}
                 streamingSessionIds={streamingSessionIds}
                 pathname={pathname}
@@ -431,7 +432,7 @@ function Navigation({
             onClose={() => setNewNotebookOpen(false)}
             onCreated={(created) => {
               setNewNotebookOpen(false);
-              setSubjects((prev) => [created, ...prev.filter((item) => item.id !== created.id)].slice(0, 8));
+              setSubjects((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
               onNavigate?.();
               navigate(`/courses/${encodeURIComponent(created.id)}`);
             }}
