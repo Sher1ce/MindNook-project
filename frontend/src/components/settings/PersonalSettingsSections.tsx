@@ -5,6 +5,7 @@ import type { Health, QuoteCategoryFilter, QuotePreferences } from "../../api/ty
 import { useAuth } from "../../contexts/AuthContext";
 import { THEMES, resolveTheme, setTheme, type ThemeId } from "../../theme";
 import { readWebUsage } from "../../utils/research";
+import { getStartupMode, setStartupMode, type StartupMode } from "../../utils/startupResume";
 import { Button } from "../Button";
 import { EmptyState } from "../EmptyState";
 import { Skeleton } from "../Skeleton";
@@ -191,6 +192,60 @@ export function SkinPicker({ includeQuotes = true }: { includeQuotes?: boolean }
         </p>
       )}
       {includeQuotes && <QuotePreferencesPanel />}
+    </div>
+  );
+}
+
+const STARTUP_MODE_OPTIONS: { value: StartupMode; label: string; hint: string }[] = [
+  { value: "smart", label: "智能判断（推荐）", hint: "2 小时内重开直达上次对话，隔天回到今天学什么" },
+  { value: "last_chat", label: "上次对话", hint: "总是续接上次遗留的对话框" },
+  { value: "home", label: "今天学什么", hint: "总是打开学习首页" },
+];
+
+export function StartupModePicker() {
+  const toast = useToast();
+  const [mode, setMode] = useState<StartupMode>(() => getStartupMode());
+
+  function selectMode(next: StartupMode) {
+    setMode(next);
+    setStartupMode(next);
+    toast("启动偏好已保存", "success");
+  }
+
+  return (
+    <div className="mt-6 border-t border-line pt-5">
+      <div>
+        <h3 className="text-sm font-semibold text-text">启动时打开</h3>
+        <p className="mt-0.5 text-xs text-muted">仅保存在当前设备，决定下次打开 MindNook 时的默认落点。</p>
+      </div>
+      <div role="radiogroup" aria-label="启动时打开" className="mt-3 space-y-2">
+        {STARTUP_MODE_OPTIONS.map((option) => {
+          const active = mode === option.value;
+          return (
+            <label
+              key={option.value}
+              className={`mn-press flex cursor-pointer items-start gap-2.5 rounded-row border px-3 py-2.5 text-sm transition-colors ${
+                active
+                  ? "border-accent bg-surface"
+                  : "border-line bg-ground hover:border-control"
+              }`}
+            >
+              <input
+                type="radio"
+                name="startup-mode"
+                value={option.value}
+                checked={active}
+                onChange={() => selectMode(option.value)}
+                className="mt-1 shrink-0"
+              />
+              <span className="min-w-0">
+                <span className="block font-medium text-text">{option.label}</span>
+                <span className="mt-0.5 block text-xs text-muted">{option.hint}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }

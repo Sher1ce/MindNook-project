@@ -73,8 +73,8 @@ export function buildSettingsSections({
     {
       id: "appearance",
       label: "外观皮肤",
-      desc: "纸墨 / 夜幕主题切换",
-      keywords: "theme skin dark light 皮肤 外观 主题 夜幕 纸墨",
+      desc: "纸墨 / 夜幕主题与启动偏好",
+      keywords: "theme skin dark light startup resume 皮肤 外观 主题 夜幕 纸墨 启动 续接",
       group: "experience",
       groupLabel: "外观与体验",
     },

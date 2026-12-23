@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useLayoutEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearchParams, type Location } from "react-router-dom";
 import { useQuickAsk } from "./components/quickAsk/QuickAskContext";
 import { Layout } from "./components/Layout";
@@ -14,6 +14,7 @@ import { OnboardingProvider } from "./components/OnboardingGuide";
 import { NativeShareSheet } from "./components/NativeShareSheet";
 import { useAuth } from "./contexts/AuthContext";
 import { r7PlanEnabled } from "./utils/r7";
+import { recordRouteVisit, resolveStartupRedirectTarget } from "./utils/startupResume";
 
 const CommandPalette = lazy(() => import("./components/CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })));
 const AuthPage = lazy(() => import("./pages/AuthPage").then(({ AuthPage }) => ({ default: AuthPage })));
@@ -150,6 +151,7 @@ export function App() {
 
   return (
     <OnboardingProvider>
+    <StartupRouteGuard />
     <LaunchSplash />
     <DesktopTitleBar
       showTools
@@ -248,6 +250,25 @@ export function App() {
     )}
     </OnboardingProvider>
   );
+}
+
+/** 启动续接守卫：记录真实学习路径，并在每会话首次打开 / 时按偏好跳转。 */
+function StartupRouteGuard() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (location.pathname === "/") {
+      const target = resolveStartupRedirectTarget();
+      if (target) {
+        navigate(target, { replace: true });
+      }
+      return;
+    }
+    recordRouteVisit(location.pathname, location.search);
+  }, [location.pathname, location.search, navigate]);
+
+  return null;
 }
 
 /** /quiz 旧深链：quiz / question 查询参数完整带到练习页出题分区。 */

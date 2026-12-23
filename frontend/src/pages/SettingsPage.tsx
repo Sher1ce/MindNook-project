@@ -34,6 +34,7 @@ import {
   QuotePreferencesPanel,
   ServiceStatusSection,
   SkinPicker,
+  StartupModePicker,
 } from "../components/settings/PersonalSettingsSections";
 import {
   buildSettingsSections,
@@ -355,7 +356,12 @@ export function SettingsPage() {
                     {activeSection === "account" && authEnabled && <AccountSecurityPanel section="profile" />}
                     {activeSection === "security" && authEnabled && <AccountSecurityPanel section="security" />}
                     {activeSection === "quota" && authEnabled && <AccountSecurityPanel section="quota" />}
-                    {activeSection === "appearance" && <SkinPicker includeQuotes={false} />}
+                    {activeSection === "appearance" && (
+                      <>
+                        <SkinPicker includeQuotes={false} />
+                        <StartupModePicker />
+                      </>
+                    )}
                     {activeSection === "quotes" && <QuotePreferencesPanel standalone />}
                     {activeSection === "llm" && <LLMConfigPanel section="model" />}
                     {activeSection === "vision" && <LLMConfigPanel section="extensions" />}

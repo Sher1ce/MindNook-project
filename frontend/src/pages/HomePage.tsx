@@ -15,6 +15,7 @@ import { TodaySubjectsSection } from "../components/home/TodaySubjectsSection";
 import { buildFallbackHomePayload } from "../components/home/homeFallback";
 import { CourseDraftBanner, notifyCourseDraftsChanged } from "../components/courses/CourseDraftBanner";
 import { readLocalOnboardingResolved } from "../components/onboarding/onboardingOptions";
+import { getLastChatInfo } from "../utils/startupResume";
 
 function isUnavailableEndpoint(error: unknown): boolean {
   return error instanceof ApiError && [404, 405, 501].includes(error.status);
@@ -38,6 +39,7 @@ export function HomePage() {
   const [savingIntent, setSavingIntent] = useState(false);
   const [switchingExamPolicy, setSwitchingExamPolicy] = useState(false);
   const [creatingSubject, setCreatingSubject] = useState(false);
+  const [lastChat] = useState(() => getLastChatInfo());
   const requestSeq = useRef(0);
 
   const fetchHome = useCallback(async (subjectId: string | null, alternativeIndex: number, silent = false) => {
@@ -278,6 +280,19 @@ export function HomePage() {
         switchingExamPolicy={switchingExamPolicy}
         onSwitchToNormalPolicy={handleSwitchToNormalPolicy}
       />
+
+      {lastChat && (
+        <div className="-mt-3 flex items-center">
+          <button
+            type="button"
+            onClick={() => navigate(lastChat.path)}
+            className="mn-press inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1 text-xs text-muted transition-colors hover:border-control hover:text-text"
+          >
+            <span>继续上次对话</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
 
       {/* 2. 2:1 黄金焦点区：左 AI 今日首要建议卡 + 右 我的学习画像摘要卡 */}
       <div className="mn-stagger grid grid-cols-1 gap-4 lg:grid-cols-3">
