@@ -2,22 +2,21 @@ import { useEffect, useState } from "react";
 import { resolveTheme } from "../theme";
 
 const SPLASH_SEEN_KEY = "mindnook.launch_splash_seen.v1";
-/** 展示停留 + 淡出总时长严格控制在 1.1s 内（720ms + 320ms = 1040ms）。 */
-const SPLASH_HOLD_MS = 720;
-const SPLASH_EXIT_MS = 320;
+/** 从容柔和的启动节奏（参考 ChatGPT 桌面端）：1400ms 轻柔呼吸停留 + 700ms 半透明薄雾融出。 */
+const SPLASH_HOLD_MS = 1400;
+const SPLASH_EXIT_MS = 700;
 
 /**
- * 启动页占位几何徽记（单行替换入口）：
- * 挑好最终图标后，直接替换此常量即可全局生效。
+ * 启动页品牌徽记（折页光隅 · E-Pro 1）。
  */
 const LAUNCH_SPLASH_EMBLEM = (
   <img
     src="/icon.svg"
     alt=""
-    width={56}
-    height={56}
+    width={68}
+    height={68}
     draggable={false}
-    className="h-14 w-14 select-none"
+    className="h-[68px] w-[68px] select-none drop-shadow-[0_10px_28px_rgba(30,78,104,0.12)]"
   />
 );
 
@@ -71,19 +70,25 @@ export function LaunchSplash() {
     <div
       aria-hidden="true"
       className={`pointer-events-none fixed inset-x-0 bottom-0 top-[var(--desktop-titlebar-height)] z-[75] flex select-none flex-col items-center justify-center ${
-        exiting ? "mn-splash-exit" : ""
-      }`}
+        isNight ? "" : "backdrop-blur-md"
+      } ${exiting ? "mn-splash-exit" : ""}`}
       style={
         isNight
           ? { backgroundColor: "#141413", backgroundImage: "none" }
-          : { backgroundColor: "var(--canvas)", backgroundImage: "var(--canvas-ambient)" }
+          : {
+              backgroundColor: "rgba(255, 255, 255, 0.90)",
+              backgroundImage:
+                "radial-gradient(64% 58% at 14% 18%, rgba(218, 236, 245, 0.58) 0%, transparent 72%), " +
+                "radial-gradient(70% 62% at 88% 88%, rgba(246, 236, 214, 0.62) 0%, transparent 74%), " +
+                "radial-gradient(50% 44% at 50% 48%, rgba(255, 255, 255, 0.88) 0%, transparent 70%)",
+            }
       }
     >
-      <div className="flex flex-col items-center gap-3">
-        <div className="mn-splash-mark flex h-16 w-16 items-center justify-center">
+      <div className="flex flex-col items-center gap-4">
+        <div className="mn-splash-mark flex h-20 w-20 items-center justify-center">
           {LAUNCH_SPLASH_EMBLEM}
         </div>
-        <span className="mn-splash-wordmark font-display text-[22px] font-normal tracking-[-0.01em] text-text">
+        <span className="mn-splash-wordmark font-display text-[22px] font-normal tracking-[-0.01em] text-text/80">
           MindNook
         </span>
       </div>
