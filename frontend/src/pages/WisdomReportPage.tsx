@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { MasteryProgress } from "../components/report/MasteryProgress";
+import { useRef, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { GraduationCap, RefreshCw } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type {
   OnboardingGoalType,
@@ -15,10 +16,16 @@ import { Button } from "../components/Button";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { useQuickAskRegister } from "../components/quickAsk/QuickAskContext";
+import { AntiIllusionShowcase } from "../components/report/AntiIllusionShowcase";
+import {
+  CognitiveRadarChart,
+  type ReverseTeachingSnapshot,
+} from "../components/report/CognitiveRadarChart";
 import { CognitiveTimelinePanel } from "../components/report/CognitiveTimelinePanel";
 import { KnowledgeStatusList } from "../components/report/KnowledgeStatusList";
 import { ProfileCalibrationPanel } from "../components/report/ProfileCalibrationPanel";
 import { ReportMetricsBar } from "../components/report/ReportMetricsBar";
+import { ReverseTeachingModal } from "../components/report/ReverseTeachingModal";
 import {
   buildFallbackCalibrationState,
   buildFallbackWisdomReport,
@@ -52,9 +59,13 @@ export function WisdomReportPage() {
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [dismissingId, setDismissingId] = useState<string | null>(null);
   const [lastNotice, setLastNotice] = useState<string | null>(null);
+  const [showReverseTeaching, setShowReverseTeaching] = useState(false);
+  const [reverseSession, setReverseSession] = useState<ReverseTeachingSnapshot | null>(null);
 
+  const latest = useRef(0);
   const loadAll = useCallback(
     async (silent = false) => {
+      const request = ++latest.current;
       if (silent) setRefreshing(true);
       else setLoading(true);
       try {
@@ -69,12 +80,15 @@ export function WisdomReportPage() {
             return buildFallbackCalibrationState();
           }),
         ]);
+        if (request !== latest.current) return;
         setSubjects(subjectList);
         setReport(reportData);
         setCalibration(calibData);
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (request === latest.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [subjectId],
@@ -207,7 +221,7 @@ export function WisdomReportPage() {
     }
   }
 
-  if (loading && !report) {
+  if (loading && !refreshing) {
     return (
       <div className="space-y-5">
         <Skeleton className="h-8 w-56" />
@@ -231,7 +245,7 @@ export function WisdomReportPage() {
           <div>
             <h1 className="text-[22px] font-medium tracking-tight text-text">学习报告 & 智慧库</h1>
             <p className="mt-0.5 text-[12px] text-muted">
-              真实证据驱动的五幕认知演化时间线，与可随时手动接管的人机双向画像调节阀
+              让每一次学会，都有证据 · 六维认知追踪、五幕演化时间线与人机双向画像调节阀
             </p>
           </div>
         </div>
@@ -250,6 +264,15 @@ export function WisdomReportPage() {
               </option>
             ))}
           </select>
+
+          <Button
+            variant="primary"
+            className="!h-8 !min-h-8 !px-3 text-xs"
+            onClick={() => setShowReverseTeaching(true)}
+          >
+            <GraduationCap size={13} aria-hidden="true" />
+            反向教学体验
+          </Button>
 
           <Link
             to="/wisdom"
@@ -270,7 +293,21 @@ export function WisdomReportPage() {
         </div>
       </header>
 
-      {report && <ReportMetricsBar summary={report.summary} />}
+      {report?.degraded ? (
+        <p role="status" className="text-sm text-muted">完整报告暂不可用。以下仅展示可读取的知识点，稍后可刷新。</p>
+      ) : report && <ReportMetricsBar summary={report.summary} />}
+
+      {report && (
+        <>
+          <CognitiveRadarChart
+            report={report}
+            reverseTeachingSession={reverseSession}
+            onOpenReverseTeaching={() => setShowReverseTeaching(true)}
+          />
+          <AntiIllusionShowcase report={report} />
+          {!report.degraded && <MasteryProgress report={report} />}
+        </>
+      )}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
@@ -313,6 +350,15 @@ export function WisdomReportPage() {
           )}
         </div>
       </div>
+      {showReverseTeaching && (
+        <ReverseTeachingModal
+          onClose={() => setShowReverseTeaching(false)}
+          onCompleteEvaluation={(snapshot) => {
+            setReverseSession(snapshot);
+            toast(`已将「${snapshot.topicTitle}」反向教学表达分（${snapshot.clarityScore} 分）同步至六维雷达图`, "success");
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { masteryStatuses, normalizeMasteryStatus } from "../MasteryStatusBadge";
 import { api } from "../../api/client";
 import type {
   ProfileCalibrationState,
@@ -44,8 +45,8 @@ export async function buildFallbackWisdomReport(subjectId?: string): Promise<Wis
   ]);
 
   const reportKps: ReportKnowledgePoint[] = kps.map((kp) => {
-    const score = kp.mastery ?? 0;
-    const level = Math.max(0, Math.min(5, Math.round(score * 5)));
+    const label = normalizeMasteryStatus(kp.understanding_status);
+    const level = masteryStatuses.indexOf(label);
     const status = level >= 4 ? "resolved" : level >= 2 ? "disputed" : "active";
     return {
       id: kp.id,
@@ -54,9 +55,9 @@ export async function buildFallbackWisdomReport(subjectId?: string): Promise<Wis
       subject_name: null,
       status,
       mastery_level: level,
-      mastery_label: kp.understanding_status ?? (level >= 4 ? "熟练稳定" : level === 3 ? "能独立做" : level === 2 ? "能跟做" : "待巩固"),
+      mastery_label: label,
       evidence_count: kp.evidence_count ?? 0,
-      due_retest: level < 3,
+      due_retest: false,
       last_evidence_at: null,
       note: null,
     };

@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { api } from "../../api/client";
+import { AiEnhanceCheckbox } from "../library/LibraryUploadZone";
 import { Search } from "lucide-react";
 import type { Document } from "../../api/types";
-import { isUsableDocument } from "../../utils/courseWizard";
+import { isUsableDocument, materialWarning } from "../../utils/courseWizard";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { Skeleton } from "../Skeleton";
@@ -11,6 +13,10 @@ const MAX_COURSE_DOCUMENTS = 24;
 const canUseForCourse = (document: Document) => isUsableDocument(document) && !document.superseded_by;
 
 type Props = {
+  subjectId?: string;
+  uploading: boolean;
+  onUploading: (busy: boolean) => void;
+  onImported: (doc: Document, select: boolean) => void;
   documents: Document[];
   state: "loading" | "ready" | "failed";
   selected: string[];
@@ -19,7 +25,7 @@ type Props = {
   onUseTopic: () => void;
 };
 
-export function CourseWizardMaterials({ documents, state, selected, onChange, onRetry, onUseTopic }: Props) {
+export function CourseWizardMaterials({ subjectId, uploading, onUploading, onImported, documents, state, selected, onChange, onRetry, onUseTopic }: Props) {
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase();
@@ -31,6 +37,29 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
   const allSelected = selectable.length > 0 && selectable.every((document) => selected.includes(document.id));
   const atLimit = selected.length >= MAX_COURSE_DOCUMENTS;
   const unusable = documents.length - documents.filter(canUseForCourse).length;
+
+  const input = useRef<HTMLInputElement>(null);
+  const [enhance, setEnhance] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  async function upload(file: File) {
+    if (uploading || atLimit) return;
+    onUploading(true);
+    setNotice("正在解析 " + file.name + "，请保持窗口打开。");
+    try {
+      const doc = await api.upload(file, "", subjectId, { auto_classify: false, aiEnhance: enhance });
+      const existing = documents.some(item => item.id === doc.id);
+      const use = canUseForCourse(doc) && !materialWarning(doc);
+      onImported(doc, use);
+      setQuery("");
+      setNotice((existing ? "已复用资料库中的" : "已导入") + "《" + doc.title + "》" +
+        (use ? "，已勾选。" : "，请先检查解析状态，再手动勾选。"));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "上传失败，请重试或在资料库中导入。");
+    } finally {
+      onUploading(false);
+    }
+  }
 
   function toggle(id: string) {
     onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
@@ -57,6 +86,21 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
 
   return (
     <section aria-labelledby="wizard-material-title">
+      <div className="mb-4 space-y-2 rounded-row bg-surface p-3">
+        <input ref={input} type="file" hidden accept=".pdf,.docx,.pptx,.md,.txt"
+          onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void upload(file);
+          }} />
+        <Button variant="secondary" disabled={uploading || atLimit} onClick={() => input.current?.click()}>
+          {uploading ? "解析中…" : "上传课程资料"}
+        </Button>
+        <p className="text-[13px] text-muted">选一份课件或讲义（PDF、DOCX、PPTX、MD、TXT），再写下想独立完成的题型。资料会保存在资料库。</p>
+        <AiEnhanceCheckbox checked={enhance} disabled={uploading} onChange={setEnhance} />
+        {notice && <p role="status" className="break-words text-sm text-text">{notice}</p>}
+      </div>
+      <fieldset disabled={uploading}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div>
           <h3 id="wizard-material-title" className="text-[15px] font-medium text-text">勾选要学的资料</h3>
@@ -89,6 +133,7 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
                   {document.subject_name ? `${document.subject_name} · ` : ""}{document.source_type}
                   {document.chunk_count > 0 ? ` · ${document.chunk_count} 片段` : ""}
                 </span>
+                {materialWarning(document) && <span className="block break-words text-[13px] text-amber">{materialWarning(document)}</span>}
               </span>
               {document.status === "processing" && <Badge tone="warning">解析中</Badge>}
               {document.status === "failed" && <Badge tone="negative">不可用</Badge>}
@@ -96,10 +141,11 @@ export function CourseWizardMaterials({ documents, state, selected, onChange, on
             </label>
           );
         })}
-        {!filtered.length && <p className="px-2 py-8 text-center text-sm text-muted">没有匹配「{query.trim()}」的资料</p>}
+        {documents.length > 0 && !filtered.length && <p className="px-2 py-8 text-center text-sm text-muted">没有匹配「{query.trim()}」的资料</p>}
       </div>
       {atLimit && <p className="mt-2 text-[13px] text-muted">每门课程最多选择 {MAX_COURSE_DOCUMENTS} 份资料。</p>}
       {unusable > 0 && <p className="mt-2 text-[13px] text-muted">有 {unusable} 份资料还在解析或无法使用，暂不能选择。</p>}
+      </fieldset>
     </section>
   );
 }

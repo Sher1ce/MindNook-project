@@ -104,7 +104,7 @@ export function CoursesPage() {
       <PageHeader
         title="我的课程"
         description={headerDescription}
-        primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />生成课程</Button>}
+        primaryAction={<Button onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />上传资料或生成课程</Button>}
       />
 
       {draftId && <CourseSpecConfirmCard key={draftId} draftId={draftId} />}

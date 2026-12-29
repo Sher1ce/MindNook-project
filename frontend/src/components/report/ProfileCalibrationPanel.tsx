@@ -27,7 +27,7 @@ const DIFFICULTY_LABELS: Record<number, string> = {
 };
 
 /**
- * 右栏：人机双向画像调节阀
+ * 右栏：我的学习偏好
  * - 手动难度滑块（1-5 档）、主攻目标与教学偏好切换（立即生效提示）
  * - AI 近期自动校准记录 + 一键「撤销」
  */
@@ -41,16 +41,18 @@ export function ProfileCalibrationPanel({
   onChangeTeachingPreference,
   onUndoAdjustment,
 }: ProfileCalibrationPanelProps) {
+  const goal = GOAL_OPTIONS.find(item => item.value === calibration.primary_goal);
+  const style = TEACHING_OPTIONS.find(item => item.value === calibration.teaching_preference);
   const aiAdjustments = calibration.adjustments.filter((item) => item.actor === "ai");
 
   return (
-    <aside aria-label="人机双向画像调节阀" className="space-y-4">
+    <aside aria-label="我的学习偏好" className="space-y-4">
       <section className="rounded-panel border border-line bg-right-pane p-4">
         <div className="flex items-center gap-2 border-b border-rule pb-2.5">
           <SlidersHorizontal size={15} className="text-accent" aria-hidden="true" />
           <div>
-            <h2 className="font-sans text-[14px] font-semibold text-text">人机双向画像调节阀</h2>
-            <p className="text-[11px] text-muted">手动锁定或声明偏好，立即接管下一轮出题与讲解</p>
+            <h2 className="font-sans text-[14px] font-semibold text-text">我的学习偏好</h2>
+            <p className="text-[13px] text-muted">{[goal?.label, style?.label, DIFFICULTY_LABELS[calibration.difficulty_level]].filter(Boolean).join(" · ")}</p>
           </div>
         </div>
 

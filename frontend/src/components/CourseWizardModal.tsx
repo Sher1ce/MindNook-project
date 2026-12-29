@@ -45,7 +45,7 @@ export function CourseWizardModal({
   const [phase, setPhase] = useState<"form" | "generating" | "failed">(pending ? "failed" : "form");
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
-  const sourceTouched = useRef(Boolean(pending));
+  const [uploading, setUploading] = useState(false);
   const requestIdRef = useRef(pending?.input.request_id ?? crypto.randomUUID());
 
   const loadDocuments = useCallback(async () => {
@@ -65,26 +65,17 @@ export function CourseWizardModal({
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  // 资料库为空时不停在什么都做不了的空步骤，直接分流到“只写主题”。
   const libraryEmpty = documentState === "ready" && documents.length === 0;
-  useEffect(() => {
-    if (libraryEmpty && !sourceTouched.current) {
-      setSource("topic");
-      setStep(0);
-    }
-  }, [libraryEmpty]);
-
   const keys = stepKeys(source);
   const key = keys[step] ?? keys[0]!;
   const documentIds = source === "materials" ? selected : [];
   const goal = composeGoal(source, topic, detail);
   const topicError = source === "topic" ? topicProblem(topic) : "";
-  const needMaterials = key === "materials" && (documentState !== "ready" || !selected.length);
+  const needMaterials = key === "materials" && (uploading || documentState !== "ready" || !selected.length);
   const libraryHref = subjectId ? `/subjects/${encodeURIComponent(subjectId)}` : "/library";
   const specForm = useRef<HTMLFormElement>(null);
 
   function changeSource(next: CourseSource) {
-    sourceTouched.current = true;
     setSource(next);
     setStep(0);
     setShowErrors(false);
@@ -177,7 +168,7 @@ export function CourseWizardModal({
       ) : (
         <>
           <WizardProgress labels={keys.map((item) => stepLabels[item])} step={step} />
-          {step === 0 && !libraryEmpty && <SourceToggle value={source} onChange={changeSource} />}
+          {step === 0 && <SourceToggle disabled={uploading} value={source} onChange={changeSource} />}
 
           <motion.div
             key={key}
@@ -187,6 +178,13 @@ export function CourseWizardModal({
           >
             {key === "materials" && (
               <CourseWizardMaterials
+                subjectId={subjectId}
+                uploading={uploading}
+                onUploading={setUploading}
+                onImported={(doc, use) => {
+                  setDocuments(old => [doc, ...old.filter(item => item.id !== doc.id)]);
+                  setSelected(old => use ? [...new Set([...old, doc.id])] : old.filter(id => id !== doc.id));
+                }}
                 documents={documents}
                 state={documentState}
                 selected={selected}
@@ -219,7 +217,7 @@ export function CourseWizardModal({
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <p className="min-w-0 flex-1 text-[13px] text-muted" aria-live="polite">
               {step === 0 && onUseOutline
-                ? <button type="button" onClick={onUseOutline} className="min-h-11 text-left text-accent hover:underline">按教材目录或真题建课</button>
+                ? <button type="button" disabled={uploading} onClick={onUseOutline} className="min-h-11 text-left text-accent hover:underline">按教材目录或真题建课</button>
                 : key === "materials" && documentState === "ready" && !selected.length
                   ? "勾选至少 1 份资料，或切换到「只写主题」。"
                   : null}

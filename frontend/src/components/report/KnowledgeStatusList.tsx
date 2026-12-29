@@ -58,7 +58,7 @@ export function KnowledgeStatusList({
               onClick={() => setFilter(key)}
               className="segmented-tab mn-press inline-flex h-7 items-center px-2.5 text-[11px] font-medium"
             >
-              {key === "all" ? `全部 (${points.length})` : key}
+              {key === "all" ? `全部 (${points.length})` : STATUS_META[key].label}
             </button>
           ))}
         </div>

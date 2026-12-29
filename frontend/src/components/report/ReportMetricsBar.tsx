@@ -6,7 +6,7 @@ interface ReportMetricsBarProps {
 }
 
 /**
- * 顶层概览指标条：活跃薄弱点[朱砂]、待验证冲突[琥珀]、已掌握跃迁[竹石青]、到期复测、累计真实证据数。
+ * 顶层概览指标条：活跃薄弱点[朱砂]、待验证冲突[琥珀]、掌握度提升[竹石青]、到期复习、学习记录数。
  */
 export function ReportMetricsBar({ summary }: ReportMetricsBarProps) {
   const items = [
@@ -17,7 +17,7 @@ export function ReportMetricsBar({ summary }: ReportMetricsBarProps) {
       valueClass: "text-cinnabar",
       dotClass: "bg-cinnabar",
       badgeClass: "bg-cinnabar-soft text-cinnabar",
-      hint: "朱砂 · 待优先攻克",
+      hint: "优先复习这些内容",
     },
     {
       label: "待验证冲突",
@@ -26,19 +26,19 @@ export function ReportMetricsBar({ summary }: ReportMetricsBarProps) {
       valueClass: "text-amber",
       dotClass: "bg-amber",
       badgeClass: "bg-amber-soft text-amber",
-      hint: "琥珀 · 需跨题复核",
+      hint: "换道题再验证",
     },
     {
-      label: "已掌握跃迁",
+      label: "掌握度提升",
       value: summary.mastered_transitions,
       unit: "项",
       valueClass: "text-jade",
       dotClass: "bg-jade",
       badgeClass: "bg-jade-soft text-jade",
-      hint: "竹石青 · 独立达标",
+      hint: "记录中的提升次数",
     },
     {
-      label: "到期复测",
+      label: "到期复习",
       value: summary.due_retest_count,
       unit: "题",
       valueClass: summary.due_retest_count > 0 ? "text-cinnabar" : "text-text",
@@ -47,13 +47,13 @@ export function ReportMetricsBar({ summary }: ReportMetricsBarProps) {
       hint: "按间隔曲线到期",
     },
     {
-      label: "累计真实证据",
+      label: "学习记录",
       value: summary.total_evidence_count,
       unit: "条",
       valueClass: "text-accent",
       dotClass: "bg-accent",
       badgeClass: "bg-accent-soft text-accent",
-      hint: "仅独立作答/复测计入",
+      hint: "含辅助作答记录",
     },
   ];
 

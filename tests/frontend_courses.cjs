@@ -47,6 +47,8 @@ const ui = await bundle(`
   ` }));
   build.onLoad({ filter: /api[/\\]client\.ts$/ }, () => ({ loader: 'js', contents: `
     export const api = global.__courseTest.api;
+    export const DEFAULT_SUBJECT_LAYOUT = {};
+    export const detectSubjectTrackType = () => "custom";
     export const documentRawUrl = (...args) => global.__courseTest.documentRawUrl(...args);
     export class ApiError extends Error { constructor(detail, status) { super(detail); this.status = status; } }
     export class StreamUnsupportedError extends Error {}
@@ -56,6 +58,7 @@ const ui = await bundle(`
   build.onResolve({ filter: /^react-router-dom$/ }, () => ({ path: 'router', namespace: 'test' }));
   build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ loader: 'js', contents: `
     const navigate = () => {};
+    export const useSearchParams = () => [new URLSearchParams(), () => {}];
     export const useParams = () => global.__courseParams();
     export const useLocation = () => ({ pathname: "/courses", search: "", hash: "" });
     export const useNavigate = () => navigate;
@@ -283,7 +286,25 @@ async function keyboard() {
   }
   assert.equal(sent, 2); r.close();
 }
-const cases = { normalization, races, pagination, generation, exerciseRecovery, fallback, scrolling, keyboard };
+async function intake() {
+  mock.api.listDocuments = async () => [];
+  const r = renderer(ui.CourseWizardModal, { onClose() {}, onCreated() {} });
+  r.render(); await tick(); r.render();
+  const materials = () => elements(r.tree, el => el.props?.onImported)[0];
+  const doc = { id: "d1", title: "Lecture", status: "ready", chunk_count: 2, total_pages: 4 };
+  for (const pending of [true, false, false]) {
+    const node = materials();
+    const child = renderer(node.type, node.props);
+    child.render();
+    mock.api.upload = async () => ({ ...doc, indexed_pages: pending ? 3 : 4, pending_pages: pending ? [2] : [] });
+    elements(child.tree, el => el.props?.type === "file")[0].props.onChange({currentTarget: {files: [{name:"1.pdf"}]}});
+    await tick(); r.render();
+    assert.deepEqual(materials().props.selected, pending ? [] : ["d1"]);
+    assert.equal(materials().props.documents.length, 1);
+  }
+  r.close();
+}
+const cases = { intake, normalization, races, pagination, generation, exerciseRecovery, fallback, scrolling, keyboard };
 await cases[process.argv[2]]();
 console.log(`passed: ${process.argv[2]}`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

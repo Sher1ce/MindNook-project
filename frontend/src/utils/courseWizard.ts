@@ -27,3 +27,18 @@ export function topicProblem(topic: string): string {
   if (length < TOPIC_MIN) return "再多写几个字，让课程更贴合你";
   return "";
 }
+
+export function materialWarning(doc: Document): string {
+  const notes = [];
+  if (doc.superseded_by) notes.push("已合并，请选择主资料");
+  if (doc.stale) notes.push("索引已过期，请在资料库重建");
+  const pending = doc.pending_pages ?? [];
+  if (pending.length) {
+    notes.push("待识别第 " + pending.slice(0, 6).join("、") + (pending.length > 6 ? "…" : "") + " 页");
+  }
+  if (doc.total_pages && doc.indexed_pages != null && doc.indexed_pages < doc.total_pages) {
+    notes.push("已索引 " + doc.indexed_pages + "/" + doc.total_pages + " 页");
+  }
+  if (doc.warnings?.length) notes.push(doc.warnings.join("；"));
+  return notes.join(" · ");
+}
